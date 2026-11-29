@@ -369,7 +369,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <div className="font-semibold text-white group-hover:text-[#ff2a44]">
                         {scanningLocalGames ? 'Đang quét game trên máy...' : 'Quét game trên máy'}
                       </div>
-                      <div className="text-[10px] text-[#8e95a5]">Steam, Epic, GOG, Riot, Xbox &amp; GPU</div>
+                      <div className="text-[10px] text-[#8e95a5]">Steam, Epic... (game ngoài tự bắt khi mở)</div>
                     </div>
                   </button>
                 )}

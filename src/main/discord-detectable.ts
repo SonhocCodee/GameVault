@@ -68,6 +68,90 @@ let syncPromise: Promise<boolean> | null = null;
 
 let byBasename = new Map<string, IndexedRule[]>();
 
+/**
+ * Curated fallback list for popular non-Steam / regional PC games that are
+ * missing from Discord's public detectable API (e.g. FC Online) or should
+ * still be recognized immediately before the remote Discord cache syncs.
+ */
+export const BUILTIN_DETECTABLE_APPS: CompactDiscordApp[] = [
+  {
+    id: 'builtin-fc-online',
+    name: 'FC Online',
+    aliases: ['EA SPORTS FC Online', 'FIFA Online 4'],
+    exes: ['fconline.exe', 'fifazf.exe', 'fczf.exe'],
+  },
+  {
+    id: 'builtin-league-of-legends',
+    name: 'League of Legends',
+    aliases: ['LoL', 'Liên Minh Huyền Thoại'],
+    exes: ['league of legends.exe', 'lol.exe', 'lolex.exe'],
+  },
+  {
+    id: 'builtin-valorant',
+    name: 'VALORANT',
+    exes: ['win64/valorant-win64-shipping.exe', 'valorant-win64-shipping.exe'],
+  },
+  {
+    id: 'builtin-genshin-impact',
+    name: 'Genshin Impact',
+    exes: ['genshinimpact.exe', 'yuanshen.exe'],
+  },
+  {
+    id: 'builtin-honkai-star-rail',
+    name: 'Honkai: Star Rail',
+    exes: ['starrail.exe'],
+  },
+  {
+    id: 'builtin-zenless-zone-zero',
+    name: 'Zenless Zone Zero',
+    exes: ['zenlesszonezero.exe'],
+  },
+  {
+    id: 'builtin-wuthering-waves',
+    name: 'Wuthering Waves',
+    exes: [
+      'wuthering waves.exe',
+      'wuthering waves game/client/binaries/win64/client-win64-shipping.exe',
+    ],
+  },
+  {
+    id: 'builtin-crossfire',
+    name: 'CrossFire',
+    aliases: ['Đột Kích'],
+    exes: ['crossfire.exe'],
+  },
+  {
+    id: 'builtin-audition',
+    name: 'Audition',
+    exes: ['audition.exe'],
+  },
+];
+
+function buildBasenameIndex(entries: CompactDiscordApp[]): Map<string, IndexedRule[]> {
+  const nextMap = new Map<string, IndexedRule[]>();
+
+  for (const app of entries) {
+    for (const pattern of app.exes) {
+      const normalized = normalizeExePattern(pattern);
+      if (!normalized.endsWith('.exe')) continue;
+      const slashIdx = normalized.lastIndexOf('/');
+      const basename = slashIdx >= 0 ? normalized.slice(slashIdx + 1) : normalized;
+      const hasSubpath = slashIdx >= 0;
+
+      let bucket = nextMap.get(basename);
+      if (!bucket) {
+        bucket = [];
+        nextMap.set(basename, bucket);
+      }
+      bucket.push({ app, pattern: normalized, hasSubpath });
+    }
+  }
+
+  return nextMap;
+}
+
+const builtinByBasename = buildBasenameIndex(BUILTIN_DETECTABLE_APPS);
+
 export function configureDiscordDetectable(options: {
   cachePath?: string | null;
   fetchImpl?: FetchLike | null;
@@ -169,26 +253,7 @@ export function compactDiscordApplications(rawList: unknown): CompactDiscordApp[
 
 /** Rebuilds the in-memory basename index from a compacted list. */
 export function setDiscordDetectableEntries(entries: CompactDiscordApp[], updatedAt = Date.now()): void {
-  const nextMap = new Map<string, IndexedRule[]>();
-
-  for (const app of entries) {
-    for (const pattern of app.exes) {
-      const normalized = normalizeExePattern(pattern);
-      if (!normalized.endsWith('.exe')) continue;
-      const slashIdx = normalized.lastIndexOf('/');
-      const basename = slashIdx >= 0 ? normalized.slice(slashIdx + 1) : normalized;
-      const hasSubpath = slashIdx >= 0;
-
-      let bucket = nextMap.get(basename);
-      if (!bucket) {
-        bucket = [];
-        nextMap.set(basename, bucket);
-      }
-      bucket.push({ app, pattern: normalized, hasSubpath });
-    }
-  }
-
-  byBasename = nextMap;
+  byBasename = buildBasenameIndex(entries);
   cacheUpdatedAt = updatedAt;
   loadedFromDisk = true;
 }
@@ -348,24 +413,12 @@ function pickUniqueApp(rules: IndexedRule[]): CompactDiscordApp | null {
   return null;
 }
 
-/**
- * Matches a running Windows executable against the cached Discord Detectable list.
- * Avoids false positives on generic names (`Game.exe`, `Client.exe`, etc.) by
- * requiring subpath, parent folder, or PE title disambiguation.
- */
-export function matchDiscordDetectableGame(
-  foregroundExe: string,
+function matchRulesForExe(
+  rules: IndexedRule[] | undefined,
+  base: string,
   exePath?: string | null,
   cleanTitle?: string | null
 ): DiscordMatchResult | null {
-  if (!foregroundExe) return null;
-  loadDiscordDetectableCacheFromDisk();
-  if (byBasename.size === 0) return null;
-
-  const base = path.basename(foregroundExe.trim()).toLowerCase();
-  if (!base.endsWith('.exe')) return null;
-
-  const rules = byBasename.get(base);
   if (!rules || rules.length === 0) return null;
 
   const normalizedFullPath = exePath ? normalizeExePattern(exePath) : null;
@@ -422,4 +475,29 @@ export function matchDiscordDetectableGame(
   }
 
   return null;
+}
+
+/**
+ * Matches a running Windows executable against the cached Discord Detectable list
+ * and falls back to curated non-Steam/regional game rules (e.g. FC Online).
+ * Avoids false positives on generic names (`Game.exe`, `Client.exe`, etc.) by
+ * requiring subpath, parent folder, or PE title disambiguation.
+ */
+export function matchDiscordDetectableGame(
+  foregroundExe: string,
+  exePath?: string | null,
+  cleanTitle?: string | null
+): DiscordMatchResult | null {
+  if (!foregroundExe) return null;
+  loadDiscordDetectableCacheFromDisk();
+
+  const base = path.basename(foregroundExe.trim()).toLowerCase();
+  if (!base.endsWith('.exe')) return null;
+
+  if (byBasename.size > 0) {
+    const matched = matchRulesForExe(byBasename.get(base), base, exePath, cleanTitle);
+    if (matched) return matched;
+  }
+
+  return matchRulesForExe(builtinByBasename.get(base), base, exePath, cleanTitle);
 }

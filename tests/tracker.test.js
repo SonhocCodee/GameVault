@@ -637,6 +637,26 @@ describe('Zero-Impact Playtime Tracker Suite (R2)', () => {
       assert.equal(fs.existsSync(cacheFile), true);
       assert.equal(isLikelyGame('balatro.exe', 'D:\\Portable\\Balatro\\balatro.exe', db), true);
     });
+
+    it('detects curated non-Steam games (FC Online, League of Legends) even when exePath is null or Discord cache is empty', () => {
+      clearDiscordDetectableIndex();
+
+      // Anti-cheat / elevated processes may return exePath = null
+      assert.equal(isLikelyGame('fconline.exe', null, db), true);
+      assert.equal(isLikelyGame('fifazf.exe', null, db), true);
+      assert.equal(isLikelyGame('League of Legends.exe', null, db), true);
+      assert.equal(isLikelyGame('VALORANT-Win64-Shipping.exe', null, db), true);
+
+      // Launchers must still be rejected
+      assert.equal(isLikelyGame('fconline_launcher.exe', null, db), false);
+      assert.equal(isLikelyGame('LeagueClientUx.exe', null, db), false);
+
+      const tracker = new PlaytimeTracker(db);
+      const res = tracker.handleProcessPoll('fconline.exe', 4321, new Date(), null);
+      assert.equal(res.action, 'started');
+      assert.equal(res.session?.gameTitle, 'FC Online');
+      tracker.closeActiveSession();
+    });
   });
 
   describe('Legacy Non-Game DB Cleanup', () => {

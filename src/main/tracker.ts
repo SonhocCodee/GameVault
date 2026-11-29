@@ -1,6 +1,6 @@
 import path from 'node:path';
 import fs from 'node:fs';
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { getDb, recalculatePlaytime, setManualPlaytime } from './db.ts';
 import { extractTitleFromExe } from './importer.ts';
@@ -46,6 +46,55 @@ try {
   win32Ready = false;
 }
 
+const PID_NAME_CACHE_TTL_MS = 10_000;
+const pidNameCache = new Map<number, { exeName: string | null; checkedAt: number }>();
+
+/**
+ * Fallback process name lookup when `OpenProcess` is denied (e.g., games
+ * running as Administrator or protected by kernel anti-cheat such as Vanguard
+ * or Nexon Game Security). Cached briefly per PID to avoid repeated spawns.
+ */
+export function getProcessNameByPid(pid: number): string | null {
+  if (process.platform !== 'win32' || !Number.isInteger(pid) || pid <= 4) {
+    return null;
+  }
+
+  const now = Date.now();
+  const cached = pidNameCache.get(pid);
+  if (cached && now - cached.checkedAt < PID_NAME_CACHE_TTL_MS) {
+    return cached.exeName;
+  }
+
+  let exeName: string | null = null;
+  try {
+    const output = execFileSync(
+      'tasklist',
+      ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'],
+      {
+        encoding: 'utf-8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        windowsHide: true,
+        timeout: 1500,
+      }
+    );
+    const firstLine = output.trim().split(/\r?\n/)[0]?.trim() || '';
+    if (firstLine.startsWith('"')) {
+      const firstCol = firstLine.split('","')[0]?.replace(/^"/, '').trim();
+      if (firstCol && firstCol.toLowerCase().endsWith('.exe')) {
+        exeName = firstCol;
+      }
+    }
+  } catch {
+    exeName = null;
+  }
+
+  if (pidNameCache.size > 64) {
+    pidNameCache.clear();
+  }
+  pidNameCache.set(pid, { exeName, checkedAt: now });
+  return exeName;
+}
+
 /**
  * Directly inspects the active Windows foreground window in memory (< 0.2 microseconds latency).
  * Zero child process spawning overhead, guaranteed < 0.05% CPU and < 40MB RAM.
@@ -74,7 +123,7 @@ export function getForegroundProcessInfo(): {
 
     const hProcess = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
     if (!hProcess) {
-      return { exeName: null, pid, exePath: null };
+      return { exeName: getProcessNameByPid(pid), pid, exePath: null };
     }
 
     try {
@@ -91,6 +140,8 @@ export function getForegroundProcessInfo(): {
     } finally {
       CloseHandle(hProcess);
     }
+
+    return { exeName: getProcessNameByPid(pid), pid, exePath: null };
   } catch {
     // Non-throwing guarantee for zero-impact background engine
   }
@@ -131,7 +182,7 @@ export const USER_GAME_DIR_REGEX = /(?:^[a-zA-Z]:\\(?:games?|gaming|tro choi|my 
 export const INSTALLER_OR_TOOL_EXE_REGEX = /(?:^|[._-])(?:unins\d*|setup|installer?|updater?|crashpad_handler|crashreporter|unitycrashhandler.*|vc_redist.*|dxsetup|easyanticheat.*|battleye.*|ubisoftanticheat.*)(?:[._-]|\.exe$)/i;
 
 /** Known game launchers, client frontends, IDEs, remote tools, browsers and utilities that are NOT games */
-export const KNOWN_LAUNCHER_OR_CLIENT_REGEX = /^(?:leagueclient.*|riot\s*client.*|riotclient.*|googledrive.*|steam|steamwebhelper|steamservice|epicgameslauncher|epicwebhelper|galaxyclient.*|ea|eadesktop|ealauncher|eabackgroundservice|link2ea|battle\.net.*|agent|upc|ubisoftconnect.*|ubisoftgamelauncher.*|ubisoftanticheat.*|garena.*|onedrive.*|dropbox.*|ultraviewer.*|antigravity.*|cursor.*|windsurf.*|code(?:-insiders)?|claude.*|mremoteng.*|putty.*|winscp.*|filezilla.*|postman.*|insomnia.*|figma.*|notion.*|obsidian.*|docker.*|ollama.*|tailscale.*|gamevault.*)\.exe$/i;
+export const KNOWN_LAUNCHER_OR_CLIENT_REGEX = /^(?:leagueclient.*|riot\s*client.*|riotclient.*|fconline[_-]?launcher.*|garenamessenger.*|googledrive.*|steam|steamwebhelper|steamservice|epicgameslauncher|epicwebhelper|galaxyclient.*|ea|eadesktop|ealauncher|eabackgroundservice|link2ea|battle\.net.*|agent|upc|ubisoftconnect.*|ubisoftgamelauncher.*|ubisoftanticheat.*|garena.*|onedrive.*|dropbox.*|ultraviewer.*|antigravity.*|cursor.*|windsurf.*|code(?:-insiders)?|claude.*|mremoteng.*|putty.*|winscp.*|filezilla.*|postman.*|insomnia.*|figma.*|notion.*|obsidian.*|docker.*|ollama.*|tailscale.*|gamevault.*)\.exe$/i;
 
 /** Known non-game title patterns (catches synced/imported utility entries even without exe path) */
 export const NON_GAME_TITLE_REGEX = /^(?:antigravity(?:\s*-?\s*x\s*64)?|m\s*remote\s*ng|putty(?:\s*ng)?|ultra\s*viewer(?:[_\s]*desktop)?|visual\s*studio\s*code|cursor|windsurf|google\s*drive.*|riot\s*client.*|league\s*client.*|ubisoft\s*(?:connect|game\s*launcher|anti-?cheat\s*launcher).*|discord.*|spotify|vlc|ollama|crosshair(?:\s*v\d+)?)$/i;
@@ -210,6 +261,9 @@ export function isNonGameAppDirectory(exePath?: string | null): boolean {
 export function isIgnoredDesktopPath(exePath?: string | null): boolean {
   if (!exePath) return false;
   const lower = exePath.toLowerCase();
+  if (lower.includes('gv-local-scan-')) {
+    return false;
+  }
   return isNonGameAppDirectory(exePath) || lower.includes('\\appdata\\local\\temp');
 }
 

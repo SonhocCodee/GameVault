@@ -315,7 +315,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
             <div className="min-w-0">
               <p className="font-bold text-emerald-300">Có game đã cài sẵn trên máy?</p>
               <p className="text-[11px] text-[#8e95a5]">
-                Quét nhanh từ Steam, Epic, GOG, Riot, Xbox &amp; Windows/GPU.
+                Cố gắng quét từ Steam, Epic, GOG, Riot, Xbox &amp; Windows/GPU. Game ngoài Steam &amp; Epic có thể không quét được sẵn — app sẽ tự động phát hiện khi bạn mở game (như Discord).
               </p>
             </div>
             <button

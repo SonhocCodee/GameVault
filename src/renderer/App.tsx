@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import type { AuthStatus, Game, PostUpdateInfo, TrackerStatus, WishlistSearchResult } from '../shared/types.js';
+import type { AuthStatus, Game, HighlightPromptPayload, PostUpdateInfo, TrackerStatus, WishlistSearchResult } from '../shared/types.js';
 import type { PublicGame, CommunitySearchRequest } from '../shared/community.ts';
 import { Navbar } from './components/Navbar.js';
 import { GameCard } from './components/GameCard.js';
@@ -76,6 +76,7 @@ export default function App() {
   const [profileRequest, setProfileRequest] = useState(0);
   const [notificationRequest, setNotificationRequest] = useState(0);
   const [discoverRequest, setDiscoverRequest] = useState(0);
+  const [highlightPrompt, setHighlightPrompt] = useState<{ key: number; payload: HighlightPromptPayload } | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<NodeJS.Timeout | null>(null);
   const [updateBanner, setUpdateBanner] = useState<{
@@ -124,13 +125,13 @@ export default function App() {
         const hoursNote = summary.gamesWithPlaytime > 0
           ? ` (kèm ${Math.round(summary.totalPlaytimeMinutes / 60)}h giờ chơi cá nhân)`
           : '';
-        showToast(`🎮 Đã quét và thêm ${summary.importedGames} game có sẵn trên máy${hoursNote}!`);
+        showToast(`🎮 Đã quét và thêm ${summary.importedGames} game${hoursNote}! Game ngoài Steam & Epic có thể không quét được sẵn và sẽ tự động phát hiện khi mở game.`);
       } else if (summary.updatedGames > 0) {
-        showToast(`✨ Đã cập nhật thông tin cho ${summary.updatedGames} game trên máy.`);
+        showToast(`✨ Đã cập nhật thông tin cho ${summary.updatedGames} game. Game ngoài Steam & Epic sẽ tự động phát hiện khi mở game.`);
       } else if (summary.detectedCount > 0) {
-        showToast(`✅ Toàn bộ ${summary.detectedCount} game tìm thấy trên máy đã có trong thư viện.`);
+        showToast(`✅ Toàn bộ ${summary.detectedCount} game quét được đã có trong thư viện. Game ngoài Steam & Epic sẽ tự động phát hiện khi mở game.`);
       } else {
-        showToast('🔍 Chưa tìm thấy game cài sẵn từ Steam, Epic, GOG, Riot, Xbox hoặc Windows.');
+        showToast('🔍 Chưa tìm thấy game cài sẵn mới. Game ngoài Steam & Epic có thể không quét được sẵn — hãy mở game, app sẽ tự động phát hiện như Discord.');
       }
     } catch (err: any) {
       showToast(`❌ Lỗi quét game trên máy: ${err?.message || 'Không xác định'}`);
@@ -494,11 +495,28 @@ export default function App() {
       window.scrollTo({ top: 0 });
     });
 
+    const openHighlightPrompt = (payload: HighlightPromptPayload) => {
+      setCommunitySearch(undefined);
+      setProfileRequest(0);
+      setDiscoverRequest(0);
+      setNotificationRequest(0);
+      setCommunityGame(null);
+      setHighlightPrompt({ key: Date.now(), payload });
+      setView('community');
+      window.scrollTo({ top: 0 });
+    };
+
+    const unsubHighlight = window.electronAPI?.onHighlightPrompt?.(openHighlightPrompt);
+    window.electronAPI?.consumeHighlightPrompt?.().then((pending) => {
+      if (pending) openHighlightPrompt(pending);
+    }).catch(() => {});
+
     return () => {
       if (unsubGame) unsubGame();
       if (unsubUpdated) unsubUpdated();
       if (unsubShot) unsubShot();
       if (unsubNotify) unsubNotify();
+      if (unsubHighlight) unsubHighlight();
     };
   }, [fetchGames, showToast]);
 
@@ -833,7 +851,7 @@ export default function App() {
       {/* Main View Router */}
       <main className="mx-auto max-w-7xl">
         {view === 'community' ? (
-          <CommunityView searchRequest={communitySearch} onBack={() => setView('library')} authStatus={authStatus} initialGame={communityGame} profileRequest={profileRequest} notificationRequest={notificationRequest} discoverRequest={discoverRequest} onLocalGame={(id) => { setSelectedGameId(id); setView('detail'); window.scrollTo({ top: 0 }); }} />
+          <CommunityView searchRequest={communitySearch} onBack={() => setView('library')} authStatus={authStatus} initialGame={communityGame} profileRequest={profileRequest} notificationRequest={notificationRequest} discoverRequest={discoverRequest} highlightPrompt={highlightPrompt} onLocalGame={(id) => { setSelectedGameId(id); setView('detail'); window.scrollTo({ top: 0 }); }} />
         ) : view === 'detail' && selectedGameId !== null ? (
           <GameDetail
             gameId={selectedGameId}
@@ -1096,7 +1114,7 @@ export default function App() {
                             disabled={scanningLocalGames}
                             onClick={handleScanLocalGames}
                             className="flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-300 transition-all hover:border-emerald-400 hover:bg-emerald-500/20 disabled:opacity-50"
-                            title="Quét lại game có sẵn trên máy (Steam, Epic, GOG, Riot, Xbox, Windows/GPU)"
+                            title="Cố gắng quét game từ Steam, Epic, GOG, Riot, Xbox, Windows/GPU. Game ngoài Steam & Epic có thể không quét được sẵn và sẽ tự động phát hiện khi mở game."
                           >
                             {scanningLocalGames ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />

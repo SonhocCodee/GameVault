@@ -6,6 +6,29 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 
+## [2026-11-29 16:57] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Cải thiện tự động bắt game ngoài Steam khi chơi (kiểu Discord) & cập nhật thông báo quét game**:
+  - Cập nhật `src/main/tracker.ts`: thêm `getProcessNameByPid(pid)` (cache 10s theo PID dùng `tasklist`) làm fallback khi `OpenProcess` bị từ chối bởi anti-cheat (Vanguard, Nexon Game Security...) hoặc tiến trình chạy quyền Admin, giúp vẫn lấy được tên `.exe` của cửa sổ đang mở để tự nhận diện & tính giờ chơi. Thêm `fconline[_-]?launcher.*` và `garenamessenger.*` vào `KNOWN_LAUNCHER_OR_CLIENT_REGEX`.
+  - Cập nhật `src/main/discord-detectable.ts`: bổ sung `BUILTIN_DETECTABLE_APPS` làm fallback cho các game ngoài Steam/khu vực bị thiếu trên API công khai của Discord (như **FC Online** — `fconline.exe`, `fifazf.exe`, `fczf.exe`, **CrossFire**, **Audition**) và các game phổ biến (**League of Legends**, **VALORANT**, **Genshin Impact**, **Honkai: Star Rail**, **Zenless Zone Zero**, **Wuthering Waves**). Tính năng tự động phát hiện game mới khi khởi chạy (`autoDetectGames`) mặc định bật và vẫn có thể bật/tắt trong Cài đặt.
+  - Cập nhật thông báo ở UI quét game (`AddGameModal.tsx`, `FirstRunSetupModal.tsx`, `Navbar.tsx`, `App.tsx`) để nêu rõ app vẫn cố gắng quét game từ Steam, Epic, GOG, Riot, Xbox, Windows/GPU, nhưng game ngoài Steam & Epic có thể không quét được sẵn và sẽ tự động phát hiện khi mở game.
+  - Bổ sung unit test trong `tests/tracker.test.js` cho nhận diện `FC Online`, `League of Legends`, `VALORANT` khi `exePath = null` và từ chối launcher.
+
+### File chính đã thay đổi
+- `src/main/discord-detectable.ts`, `src/main/tracker.ts`
+- `src/renderer/App.tsx`, `src/renderer/components/AddGameModal.tsx`, `src/renderer/components/FirstRunSetupModal.tsx`, `src/renderer/components/Navbar.tsx`
+- `tests/tracker.test.js`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npm run build`: Pass (`dist-electron` + `vite build` 4.38s).
+- `npx cross-env ELECTRON_RUN_AS_NODE=1 electron --test tests/tracker.test.js tests/local-game-scanner.test.js`: Pass `37/37`.
+- `npm test`: Pass `570/571` (`1` fail ở `tests/monthly-rankings.test.js:261` do file sửa dở `worker/src/monthly-rankings.ts` có sẵn trên working tree, không thuộc lượt commit này).
+
+### Bàn giao cho máy kia (Notes / Next)
+- Working tree trên `DESKTOP-BU4IIOC` vẫn giữ nguyên các file sửa dở từ trước chưa commit (`src/main/community-notifications.ts`, `src/main/highlight-capture.ts`, `src/main/main.ts`, `src/main/settings.ts`, `src/preload/preload.ts`, `src/renderer/community/PerformancePanel.tsx`, `src/renderer/components/GameRowSection.tsx`, `src/renderer/components/SettingsModal.tsx`, `src/shared/types.ts`, `worker/src/community-common.ts`, `worker/src/monthly-rankings.ts`, `worker/src/routes/community.ts`).
+
 ## [2026-11-29 13:43] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc

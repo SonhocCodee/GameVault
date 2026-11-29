@@ -491,7 +491,7 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
                 <div>
                   <span className="text-xs font-bold text-white">Tự động quét game có sẵn trên máy</span>
                   <p className="mt-1 text-[11px] text-[#8e95a5]">
-                    Tìm nhanh game từ Steam, Epic, GOG, Riot, Xbox &amp; lịch sử Windows/GPU (kèm giờ chơi cá nhân nếu có; giờ tính top vẫn chỉ tính khi app theo dõi).
+                    Cố gắng quét nhanh game từ Steam, Epic, GOG, Riot, Xbox &amp; Windows/GPU (kèm giờ chơi cá nhân nếu có; giờ tính top vẫn chỉ tính khi app theo dõi). Game ngoài Steam &amp; Epic có thể không quét được sẵn nhưng sẽ tự động phát hiện khi bạn mở game (như Discord).
                   </p>
                 </div>
               </div>
