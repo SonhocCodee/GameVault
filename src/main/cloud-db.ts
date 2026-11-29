@@ -1047,9 +1047,13 @@ async function runSyncLibraryWithCloud(options?: LibrarySyncOptions): Promise<Li
     if (remote.isDeleted) {
       if (result.delta) {
         const row = remote.steamId && remote.steamId > 0
-          ? (db.prepare('SELECT id, updated_at FROM games WHERE steam_id = ?').get(remote.steamId) as any)
+          ? (db.prepare('SELECT id, steam_id, updated_at FROM games WHERE steam_id = ?').get(remote.steamId) as any)
           : (getGameByTitle(remote.title));
-        if (row) {
+        const isNonSteamTombstoneForSteamGame =
+          (!remote.steamId || remote.steamId <= 0) &&
+          row?.steam_id != null &&
+          Number(row.steam_id) > 0;
+        if (row && !isNonSteamTombstoneForSteamGame) {
           const remoteMs = parseTimestampMs(remote.clientUpdatedAt);
           const localMs = parseTimestampMs(row.updated_at);
           if (!Number.isFinite(remoteMs) || !Number.isFinite(localMs) || remoteMs >= localMs) {

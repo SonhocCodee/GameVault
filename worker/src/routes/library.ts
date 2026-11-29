@@ -420,10 +420,7 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
   `);
 
   const dedupeNonSteamStmt = env.DB.prepare(`
-    UPDATE user_library
-    SET is_deleted = 1,
-        client_updated_at = ?,
-        server_updated_at = datetime('now')
+    DELETE FROM user_library
     WHERE uid = ?
       AND is_deleted = 0
       AND game_key != ?
@@ -572,7 +569,7 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
       )
     );
     if (isDeleted === 0 && steamId && steamId > 0 && title !== 'Unknown Game') {
-      libStmts.push(dedupeNonSteamStmt.bind(clientUpdatedAt, user.uid, gameKey, title));
+      libStmts.push(dedupeNonSteamStmt.bind(user.uid, gameKey, title));
     }
   }
 

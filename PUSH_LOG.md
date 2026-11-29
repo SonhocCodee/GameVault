@@ -6,6 +6,26 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 
+## [2026-11-29 12:42] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Sửa lỗi tombstone `t_...` xóa nhầm game có `steam_id` ở local khi delta sync**:
+  - Cập nhật `worker/src/routes/library.ts`: đổi `dedupeNonSteamStmt` sang `DELETE FROM user_library` thay vì `UPDATE ... SET is_deleted = 1` để không phát tombstone xóa nhầm game đang có `steam_id` về các client cũ.
+  - Cập nhật `src/main/cloud-db.ts` (`syncLibrary` delta pull): bỏ qua tombstone `remote.isDeleted` của bản non-Steam (`!remote.steamId || remote.steamId <= 0`) nếu game khớp ở local đã có `steam_id > 0`.
+  - Đã xóa cứng `t_finalfantasyviirebirth` và làm mới `server_updated_at` cho `2909400` (`FINAL FANTASY VII REBIRTH`) của `PawPaw` trên D1 để client tự động kéo lại game về Thư viện.
+
+### File chính đã thay đổi
+- `worker/src/routes/library.ts`, `src/main/cloud-db.ts`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npx tsc --noEmit -p worker/tsconfig.json`: Pass.
+- `npm test`: Pass `570/570` (`104` suites, `0` fail, `0` skipped).
+- `npm run deploy:worker`: Pass (`Version ID: 3cb03e0a-1c24-4f16-a8c4-1a059ab49ce0`).
+
+### Bàn giao cho máy kia (Notes / Next)
+- Trên máy `PawPaw`, chỉ cần bấm đồng bộ lại (hoặc mở lại app) để kéo lại `FINAL FANTASY VII REBIRTH` (`2909400`) về Thư viện.
+
 ## [2026-11-29 12:25] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc
