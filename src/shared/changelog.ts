@@ -14,6 +14,22 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.16',
+    date: '2026-11-29',
+    summary:
+      'Bắt game ngoài Steam chuẩn hơn khi đang chơi (kiểu Discord: Liên Minh Huyền Thoại, FC Online, VALORANT...) và cập nhật thông báo ở phần quét game.',
+    features: [
+      'Bổ sung nhận diện dự phòng cho các game ngoài Steam/khu vực (FC Online, Liên Minh Huyền Thoại, VALORANT, Genshin Impact, Honkai: Star Rail, Zenless Zone Zero, Wuthering Waves, CrossFire, Audition).',
+    ],
+    improvements: [
+      'Bổ sung fallback lấy tên tiến trình qua PID khi game chạy quyền Admin hoặc bị anti-cheat (Vanguard, Nexon Game Security...) chặn OpenProcess.',
+      'Cập nhật thông báo ở phần quét game: vẫn cố gắng quét game trên máy và giải thích rõ game ngoài Steam & Epic sẽ tự động phát hiện khi mở game.',
+    ],
+    fixes: [
+      'Chặn nhầm launcher của FC Online và Garena Messenger thành game.',
+    ],
+  },
+  {
     version: '1.0.15',
     date: '2026-11-29',
     summary:

@@ -6,6 +6,23 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 
+## [2026-11-29 17:19] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Phát hành `v1.0.16` — Bump version & changelog cho tính năng bắt game ngoài Steam kiểu Discord**:
+  - Tăng `version` lên `1.0.16` trong `package.json` và thêm nhật ký `1.0.16` trong `src/shared/changelog.ts`.
+  - Đẩy lên `main` để GitHub Actions `.github/workflows/release.yml` tự build và phát hành bản `v1.0.16`.
+
+### File chính đã thay đổi
+- `package.json`, `src/shared/changelog.ts`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npm run build`: Pass.
+
+### Bàn giao cho máy kia (Notes / Next)
+- GitHub Actions `.github/workflows/release.yml` sẽ tự build và phát hành bản `v1.0.16`.
+
 ## [2026-11-29 16:57] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc
