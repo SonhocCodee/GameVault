@@ -7,7 +7,7 @@ import { getDb, getDbDir, getSetting, setSetting } from './db.ts';
 import { DEFAULT_SCREENSHOTS_DIR, DEFAULT_MEDIA_DIR } from './sync-screenshots.ts';
 import { SETTING_VAULT_ROOT, DEFAULT_VAULT_ROOT, setVaultRoot } from './save-manager.ts';
 import { encryptSecretString, decryptSecretString } from './secure-storage.ts';
-import type { AppSettings, F6ProcessStatus, PlaytimeWatchStatus } from '../shared/types.js';
+import type { AppSettings, PlaytimeWatchStatus } from '../shared/types.js';
 
 const execAsync = promisify(exec);
 
@@ -48,11 +48,6 @@ export const VK_MAP: Record<string, number> = {
   'PageUp': 0x21,
   'PageDown': 0x22,
 };
-
-// Known path to user's external F6 Screenshot script if installed
-const KNOWN_F6_SCRIPT = 'C:\\Users\\MacPro\\Documents\\Codex\\2026-07-26\\ta\\outputs\\F6ScreenshotHotkey.ps1';
-const KNOWN_START_SCRIPT = 'C:\\Users\\MacPro\\Documents\\Codex\\2026-07-26\\ta\\outputs\\Start-F6ScreenshotHotkey.ps1';
-const KNOWN_STOP_SCRIPT = 'C:\\Users\\MacPro\\Documents\\Codex\\2026-07-26\\ta\\outputs\\Stop-F6ScreenshotHotkey.ps1';
 
 /**
  * Loads all app settings from SQLite app_settings table with fallbacks.
@@ -324,120 +319,6 @@ export function saveAppSettings(patch: Partial<AppSettings>, customDb?: Database
   }
 
   return loadAppSettings(customDb);
-}
-
-/**
- * Checks whether the external PowerShell F6 screenshot script is currently running
- * and whether Windows startup shortcut is active.
- */
-export async function getF6ProcessStatus(): Promise<F6ProcessStatus> {
-  const result: F6ProcessStatus = {
-    installed: fs.existsSync(KNOWN_F6_SCRIPT),
-    isRunning: false,
-    startupEnabled: false,
-    scriptPath: KNOWN_F6_SCRIPT,
-  };
-
-  if (process.platform !== 'win32') {
-    return result;
-  }
-
-  // Check if process is running
-  try {
-    const cmd = `Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -like "*F6ScreenshotHotkey.ps1*" } | Select-Object -ExpandProperty ProcessId`;
-    const { stdout } = await execAsync(`powershell.exe -NoProfile -Command "${cmd}"`);
-    const pids = stdout.trim().split(/\r?\n/).map(s => parseInt(s.trim(), 10)).filter(n => !isNaN(n) && n > 0);
-    if (pids.length > 0) {
-      result.isRunning = true;
-      result.pid = pids[0];
-    }
-  } catch {
-    // Non-throwing check
-  }
-
-  // Check if startup shortcut exists
-  try {
-    const appData = process.env.APPDATA || '';
-    if (appData) {
-      const shortcut = path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'F6 Screenshot Hotkey.lnk');
-      result.startupEnabled = fs.existsSync(shortcut);
-    }
-  } catch {}
-
-  return result;
-}
-
-/**
- * Starts or stops the external F6 screenshot tool process.
- */
-export async function toggleF6Process(start: boolean): Promise<boolean> {
-  if (process.platform !== 'win32') return false;
-
-  try {
-    if (start) {
-      if (fs.existsSync(KNOWN_START_SCRIPT)) {
-        await execAsync(`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${KNOWN_START_SCRIPT}"`);
-        return true;
-      }
-      if (fs.existsSync(KNOWN_F6_SCRIPT)) {
-        spawn(
-          'powershell.exe',
-          ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', KNOWN_F6_SCRIPT],
-          { detached: true, stdio: 'ignore' }
-        ).unref();
-        return true;
-      }
-    } else {
-      if (fs.existsSync(KNOWN_STOP_SCRIPT)) {
-        await execAsync(`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${KNOWN_STOP_SCRIPT}"`);
-        return true;
-      }
-      // Fallback process kill
-      const killCmd = `Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -like "*F6ScreenshotHotkey.ps1*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`;
-      await runPowerShellScript(killCmd);
-      return true;
-    }
-  } catch (err) {
-    console.error('[settings] Failed to toggle F6 process:', err);
-    return false;
-  }
-  return false;
-}
-
-/**
- * Toggles Windows startup for F6 Screenshot Hotkey.
- */
-export async function toggleF6Startup(enable: boolean): Promise<boolean> {
-  if (process.platform !== 'win32') return false;
-
-  const appData = process.env.APPDATA || '';
-  if (!appData) return false;
-  const linkPath = path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'F6 Screenshot Hotkey.lnk');
-
-  try {
-    if (enable) {
-      if (!fs.existsSync(KNOWN_F6_SCRIPT)) return false;
-      const psCmd = `
-        $ws = New-Object -ComObject WScript.Shell
-        $link = $ws.CreateShortcut('${linkPath.replace(/'/g, "''")}')
-        $link.TargetPath = "$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
-        $link.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${KNOWN_F6_SCRIPT.replace(/'/g, "''")}"'
-        $link.WorkingDirectory = '${path.dirname(KNOWN_F6_SCRIPT).replace(/'/g, "''")}'
-        $link.WindowStyle = 7
-        $link.Save()
-      `;
-      await runPowerShellScript(psCmd);
-      return fs.existsSync(linkPath);
-    } else {
-      if (fs.existsSync(linkPath)) {
-        fs.unlinkSync(linkPath);
-      }
-      return true;
-    }
-  } catch (err) {
-    console.error('[settings] Failed to toggle startup shortcut:', err);
-    return false;
-  }
 }
 
 export interface AppStartupLaunchInfo {

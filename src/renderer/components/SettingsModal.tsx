@@ -31,7 +31,6 @@ import {
 } from 'lucide-react';
 import type {
   AppSettings,
-  F6ProcessStatus,
   FpsStatus,
   HardwareInfo,
   GoogleDriveDesktopStatus,
@@ -64,7 +63,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'hotkey' | 'paths' | 'tracker' | 'covers' | 'performance' | 'storage'>('hotkey');
   const [settings, setSettings] = useState<AppSettings | null>(null);
-  const [f6Process, setF6Process] = useState<F6ProcessStatus | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -121,8 +119,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [googleApiKey, setGoogleApiKey] = useState<string>('');
   const [googleCseId, setGoogleCseId] = useState<string>('');
 
-  // Process toggling loading
-  const [togglingProcess, setTogglingProcess] = useState<boolean>(false);
   const [enrichingCovers, setEnrichingCovers] = useState<boolean>(false);
   const [updateStatus, setUpdateStatus] = useState<import('../../shared/types').AppUpdateStatus | null>(null);
 
@@ -164,11 +160,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         setAutoEnrichCovers(data.autoEnrichCovers);
         setGoogleApiKey(data.googleApiKey || '');
         setGoogleCseId(data.googleCseId || '');
-      }
-
-      if (window.electronAPI?.getF6ProcessStatus) {
-        const proc = await window.electronAPI.getF6ProcessStatus();
-        setF6Process(proc);
       }
     } catch (err) {
       console.error('Failed to load settings:', err);
@@ -476,38 +467,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (field === 'screenshots') setScreenshotsDir(chosen);
       else if (field === 'media') setMediaBaseDir(chosen);
       else if (field === 'vault') setVaultRoot(chosen);
-    }
-  };
-
-  // Toggle external process
-  const handleToggleF6Process = async (start: boolean) => {
-    if (!window.electronAPI?.toggleF6Process) return;
-    setTogglingProcess(true);
-    try {
-      await window.electronAPI.toggleF6Process(start);
-      // Wait a moment and refresh status
-      setTimeout(async () => {
-        if (window.electronAPI?.getF6ProcessStatus) {
-          const proc = await window.electronAPI.getF6ProcessStatus();
-          setF6Process(proc);
-        }
-        setTogglingProcess(false);
-      }, 1000);
-    } catch (err) {
-      console.error(err);
-      setTogglingProcess(false);
-    }
-  };
-
-  // Toggle Windows startup
-  const handleToggleStartup = async () => {
-    if (!window.electronAPI?.toggleF6Startup || !f6Process) return;
-    const target = !f6Process.startupEnabled;
-    try {
-      await window.electronAPI.toggleF6Startup(target);
-      setF6Process((prev) => (prev ? { ...prev, startupEnabled: target } : null));
-    } catch (err) {
-      console.error(err);
     }
   };
 
@@ -920,58 +879,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </div>
                       </div>
                     </div>
-
-                    {/* External Desktop F6 Tool Status */}
-                    {f6Process && f6Process.installed && (
-                      <div className="rounded-xl border border-[#2a2e3d] bg-[#161822] p-4 space-y-3">
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-bold text-white">Công cụ F6 ngoài Desktop (F6 Screenshot)</span>
-                              <span
-                                className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                                  f6Process.isRunning
-                                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                                    : 'bg-zinc-700/40 text-zinc-400 border border-zinc-600/30'
-                                }`}
-                              >
-                                {f6Process.isRunning ? `Đang chạy (PID: ${f6Process.pid})` : 'Đang tắt'}
-                              </span>
-                            </div>
-                            <p className="mt-1 text-[11px] text-[#8e95a5]">
-                              Đồng bộ với các file script tại <code>C:\Users\MacPro\Desktop\F6 Screenshot</code>
-                            </p>
-                          </div>
-
-                          <div className="flex items-center gap-2">
-                            <button
-                              onClick={() => handleToggleF6Process(!f6Process.isRunning)}
-                              disabled={togglingProcess}
-                              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
-                                f6Process.isRunning
-                                  ? 'border border-rose-500/40 bg-rose-500/10 text-rose-300 hover:bg-rose-500 hover:text-white'
-                                  : 'border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500 hover:text-white'
-                              } disabled:opacity-50`}
-                            >
-                              <Power className="h-3.5 w-3.5" />
-                              <span>{f6Process.isRunning ? 'Dừng script nền' : 'Bật script nền'}</span>
-                            </button>
-
-                            <button
-                              onClick={handleToggleStartup}
-                              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${
-                                f6Process.startupEnabled
-                                  ? 'border-purple-500/40 bg-purple-500/20 text-purple-300'
-                                  : 'border-[#2a2e3d] bg-[#0e1015] text-[#8e95a5] hover:text-white'
-                              }`}
-                              title="Tự khởi động cùng Windows khi bật máy"
-                            >
-                              {f6Process.startupEnabled ? '✓ Tự khởi động cùng Windows' : 'Khởi động cùng Windows: Tắt'}
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    )}
                   </div>
                 )}
 

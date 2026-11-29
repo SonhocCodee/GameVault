@@ -30,7 +30,6 @@ import type {
   VaultInfo,
   WebSearchSummary,
   AppSettings,
-  F6ProcessStatus,
   PlaytimeWatchStatus,
   HardwareInfo,
   FpsStatus,
@@ -341,15 +340,6 @@ const electronAPI: ElectronAPI = {
   },
   browseFolder: (defaultPath?: string): Promise<string | null> => {
     return ipcRenderer.invoke('settings:browseFolder', defaultPath);
-  },
-  getF6ProcessStatus: (): Promise<F6ProcessStatus> => {
-    return ipcRenderer.invoke('settings:getProcessStatus');
-  },
-  toggleF6Process: (start: boolean): Promise<boolean> => {
-    return ipcRenderer.invoke('settings:toggleProcess', start);
-  },
-  toggleF6Startup: (enable: boolean): Promise<boolean> => {
-    return ipcRenderer.invoke('settings:toggleStartup', enable);
   },
   toggleAppStartup: (enable: boolean): Promise<boolean> => {
     return ipcRenderer.invoke('settings:toggleAppStartup', enable);

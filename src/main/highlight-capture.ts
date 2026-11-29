@@ -9,12 +9,12 @@ import { getForegroundProcessInfo } from './tracker.ts';
 import type { ActiveSessionInfo, CloseSessionResult } from './tracker.ts';
 import type { AppSettings, HighlightPromptPayload } from '../shared/types.js';
 
-const FIRST_CAPTURE_DELAY_MS = 3 * 60_000;
+const FIRST_CAPTURE_DELAY_MS = 2 * 60_000;
 const CAPTURE_INTERVAL_MS = 6 * 60_000;
 const MAX_AUTO_CAPTURES = 4;
 const MAX_PROMPT_IMAGES = 3;
-const MIN_SESSION_MINUTES = 10;
-const PROMPT_COOLDOWN_MS = 2 * 60 * 60_000;
+const MIN_SESSION_MINUTES = 5;
+const PROMPT_COOLDOWN_MS = 15 * 60_000;
 const PENDING_MAX_AGE_MS = 24 * 60 * 60_000;
 const CLEANUP_MAX_AGE_MS = 48 * 60 * 60_000;
 const STARTUP_CHECK_DELAY_MS = 18_000;
@@ -196,18 +196,34 @@ function clearSessionTimers(state: ActiveCaptureState | null): void {
   state.intervalTimer = null;
 }
 
-function revealAndOpenComposer(payload: HighlightPromptPayload): void {
-  latestPromptToOpen = payload;
+function deliverPromptToWindow(payload: HighlightPromptPayload, focusWindow: boolean): void {
   const window = getWindow();
-  if (!window || window.isDestroyed()) return;
-  if (window.isMinimized()) window.restore();
-  window.show();
-  window.focus();
+  if (!window || window.isDestroyed()) {
+    latestPromptToOpen = payload;
+    return;
+  }
+
+  if (focusWindow) {
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+  }
+
+  if (window.webContents.isLoading()) {
+    latestPromptToOpen = payload;
+    return;
+  }
+
+  latestPromptToOpen = null;
   window.webContents.send('community:highlight-prompt', payload);
 }
 
 function showHighlightNotification(payload: HighlightPromptPayload, fromPreviousSession: boolean): void {
-  if (!Notification.isSupported() || payload.imagePaths.length === 0) return;
+  if (payload.imagePaths.length === 0) return;
+  markPromptCooldown();
+  deliverPromptToWindow(payload, false);
+
+  if (!Notification.isSupported()) return;
   const count = payload.imagePaths.length;
   const body = fromPreviousSession
     ? `Hôm trước bạn vừa chơi ${payload.gameTitle} (${payload.durationMinutes} phút) — Đăng ${count} ảnh khoảnh khắc lên cộng đồng nhé?`
@@ -219,10 +235,9 @@ function showHighlightNotification(payload: HighlightPromptPayload, fromPrevious
     icon: path.join(__dirname, '../assets/icon.png'),
   });
   notification.on('click', () => {
-    revealAndOpenComposer(payload);
+    deliverPromptToWindow(payload, true);
   });
   notification.show();
-  markPromptCooldown();
 }
 
 function cleanupOldCaptures(): void {

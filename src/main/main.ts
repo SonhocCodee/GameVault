@@ -147,9 +147,6 @@ import {
   maskSettingsSecrets,
   MASK_SECRET,
   testStorageConnection,
-  getF6ProcessStatus,
-  toggleF6Process,
-  toggleF6Startup,
   toggleAppStartup,
   getPlaytimeWatchStatus,
   togglePlaytimeWatch,
@@ -867,18 +864,6 @@ function registerIpcHandlers(): void {
       return null;
     }
     return result.filePaths[0];
-  });
-
-  ipcMain.handle('settings:getProcessStatus', async () => {
-    return getF6ProcessStatus();
-  });
-
-  ipcMain.handle('settings:toggleProcess', async (_event, start: boolean) => {
-    return toggleF6Process(start);
-  });
-
-  ipcMain.handle('settings:toggleStartup', async (_event, enable: boolean) => {
-    return toggleF6Startup(enable);
   });
 
   // Google Drive for Desktop (Virtual Disk G:)

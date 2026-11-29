@@ -6,6 +6,28 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 
+## [2026-11-29 21:43] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Phát hành `v1.0.18` — Gỡ công cụ F6 script ngoài, sửa chụp phím nóng ở HDD Mode & sửa gợi ý đăng bài khoảnh khắc**:
+  - Gỡ bỏ hoàn toàn mục **Công cụ F6 ngoài Desktop (F6 Screenshot)** (`F6ScreenshotHotkey.ps1`, IPC `settings:getProcessStatus`/`toggleProcess`/`toggleStartup`, `F6ProcessStatus`) khỏi `SettingsModal.tsx`, `settings.ts`, `main.ts`, `preload.ts`, `types.ts`.
+  - Cập nhật `src/main/f6-capture.ts`: tách `captureScreenToFile` + thêm `captureToBufferFolder` để khi bật HDD Mode, đổi sang bất kỳ phím nóng nào (`F7`, `F8`, `F12`, `PrtScn`...) vẫn tự chụp vào `screenshotsDir`; khi tắt `screenshotEnabled`, watcher bỏ qua không mirror/sync ảnh.
+  - Cập nhật `src/main/highlight-capture.ts`: thêm `deliverPromptToWindow` để gửi thẳng `community:highlight-prompt` vào cửa sổ app (không phụ thuộc click thông báo Windows), giảm `PROMPT_COOLDOWN_MS` xuống `15` phút, `MIN_SESSION_MINUTES` xuống `5` phút, `FIRST_CAPTURE_DELAY_MS` xuống `2` phút; hoạt động độc lập hoàn toàn với công tắc phím nóng chụp màn hình.
+  - Tăng `version` lên `1.0.18` trong `package.json` và thêm nhật ký `1.0.18` trong `src/shared/changelog.ts`.
+
+### File chính đã thay đổi
+- `src/main/f6-capture.ts`, `src/main/highlight-capture.ts`, `src/main/settings.ts`, `src/main/main.ts`
+- `src/preload/preload.ts`, `src/shared/types.ts`, `src/renderer/components/SettingsModal.tsx`
+- `package.json`, `src/shared/changelog.ts`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npm run build`: Pass (`dist-electron` 37ms + `vite build` 2.71s).
+- `tests/f6-capture.test.js` + `tests/settings.test.js`: Pass `14/14`.
+
+### Bàn giao cho máy kia (Notes / Next)
+- GitHub Actions `.github/workflows/release.yml` sẽ tự build và phát hành bản `v1.0.18`.
+
 ## [2026-11-29 18:52] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc

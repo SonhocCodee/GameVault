@@ -14,6 +14,17 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.18',
+    date: '2026-11-29',
+    summary:
+      'Gỡ bỏ công cụ F6 script ngoài, sửa lỗi đổi phím nóng chụp màn hình ở HDD Mode và sửa lỗi gợi ý đăng bài khoảnh khắc sau khi thoát game.',
+    fixes: [
+      'Gỡ bỏ mục Công cụ F6 ngoài Desktop (F6ScreenshotHotkey.ps1) khỏi Cài đặt để tránh phím F6 vẫn chụp khi đã tắt.',
+      'Sửa lỗi đổi phím nóng chụp màn hình (F7, F8, F12...) không chụp được khi bật HDD Mode — GameVault tự chụp thẳng vào thư mục đệm SSD và dừng watcher khi tắt chức năng chụp.',
+      'Sửa lỗi tự chụp khoảnh khắc không hiện gợi ý đăng bài khi thoát game: gửi thẳng gợi ý vào cửa sổ app (không chỉ phụ thuộc click thông báo Windows) và giảm cooldown từ 2 tiếng xuống 15 phút.',
+    ],
+  },
+  {
     version: '1.0.17',
     date: '2026-11-29',
     summary:

@@ -195,6 +195,46 @@ export class F6CaptureManager {
     return false;
   }
 
+  private formatTimestamp(now: Date): string {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  }
+
+  private async captureScreenToFile(targetPath: string): Promise<boolean> {
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+    const psScript = `
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+$bmp.Save('${targetPath.replace(/'/g, "''")}', [System.Drawing.Imaging.ImageFormat]::Png)
+$g.Dispose()
+$bmp.Dispose()
+`.trim();
+
+    const encoded = Buffer.from(psScript, 'utf16le').toString('base64');
+    await execAsync(`powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${encoded}`);
+    return fs.existsSync(targetPath);
+  }
+
+  /**
+   * Captures primary screen into the SSD buffer folder (screenshotsDir) for HDD Mode.
+   */
+  public async captureToBufferFolder(now: Date = new Date()): Promise<string | null> {
+    try {
+      const filename = `Screenshot-F6-${this.formatTimestamp(now)}.png`;
+      const targetPath = path.join(this.screenshotsDir, filename);
+      if (await this.captureScreenToFile(targetPath)) {
+        console.log(`[F6Capture] HDD Mode buffer capture saved: ${targetPath}`);
+        return targetPath;
+      }
+    } catch (err) {
+      console.warn('[F6Capture] HDD Mode buffer capture failed:', err);
+    }
+    return null;
+  }
+
   /**
    * Directly captures primary screen and saves directly to the game's media folder
    * without creating temporary buffer files, optimizing SSD endurance.
@@ -207,26 +247,10 @@ export class F6CaptureManager {
   ): Promise<F6SyncResult | null> {
     try {
       const { fullPath: destFolder } = ensureGameFolder(gameTitle, this.mediaDir);
-      const pad = (n: number) => String(n).padStart(2, '0');
-      const timeStr = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-      const filename = `Screenshot-F6-${timeStr}.png`;
+      const filename = `Screenshot-F6-${this.formatTimestamp(now)}.png`;
       const targetPath = path.join(destFolder, filename);
 
-      const psScript = `
-Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-$g = [System.Drawing.Graphics]::FromImage($bmp)
-$g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-$bmp.Save('${targetPath.replace(/'/g, "''")}', [System.Drawing.Imaging.ImageFormat]::Png)
-$g.Dispose()
-$bmp.Dispose()
-`.trim();
-
-      const encoded = Buffer.from(psScript, 'utf16le').toString('base64');
-      await execAsync(`powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${encoded}`);
-
-      if (fs.existsSync(targetPath)) {
+      if (await this.captureScreenToFile(targetPath)) {
         this.mirrorScreenshotToGoogleDrive(filename, targetPath, gameTitle);
         if (captureId) {
           markF6CaptureMatched(captureId, this.db);
@@ -352,9 +376,12 @@ $bmp.Dispose()
         this.onF6Captured({ gameTitle: activeGame.title, timestamp: now });
       }
 
-      // If HDD Mode is disabled (SSD mode), attempt direct capture to avoid double-writes
-      if (!this.hddMode && process.platform === 'win32') {
-        this.captureDirectToGameFolder(activeGame.id, activeGame.title, now, captureId);
+      if (process.platform === 'win32') {
+        if (this.hddMode) {
+          void this.captureToBufferFolder(now);
+        } else {
+          this.captureDirectToGameFolder(activeGame.id, activeGame.title, now, captureId);
+        }
       }
 
       // In SSD mode (HDD mode OFF), proactively schedule sync sweeps to pick up file immediately.
@@ -391,6 +418,7 @@ $bmp.Dispose()
 
         if (this.syncDebounceTimer) clearTimeout(this.syncDebounceTimer);
         this.syncDebounceTimer = setTimeout(() => {
+          if (!this.isEnabled) return;
           const fullPath = path.join(this.screenshotsDir, filename);
           if (!fs.existsSync(fullPath)) return;
           try {

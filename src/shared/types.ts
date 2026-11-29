@@ -573,14 +573,6 @@ export interface PlaytimeWatchStatus {
   lastLogActivity: string | null;
 }
 
-export interface F6ProcessStatus {
-  installed: boolean;
-  isRunning: boolean;
-  pid?: number;
-  startupEnabled: boolean;
-  scriptPath: string;
-}
-
 export interface WishlistSearchResult {
   appId: number;
   name: string;
@@ -717,9 +709,6 @@ export interface ElectronAPI {
   saveSettings?(settings: Partial<AppSettings>): Promise<AppSettings>;
   testStorageConnection?(settings?: Partial<AppSettings>): Promise<{ ok: boolean; error?: string }>;
   browseFolder?(defaultPath?: string): Promise<string | null>;
-  getF6ProcessStatus?(): Promise<F6ProcessStatus>;
-  toggleF6Process?(start: boolean): Promise<boolean>;
-  toggleF6Startup?(enable: boolean): Promise<boolean>;
   toggleAppStartup?(enable: boolean): Promise<boolean>;
   getPlaytimeWatchStatus?(): Promise<PlaytimeWatchStatus>;
   togglePlaytimeWatch?(enable: boolean): Promise<boolean>;
