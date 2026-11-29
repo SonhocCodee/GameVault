@@ -6,6 +6,25 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 
+## [2026-11-29 12:25] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Sửa lỗi trùng lặp game `t_...` khi đồng bộ lên Cloud (`user_library` / `community_library`)**:
+  - Cập nhật `worker/src/routes/library.ts` (`POST /api/library/sync`): khi nhận game active (`isDeleted = false`) đã có `steamId > 0`, tự động đánh dấu `is_deleted = 1` cho bản ghi cũ có `game_key LIKE 't_%'`, chưa có `steam_id` và trùng `LOWER(TRIM(title))` trong `user_library` của cùng `uid` trước khi chạy `refreshSharedLibrary`.
+  - Đã dọn trực tiếp bản ghi trùng `t_finalfantasyviirebirth` của tài khoản `PawPaw` (`114122668104914476172`) trên D1 `game-vault-d1` (`user_library` & `community_library`) và deploy lại Worker (`22bc89b8-db6b-4445-ad7b-eaacbfe2f31d`).
+
+### File chính đã thay đổi
+- `worker/src/routes/library.ts`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit -p worker/tsconfig.json`: Pass.
+- `npm test`: Pass `570/570` (`104` suites, `0` fail, `0` skipped).
+- `npm run deploy:worker`: Pass (`Version ID: 22bc89b8-db6b-4445-ad7b-eaacbfe2f31d`).
+- D1 query kiểm tra `community_library` của `PawPaw`: còn duy nhất 1 dòng `2909400` (`FINAL FANTASY VII REBIRTH`).
+
+### Bàn giao cho máy kia (Notes / Next)
+- Working tree trên `DESKTOP-BU4IIOC` vẫn còn các file sửa dở chưa commit từ trước (`src/main/tracker.ts`, `src/renderer/community/PerformancePanel.tsx`, `src/renderer/components/GameCard.tsx`, `src/renderer/components/GameRowSection.tsx`, `worker/src/community-common.ts`, `worker/src/monthly-rankings.ts`, `worker/src/routes/community.ts`); lượt push này chỉ commit `worker/src/routes/library.ts` và `PUSH_LOG.md`.
+
 ## [2026-11-28 17:04] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc

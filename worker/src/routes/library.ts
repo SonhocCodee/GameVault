@@ -419,6 +419,19 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
       server_updated_at = datetime('now')
   `);
 
+  const dedupeNonSteamStmt = env.DB.prepare(`
+    UPDATE user_library
+    SET is_deleted = 1,
+        client_updated_at = ?,
+        server_updated_at = datetime('now')
+    WHERE uid = ?
+      AND is_deleted = 0
+      AND game_key != ?
+      AND game_key LIKE 't\\_%' ESCAPE '\\'
+      AND (steam_id IS NULL OR steam_id <= 0)
+      AND LOWER(TRIM(title)) = LOWER(TRIM(?))
+  `);
+
   const libStmts: any[] = [];
   for (const item of items) {
     if (!item || typeof item.gameKey !== 'string' || !item.gameKey.trim()) {
@@ -558,6 +571,9 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
         hasRecordedPlaytime ? 1 : 0
       )
     );
+    if (isDeleted === 0 && steamId && steamId > 0 && title !== 'Unknown Game') {
+      libStmts.push(dedupeNonSteamStmt.bind(clientUpdatedAt, user.uid, gameKey, title));
+    }
   }
 
   for (let i = 0; i < libStmts.length; i += 80) {
