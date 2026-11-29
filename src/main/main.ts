@@ -1302,7 +1302,12 @@ app.whenReady().then(() => {
       .catch(() => {});
   };
   tracker.onSessionClosed = (result) => {
-    void fpsMonitor.finishCapture(result).then(async () => {
+    void (async () => {
+      try {
+        await fpsMonitor.finishCapture(result);
+      } catch (error) {
+        console.warn('[fps] Session finalization failed:', error);
+      }
       if (result.discarded || !result.gameId || !result.sessionId) {
         return;
       }
@@ -1314,7 +1319,15 @@ app.whenReady().then(() => {
       } catch (error) {
         console.warn('[performance] Automatic community share failed:', error);
       }
-    }).catch((error) => console.warn('[fps] Session finalization failed:', error));
+      if (!changingAccount && getAuthStatus().loggedIn) {
+        try {
+          await syncLibraryWithCloud();
+          console.log(`[sync] Auto-synced library & playtime after closing game ${result.gameId}`);
+        } catch (error) {
+          console.warn('[sync] Automatic library sync after session close failed:', error);
+        }
+      }
+    })();
     if (!result.discarded && result.gameId) {
       try {
         const updated = getGameById(result.gameId);

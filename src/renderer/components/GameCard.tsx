@@ -19,11 +19,22 @@ export const formatPlaytime = (minutes: number): string => {
   return `${hours}h ${remainingMins}m`;
 };
 
+export const formatCardPlaytime = (minutes: number, hasFps = false): string => {
+  if (!minutes || minutes <= 0) return hasFps ? '0m' : '0 phút';
+  const hours = Math.floor(minutes / 60);
+  const remainingMins = Math.round(minutes % 60);
+  if (hours === 0) return `${remainingMins}m`;
+  if (hasFps || hours >= 10 || remainingMins === 0) {
+    return `${hours}h`;
+  }
+  return `${hours}h ${remainingMins}m`;
+};
+
 export const getStatusMeta = (status: GameStatus): { label: string; colorClass: string; icon: React.ReactNode } => {
   switch (status) {
     case 'playing':
       return {
-        label: 'Đang chơi',
+        label: 'Gần đây',
         colorClass: 'bg-emerald-600/95 text-white border-emerald-400/60 shadow-emerald-950/70',
         icon: <PlayCircle className="h-3 w-3 fill-white/20 text-white shrink-0" />,
       };
@@ -89,6 +100,8 @@ export const GameCard: React.FC<GameCardProps> = ({ game, onSelect, onDelete, is
   const [imageError, setImageError] = useState(false);
   const statusMeta = getStatusMeta(game.status);
   const coverSrc = formatDisplayUrl(game.cover_url, { thumb: true, width: 400 });
+  const hasFps = game.fps_avg != null && game.fps_avg > 0;
+  const displayPlaytime = formatCardPlaytime(game.playtime_minutes, hasFps);
 
   return (
     <div
@@ -160,25 +173,28 @@ export const GameCard: React.FC<GameCardProps> = ({ game, onSelect, onDelete, is
             {game.title}
           </h3>
 
-          <div className="mt-1.5 flex items-center justify-between gap-1 text-[11px]">
+          <div className="mt-1.5 flex items-center justify-between gap-1.5 text-[11px]">
             {/* Playtime & FPS */}
             <div className="flex items-center gap-1.5 min-w-0">
-              <div className="flex items-center gap-1 font-mono text-[11px] font-semibold text-[#f1f3f7] whitespace-nowrap shrink-0">
+              <div
+                className="flex items-center gap-1 font-mono text-[11px] font-semibold text-[#f1f3f7] whitespace-nowrap shrink-0"
+                title={`Tổng giờ chơi: ${formatPlaytime(game.playtime_minutes)}`}
+              >
                 <Clock className="h-3 w-3 text-[#ff2a44] shrink-0" />
-                <span className="whitespace-nowrap">{formatPlaytime(game.playtime_minutes)}</span>
+                <span className="whitespace-nowrap">{displayPlaytime}</span>
               </div>
-              {game.fps_avg != null && game.fps_avg > 0 && (
+              {hasFps && (
                 <div
-                  className="flex items-center gap-0.5 rounded-md border border-emerald-500/35 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300 whitespace-nowrap shrink-0"
-                  title={`FPS trung bình: ${game.fps_avg.toFixed(1)}${game.fps_1pct_low != null && game.fps_1pct_low > 0 ? ` · 1% low: ${game.fps_1pct_low.toFixed(1)}` : ''}`}
+                  className="flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300 whitespace-nowrap shrink-0"
+                  title={`FPS trung bình: ${game.fps_avg!.toFixed(1)}${game.fps_1pct_low != null && game.fps_1pct_low > 0 ? ` · 1% low: ${game.fps_1pct_low.toFixed(1)}` : ''}`}
                 >
                   <Gauge className="h-2.5 w-2.5 text-emerald-400 shrink-0" />
-                  <span>{Math.round(game.fps_avg)} FPS</span>
+                  <span>{Math.round(game.fps_avg!)} FPS</span>
                 </div>
               )}
             </div>
 
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-1 shrink-0 ml-auto">
               {/* Quick Open Media Folder Button — wishlist games have no folder yet */}
               {game.status !== 'backlog' && (
                 <button
@@ -189,7 +205,7 @@ export const GameCard: React.FC<GameCardProps> = ({ game, onSelect, onDelete, is
                       window.electronAPI.openMediaFolder(game.title);
                     }
                   }}
-                  className="flex h-6 w-6 items-center justify-center rounded-md bg-[#0e1015]/90 text-[#8e95a5] border border-[#2a2e3d] transition-all hover:border-[#ff2a44] hover:bg-[#ff2a44]/20 hover:text-white"
+                  className="flex h-[22px] w-[22px] items-center justify-center rounded-md bg-[#0e1015]/90 text-[#8e95a5] border border-[#2a2e3d] transition-all hover:border-[#ff2a44] hover:bg-[#ff2a44]/20 hover:text-white"
                   title={`Mở thư mục ảnh: E:\\Game\\${game.title}`}
                 >
                   <FolderOpen className="h-3 w-3" />
@@ -204,7 +220,7 @@ export const GameCard: React.FC<GameCardProps> = ({ game, onSelect, onDelete, is
                     e.stopPropagation();
                     onDelete(game.id, game.title);
                   }}
-                  className="flex h-6 w-6 items-center justify-center rounded-md bg-[#0e1015]/90 text-[#8e95a5] border border-[#2a2e3d] transition-all hover:border-rose-500 hover:bg-rose-500/20 hover:text-rose-400"
+                  className="flex h-[22px] w-[22px] items-center justify-center rounded-md bg-[#0e1015]/90 text-[#8e95a5] border border-[#2a2e3d] transition-all hover:border-rose-500 hover:bg-rose-500/20 hover:text-rose-400"
                   title={`Xóa game: ${game.title}`}
                 >
                   <Trash2 className="h-3 w-3" />

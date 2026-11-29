@@ -11,7 +11,7 @@ import { Avatar, PlaytimeDisplay } from "./CommunityWidgets.tsx";
 
 const STATUS_LABELS: Record<string, { label: string; cls: string }> = {
   completed: { label: "Đã hoàn thành", cls: "gv-pill-emerald" },
-  playing: { label: "Đang chơi", cls: "gv-pill-cyan" },
+  playing: { label: "Gần đây", cls: "gv-pill-cyan" },
   dropped: { label: "Đã bỏ", cls: "gv-pill-accent" },
   backlog: { label: "Chờ chơi", cls: "" },
   paused: { label: "Tạm dừng", cls: "gv-pill-amber" },

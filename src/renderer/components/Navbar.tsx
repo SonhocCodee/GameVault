@@ -61,7 +61,7 @@ export interface NavbarProps {
 
 const STATUS_TABS: Array<{ id: string; label: string }> = [
   { id: 'all', label: 'Tất cả' },
-  { id: 'playing', label: 'Đang chơi' },
+  { id: 'playing', label: 'Gần đây' },
   { id: 'completed', label: 'Đã phá đảo' },
   { id: 'backlog', label: 'Chờ chơi' },
   { id: 'paused', label: 'Tạm dừng' },

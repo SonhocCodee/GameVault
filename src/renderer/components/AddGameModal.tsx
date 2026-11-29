@@ -474,7 +474,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
               {[
                 {
                   value: 'playing' as GameStatus,
-                  label: 'Đang chơi',
+                  label: 'Gần đây',
                   icon: Gamepad2,
                   activeClass: 'border-emerald-500/60 bg-emerald-500/15 text-emerald-400',
                 },

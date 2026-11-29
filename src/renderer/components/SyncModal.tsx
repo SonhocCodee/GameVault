@@ -316,7 +316,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
             <div>
               <h2 className="text-base font-bold text-white">Trung tâm Đồng bộ (Cloud &amp; Drive)</h2>
               <p className="text-xs text-[#8e95a5]">
-                Đồng bộ toàn bộ game (Đang chơi, Wishlist, Phá đảo, Bỏ dở...) &amp; sao lưu ảnh/video lên Drive
+                Đồng bộ toàn bộ game (Gần đây, Wishlist, Phá đảo, Bỏ dở...) &amp; sao lưu ảnh/video lên Drive
               </p>
             </div>
           </div>
@@ -404,7 +404,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
               {/* All status badges indicator */}
               <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#2a2e3d]/70 bg-[#0e1015]/80 px-3.5 py-2.5 text-[11px]">
                 <span className="font-bold text-white shrink-0">Hỗ trợ đồng bộ 100% các trạng thái:</span>
-                <span className="rounded bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-sky-400 font-semibold">🎮 Đang chơi</span>
+                <span className="rounded bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-sky-400 font-semibold">🎮 Gần đây</span>
                 <span className="rounded bg-purple-500/15 border border-purple-500/30 px-2 py-0.5 text-purple-400 font-semibold">🎯 Wishlist (Chờ chơi)</span>
                 <span className="rounded bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-emerald-400 font-semibold">🏆 Phá đảo</span>
                 <span className="rounded bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-amber-400 font-semibold">⏸️ Tạm dừng</span>
@@ -462,7 +462,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#0e1015] px-3 py-2 border border-[#2a2e3d] text-[11px]">
                       <span className="text-[#8e95a5] font-semibold">Phân loại trên Cloud:</span>
                       <div className="flex flex-wrap items-center gap-2.5">
-                        <span className="text-sky-400 font-medium">🎮 Đang chơi: <strong>{libraryResult.stats.playing}</strong></span>
+                        <span className="text-sky-400 font-medium">🎮 Gần đây: <strong>{libraryResult.stats.playing}</strong></span>
                         <span className="text-purple-400 font-medium">🎯 Wishlist: <strong>{libraryResult.stats.backlog}</strong></span>
                         <span className="text-emerald-400 font-medium">🏆 Phá đảo: <strong>{libraryResult.stats.completed}</strong></span>
                         <span className="text-amber-400 font-medium">⏸️ Tạm dừng: <strong>{libraryResult.stats.paused}</strong></span>
@@ -481,7 +481,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                 </div>
                 <ul className="list-disc pl-5 space-y-1.5 text-[11px]">
                   <li>
-                    <strong>Đồng bộ tất cả 5 trạng thái game:</strong> Toàn bộ game thuộc các danh mục <em>Wishlist (Chờ chơi), Đang chơi, Bỏ dở, Tạm dừng, Phá đảo</em> đều được đồng bộ 2 chiều đầy đủ giữa tất cả các máy tính của bạn.
+                    <strong>Đồng bộ tất cả 5 trạng thái game:</strong> Toàn bộ game thuộc các danh mục <em>Wishlist (Chờ chơi), Gần đây, Bỏ dở, Tạm dừng, Phá đảo</em> đều được đồng bộ 2 chiều đầy đủ giữa tất cả các máy tính của bạn.
                   </li>
                   <li>
                     <strong>Bảo toàn trạng thái Phá đảo (Completed):</strong> Nếu game đã được đánh dấu là <em>Phá đảo</em> ở bất kỳ máy nào, trạng thái đó được giữ nguyên vĩnh viễn trên cloud, không bao giờ bị máy khác vô tình ghi đè hạ bậc.

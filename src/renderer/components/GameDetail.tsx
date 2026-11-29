@@ -681,7 +681,7 @@ const filteredMedia = useMemo(() => {
                 onChange={(e) => handleStatusChange(e.target.value as GameStatus)}
                 className="w-full rounded-xl border border-[#2a2e3d] bg-[#0e1015] px-3.5 py-2.5 text-xs font-bold text-white outline-none focus:border-[#ff2a44]"
               >
-                <option value="playing">🎮 Đang chơi</option>
+                <option value="playing">🎮 Gần đây</option>
                 <option value="completed">🏆 Đã phá đảo</option>
                 <option value="backlog">⏳ Chờ chơi (Để dành)</option>
                 <option value="paused">⏸️ Tạm dừng</option>

@@ -15,7 +15,7 @@ export function LibraryGames({ games, publicBase, onGame, onLocalGame, onShareLi
     <p className="gv-notice">{sharing ? "Thư viện đã bật chia sẻ. Lưu lại hồ sơ để cập nhật số liệu mới nhất." : "Thư viện của bạn đang riêng tư. Giờ chơi chưa xuất hiện ở Top game và Top người chơi."} <button onClick={onShareLibrary}>{sharing ? "Cập nhật chia sẻ" : "Thiết lập chia sẻ"}</button></p>
     <div className="gv-actions">
       <label>Tìm trong thư viện<input value={query} onChange={e => setQuery(e.target.value)} placeholder="Tên game…" /></label>
-      <label>Trạng thái<select value={status} onChange={e => setStatus(e.target.value)}><option value="completed">Đã hoàn thành</option><option value="">Tất cả</option><option value="playing">Đang chơi</option><option value="backlog">Chờ chơi</option><option value="paused">Tạm dừng</option><option value="dropped">Đã bỏ</option></select></label>
+      <label>Trạng thái<select value={status} onChange={e => setStatus(e.target.value)}><option value="completed">Đã hoàn thành</option><option value="">Tất cả</option><option value="playing">Gần đây</option><option value="backlog">Chờ chơi</option><option value="paused">Tạm dừng</option><option value="dropped">Đã bỏ</option></select></label>
     </div>
     {filtered.length === 0 && <p className="gv-empty">Không có game phù hợp với bộ lọc.</p>}
     <div className="gv-results">{filtered.map(g => <div className="gv-library-row" key={g.localGameId ?? g.gameKey}>

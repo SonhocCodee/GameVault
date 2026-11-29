@@ -6,6 +6,28 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 
+## [2026-11-29 13:43] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Phát hành `v1.0.15` — Đổi nhãn trạng thái `Đang chơi` → `Gần đây` & tự động đồng bộ giờ chơi khi tắt game**:
+  - Đổi nhãn trạng thái `playing` từ `Đang chơi` sang `Gần đây` trên `GameCard.tsx`, `Navbar.tsx`, `App.tsx`, `AddGameModal.tsx`, `GameDetail.tsx`, `SyncModal.tsx`, `CommunityHub.tsx`, `GamePlayers.tsx` và `LibraryGames.tsx` để tránh gây hiểu nhầm với badge `● CHẠY` (game đang mở thực tế). Giữ nguyên các chỗ hiển thị tiến trình thực tế (`Đang chơi: <title>` trên Navbar, `Đang chơi nhiều nhất trên Steam`).
+  - Cập nhật `src/main/main.ts` (`tracker.onSessionClosed`): sau khi kết thúc phiên chơi hợp lệ và hoàn tất `fpsMonitor.finishCapture`, tự động gọi `syncLibraryWithCloud()` (khi đã đăng nhập và không đang đổi tài khoản) để đẩy giờ chơi & phiên chơi lên server ngay lập tức, giúp bảng xếp hạng cập nhật kịp thời mà không phải chờ chu kỳ 1 giờ.
+  - Tăng `version` lên `1.0.15` trong `package.json` và thêm nhật ký `1.0.15` trong `src/shared/changelog.ts`.
+
+### File chính đã thay đổi
+- `src/main/main.ts`, `src/renderer/App.tsx`, `src/renderer/components/GameCard.tsx`, `src/renderer/components/Navbar.tsx`, `src/renderer/components/AddGameModal.tsx`, `src/renderer/components/GameDetail.tsx`, `src/renderer/components/SyncModal.tsx`
+- `src/renderer/community/CommunityHub.tsx`, `src/renderer/community/GamePlayers.tsx`, `src/renderer/community/LibraryGames.tsx`
+- `package.json`, `src/shared/changelog.ts`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npm run build`: Pass (`dist-electron` + `vite build` 8.97s).
+- `npm test`: Pass `570/570` (`104` suites, `0` fail, `0` skipped).
+
+### Bàn giao cho máy kia (Notes / Next)
+- GitHub Actions `.github/workflows/release.yml` sẽ tự build và phát hành bản `v1.0.15`.
+- Working tree trên `DESKTOP-BU4IIOC` vẫn giữ nguyên các file sửa dở từ trước chưa commit (`src/main/tracker.ts`, `src/renderer/community/PerformancePanel.tsx`, `src/renderer/components/GameRowSection.tsx`, `worker/src/community-common.ts`, `worker/src/monthly-rankings.ts`, `worker/src/routes/community.ts`).
+
 ## [2026-11-29 12:42] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc

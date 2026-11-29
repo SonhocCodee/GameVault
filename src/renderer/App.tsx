@@ -648,7 +648,7 @@ export default function App() {
     switch (status) {
       case 'playing':
         return {
-          label: 'Đang chơi',
+          label: 'Gần đây',
           desc: 'Danh sách các tựa game bạn đang tích cực trải nghiệm',
           colorClass: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400',
         };
@@ -989,7 +989,7 @@ export default function App() {
                         title="Game chơi gần đây"
                         subtitle="Sắp xếp theo thứ tự chơi gần đây nhất"
                         icon={<Flame className="h-4 w-4 text-[#ff2a44]" />}
-                        badgeLabel="Đang chơi"
+                        badgeLabel="Gần đây"
                         badgeColorClass="border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
                         games={categorizedGames.playing}
                         activeGameTitle={trackerStatus?.activeGameTitle}
@@ -1001,7 +1001,7 @@ export default function App() {
                       !searchQuery && games.length > 0 && (
                         <div className="mb-6 rounded-xl border border-dashed border-[#2a2e3d] bg-[#161821]/40 p-4 text-center">
                           <p className="text-xs text-[#8e95a5]">
-                            Chưa có game nào trong danh sách Đang chơi gần đây.
+                            Chưa có game nào trong danh sách Gần đây.
                           </p>
                         </div>
                       )
@@ -1068,7 +1068,7 @@ export default function App() {
                             title="Lọc theo trạng thái"
                           >
                             <option value="all" className="bg-[#161821] text-[#f1f3f7]">Tất cả trạng thái</option>
-                            <option value="playing" className="bg-[#161821] text-[#f1f3f7]">Đang chơi</option>
+                            <option value="playing" className="bg-[#161821] text-[#f1f3f7]">Gần đây</option>
                             <option value="completed" className="bg-[#161821] text-[#f1f3f7]">Đã phá đảo</option>
                             <option value="backlog" className="bg-[#161821] text-[#f1f3f7]">Chờ chơi</option>
                             <option value="paused" className="bg-[#161821] text-[#f1f3f7]">Tạm dừng</option>

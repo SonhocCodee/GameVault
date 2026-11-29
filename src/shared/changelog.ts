@@ -14,6 +14,18 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.15',
+    date: '2026-11-29',
+    summary:
+      'Đổi nhãn trạng thái "Đang chơi" thành "Gần đây" để tránh nhầm với game đang chạy và tự động đồng bộ giờ chơi lên server ngay khi tắt game.',
+    improvements: [
+      'Đổi nhãn trạng thái "Đang chơi" trên thẻ game, bộ lọc và các màn hình thư viện thành "Gần đây" để phân biệt rõ với badge "● CHẠY" khi game đang mở.',
+    ],
+    fixes: [
+      'Tự động đồng bộ thư viện và thời gian chơi lên server ngay khi tắt game (tracker.onSessionClosed) để bảng xếp hạng cộng đồng cập nhật kịp thời.',
+    ],
+  },
+  {
     version: '1.0.14',
     date: '2026-11-28',
     summary:
