@@ -208,7 +208,8 @@ export async function rateLimit(
   }
 }
 export async function refreshSharedLibrary(env: Env, uid: string) {
-  const sharedGameKey = `CASE WHEN l.steam_id>0 THEN CAST(l.steam_id AS TEXT)
+  const sharedGameKey = `CASE WHEN l.steam_id>0 AND l.steam_id<2147483647 THEN CAST(l.steam_id AS TEXT)
+    WHEN l.game_key GLOB 's_[0-9]*' THEN SUBSTR(l.game_key,3)
     ELSE ${canonicalNonSteamGameKeySql("l.game_key")} END`;
   const sharedGameTitle = canonicalNonSteamGameTitleSql(sharedGameKey, "l.title");
   await env.DB.batch([
@@ -220,7 +221,7 @@ export async function refreshSharedLibrary(env: Env, uid: string) {
     env.DB.prepare(
       `INSERT INTO community_library(uid,game_key,title,steam_id,cover_url,status,playtime_minutes,recorded_playtime_minutes)
       SELECT l.uid,${sharedGameKey},
-        MAX(${sharedGameTitle}),MAX(CASE WHEN l.steam_id>0 THEN l.steam_id ELSE NULL END),MAX(l.cover_url),
+        MAX(${sharedGameTitle}),MAX(CASE WHEN l.steam_id>0 AND l.steam_id<2147483647 THEN l.steam_id ELSE NULL END),MAX(l.cover_url),
         CASE WHEN MAX(CASE WHEN l.status='completed' THEN 1 ELSE 0 END)=1 THEN 'completed' ELSE MAX(l.status) END,
         MAX(l.playtime_minutes),MAX(l.recorded_playtime_minutes) FROM user_library l
       JOIN community_profiles p ON p.uid=l.uid WHERE l.uid=? AND l.is_deleted=0 AND p.share_library=1 AND p.suspended=0

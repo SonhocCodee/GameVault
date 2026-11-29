@@ -41,6 +41,7 @@ interface CommunityViewProps {
   profileRequest?: number;
   notificationRequest?: number;
   discoverRequest?: number;
+  highlightPrompt?: { key: number; payload: import('../../shared/types.js').HighlightPromptPayload } | null;
   initialGame?: PublicGame | null;
   onLocalGame?: (id: number) => void;
   onBack: () => void;
@@ -658,4 +659,4 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
   );
 };
 
-export const CommunityView: React.FC<CommunityViewProps> = ({ onBack, searchRequest, authStatus, initialGame, profileRequest, notificationRequest, discoverRequest, onLocalGame }) => <DesktopCommunity onBack={onBack} searchRequest={searchRequest} authStatus={authStatus} initialGame={initialGame} profileRequest={profileRequest} notificationRequest={notificationRequest} discoverRequest={discoverRequest} onLocalGame={onLocalGame} />;
+export const CommunityView: React.FC<CommunityViewProps> = ({ onBack, searchRequest, authStatus, initialGame, profileRequest, notificationRequest, discoverRequest, highlightPrompt, onLocalGame }) => <DesktopCommunity onBack={onBack} searchRequest={searchRequest} authStatus={authStatus} initialGame={initialGame} profileRequest={profileRequest} notificationRequest={notificationRequest} discoverRequest={discoverRequest} highlightPrompt={highlightPrompt} onLocalGame={onLocalGame} />;

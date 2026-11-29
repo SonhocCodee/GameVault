@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Cpu, FileCode2, Gauge, Monitor, RefreshCw } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronUp, Cpu, FileCode2, Gauge, Monitor, RefreshCw, SlidersHorizontal } from "lucide-react";
 import type {
   ConfigCandidate,
   PerformancePreview,
@@ -34,6 +34,7 @@ export function PerformancePanel({
   const [hardware, setHardware] = useState<HardwareInfo | null>(null);
   const [fpsStatus, setFpsStatus] = useState<FpsStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
   const [syncNotice, setSyncNotice] = useState("");
   const [error, setError] = useState("");
 
@@ -163,20 +164,58 @@ export function PerformancePanel({
               <span className="gv-pill">RT: {preview.context.rayTracing}</span>
             )}
           </div>
-          {preview?.context.details && Object.keys(preview.context.details).length > 0 && (
-            <div style={{ marginTop: 6, paddingTop: 6, borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-              <div className="gv-muted" style={{ fontSize: 11, marginBottom: 4 }}>
-                Thiết lập chi tiết đọc được từ file setting:
+          {preview?.context.details && Object.keys(preview.context.details).length > 0 && (() => {
+            const detailEntries = Object.entries(preview.context.details);
+            return (
+              <div style={{ marginTop: 6, paddingTop: 6, borderTop: "1px solid rgba(255,255,255,0.06)" }} className="gv-stack-sm">
+                <div className="gv-actions" style={{ gap: 8, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="gv-btn"
+                    style={{ padding: "3px 10px", fontSize: 11 }}
+                    onClick={() => setShowDetails((v) => !v)}
+                  >
+                    <SlidersHorizontal size={11} />{" "}
+                    {showDetails ? "Ẩn thông số chi tiết" : `Xem thông số (${detailEntries.length})`}
+                    {showDetails ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                  </button>
+                </div>
+
+                {showDetails && (
+                  <div
+                    className="gv-card-subtle"
+                    style={{
+                      padding: "8px 10px",
+                      maxHeight: 240,
+                      overflowY: "auto",
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))",
+                      gap: "6px 14px",
+                    }}
+                  >
+                    {detailEntries.map(([k, v]) => (
+                      <div
+                        key={k}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          gap: 8,
+                          fontSize: 11,
+                          borderBottom: "1px solid rgba(255,255,255,0.05)",
+                          paddingBottom: 3,
+                        }}
+                      >
+                        <span className="gv-muted" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {k}
+                        </span>
+                        <strong style={{ flexShrink: 0 }}>{v}</strong>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
-              <div className="gv-actions" style={{ gap: 6, flexWrap: "wrap" }}>
-                {Object.entries(preview.context.details).map(([k, v]) => (
-                  <span className="gv-pill" key={k} style={{ fontSize: 11 }}>
-                    {k}: <strong>{v}</strong>
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
 
         {/* Auto-detected config files (read-only) */}

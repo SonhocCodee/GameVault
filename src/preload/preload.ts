@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
   ElectronAPI,
+  HighlightPromptPayload,
   Game,
   Session,
   GameFilter,
@@ -431,6 +432,19 @@ const electronAPI: ElectronAPI = {
     return () => {
       ipcRenderer.removeListener('community:notify-open', handler);
     };
+  },
+  onHighlightPrompt: (callback: (payload: HighlightPromptPayload) => void) => {
+    const handler = (_event: any, payload: HighlightPromptPayload) => callback(payload);
+    ipcRenderer.on('community:highlight-prompt', handler);
+    return () => {
+      ipcRenderer.removeListener('community:highlight-prompt', handler);
+    };
+  },
+  consumeHighlightPrompt: (): Promise<HighlightPromptPayload | null> => {
+    return ipcRenderer.invoke('community:consumeHighlightPrompt');
+  },
+  readHighlightImages: (imagePaths: string[]) => {
+    return ipcRenderer.invoke('community:readHighlightImages', imagePaths);
   },
 
   // In-app Auto Updater

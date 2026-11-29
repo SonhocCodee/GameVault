@@ -508,6 +508,14 @@ export interface CustomS3Config {
   hasSecretKey?: boolean;
 }
 
+export interface HighlightPromptPayload {
+  gameId: number;
+  gameTitle: string;
+  steamId?: number;
+  durationMinutes: number;
+  imagePaths: string[];
+}
+
 export interface AppSettings {
   screenshotEnabled: boolean;
   screenshotHotkey: string;
@@ -535,6 +543,8 @@ export interface AppSettings {
   hddMode: boolean;
   communityNotifyEnabled: boolean;
   communityNotifyIntervalMinutes: number;
+  /** Auto-capture periodic in-game highlights and prompt to share after closing a game. */
+  highlightCaptureEnabled: boolean;
   googleApiKey: string;
   googleCseId: string;
   /** Image Storage Provider: 'cloudflare_r2' (default) or 'google_photos' */
@@ -782,6 +792,9 @@ export interface ElectronAPI {
   onScreenshotSynced?(callback: (info: { gameTitle: string; file: string; targetPath: string }) => void): () => void;
   onDriveMediaProgress?(callback: (progress: DriveMediaProgress) => void): () => void;
   onCommunityNotifyOpen?(callback: () => void): () => void;
+  onHighlightPrompt?(callback: (payload: HighlightPromptPayload) => void): () => void;
+  consumeHighlightPrompt?(): Promise<HighlightPromptPayload | null>;
+  readHighlightImages?(imagePaths: string[]): Promise<Array<{ name: string; mimeType: string; dataBase64: string }>>;
 
   // In-app Auto Updater
   getUpdateStatus?(): Promise<AppUpdateStatus>;

@@ -6,6 +6,31 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 
+## [2026-11-29 18:52] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Phát hành `v1.0.17` — Đẩy toàn bộ tính năng tự chụp khoảnh khắc (`highlight-capture`) & cập nhật Cộng đồng/Worker**:
+  - Đưa vào `src/main/highlight-capture.ts`, tích hợp `highlightCaptureEnabled` trong `src/main/settings.ts`, `src/main/main.ts`, `src/preload/preload.ts`, `src/shared/types.ts` và nút bật/tắt **Tự chụp khoảnh khắc & gợi ý đăng bài** trong `src/renderer/components/SettingsModal.tsx` (tab Theo dõi & Hệ thống).
+  - Đưa vào các cập nhật UI Cộng đồng (`CommunityHub.tsx`, `DesktopCommunity.tsx`, `PerformancePanel.tsx`, `CommunityView.tsx`, `GameRowSection.tsx`, `community-notifications.ts`) và Worker (`community-common.ts`, `monthly-rankings.ts`, `routes/community.ts`).
+  - Tăng `version` lên `1.0.17` trong `package.json` và thêm nhật ký `1.0.17` trong `src/shared/changelog.ts`.
+
+### File chính đã thay đổi
+- `src/main/highlight-capture.ts`, `src/main/main.ts`, `src/main/settings.ts`, `src/main/community-notifications.ts`, `src/preload/preload.ts`, `src/shared/types.ts`
+- `src/renderer/components/SettingsModal.tsx`, `src/renderer/components/CommunityView.tsx`, `src/renderer/components/GameRowSection.tsx`
+- `src/renderer/community/CommunityHub.tsx`, `src/renderer/community/DesktopCommunity.tsx`, `src/renderer/community/PerformancePanel.tsx`
+- `worker/src/community-common.ts`, `worker/src/monthly-rankings.ts`, `worker/src/routes/community.ts`
+- `package.json`, `src/shared/changelog.ts`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npx tsc --noEmit -p worker/tsconfig.json`: Pass.
+- `npm run build`: Pass (`dist-electron` + `vite build` 3.70s).
+- `tests/monthly-rankings.test.js`: Pass `19/19`.
+
+### Bàn giao cho máy kia (Notes / Next)
+- GitHub Actions `.github/workflows/release.yml` sẽ tự build và phát hành bản `v1.0.17`.
+- Nếu có thay đổi ở `worker/`, nhớ chạy `npm run deploy:worker` nếu cần cập nhật Cloudflare Worker.
+
 ## [2026-11-29 17:19] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc

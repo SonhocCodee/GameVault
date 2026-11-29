@@ -114,6 +114,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [playtimeWatchEnabled, setPlaytimeWatchEnabled] = useState<boolean>(true);
   const [communityNotifyEnabled, setCommunityNotifyEnabled] = useState<boolean>(true);
   const [communityNotifyIntervalMinutes, setCommunityNotifyIntervalMinutes] = useState<number>(10);
+  const [highlightCaptureEnabled, setHighlightCaptureEnabled] = useState<boolean>(true);
   const [fpsAutoCaptureEnabled, setFpsAutoCaptureEnabled] = useState<boolean>(true);
   const [fpsAutoShareEnabled, setFpsAutoShareEnabled] = useState<boolean>(false);
   const [autoEnrichCovers, setAutoEnrichCovers] = useState<boolean>(true);
@@ -157,6 +158,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         setPlaytimeWatchEnabled(data.playtimeWatchEnabled);
         setCommunityNotifyEnabled(data.communityNotifyEnabled !== undefined ? data.communityNotifyEnabled : true);
         setCommunityNotifyIntervalMinutes(data.communityNotifyIntervalMinutes || 10);
+        setHighlightCaptureEnabled(data.highlightCaptureEnabled !== undefined ? data.highlightCaptureEnabled : true);
         setFpsAutoCaptureEnabled(data.fpsAutoCaptureEnabled);
         setFpsAutoShareEnabled(data.fpsAutoShareEnabled);
         setAutoEnrichCovers(data.autoEnrichCovers);
@@ -333,6 +335,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           playtimeWatchEnabled,
           communityNotifyEnabled,
           communityNotifyIntervalMinutes,
+          highlightCaptureEnabled,
           fpsAutoCaptureEnabled,
           fpsAutoShareEnabled: fpsAutoCaptureEnabled && fpsAutoShareEnabled,
           autoEnrichCovers,
@@ -1342,7 +1345,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div>
                         <span className="font-bold text-xs text-white">Thông báo cộng đồng khi chạy ngầm</span>
                         <p className="mt-1 text-[11px] text-[#8e95a5]">
-                          App ẩn ở khay vẫn kiểm tra định kỳ: ai đó đăng bài mới (người bạn theo dõi), thả tim hoặc bình luận bài của bạn → hiện thông báo Windows, bấm vào mở ngay tab Thông báo.
+                          App ẩn ở khay vẫn kiểm tra định kỳ: ai đó đăng bài mới trong cộng đồng, thả tim hoặc bình luận bài của bạn → hiện thông báo Windows, bấm vào mở ngay tab Thông báo.
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-3">
@@ -1371,6 +1374,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           />
                         </button>
                       </div>
+                    </div>
+
+                    {/* Auto-capture in-game highlights */}
+                    <div className="flex items-center justify-between gap-4 rounded-xl border border-[#2a2e3d] bg-[#161822] p-4">
+                      <div>
+                        <span className="font-bold text-xs text-white">Tự chụp khoảnh khắc & gợi ý đăng bài</span>
+                        <p className="mt-1 text-[11px] text-[#8e95a5]">
+                          Khi game đang mở ở màn hình chính, app tự lưu vài ảnh khoảnh khắc cục bộ (ưu tiên ảnh F6 nếu bạn tự chụp). Tắt game (hoặc mở lại máy sau đó) sẽ hiện thông báo nhỏ mời bạn đăng bài kèm ảnh — ảnh chưa đăng tự xóa sau 48h.
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => setHighlightCaptureEnabled(!highlightCaptureEnabled)}
+                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+                          highlightCaptureEnabled ? 'bg-emerald-500' : 'bg-[#2a2e3d]'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                            highlightCaptureEnabled ? 'translate-x-6' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
                     </div>
 
                     {/* App Version & Auto-Update */}

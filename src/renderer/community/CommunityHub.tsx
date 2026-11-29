@@ -119,6 +119,7 @@ export function CommunityHub({
   profileRequest = 0,
   notificationRequest = 0,
   discoverRequest = 0,
+  highlightPrompt,
   onLocalGame,
 }: {
   searchRequest?: CommunitySearchRequest;
@@ -132,6 +133,7 @@ export function CommunityHub({
   profileRequest?: number;
   notificationRequest?: number;
   discoverRequest?: number;
+  highlightPrompt?: { key: number; payload: import("../../shared/types.js").HighlightPromptPayload } | null;
   onLocalGame?: (id: number) => void;
 }) {
   const [tab, setTab] = useState<Tab>(
@@ -178,6 +180,9 @@ export function CommunityHub({
   const steamTopLoadedRef = useRef(false);
   const [composer, setComposer] = useState(false);
   const [composerKind, setComposerKind] = useState<"thought" | "photo" | "question" | "completed">("thought");
+  const [composerGame, setComposerGame] = useState<PublicGame | undefined>(undefined);
+  const [composerFiles, setComposerFiles] = useState<File[]>([]);
+  const [composerSessionKey, setComposerSessionKey] = useState<number>(0);
 
   const [query, setQuery] = useState("");
   const [gameQuery, setGameQuery] = useState("");
@@ -636,6 +641,40 @@ export function CommunityHub({
   useEffect(() => {
     if (notificationRequest > 0) setTab("notifications");
   }, [notificationRequest]);
+
+  useEffect(() => {
+    if (!highlightPrompt?.key) return;
+    let cancelled = false;
+    const { payload } = highlightPrompt;
+    void (async () => {
+      const rawImages =
+        (await window.electronAPI?.readHighlightImages?.(payload.imagePaths)) || [];
+      if (cancelled) return;
+      const files: File[] = rawImages.map((img) => {
+        const bin = atob(img.dataBase64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i += 1) {
+          bytes[i] = bin.charCodeAt(i);
+        }
+        return new File([bytes], img.name, { type: img.mimeType });
+      });
+      const matched = games.find(
+        (g) =>
+          (payload.steamId && g.steamId === payload.steamId) ||
+          g.title.trim().toLowerCase() === payload.gameTitle.trim().toLowerCase(),
+      );
+      setRoute({});
+      setTab("feed");
+      setComposerGame(matched);
+      setComposerFiles(files);
+      setComposerKind("photo");
+      setComposerSessionKey(highlightPrompt.key);
+      setComposer(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [highlightPrompt, games]);
 
   useEffect(() => {
     if (tab === "notifications" && me) void loadNotifications();
@@ -1534,16 +1573,24 @@ export function CommunityHub({
 
               {composer && me && (
                 <PostComposer
-                  key={composerKind}
+                  key={`${composerKind}:${composerSessionKey}`}
                   api={api}
+                  game={composerGame}
                   games={games}
+                  initialFiles={composerFiles}
                   initialKind={composerKind}
                   onPosted={() => {
                     setComposer(false);
+                    setComposerGame(undefined);
+                    setComposerFiles([]);
                     showToast("Đã đăng bài lên bảng tin!");
                     void loadFeed();
                   }}
-                  onCancel={() => setComposer(false)}
+                  onCancel={() => {
+                    setComposer(false);
+                    setComposerGame(undefined);
+                    setComposerFiles([]);
+                  }}
                 />
               )}
             </>

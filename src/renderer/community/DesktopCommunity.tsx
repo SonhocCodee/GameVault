@@ -78,6 +78,7 @@ export function DesktopCommunity({
   profileRequest,
   notificationRequest,
   discoverRequest,
+  highlightPrompt,
   onLocalGame,
 }: {
   onBack?: () => void;
@@ -87,6 +88,7 @@ export function DesktopCommunity({
   profileRequest?: number;
   notificationRequest?: number;
   discoverRequest?: number;
+  highlightPrompt?: { key: number; payload: import("../../shared/types.js").HighlightPromptPayload } | null;
   onLocalGame?: (id: number) => void;
 }) {
   const [base, setBase] = useState("");
@@ -177,6 +179,7 @@ export function DesktopCommunity({
         profileRequest={profileRequest}
         notificationRequest={notificationRequest}
         discoverRequest={discoverRequest}
+        highlightPrompt={highlightPrompt}
         onLocalGame={onLocalGame}
         games={games.map(gameToPublic)}
         onAdd={async (g) => {

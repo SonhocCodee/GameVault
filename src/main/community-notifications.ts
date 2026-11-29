@@ -91,6 +91,7 @@ function showSummary(fresh: CommunityNotificationItem[]): void {
 
 async function pollOnce(): Promise<void> {
   if (polling) return;
+  if (!loadAppSettings().communityNotifyEnabled) return;
   const session = getCurrentSession();
   if (!session?.user.uid) return;
   polling = true;

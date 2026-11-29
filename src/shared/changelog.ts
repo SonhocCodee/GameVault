@@ -14,6 +14,20 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.17',
+    date: '2026-11-29',
+    summary:
+      'Bổ sung tính năng tự chụp khoảnh khắc & gợi ý đăng bài (có nút bật/tắt trong Cài đặt), cải thiện UI Cộng đồng và chuẩn hóa canonical key.',
+    features: [
+      'Tự động chụp vài ảnh khoảnh khắc cục bộ khi chơi game và gợi ý đăng bài sau khi tắt game (có thể bật/tắt trong Cài đặt → Theo dõi & Hệ thống → Tự chụp khoảnh khắc & gợi ý đăng bài).',
+    ],
+    improvements: [
+      'Cập nhật giao diện CommunityHub, DesktopCommunity, PerformancePanel, GameRowSection và thông báo cộng đồng.',
+      'Chuẩn hóa canonical Steam ID (< 2147483647) trong worker monthly-rankings và community routes.',
+    ],
+    fixes: [],
+  },
+  {
     version: '1.0.16',
     date: '2026-11-29',
     summary:

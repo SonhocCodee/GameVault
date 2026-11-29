@@ -28,6 +28,15 @@ import {
   startCommunityNotifications,
   updateCommunityNotificationsConfig,
 } from './community-notifications.js';
+import {
+  beginHighlightSession,
+  consumeLatestHighlightPrompt,
+  finishHighlightSession,
+  readHighlightImagesAsBase64,
+  recordHighlightF6Screenshot,
+  startHighlightCapture,
+  updateHighlightCaptureConfig,
+} from './highlight-capture.ts';
 import { capturePerformanceContext, getPerformancePreview, prepareMeasuredReport, saveGameGraphics } from './performance-context.js';
 import {
   detectGameConfigs,
@@ -416,6 +425,10 @@ function registerIpcHandlers(): void {
   ipcMain.handle('community:request', (_event, path, method, body) => communityRequest(path, method, body));
   ipcMain.handle('community:uploadImage', (_event, bytes, mime) => communityUploadImage(bytes, mime));
   ipcMain.handle('community:baseUrl', () => getWorkerBaseUrl(getCloudConfig()));
+  ipcMain.handle('community:consumeHighlightPrompt', () => consumeLatestHighlightPrompt());
+  ipcMain.handle('community:readHighlightImages', (_event, imagePaths: string[]) =>
+    readHighlightImagesAsBase64(Array.isArray(imagePaths) ? imagePaths : []),
+  );
   ipcMain.handle('performance:preview', (_event, gameId) => getPerformancePreview(gameId));
   ipcMain.handle('performance:saveGraphics', (_event, gameId, graphics) => saveGameGraphics(gameId, graphics));
   ipcMain.handle('performance:prepareReport', (_event, gameId, sessionId) => prepareMeasuredReport(gameId, sessionId));
@@ -805,6 +818,9 @@ function registerIpcHandlers(): void {
       patch.communityNotifyIntervalMinutes !== undefined
     ) {
       updateCommunityNotificationsConfig(updated);
+    }
+    if (patch.highlightCaptureEnabled !== undefined) {
+      updateHighlightCaptureConfig(updated);
     }
     if (patch.appStartupEnabled !== undefined) {
       toggleAppStartup(updated.appStartupEnabled, getAppStartupLaunchInfo()).catch(() => {});
@@ -1213,6 +1229,7 @@ app.whenReady().then(() => {
   createWindow(startHidden);
   createTray();
   startCommunityNotifications(() => mainWindow);
+  startHighlightCapture(() => mainWindow);
   initAutoUpdater(() => mainWindow, () => { forceQuit = true; });
 
   // Re-ensure the Startup shortcut exists (e.g. after a folder cleanup)
@@ -1300,8 +1317,10 @@ app.whenReady().then(() => {
         processId: info.pid,
       })
       .catch(() => {});
+    beginHighlightSession(info);
   };
   tracker.onSessionClosed = (result) => {
+    finishHighlightSession(result);
     void (async () => {
       try {
         await fpsMonitor.finishCapture(result);
@@ -1354,6 +1373,7 @@ app.whenReady().then(() => {
   f6Manager.setPaths(appSettings.screenshotsDir, appSettings.mediaBaseDir);
   f6Manager.setHddMode(appSettings.hddMode);
   f6Manager.onScreenshotSynced = (info) => {
+    recordHighlightF6Screenshot(info.gameTitle, info.targetPath);
     mainWindow?.webContents.send('screenshot:synced', info);
   };
   if (getAuthStatus().loggedIn) f6Manager.start(50);

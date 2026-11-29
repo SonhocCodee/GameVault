@@ -77,6 +77,7 @@ export function loadAppSettings(customDb?: DatabaseSync): AppSettings {
   const hddModeStr = getSetting('hdd_mode', customDb);
   const communityNotifyStr = getSetting('community_notify_enabled', customDb);
   const communityNotifyIntervalStr = getSetting('community_notify_interval_min', customDb);
+  const highlightCaptureStr = getSetting('highlight_capture_enabled', customDb);
   const googleApiKey = decryptSecretString(getSetting('google_api_key', customDb) || '');
   const googleCseId = getSetting('google_cse_id', customDb) || '';
 
@@ -123,6 +124,7 @@ export function loadAppSettings(customDb?: DatabaseSync): AppSettings {
     communityNotifyIntervalMinutes: communityNotifyIntervalStr
       ? Math.min(60, Math.max(5, parseInt(communityNotifyIntervalStr, 10) || 10))
       : 10,
+    highlightCaptureEnabled: highlightCaptureStr === null ? true : highlightCaptureStr === 'true',
     googleApiKey,
     googleCseId,
     imageStorageProvider: provider === 'cloudflare_r2' ? 'cloudflare_r2' : (provider === 'google_photos' ? 'google_photos' : 'google_drive'),
@@ -267,6 +269,9 @@ export function saveAppSettings(patch: Partial<AppSettings>, customDb?: Database
   if (patch.communityNotifyIntervalMinutes !== undefined) {
     const minutes = Math.min(60, Math.max(5, Math.round(patch.communityNotifyIntervalMinutes) || 10));
     setSetting('community_notify_interval_min', String(minutes), customDb);
+  }
+  if (patch.highlightCaptureEnabled !== undefined) {
+    setSetting('highlight_capture_enabled', patch.highlightCaptureEnabled ? 'true' : 'false', customDb);
   }
   if (patch.googleApiKey !== undefined) {
     const apiKey = (patch.googleApiKey || '').trim();

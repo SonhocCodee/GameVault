@@ -382,7 +382,7 @@ export function registerCommunityRoutes(router: Router) {
       const extraRows =
         (
           await env.DB.prepare(
-            `SELECT CASE WHEN steam_id>0 THEN CAST(steam_id AS TEXT) ELSE ${canonicalNonSteamGameKeySql("game_key")} END AS shared_key,
+            `SELECT CASE WHEN steam_id>0 AND steam_id<2147483647 THEN CAST(steam_id AS TEXT) ELSE ${canonicalNonSteamGameKeySql("game_key")} END AS shared_key,
               MAX(completed_at) AS completed_at,
               MAX(last_played) AS last_played,
               MAX(user_score) AS user_score
@@ -687,23 +687,25 @@ export function registerCommunityRoutes(router: Router) {
         "Selected uploads changed. Please retry the post.",
         409,
       );
-    const followers =
+    const recipients =
       (
         await env.DB.prepare(
-          `SELECT f.uid FROM community_follows f WHERE f.followed_uid=?
+          `SELECT u.uid FROM users u
+      LEFT JOIN community_profiles cp ON cp.uid=u.uid
+      WHERE u.uid!=? AND COALESCE(cp.suspended,0)=0
       AND NOT EXISTS(SELECT 1 FROM community_blocks b WHERE
-        (b.uid=f.uid AND b.blocked_uid=?) OR (b.blocked_uid=f.uid AND b.uid=?))
+        (b.uid=u.uid AND b.blocked_uid=?) OR (b.blocked_uid=u.uid AND b.uid=?))
       LIMIT 500`,
         )
           .bind(user.uid, user.uid, user.uid)
           .all<any>()
       ).results || [];
-    if (followers.length)
+    if (recipients.length)
       await env.DB.batch(
-        followers.map((f) =>
+        recipients.map((r) =>
           env.DB.prepare(
             "INSERT INTO community_notifications(id,uid,actor_uid,post_id,kind) VALUES (?,?,?,?,'new_post')",
-          ).bind(crypto.randomUUID(), f.uid, user.uid, id),
+          ).bind(crypto.randomUUID(), r.uid, user.uid, id),
         ),
       );
     return jsonResponse(
@@ -1167,8 +1169,20 @@ export function registerCommunityRoutes(router: Router) {
     const catalogKey = `CASE WHEN steam_id>0 AND steam_id<2147483647 THEN CAST(steam_id AS TEXT)
       WHEN game_key GLOB 's_[0-9]*' THEN SUBSTR(game_key,3)
       ELSE ${canonicalNonSteamGameKeySql("game_key")} END`;
-    const libraryKey = canonicalNonSteamGameKeySql("l.game_key");
-    const reviewKey = canonicalNonSteamGameKeySql("r.game_key");
+    const steamTitleMatch = (titleExpr: string) =>
+      `(SELECT CAST(g2.steam_id AS TEXT) FROM game_covers g2
+        WHERE g2.steam_id>0 AND g2.steam_id<2147483647
+          AND LOWER(TRIM(g2.title))=LOWER(TRIM(${titleExpr}))
+        ORDER BY g2.steam_id ASC LIMIT 1)`;
+    const libraryKey = `CASE
+      WHEN l.steam_id>0 AND l.steam_id<2147483647 THEN CAST(l.steam_id AS TEXT)
+      WHEN l.game_key GLOB 's_[0-9]*' THEN SUBSTR(l.game_key,3)
+      WHEN (l.game_key LIKE 't_%' OR l.game_key='2147483647') AND ${steamTitleMatch("l.title")} IS NOT NULL THEN ${steamTitleMatch("l.title")}
+      ELSE ${canonicalNonSteamGameKeySql("l.game_key")} END`;
+    const reviewKey = `CASE
+      WHEN r.game_key GLOB 's_[0-9]*' THEN SUBSTR(r.game_key,3)
+      WHEN (r.game_key LIKE 't_%' OR r.game_key='2147483647') AND ${steamTitleMatch("r.game_title")} IS NOT NULL THEN ${steamTitleMatch("r.game_title")}
+      ELSE ${canonicalNonSteamGameKeySql("r.game_key")} END`;
     const metadataKey = canonicalNonSteamGameKeySql("gm.game_key");
     const rows =
       (
@@ -1191,7 +1205,7 @@ export function registerCommunityRoutes(router: Router) {
     ), library_users AS (
       SELECT l.uid,${libraryKey} AS game_key,
         MAX(${canonicalNonSteamGameTitleSql(libraryKey, "l.title")}) AS title,
-        MAX(l.steam_id) AS steamId,MAX(l.cover_url) AS coverUrl,
+        MAX(CASE WHEN l.steam_id>0 AND l.steam_id<2147483647 THEN l.steam_id ELSE NULL END) AS steamId,MAX(l.cover_url) AS coverUrl,
         CASE WHEN MAX(CASE WHEN l.status='completed' THEN 1 ELSE 0 END)=1
           THEN 'completed' ELSE MAX(l.status) END AS status,
         MAX(l.playtime_minutes) AS totalMinutes,

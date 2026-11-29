@@ -478,7 +478,7 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
             {games.map((game) => (
               <div
                 key={game.id}
-                className="w-[150px] sm:w-[170px] md:w-[190px] shrink-0"
+                className="w-[160px] sm:w-[175px] md:w-[195px] shrink-0"
               >
                 <GameCard
                   game={game}

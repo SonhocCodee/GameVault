@@ -60,8 +60,8 @@ const canonical = (
   key: string,
   userLibraryAlias = "ul",
   gameCoverAlias = "alias",
-) => `CASE WHEN ${userLibraryAlias}.steam_id>0 THEN CAST(${userLibraryAlias}.steam_id AS TEXT)
-  WHEN ${gameCoverAlias}.steam_id>0 THEN CAST(${gameCoverAlias}.steam_id AS TEXT)
+) => `CASE WHEN ${userLibraryAlias}.steam_id>0 AND ${userLibraryAlias}.steam_id<2147483647 THEN CAST(${userLibraryAlias}.steam_id AS TEXT)
+  WHEN ${gameCoverAlias}.steam_id>0 AND ${gameCoverAlias}.steam_id<2147483647 THEN CAST(${gameCoverAlias}.steam_id AS TEXT)
   WHEN ${key} GLOB 's_[0-9]*' THEN SUBSTR(${key},3)
   ELSE ${canonicalNonSteamGameKeySql(key)} END`;
 
