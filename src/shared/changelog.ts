@@ -14,6 +14,27 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.19',
+    date: '2026-11-30',
+    summary:
+      'Nâng cấp Hướng dẫn sử dụng tương tác 11 bước đồng bộ theo tài khoản, nâng cấp thanh tìm game xem cộng đồng/review, thêm gallery ảnh & fallback IGDB cho trang game cộng đồng, và đính kèm ảnh chụp màn hình khi báo lỗi.',
+    features: [
+      'Hướng dẫn sử dụng tương tác 11 bước bắt buộc lần đầu (đồng bộ trạng thái đã hoàn thành theo tài khoản trên server) kèm game mẫu Tutorial và bước thực hành đánh giá, Tree View, đăng bài.',
+      'Thanh tìm game trên Navbar chia 2 mục ("Game của bạn" & "Game" trên Steam) giúp mở nhanh trang cộng đồng và xem review của bất kỳ game nào.',
+      'Trang chi tiết game cộng đồng bổ sung gallery "Hình ảnh trong game" (lấy từ Steam tiếng Việt & fallback IGDB cho game độc quyền Epic/ngoài Steam).',
+      'Báo lỗi hỗ trợ dán trực tiếp tối đa 3 ảnh chụp màn hình vào mô tả để Admin kiểm tra nhanh hơn.',
+    ],
+    improvements: [
+      'Cải thiện chọn sao trong modal Thêm game (10 sao + thanh trượt bước 0.5) và chặn thêm trùng game trong Thêm game / Wishlist.',
+      'Tối ưu bảng tin cộng đồng (phân trang 10 bài/lần, nút Xem thêm bài viết), chuẩn hóa danh tính game không phải Steam khi đồng bộ thư viện lên server.',
+      'Gỡ chức năng tự đổi ảnh bìa & banner phía người dùng để đồng bộ thống nhất từ Master Catalog.',
+    ],
+    fixes: [
+      'Sửa lỗi tìm kiếm game theo số phần hoặc tiêu đề con (như "warhammer 4", "space marine 2") và hiển thị đầy đủ kết quả cuộn được trên thanh tìm kiếm Navbar.',
+      'Sửa UI cột Top 10 Game Offline trên Bảng tin Cộng đồng (sticky theo viewport, căn đều 10 dòng, hết tràn ngang) và sửa GameDetail không tự lưu khi chưa bấm Lưu.',
+    ],
+  },
+  {
     version: '1.0.18',
     date: '2026-11-29',
     summary:

@@ -182,12 +182,15 @@ export function CommunityHub({
   const [composerKind, setComposerKind] = useState<"thought" | "photo" | "question" | "completed">("thought");
   const [composerGame, setComposerGame] = useState<PublicGame | undefined>(undefined);
   const [composerFiles, setComposerFiles] = useState<File[]>([]);
+  const [composerInitialBody, setComposerInitialBody] = useState<string>("");
   const [composerSessionKey, setComposerSessionKey] = useState<number>(0);
+  const [tourComposerArmed, setTourComposerArmed] = useState<boolean>(false);
 
   const [query, setQuery] = useState("");
   const [gameQuery, setGameQuery] = useState("");
   const [quickGameQuery, setQuickGameQuery] = useState("");
   const [quickGameResults, setQuickGameResults] = useState<GameRanking[]>([]);
+  const [quickSteamResults, setQuickSteamResults] = useState<Array<{ appId: number; name: string; headerUrl: string }>>([]);
   const [quickGameLoading, setQuickGameLoading] = useState(false);
   const [quickGameOpen, setQuickGameOpen] = useState(false);
   const quickSearchRef = useRef<HTMLDivElement | null>(null);
@@ -330,6 +333,7 @@ export function CommunityHub({
       if (!more) setFeed(empty());
       try {
         const params = new URLSearchParams({
+          limit: "10",
           offset: String(more ? feed.nextOffset : 0),
         });
         if (!route.profile && saved) params.set("saved", "true");
@@ -520,23 +524,44 @@ export function CommunityHub({
     const q = quickGameQuery.trim();
     if (q.length < 2) {
       setQuickGameResults([]);
+      setQuickSteamResults([]);
       setQuickGameLoading(false);
       return;
     }
     const ticket = ++quickSearchSeq.current;
     setQuickGameLoading(true);
+    const searchSteam =
+      typeof window !== "undefined"
+        ? (window as unknown as {
+            electronAPI?: {
+              searchWishlistGames?: (query: string) => Promise<Array<{ appId: number; name: string; headerUrl: string }>>;
+            };
+          }).electronAPI?.searchWishlistGames
+        : undefined;
+
     const timer = setTimeout(() => {
-      void api
-        .request<Page<GameRanking>>(
+      void Promise.allSettled([
+        api.request<Page<GameRanking>>(
           `/rankings?sort=score&classification=all&q=${encodeURIComponent(q)}&limit=6`,
-        )
-        .then((res) => {
-          if (ticket === quickSearchSeq.current) {
-            setQuickGameResults((res.items || []).slice(0, 6));
-          }
-        })
-        .catch(() => {
-          if (ticket === quickSearchSeq.current) setQuickGameResults([]);
+        ),
+        searchSteam ? searchSteam(q) : Promise.resolve([]),
+      ])
+        .then(([communityRes, steamRes]) => {
+          if (ticket !== quickSearchSeq.current) return;
+          const communityItems =
+            communityRes.status === "fulfilled" ? (communityRes.value.items || []).slice(0, 6) : [];
+          setQuickGameResults(communityItems);
+
+          const steamItems = steamRes.status === "fulfilled" ? steamRes.value || [] : [];
+          const existingKeys = new Set(communityItems.map((g) => g.gameKey));
+          const existingSteamIds = new Set(
+            communityItems.map((g) => g.steamId).filter((id): id is number => Boolean(id && id > 0)),
+          );
+          setQuickSteamResults(
+            steamItems
+              .filter((s) => !existingKeys.has(String(s.appId)) && !existingSteamIds.has(s.appId))
+              .slice(0, 5),
+          );
         })
         .finally(() => {
           if (ticket === quickSearchSeq.current) setQuickGameLoading(false);
@@ -703,6 +728,48 @@ export function CommunityHub({
     if (initialGame) navigate({ game: initialGame });
     else switchTab(profileRequest ? "profile" : notificationRequest ? "notifications" : discoverRequest ? "discover" : "feed");
   }, [embedded, initialGame, profileRequest, notificationRequest, discoverRequest]);
+
+  useEffect(() => {
+    const onTourSwitch = (e: Event) => {
+      const detail = (e as CustomEvent<{ tab?: Tab }>).detail;
+      if (detail?.tab) {
+        switchTab(detail.tab);
+      }
+    };
+    const onTourArmComposer = (e: Event) => {
+      const detail = (e as CustomEvent<{ body?: string }>).detail;
+      switchTab("feed");
+      setComposer(false);
+      setComposerGame(undefined);
+      setComposerInitialBody(detail?.body || "Xin chào mọi người, mình là người mới!");
+      setTourComposerArmed(true);
+    };
+    const onTourOpenComposer = (e: Event) => {
+      const detail = (e as CustomEvent<{ body?: string }>).detail;
+      switchTab("feed");
+      setComposerKind("thought");
+      setComposerInitialBody(detail?.body || "Xin chào mọi người, mình là người mới!");
+      setComposerGame(undefined);
+      setComposerSessionKey((k) => k + 1);
+      setComposer(true);
+    };
+    const onTourCloseComposer = () => {
+      setTourComposerArmed(false);
+      setComposer(false);
+      setComposerInitialBody("");
+      setComposerGame(undefined);
+    };
+    window.addEventListener("gv-tour-switch-tab", onTourSwitch);
+    window.addEventListener("gv-tour-arm-composer", onTourArmComposer);
+    window.addEventListener("gv-tour-open-composer", onTourOpenComposer);
+    window.addEventListener("gv-tour-close-composer", onTourCloseComposer);
+    return () => {
+      window.removeEventListener("gv-tour-switch-tab", onTourSwitch);
+      window.removeEventListener("gv-tour-arm-composer", onTourArmComposer);
+      window.removeEventListener("gv-tour-open-composer", onTourOpenComposer);
+      window.removeEventListener("gv-tour-close-composer", onTourCloseComposer);
+    };
+  }, [games, steamTop]);
 
   const searchCommunity = (request: CommunitySearchRequest) => {
     setSearchVersion((version) => version + 1);
@@ -894,6 +961,13 @@ export function CommunityHub({
             <button
               type="button"
               key={id as string}
+              data-tour={
+                id === "discover"
+                  ? "community-top-alltime"
+                  : id === "monthly"
+                    ? "community-top-monthly"
+                    : undefined
+              }
               aria-pressed={
                 tab === id && !route.game && !route.profile && !route.post
               }
@@ -948,6 +1022,7 @@ export function CommunityHub({
                 onClick={() => {
                   setQuickGameQuery("");
                   setQuickGameResults([]);
+                  setQuickSteamResults([]);
                 }}
                 aria-label="Xóa tìm kiếm"
               >
@@ -960,45 +1035,70 @@ export function CommunityHub({
             <div className="gv-quick-game-dropdown" role="listbox" aria-label="Kết quả tìm game">
               {quickGameLoading ? (
                 <div className="gv-quick-game-empty">Đang tìm game…</div>
-              ) : quickGameResults.length === 0 ? (
+              ) : quickGameResults.length === 0 && quickSteamResults.length === 0 ? (
                 <div className="gv-quick-game-empty">
-                  Không thấy "{quickGameQuery.trim()}". Nhấn Enter để tìm trong Top game.
+                  Không thấy &ldquo;{quickGameQuery.trim()}&rdquo;. Nhấn Enter để tìm trong Top game.
                 </div>
               ) : (
-                quickGameResults.map((g) => {
-                  const thumb = g.coverUrl ? qualifyCommunityUrl(api.publicBase, g.coverUrl) : "";
-                  return (
+                <>
+                  {quickGameResults.map((g) => {
+                    const thumb = g.coverUrl ? qualifyCommunityUrl(api.publicBase, g.coverUrl) : "";
+                    return (
+                      <button
+                        key={g.gameKey}
+                        type="button"
+                        className="gv-quick-game-item"
+                        onClick={() => {
+                          setQuickGameOpen(false);
+                          onGame(g);
+                        }}
+                      >
+                        {thumb ? (
+                          <img src={thumb} alt="" className="gv-quick-game-thumb" loading="lazy" />
+                        ) : (
+                          <div className="gv-quick-game-thumb" />
+                        )}
+                        <div className="gv-quick-game-meta">
+                          <span className="gv-quick-game-title">{g.title}</span>
+                          <span className="gv-quick-game-sub">
+                            {g.reviewCount > 0 ? `${g.reviewCount} đánh giá` : "Xem thông tin & đánh giá"}
+                            {g.players > 0 ? ` · ${g.players} người chơi` : ""}
+                          </span>
+                        </div>
+                        {g.averageScore != null ? (
+                          <span className={`gv-rank-score-mini gv-meta-${getMetacriticTier(g.averageScore)}`}>
+                            {formatScore(g.averageScore)}/10
+                          </span>
+                        ) : (
+                          <span className="gv-pill">Chưa chấm</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                  {quickSteamResults.map((s) => (
                     <button
-                      key={g.gameKey}
+                      key={`steam_${s.appId}`}
                       type="button"
                       className="gv-quick-game-item"
                       onClick={() => {
                         setQuickGameOpen(false);
-                        onGame(g);
+                        onGame({
+                          gameKey: String(s.appId),
+                          title: s.name,
+                          steamId: s.appId,
+                          coverUrl: s.headerUrl,
+                        });
                       }}
                     >
-                      {thumb ? (
-                        <img src={thumb} alt="" className="gv-quick-game-thumb" loading="lazy" />
-                      ) : (
-                        <div className="gv-quick-game-thumb" />
-                      )}
+                      <img src={s.headerUrl} alt="" className="gv-quick-game-thumb" loading="lazy" />
                       <div className="gv-quick-game-meta">
-                        <span className="gv-quick-game-title">{g.title}</span>
-                        <span className="gv-quick-game-sub">
-                          {g.reviewCount > 0 ? `${g.reviewCount} đánh giá` : "Xem thông tin & đánh giá"}
-                          {g.players > 0 ? ` · ${g.players} người chơi` : ""}
-                        </span>
+                        <span className="gv-quick-game-title">{s.name}</span>
+                        <span className="gv-quick-game-sub">Steam · Xem cộng đồng &amp; review</span>
                       </div>
-                      {g.averageScore != null ? (
-                        <span className={`gv-rank-score-mini gv-meta-${getMetacriticTier(g.averageScore)}`}>
-                          {formatScore(g.averageScore)}/10
-                        </span>
-                      ) : (
-                        <span className="gv-pill">Chưa chấm</span>
-                      )}
+                      <span className="gv-pill">Steam</span>
                     </button>
-                  );
-                })
+                  ))}
+                </>
               )}
             </div>
           )}
@@ -1477,7 +1577,7 @@ export function CommunityHub({
             <button type="button" onClick={() => setPostQuery("")}><X size={14} /> Xóa tìm kiếm</button></div>}
           {!route.post && (
             <>
-              <div className="gv-fb-composer-bar">
+              <div className="gv-fb-composer-bar" data-tour="community-post-composer">
                 <div className="gv-actions" style={{ gap: 12 }}>
                   <Avatar name={me?.nickname || "P"} url={me?.avatarUrl} size={40} />
                   <button
@@ -1579,17 +1679,23 @@ export function CommunityHub({
                   games={games}
                   initialFiles={composerFiles}
                   initialKind={composerKind}
+                  initialBody={composerInitialBody}
+                  tourRequireTutorial={tourComposerArmed}
                   onPosted={() => {
+                    setTourComposerArmed(false);
                     setComposer(false);
                     setComposerGame(undefined);
                     setComposerFiles([]);
+                    setComposerInitialBody("");
                     showToast("Đã đăng bài lên bảng tin!");
+                    window.dispatchEvent(new CustomEvent("gv-tour-post-published"));
                     void loadFeed();
                   }}
                   onCancel={() => {
                     setComposer(false);
                     setComposerGame(undefined);
                     setComposerFiles([]);
+                    if (!tourComposerArmed) setComposerInitialBody("");
                   }}
                 />
               )}
@@ -1665,13 +1771,13 @@ export function CommunityHub({
                   disabled={loading}
                   onClick={() => void loadFeed(true)}
                 >
-                  Xem thêm bài viết
+                  {loading ? "Đang tải thêm…" : "Xem thêm bài viết"}
                 </button>
               )}
             </div>
 
             {!route.post && (
-              <aside className="gv-feed-sidebar" aria-label="Top 10 game Offline Steam">
+              <aside className="gv-feed-sidebar" aria-label="Top 10 game Offline Steam" data-tour="steam-top">
                 <div className="gv-steam-top-card">
                   <div className="gv-steam-top-header">
                     <div>
@@ -1724,7 +1830,7 @@ export function CommunityHub({
                               gameKey: g.gameKey,
                               title: g.title,
                               steamId: g.steamId,
-                              coverUrl: g.coverUrl,
+                              coverUrl: null,
                             })
                           }
                         >
@@ -1768,7 +1874,7 @@ export function CommunityHub({
         />
       ) : tab === "discover" ? (
         /* TAB: TOP GAME */
-        <section className="gv-stack">
+        <section className="gv-stack" data-tour="community-discover-panel">
           <div className="gv-top">
             <div>
               <h2>Top game cộng đồng</h2>
@@ -2452,7 +2558,9 @@ export function CommunityHub({
           )}
         </section>
       ) : tab === "monthly" ? (
-        <MonthlyRankings api={api} onGame={onGame} month={monthlyMonth} onMonthChange={setMonthlyMonth} />
+        <div data-tour="community-monthly-panel">
+          <MonthlyRankings api={api} onGame={onGame} month={monthlyMonth} onMonthChange={setMonthlyMonth} />
+        </div>
       ) : null}
 
       {toast && (

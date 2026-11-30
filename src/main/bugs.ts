@@ -57,6 +57,7 @@ export async function submitBugReport(payload: CreateBugReportPayload): Promise<
       category: payload.category || 'other',
       severity: payload.severity || 'medium',
       description,
+      screenshots: payload.screenshots || [],
       app_version: app.getVersion(),
       platform: `${os.platform()} ${os.release()} (${os.arch()})`,
       gpu_summary: gpuSummary,

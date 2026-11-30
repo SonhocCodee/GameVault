@@ -2,6 +2,7 @@ import { authenticate, isAdminUser } from "./auth.ts";
 import type { AuthUser, Env } from "./types.ts";
 import { errorResponse } from "./utils.ts";
 import {
+  canonicalNonSteamGameKey,
   canonicalNonSteamGameKeySql,
   canonicalNonSteamGameTitleSql,
 } from "../../src/shared/game-identity.ts";
@@ -35,6 +36,122 @@ export function key(value: unknown): string {
   const v = text(value, 100, true);
   if (!/^[a-zA-Z0-9_-]+$/.test(v)) throw new CommunityError("Invalid game key");
   return v;
+}
+
+function normalizeTitleForSteamMatch(value: string): string {
+  return value
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[®™©]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
+/**
+ * Resolves a non-Steam or prefixed gameKey (e.g. `t_cyberpunk2077`, `s_1091500`)
+ * to its canonical Steam AppID string when known in `game_covers` or exact-matched
+ * on Steam Store, preventing duplicate community pages for the same game.
+ */
+export async function resolveCanonicalGameIdentity(
+  env: Env,
+  rawGameKey: string,
+  title?: string | null,
+  steamId?: number | null,
+  options?: { allowRemoteLookup?: boolean },
+): Promise<{ gameKey: string; steamId: number | null }> {
+  if (steamId && Number.isInteger(steamId) && steamId > 0 && steamId < 2147483647) {
+    return { gameKey: String(steamId), steamId };
+  }
+  const trimmed = String(rawGameKey || "").trim();
+  const sMatch = /^s_(\d+)$/.exec(trimmed);
+  if (sMatch) {
+    const id = Number(sMatch[1]);
+    if (id > 0 && id < 2147483647) return { gameKey: String(id), steamId: id };
+  }
+  if (/^\d+$/.test(trimmed)) {
+    const id = Number(trimmed);
+    if (id > 0 && id < 2147483647) return { gameKey: String(id), steamId: id };
+  }
+
+  const canonicalNonSteam = canonicalNonSteamGameKey(trimmed);
+  const cleanTitle = typeof title === "string" ? title.trim() : "";
+  if (!cleanTitle || cleanTitle.length < 3) {
+    return { gameKey: canonicalNonSteam, steamId: null };
+  }
+
+  try {
+    const coverRow = await env.DB.prepare(
+      "SELECT game_key, steam_id FROM game_covers WHERE LOWER(TRIM(title))=LOWER(TRIM(?)) AND steam_id>0 AND steam_id<2147483647 LIMIT 1",
+    )
+      .bind(cleanTitle)
+      .first<{ game_key: string; steam_id: number }>();
+    if (coverRow?.steam_id) {
+      return { gameKey: String(coverRow.steam_id), steamId: Number(coverRow.steam_id) };
+    }
+  } catch {
+    // Ignore catalog lookup error and fall back
+  }
+
+  if (options?.allowRemoteLookup !== false && canonicalNonSteam === trimmed) {
+    const wanted = normalizeTitleForSteamMatch(cleanTitle);
+    if (wanted.length >= 4) {
+      const cacheKey = `steam-resolve:${wanted}`;
+      const now = Math.floor(Date.now() / 1000);
+      try {
+        const cached = await env.DB.prepare(
+          "SELECT value, expires_at FROM community_steam_cache WHERE key=?",
+        )
+          .bind(cacheKey)
+          .first<{ value: string; expires_at: number }>();
+        if (cached && cached.expires_at > now) {
+          const parsed = JSON.parse(cached.value) as { steamId: number | null };
+          if (parsed?.steamId && parsed.steamId > 0) {
+            return { gameKey: String(parsed.steamId), steamId: parsed.steamId };
+          }
+          return { gameKey: canonicalNonSteam, steamId: null };
+        }
+      } catch {}
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2500);
+      try {
+        const res = await fetch(
+          `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(cleanTitle)}&l=english&cc=us`,
+          {
+            signal: controller.signal,
+            headers: { Accept: "application/json", "User-Agent": "GameVault/1.0" },
+          },
+        );
+        if (res.ok) {
+          const data = (await res.json()) as any;
+          const items = Array.isArray(data?.items) ? data.items : [];
+          const exact = items.find(
+            (it: any) =>
+              it?.type === "app" &&
+              Number.isInteger(it?.id) &&
+              it.id > 0 &&
+              typeof it?.name === "string" &&
+              normalizeTitleForSteamMatch(it.name) === wanted,
+          );
+          const resolvedId = exact ? Number(exact.id) : null;
+          await env.DB.prepare(
+            "INSERT INTO community_steam_cache(key,value,expires_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,expires_at=excluded.expires_at",
+          )
+            .bind(cacheKey, JSON.stringify({ steamId: resolvedId }), now + 604800)
+            .run();
+          if (resolvedId) {
+            return { gameKey: String(resolvedId), steamId: resolvedId };
+          }
+        }
+      } catch {
+        // Ignore network timeout during optional Steam title resolution
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  }
+
+  return { gameKey: canonicalNonSteam, steamId: null };
 }
 export function number(
   value: unknown,

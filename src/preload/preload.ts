@@ -189,6 +189,9 @@ const electronAPI: ElectronAPI = {
   syncF6Now: () => {
     return ipcRenderer.invoke('f6:syncNow');
   },
+  testCaptureScreenshot: () => {
+    return ipcRenderer.invoke('f6:testCapture');
+  },
 
   // Save Vault (backup / restore save game)
   getSavesList: (gameId: number): Promise<SavesListResult> => {
@@ -473,6 +476,12 @@ const electronAPI: ElectronAPI = {
   },
   scanLocalGames: (): Promise<LocalGameScanSummary> => {
     return ipcRenderer.invoke('games:scanLocal');
+  },
+  getTourStatus: (): Promise<{ completed: boolean }> => {
+    return ipcRenderer.invoke('tour:getStatus');
+  },
+  markTourCompleted: (): Promise<{ completed: boolean }> => {
+    return ipcRenderer.invoke('tour:markCompleted');
   },
 };
 

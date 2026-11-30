@@ -20,6 +20,7 @@ export interface PublicProfile {
   defaultAvatarUrl?: string | null;
   defaultBannerUrl?: string | null;
   shareLibrary: boolean;
+  tutorialCompleted?: boolean;
   suspended?: boolean;
   isAdmin?: boolean;
   blocked?: boolean;
@@ -171,6 +172,8 @@ export interface SteamRequirements extends PublicGame {
   genres?: string[];
   developers?: string[];
   releaseDate?: string | null;
+  screenshots?: Array<{ thumbnail: string; full: string }>;
+  source?: "steam" | "igdb" | null;
   minimum: string | null;
   recommended: string | null;
   sourceUrl: string | null;

@@ -53,7 +53,6 @@ describe('Milestone 4: React UI & AMD Adrenalin Theme Suite', () => {
       'src/renderer/components/GameDetail.tsx',
       'src/renderer/components/Lightbox.tsx',
       'src/renderer/components/VideoPlayer.tsx',
-      'src/renderer/components/CoverArtModal.tsx',
       'src/renderer/components/SyncModal.tsx',
       'src/renderer/components/SettingsModal.tsx',
       'src/renderer/components/GameRowSection.tsx',
@@ -79,6 +78,17 @@ describe('Milestone 4: React UI & AMD Adrenalin Theme Suite', () => {
       assert.ok(!source.includes('onOpenImportModal'));
       assert.ok(!source.includes('1-Click Import'));
       assert.ok(!source.includes('RGStats.db'));
+    });
+
+    test('does not expose user-facing game cover/banner editing UI', () => {
+      const gameDetail = fs.readFileSync(path.join(projectRoot, 'src/renderer/components/GameDetail.tsx'), 'utf8');
+      const lightbox = fs.readFileSync(path.join(projectRoot, 'src/renderer/components/Lightbox.tsx'), 'utf8');
+      const source = `${gameDetail}\n${lightbox}`;
+      assert.ok(!fs.existsSync(path.join(projectRoot, 'src/renderer/components/CoverArtModal.tsx')));
+      assert.ok(!source.includes('CoverArtModal'));
+      assert.ok(!source.includes('Đổi ảnh bìa / Banner'));
+      assert.ok(!source.includes('Đặt làm Poster'));
+      assert.ok(!source.includes('Đặt làm Hero Banner'));
     });
   });
 

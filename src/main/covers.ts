@@ -836,7 +836,16 @@ function rankCandidates(
   const titleNorm = normalizeForMatch(query);
   if (!titleNorm) return [];
   const scored = candidates
-    .map((c) => ({ c, score: scoreCandidate(titleNorm, normalizeForMatch(c.name)) }))
+    .map((c) => {
+      const nameNorm = normalizeForMatch(c.name);
+      // Interactive searches accept incomplete numbers and subtitles:
+      // "warhammer 4" / "space marine 2" both match "Warhammer 40,000: Space Marine 2".
+      // Keep scoreCandidate's strict sequel checks for automatic AppID resolution.
+      const score = nameNorm === titleNorm ? 3
+        : titleNorm.length >= 2 && nameNorm.includes(titleNorm) ? 2
+        : scoreCandidate(titleNorm, nameNorm, query, c.name);
+      return { c, score };
+    })
     .filter((x) => x.score > 0);
   scored.sort((a, b) => b.score - a.score || a.c.name.length - b.c.name.length);
   const seen = new Set<number>();
@@ -874,9 +883,8 @@ export async function searchSteamApps(
     const catalog = await loadOrFetchAppCatalog(cacheDir, fetchImpl, { allowFetch: false });
     if (catalog && catalog.length > 0) {
       const catalogHits = filterCatalogByQuery(catalog, clean);
-      if (catalogHits.length > 0) {
-        return rankCandidates(clean, catalogHits, opts.limit ?? 20);
-      }
+      const ranked = rankCandidates(clean, catalogHits, opts.limit ?? 20);
+      if (ranked.length > 0) return ranked;
     }
 
     // Live search must not block on the ~20MB catalog download — it only

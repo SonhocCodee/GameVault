@@ -8,6 +8,7 @@ import { createTempDirectory, cleanupTempDirectory } from './test-helpers.js';
 // point the media module at a temp directory BEFORE importing app modules.
 // Top-level statements run before the dynamic imports below.
 const tempDir = createTempDirectory('gv_wishlist_test_');
+const searchTempDir = createTempDirectory('gv_wishlist_search_test_');
 process.env.GAMEVAULT_MEDIA_ROOT = tempDir;
 
 // Dynamic imports so the env override above is picked up at module load time
@@ -26,6 +27,7 @@ initDb(':memory:');
 after(() => {
   closeDb();
   cleanupTempDirectory(tempDir);
+  cleanupTempDirectory(searchTempDir);
   delete process.env.GAMEVAULT_MEDIA_ROOT;
 });
 
@@ -33,6 +35,56 @@ describe('Wishlist ("Chờ chơi") Suite', () => {
   it('searchWishlistGames returns mapped Steam candidates (empty query -> empty list)', async () => {
     const results = await searchWishlistGames('', { limit: 5 });
     assert.deepEqual(results, []);
+  });
+
+  it('finds numbered franchise titles from partial searches without any library entries', async () => {
+    const cacheDir = path.join(searchTempDir, 'search-numbered-franchise');
+    const games = [
+      { appid: 3669620, name: 'Warhammer Survivors' },
+      { appid: 364360, name: 'Total War: WARHAMMER' },
+      { appid: 552500, name: 'Warhammer: Vermintide 2' },
+      { appid: 1361210, name: 'Warhammer 40,000: Darktide' },
+      { appid: 2183900, name: 'Warhammer 40,000: Space Marine 2' },
+      { appid: 55150, name: 'Warhammer 40,000: Space Marine - Anniversary Edition' },
+    ];
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.writeFileSync(path.join(cacheDir, 'steam-catalog-cache.json'), JSON.stringify({
+      fetchedAt: Date.now(), apps: games,
+    }), 'utf8');
+    const fetchImpl = async () => { throw new Error('cached searches must work offline'); };
+    assert.equal(getDb().prepare('SELECT COUNT(*) AS count FROM games').get().count, 0);
+
+    for (const query of ['warhammer', 'warhammer 4', 'warhammer 40,000', 'space marine 2']) {
+      const results = await searchWishlistGames(query, { cacheDir, fetchImpl });
+      assert.ok(results.some((r) => r.appId === 2183900), `${query} must include Space Marine 2`);
+      if (query === 'warhammer 4') {
+        assert.ok(results.every((r) => r.name.startsWith('Warhammer 40,000:')));
+      }
+      if (query === 'space marine 2') {
+        assert.deepEqual(results.map((r) => r.appId), [2183900]);
+      }
+    }
+    assert.equal(getDb().prepare('SELECT COUNT(*) AS count FROM games').get().count, 0);
+  });
+
+  it('keeps partial numeric matches from live providers and deduplicates their AppIDs', async () => {
+    const game = { appid: 2183900, name: 'Warhammer 40,000: Space Marine 2' };
+    const fetchImpl = async (input) => {
+      const url = new URL(String(input));
+      let body = [];
+      if (url.hostname === 'www.cheapshark.com') {
+        body = [{ steamAppID: String(game.appid), external: game.name }];
+      } else if (url.hostname === 'steamcommunity.com') {
+        body = [game];
+      } else if (url.hostname === 'store.steampowered.com') {
+        body = { items: [{ id: game.appid, name: game.name }] };
+      }
+      return new Response(JSON.stringify(body), { status: 200 });
+    };
+    const results = await searchWishlistGames('warhammer 4', {
+      cacheDir: path.join(searchTempDir, 'search-numbered-live'), fetchImpl,
+    });
+    assert.deepEqual(results.map((r) => r.appId), [2183900]);
   });
 
   it('deduplicates normalized live searches, expires cached results, and never calls the configured worker', async () => {

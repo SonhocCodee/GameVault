@@ -16,6 +16,7 @@ import {
   publicUrl,
   rateLimit,
   requireUser,
+  resolveCanonicalGameIdentity,
   safeName,
   text,
   visibleTo,
@@ -56,6 +57,219 @@ export function stripSteamHtml(value: unknown): string | null {
       .slice(0, 8000) || null
   );
 }
+function hasVietnameseDiacritics(value: string): boolean {
+  return /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(
+    value,
+  );
+}
+
+async function translateToVietnamese(
+  raw: string | null | undefined,
+): Promise<string | null> {
+  if (!raw || !raw.trim()) return null;
+  const clean = raw.trim().slice(0, 1400);
+  if (hasVietnameseDiacritics(clean)) return clean;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 3000);
+  try {
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=vi&dt=t&q=${encodeURIComponent(clean)}`;
+    const res = await (steamFetch || fetch)(url, {
+      signal: controller.signal,
+      headers: { Accept: "application/json", "User-Agent": "GameVault/1.0" },
+    });
+    if (!res.ok) return clean;
+    const data = (await res.json()) as any;
+    if (!Array.isArray(data?.[0])) return clean;
+    const translated = data[0]
+      .map((seg: any) => (typeof seg?.[0] === "string" ? seg[0] : ""))
+      .join("")
+      .trim();
+    return translated || clean;
+  } catch {
+    return clean;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+const IGDB_API_URL = "https://api.igdb.com/v4/games";
+let cachedIgdbToken: { clientId: string; token: string; expiresAt: number } | null = null;
+
+async function getIgdbAuth(
+  env: Env,
+): Promise<{ clientId: string; token: string } | null> {
+  if (!env.TWITCH_CLIENT_ID || !env.TWITCH_CLIENT_SECRET) return null;
+  if (
+    cachedIgdbToken &&
+    cachedIgdbToken.clientId === env.TWITCH_CLIENT_ID &&
+    cachedIgdbToken.expiresAt > Date.now()
+  ) {
+    return { clientId: cachedIgdbToken.clientId, token: cachedIgdbToken.token };
+  }
+  try {
+    const url =
+      `https://id.twitch.tv/oauth2/token?client_id=${encodeURIComponent(env.TWITCH_CLIENT_ID)}` +
+      `&client_secret=${encodeURIComponent(env.TWITCH_CLIENT_SECRET)}&grant_type=client_credentials`;
+    const res = await (steamFetch || fetch)(url, { method: "POST" });
+    if (!res.ok) return null;
+    const data = (await res.json()) as any;
+    if (!data?.access_token) return null;
+    cachedIgdbToken = {
+      clientId: env.TWITCH_CLIENT_ID,
+      token: data.access_token,
+      expiresAt:
+        Date.now() + Math.max(60, Number(data.expires_in || 3600) - 300) * 1000,
+    };
+    return { clientId: cachedIgdbToken.clientId, token: cachedIgdbToken.token };
+  } catch {
+    return null;
+  }
+}
+
+function normalizeGameSearchTitle(raw: string): string {
+  return raw
+    .replace(/^(epic|riot|gog|uplay|ubisoft|ea|origin|bnet|custom)_/i, "")
+    .replace(/[_-]+/g, " ")
+    .replace(/[®™©]/g, "")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/"/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normalizeMatchKey(raw: string): string {
+  return raw
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
+async function fetchIgdbDetails(
+  env: Env,
+  gameKey: string,
+  title: string,
+  coverUrl?: string | null,
+): Promise<SteamRequirements | null> {
+  const auth = await getIgdbAuth(env);
+  const cleanTitle = normalizeGameSearchTitle(title);
+  if (!auth || !cleanTitle) return null;
+
+  const fields =
+    "fields name,summary,genres.name,involved_companies.company.name,involved_companies.developer,first_release_date,cover.image_id,artworks.image_id,screenshots.image_id,url;";
+  try {
+    const res = await (steamFetch || fetch)(IGDB_API_URL, {
+      method: "POST",
+      headers: {
+        "Client-ID": auth.clientId,
+        Authorization: `Bearer ${auth.token}`,
+        Accept: "application/json",
+      },
+      body: `search "${cleanTitle}"; ${fields} limit 6;`,
+    });
+    if (!res.ok) return null;
+    const rows = (await res.json()) as any[];
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+
+    const wanted = normalizeMatchKey(cleanTitle);
+    const matched =
+      rows.find(
+        (r) => typeof r?.name === "string" && normalizeMatchKey(r.name) === wanted,
+      ) || rows[0];
+    if (!matched) return null;
+
+    const imageIds: string[] = [];
+    const seen = new Set<string>();
+    for (const item of [
+      ...(Array.isArray(matched.screenshots) ? matched.screenshots : []),
+      ...(Array.isArray(matched.artworks) ? matched.artworks : []),
+    ]) {
+      const id = typeof item?.image_id === "string" ? item.image_id.trim() : "";
+      if (id && /^[a-z0-9_]{4,32}$/i.test(id) && !seen.has(id)) {
+        seen.add(id);
+        imageIds.push(id);
+        if (imageIds.length >= 12) break;
+      }
+    }
+
+    const screenshots = imageIds.map((id) => ({
+      thumbnail: `/api/community/igdb-image/t_720p/${id}.jpg`,
+      full: `/api/community/igdb-image/t_1080p/${id}.jpg`,
+    }));
+
+    const companies = Array.isArray(matched.involved_companies)
+      ? matched.involved_companies
+      : [];
+    const devCompanies = companies.filter((c: any) => c?.developer && c?.company?.name);
+    const developers = (devCompanies.length > 0 ? devCompanies : companies)
+      .map((c: any) => text(c?.company?.name, 160))
+      .filter(Boolean)
+      .slice(0, 8);
+
+    const releaseDate =
+      typeof matched.first_release_date === "number" &&
+      matched.first_release_date > 0
+        ? new Date(matched.first_release_date * 1000).toLocaleDateString("en-US", {
+            month: "short",
+            day: "numeric",
+            year: "numeric",
+          })
+        : null;
+
+    const coverId =
+      typeof matched.cover?.image_id === "string" &&
+      /^[a-z0-9_]{4,32}$/i.test(matched.cover.image_id)
+        ? matched.cover.image_id
+        : null;
+
+    return {
+      gameKey,
+      title: text(matched.name, 160, true),
+      coverUrl:
+        publicUrl(coverUrl) ||
+        (coverId ? `/api/community/igdb-image/t_cover_big_2x/${coverId}.jpg` : null),
+      description:
+        typeof matched.summary === "string" && matched.summary.trim()
+          ? await translateToVietnamese(text(matched.summary, 1500))
+          : null,
+      genres: Array.isArray(matched.genres)
+        ? matched.genres
+            .slice(0, 12)
+            .map((g: any) => text(g?.name, 100))
+            .filter(Boolean)
+        : [],
+      developers,
+      releaseDate,
+      screenshots,
+      source: "igdb",
+      minimum: null,
+      recommended: null,
+      sourceUrl: publicUrl(matched.url) || null,
+      fetchedAt: new Date().toISOString(),
+      available: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function mapSteamScreenshots(
+  raw: unknown,
+): Array<{ thumbnail: string; full: string }> {
+  if (!Array.isArray(raw)) return [];
+  const out: Array<{ thumbnail: string; full: string }> = [];
+  for (const item of raw) {
+    const full = publicUrl((item as any)?.path_full);
+    const thumbnail = publicUrl((item as any)?.path_thumbnail) || full;
+    if (thumbnail && full) {
+      out.push({ thumbnail, full });
+      if (out.length >= 12) break;
+    }
+  }
+  return out;
+}
+
 async function cached<T>(
   env: Env,
   cacheKey: string,
@@ -450,103 +664,224 @@ export function registerDiscoveryRoutes(router: Router) {
       },
       (v) => (v.items.length >= 10 ? 1800 : 120),
     );
+    if (data.items.length > 0) {
+      try {
+        const steamIds = data.items.map((i) => i.steamId).filter((id) => id > 0);
+        const lowerTitles = data.items
+          .map((i) => i.title.trim().toLowerCase())
+          .filter(Boolean);
+        const titlePlaceholders = lowerTitles.map(() => "?").join(",");
+        const idPlaceholders = steamIds.map(() => "?").join(",");
+        const resolvedByTitle = new Map<string, string>();
+        const resolvedBySteamId = new Map<number, string>();
+
+        if (lowerTitles.length > 0) {
+          const postRows =
+            (
+              await env.DB.prepare(
+                `SELECT game_key, LOWER(game_title) AS ltitle, COUNT(*) AS cnt
+                 FROM community_posts
+                 WHERE hidden=0 AND LOWER(game_title) IN (${titlePlaceholders})
+                 GROUP BY game_key, LOWER(game_title)
+                 ORDER BY cnt DESC
+                 LIMIT 40`,
+              )
+                .bind(...lowerTitles)
+                .all<{ game_key: string; ltitle: string; cnt: number }>()
+            ).results || [];
+          for (const row of postRows) {
+            if (!resolvedByTitle.has(row.ltitle)) {
+              resolvedByTitle.set(row.ltitle, row.game_key);
+            }
+          }
+          const libRows =
+            (
+              await env.DB.prepare(
+                `SELECT game_key, steam_id, LOWER(title) AS ltitle
+                 FROM community_library
+                 WHERE LOWER(title) IN (${titlePlaceholders})
+                 LIMIT 40`,
+              )
+                .bind(...lowerTitles)
+                .all<{ game_key: string; steam_id: number | null; ltitle: string }>()
+            ).results || [];
+          for (const row of libRows) {
+            if (row.steam_id && !resolvedBySteamId.has(row.steam_id)) {
+              resolvedBySteamId.set(row.steam_id, row.game_key);
+            }
+            if (row.ltitle && !resolvedByTitle.has(row.ltitle)) {
+              resolvedByTitle.set(row.ltitle, row.game_key);
+            }
+          }
+        }
+
+        if (steamIds.length > 0 && lowerTitles.length > 0) {
+          const coverRows =
+            (
+              await env.DB.prepare(
+                `SELECT game_key, steam_id, LOWER(title) AS ltitle
+                 FROM game_covers
+                 WHERE steam_id IN (${idPlaceholders}) OR LOWER(title) IN (${titlePlaceholders})
+                 LIMIT 40`,
+              )
+                .bind(...steamIds, ...lowerTitles)
+                .all<{ game_key: string; steam_id: number | null; ltitle: string }>()
+            ).results || [];
+          for (const row of coverRows) {
+            if (row.steam_id && !resolvedBySteamId.has(row.steam_id)) {
+              resolvedBySteamId.set(row.steam_id, row.game_key);
+            }
+            if (row.ltitle && !resolvedByTitle.has(row.ltitle)) {
+              resolvedByTitle.set(row.ltitle, row.game_key);
+            }
+          }
+        }
+
+        for (const item of data.items) {
+          const matchedKey =
+            resolvedByTitle.get(item.title.trim().toLowerCase()) ||
+            resolvedBySteamId.get(item.steamId);
+          if (matchedKey) {
+            item.gameKey = matchedKey;
+          }
+        }
+      } catch {
+        // Keep Steam AppID fallback if community mapping lookup fails.
+      }
+    }
     return jsonResponse(data, 200, {
       "Cache-Control": "public, max-age=300",
     });
   });
   add("GET", "/games/:gameKey/requirements", async (request, env, ctx) => {
     const gameKey = key(ctx.params?.gameKey);
+    const titleHint = text(ctx.url.searchParams.get("title") || "", 160);
     await discoveryRate(request, env);
+
+    const loadSteamDetails = async (id: number, cacheKeyOverride?: string): Promise<SteamRequirements> => {
+      const steamPortraitUrl = `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${id}/library_600x900_2x.jpg`;
+      const buildFallbackRequirements = async (): Promise<SteamRequirements> => {
+        const row = await env.DB.prepare(
+          "SELECT title,steam_id,cover_url FROM game_covers WHERE game_key=? OR steam_id=? LIMIT 1",
+        )
+          .bind(String(id), id)
+          .first<any>();
+        return {
+          gameKey: cacheKeyOverride ? gameKey : String(id),
+          title: row?.title || titleHint || String(id),
+          steamId: id,
+          coverUrl: publicUrl(row?.cover_url) || steamPortraitUrl,
+          screenshots: [],
+          source: "steam",
+          minimum: null,
+          recommended: null,
+          sourceUrl: `https://store.steampowered.com/app/${id}/`,
+          fetchedAt: new Date().toISOString(),
+          available: false,
+        };
+      };
+
+      try {
+        return await cached<SteamRequirements>(
+          env,
+          cacheKeyOverride || `details-v4:${id}`,
+          async () => {
+            const urls = [
+              `https://store.steampowered.com/api/appdetails?appids=${id}&l=vietnamese&cc=us`,
+              `https://store.steampowered.com/api/appdetails?appids=${id}&l=vietnamese`,
+              `https://store.steampowered.com/api/appdetails?appids=${id}&l=vietnamese&cc=jp`,
+            ];
+            let hadTransientError = false;
+            let matchedData: any = null;
+            for (const url of urls) {
+              try {
+                const result = await steamJson(url);
+                const game = result?.[String(id)];
+                if (game?.success && game.data) {
+                  matchedData = game.data;
+                  break;
+                }
+              } catch {
+                hadTransientError = true;
+              }
+            }
+            if (!matchedData) {
+              if (hadTransientError) {
+                throw new CommunityError("Cannot load Steam data. Please retry.", 502);
+              }
+              return buildFallbackRequirements();
+            }
+            const d = matchedData;
+            const coverRow = await env.DB.prepare(
+              "SELECT cover_url FROM game_covers WHERE game_key=? OR steam_id=? LIMIT 1",
+            )
+              .bind(cacheKeyOverride ? gameKey : String(id), id)
+              .first<{ cover_url: string | null }>();
+            const rawDesc = stripSteamHtml(d.short_description);
+            const description = await translateToVietnamese(rawDesc);
+            return {
+              gameKey: cacheKeyOverride ? gameKey : String(id),
+              title: text(d.name, 160, true),
+              steamId: id,
+              coverUrl: publicUrl(coverRow?.cover_url) || steamPortraitUrl,
+              description,
+              genres: Array.isArray(d.genres) ? d.genres.slice(0, 12).map((g: any) => text(g.description, 100)) : [],
+              developers: Array.isArray(d.developers) ? d.developers.slice(0, 8).map((s: any) => text(s, 160)) : [],
+              releaseDate: typeof d.release_date?.date === "string" ? text(d.release_date.date, 80) : null,
+              screenshots: mapSteamScreenshots(d.screenshots),
+              source: "steam",
+              minimum: stripSteamHtml(d.pc_requirements?.minimum),
+              recommended: stripSteamHtml(d.pc_requirements?.recommended),
+              sourceUrl: `https://store.steampowered.com/app/${id}/`,
+              fetchedAt: new Date().toISOString(),
+              available: true,
+            };
+          },
+          (value) => (value.available ? 21600 : 1800),
+        );
+      } catch {
+        return buildFallbackRequirements();
+      }
+    };
+
     if (!/^\d+$/.test(gameKey)) {
       const row = await env.DB.prepare(
         "SELECT title,steam_id,cover_url FROM game_covers WHERE game_key=?",
       )
         .bind(gameKey)
         .first<any>();
-      const empty: SteamRequirements = {
-        gameKey,
-        title: row?.title || gameKey,
-        minimum: null,
-        recommended: null,
-        sourceUrl: null,
-        fetchedAt: new Date().toISOString(),
-        available: false,
-      };
-      return jsonResponse(empty);
-    }
-    const id = number(Number(gameKey), 1, 2147483646, true);
-    const buildFallbackRequirements = async (): Promise<SteamRequirements> => {
-      const row = await env.DB.prepare(
-        "SELECT title,steam_id,cover_url FROM game_covers WHERE game_key=? OR steam_id=? LIMIT 1",
-      )
-        .bind(String(id), id)
-        .first<any>();
-      return {
-        gameKey: String(id),
-        title: row?.title || String(id),
-        steamId: id,
-        coverUrl: publicUrl(row?.cover_url) || null,
-        minimum: null,
-        recommended: null,
-        sourceUrl: `https://store.steampowered.com/app/${id}/`,
-        fetchedAt: new Date().toISOString(),
-        available: false,
-      };
-    };
+      const linkedSteamId = Number(row?.steam_id || 0);
+      if (Number.isInteger(linkedSteamId) && linkedSteamId > 0 && linkedSteamId < 2147483647) {
+        return jsonResponse(await loadSteamDetails(linkedSteamId, `details-v4:${gameKey}`));
+      }
 
-    try {
+      const lookupTitle = titleHint || row?.title || gameKey;
       const details = await cached<SteamRequirements>(
         env,
-        `details-v2:${id}`,
+        `details-v4:igdb:${gameKey}:${normalizeMatchKey(lookupTitle) || "none"}`,
         async () => {
-          const urls = [
-            `https://store.steampowered.com/api/appdetails?appids=${id}&l=english&cc=us`,
-            `https://store.steampowered.com/api/appdetails?appids=${id}&l=english`,
-            `https://store.steampowered.com/api/appdetails?appids=${id}&l=english&cc=jp`,
-          ];
-          let hadTransientError = false;
-          let matchedData: any = null;
-          for (const url of urls) {
-            try {
-              const result = await steamJson(url);
-              const game = result?.[String(id)];
-              if (game?.success && game.data) {
-                matchedData = game.data;
-                break;
-              }
-            } catch {
-              hadTransientError = true;
-            }
-          }
-          if (!matchedData) {
-            if (hadTransientError) {
-              throw new CommunityError("Cannot load Steam data. Please retry.", 502);
-            }
-            return buildFallbackRequirements();
-          }
-          const d = matchedData;
+          const igdb = await fetchIgdbDetails(env, gameKey, lookupTitle, row?.cover_url);
+          if (igdb) return igdb;
           return {
-            gameKey: String(id),
-            title: text(d.name, 160, true),
-            steamId: id,
-            coverUrl: publicUrl(d.header_image),
-            description: stripSteamHtml(d.short_description),
-            genres: Array.isArray(d.genres) ? d.genres.slice(0, 12).map((g: any) => text(g.description, 100)) : [],
-            developers: Array.isArray(d.developers) ? d.developers.slice(0, 8).map((s: any) => text(s, 160)) : [],
-            releaseDate: typeof d.release_date?.date === "string" ? text(d.release_date.date, 80) : null,
-            minimum: stripSteamHtml(d.pc_requirements?.minimum),
-            recommended: stripSteamHtml(d.pc_requirements?.recommended),
-            sourceUrl: `https://store.steampowered.com/app/${id}/`,
+            gameKey,
+            title: row?.title || titleHint || gameKey,
+            coverUrl: publicUrl(row?.cover_url) || null,
+            screenshots: [],
+            source: null,
+            minimum: null,
+            recommended: null,
+            sourceUrl: null,
             fetchedAt: new Date().toISOString(),
-            available: true,
+            available: false,
           };
         },
-        (value) => (value.available ? 21600 : 1800),
+        (value) => (value.available ? 43200 : 1800),
       );
       return jsonResponse(details);
-    } catch {
-      return jsonResponse(await buildFallbackRequirements());
     }
+
+    const id = number(Number(gameKey), 1, 2147483646, true);
+    return jsonResponse(await loadSteamDetails(id));
   });
   add("GET", "/games/:gameKey/players", async (request, env, ctx) => {
     const gameKey = key(ctx.params?.gameKey);
@@ -655,10 +990,17 @@ export function registerDiscoveryRoutes(router: Router) {
     await rateLimit(env, user.uid, "performance", 50, 300);
     await ensureProfile(env, user);
     const input = await jsonBody(request),
-      gameKey = key(ctx.params?.gameKey);
-    if (input.gameKey !== gameKey)
+      rawGameKey = key(ctx.params?.gameKey);
+    if (input.gameKey !== rawGameKey)
       throw new CommunityError("Game key does not match");
     const report = validatePerformanceReport(input);
+    const resolved = await resolveCanonicalGameIdentity(
+      env,
+      rawGameKey,
+      report.title,
+      report.steamId,
+    );
+    const gameKey = resolved.gameKey;
     // PresentMon uploads describe a real play session; completion remains user-reported.
     await env.DB.prepare(
       `INSERT INTO community_performance(id,uid,game_key,game_title,data_json) VALUES (?,?,?,?,?)

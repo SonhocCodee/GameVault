@@ -38,7 +38,6 @@ import type { Game, GameStatus, MediaItem, Session } from '../../shared/types.js
 import { formatPlaytime, getStatusMeta } from './GameCard.js';
 import { Lightbox } from './Lightbox.js';
 import { VideoPlayer } from './VideoPlayer.js';
-import { CoverArtModal } from './CoverArtModal.js';
 import { SaveVaultSection } from './SaveVaultSection.js';
 
 export interface GameDetailProps {
@@ -103,7 +102,6 @@ export const GameDetail: React.FC<GameDetailProps> = ({
   // Interactive Viewers
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [activeVideo, setActiveVideo] = useState<MediaItem | null>(null);
-  const [coverModalOpen, setCoverModalOpen] = useState<boolean>(false);
 
   // Manual Playtime Edit Modal
   const [editPlaytimeOpen, setEditPlaytimeOpen] = useState<boolean>(false);
@@ -111,11 +109,12 @@ export const GameDetail: React.FC<GameDetailProps> = ({
   const [editMins, setEditMins] = useState<number>(0);
   const [editPlaytimeError, setEditPlaytimeError] = useState('');
 
-  // Notes state
+  // Notes & Review state
   const [notesText, setNotesText] = useState<string>('');
   const [notesSaved, setNotesSaved] = useState<boolean>(false);
   const [reviewSyncMessage, setReviewSyncMessage] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
+  const [unsavedConfirmOpen, setUnsavedConfirmOpen] = useState(false);
   const showReviewSync = (updated: Game) => {
     if (updated.user_rating == null) {
       setReviewSyncMessage(updated.reviewSync?.state === 'synced'
@@ -222,83 +221,98 @@ const latestMediaDate = useMemo(() => {
     loadGameData();
   }, [loadGameData]);
 
-  // Handle ESC key to return
+  const savedRating = game?.user_rating && game.user_rating > 0 ? game.user_rating : null;
+  const savedCompletedDate = game?.completed_at ? game.completed_at.slice(0, 10) : '';
+  const hasUnsavedChanges = Boolean(
+    game &&
+    (status !== game.status ||
+      (completedDate || '') !== savedCompletedDate ||
+      (rating ?? null) !== savedRating ||
+      notesText !== (game.notes || ''))
+  );
+
+  const attemptBack = useCallback(() => {
+    if (hasUnsavedChanges) {
+      setUnsavedConfirmOpen(true);
+    } else {
+      onBack();
+    }
+  }, [hasUnsavedChanges, onBack]);
+
+  // Handle ESC key to return (prompts if unsaved changes exist)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (lightboxIndex !== null || activeVideo !== null || coverModalOpen || editPlaytimeOpen) return;
+      if (lightboxIndex !== null || activeVideo !== null || editPlaytimeOpen) return;
       if (e.key === 'Escape') {
-        onBack();
+        if (unsavedConfirmOpen) {
+          setUnsavedConfirmOpen(false);
+          return;
+        }
+        attemptBack();
       }
     };
-window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onBack, lightboxIndex, activeVideo, coverModalOpen, editPlaytimeOpen]);
+  }, [attemptBack, unsavedConfirmOpen, lightboxIndex, activeVideo, editPlaytimeOpen]);
 
-  // Auto-save rating
-  const handleRatingChange = async (newRating: number | null) => {
+  // Local state updates only — persisted when clicking "Lưu thay đổi"
+  const handleRatingChange = (newRating: number | null) => {
     const finalRating = newRating !== null && newRating > 0 ? newRating : null;
     setRating(finalRating);
-    if (!game) return;
-    try {
-      if (window.electronAPI?.updateGame) {
-        const updated = await window.electronAPI.updateGame(game.id, { user_rating: finalRating });
-        showReviewSync(updated);
-        setGame(updated);
-        onGameUpdated(updated);
-      }
-    } catch (err) {
-      console.error('Failed to save rating:', err);
-    }
+    setNotesSaved(false);
   };
-  // Status changes preserve the existing completion date; only an explicit date selection changes it.
-  const handleStatusChange = async (newStatus: GameStatus) => {
-    setStatus(newStatus);
-    if (!game) return;
 
-    try {
-      if (window.electronAPI?.updateGame) {
-        const updated = await window.electronAPI.updateGame(game.id, {
-          status: newStatus,
-        });
-        setGame(updated);
-        onGameUpdated(updated);
-      }
-    } catch (err) {
-      console.error('Failed to save status:', err);
+  const handleStatusChange = (newStatus: GameStatus) => {
+    setStatus(newStatus);
+    if (newStatus === 'completed' && !completedDate) {
+      const now = new Date();
+      const yyyy = now.getFullYear();
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      const dd = String(now.getDate()).padStart(2, '0');
+      setCompletedDate(`${yyyy}-${mm}-${dd}`);
+    } else if (newStatus !== 'completed' && !savedCompletedDate) {
+      setCompletedDate('');
     }
+    setNotesSaved(false);
   };
-const handleCompletedDateChange = async (dateStr: string) => {
+
+  const handleCompletedDateChange = (dateStr: string) => {
     setCompletedDate(dateStr);
-    if (!game) return;
-    try {
-      if (window.electronAPI?.updateGame) {
-        const updated = await window.electronAPI.updateGame(game.id, {
-          completed_at: dateStr ? `${dateStr}T00:00:00` : null,
-        });
-        setGame(updated);
-        onGameUpdated(updated);
-      }
-    } catch (err) {
-      console.error('Failed to update completed date:', err);
-    }
+    setNotesSaved(false);
   };
-// Save Review / Notes
-  const handleSaveNotes = async () => {
-    if (!game) return;
+
+  // Save Status, Completed Date, Rating & Notes together
+  const handleSaveNotes = async (): Promise<boolean> => {
+    if (!game) return false;
     setSavingNotes(true);
     try {
       if (window.electronAPI?.updateGame) {
-        const updated = await window.electronAPI.updateGame(game.id, { notes: notesText });
+        const updated = await window.electronAPI.updateGame(game.id, {
+          status,
+          completed_at: completedDate ? `${completedDate}T00:00:00` : null,
+          user_rating: rating !== null && rating > 0 ? rating : null,
+          notes: notesText,
+        });
         showReviewSync(updated);
         setGame(updated);
         onGameUpdated(updated);
         setNotesSaved(true);
         setTimeout(() => setNotesSaved(false), 2000);
+        window.dispatchEvent(
+          new CustomEvent('gv-tour-detail-saved', {
+            detail: { gameId: updated.id, status: updated.status, user_rating: updated.user_rating },
+          })
+        );
+        return true;
       }
+      return false;
     } catch (err) {
-      console.error('Failed to save notes:', err);
-      setReviewSyncMessage('Không lưu được cảm nhận. Hãy thử lại.');
-    } finally { setSavingNotes(false); }
+      console.error('Failed to save review & status:', err);
+      setReviewSyncMessage('Không lưu được thay đổi. Hãy thử lại.');
+      return false;
+    } finally {
+      setSavingNotes(false);
+    }
   };
 // Manual Playtime Save
   const handleSaveManualPlaytime = async () => {
@@ -385,9 +399,11 @@ const handleCompletedDateChange = async (dateStr: string) => {
 
   const confirmDeleteGame = async () => {
     if (!game) return;
+    const deletedId = game.id;
     setDeleteConfirmOpen(false);
     if (window.electronAPI?.deleteGame) {
-      await window.electronAPI.deleteGame(game.id);
+      await window.electronAPI.deleteGame(deletedId);
+      window.dispatchEvent(new CustomEvent('gv-tour-demo-deleted', { detail: { gameId: deletedId } }));
       onBack();
     }
   };
@@ -448,22 +464,14 @@ const filteredMedia = useMemo(() => {
         {/* Multi-stop smooth dark gradient fade to blend into background */}
         <div className="absolute inset-0 bg-gradient-to-t from-[#0e1015] via-[#0e1015]/60 to-black/40" />
 
-        {/* Top Floating Bar: Back Button & Quick Actions */}
+        {/* Top Floating Bar: Back Button */}
         <div className="absolute inset-x-0 top-0 flex items-center justify-between p-6">
           <button
-            onClick={onBack}
+            onClick={attemptBack}
             className="flex items-center gap-2 rounded-xl bg-black/60 px-4 py-2 text-xs font-bold text-white backdrop-blur-md transition-all hover:bg-[#ff2a44] border border-white/10 shadow-lg"
           >
             <ArrowLeft className="h-4 w-4" />
-            <span>← Quay lại Thư viện (ESC)</span>
-          </button>
-
-          <button
-            onClick={() => setCoverModalOpen(true)}
-            className="flex items-center gap-2 rounded-xl bg-black/60 px-4 py-2 text-xs font-bold text-white backdrop-blur-md transition-all hover:bg-[#ff2a44] border border-white/10 shadow-lg"
-          >
-            <ImageIcon className="h-4 w-4" />
-            <span>🖼️ Đổi ảnh bìa / Banner</span>
+            <span>Quay lại Thư viện (ESC)</span>
           </button>
         </div>
       </div>
@@ -571,7 +579,7 @@ const filteredMedia = useMemo(() => {
                   title={`Mở thư mục lưu trữ ảnh trong File Explorer: ${mediaFolderPath || `E:\\Game\\${game.title}`}`}
                 >
                   <FolderOpen className="h-4 w-4 text-[#ff2a44]" />
-                  <span>📂 Mở thư mục ảnh Explorer</span>
+                  <span>Mở thư mục ảnh Explorer</span>
                 </button>
               ) : (
                 <div
@@ -579,7 +587,7 @@ const filteredMedia = useMemo(() => {
                   title="Game wishlist chỉ có ảnh bìa & banner — thư mục ảnh sẽ tự tạo khi bạn bắt đầu chơi"
                 >
                   <BookmarkCheck className="h-4 w-4" />
-                  <span>📌 Wishlist — chưa có thư mục ảnh</span>
+                  <span>Wishlist — chưa có thư mục ảnh</span>
                 </div>
               )}
 
@@ -599,7 +607,7 @@ const filteredMedia = useMemo(() => {
                   ) : (
                     <>
                       <Zap className="h-4 w-4 text-amber-400" />
-                      <span>⚡ Đồng bộ ảnh F6 &amp; Drive</span>
+                      <span>Đồng bộ ảnh F6 &amp; Drive</span>
                     </>
                   )}
                 </button>
@@ -619,12 +627,13 @@ const filteredMedia = useMemo(() => {
 
               {/* Action: Delete Game */}
               <button
+                data-tour="game-detail-delete"
                 onClick={handleDeleteGame}
                 className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs font-bold text-rose-400 transition-all hover:border-rose-500 hover:bg-rose-500 hover:text-white"
                 title="Xóa game khỏi thư viện GameVault"
               >
                 <Trash2 className="h-4 w-4" />
-                <span>🗑️ Xóa game</span>
+                <span>Xóa game</span>
               </button>
             </div>
           </div>
@@ -665,7 +674,7 @@ const filteredMedia = useMemo(() => {
         ) : (
           <>
         {/* Status, Score & Impression Hub */}
-        <div className="mt-8 grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div data-tour="game-detail-review-box" className="mt-8 grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Status & Rating Panel */}
           <div className="rounded-2xl border border-[#2a2e3d] bg-[#161821] p-6 space-y-5">
             <h2 className="text-sm font-bold uppercase tracking-wider text-[#8e95a5] flex items-center gap-2">
@@ -806,11 +815,15 @@ const filteredMedia = useMemo(() => {
                   <FileText className="h-4 w-4 text-[#ff2a44]" />
                   <span>Cảm nhận cốt truyện &amp; Ghi chú (Review &amp; Notes)</span>
                 </h2>
-                {notesSaved && (
+                {notesSaved ? (
                   <span className="flex items-center gap-1 text-xs text-emerald-400 font-bold animate-in fade-in">
                     <Check className="h-3.5 w-3.5" /> Đã lưu
                   </span>
-                )}
+                ) : hasUnsavedChanges ? (
+                  <span className="flex items-center gap-1.5 text-xs text-amber-400 font-semibold">
+                    <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" /> Chưa lưu thay đổi
+                  </span>
+                ) : null}
               </div>
 
               <textarea
@@ -827,12 +840,16 @@ const filteredMedia = useMemo(() => {
                 Điểm và cảm nhận được lưu trên máy và đồng bộ công khai khi đăng nhập. Cần chấm điểm để tham gia Top game.
               </span>
               <button
-                onClick={handleSaveNotes}
+                onClick={() => void handleSaveNotes()}
                 disabled={savingNotes}
-                className="flex items-center gap-1.5 rounded-lg bg-[#ff2a44] px-4 py-2 text-xs font-bold text-white shadow hover:brightness-110 transition-all"
+                className={`flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold text-white shadow transition-all ${
+                  hasUnsavedChanges
+                    ? 'bg-[#ff2a44] hover:brightness-110 ring-2 ring-[#ff2a44]/40'
+                    : 'bg-[#ff2a44] hover:brightness-110'
+                }`}
               >
                 <Save className="h-3.5 w-3.5" />
-                <span>{savingNotes ? 'Đang lưu…' : 'Lưu cảm nhận'}</span>
+                <span>{savingNotes ? 'Đang lưu…' : hasUnsavedChanges ? 'Lưu thay đổi' : 'Lưu cảm nhận'}</span>
               </button>
             </div>
             {reviewSyncMessage && <p role="status" className="mt-3 text-xs text-[#adb4c4]">{reviewSyncMessage}</p>}
@@ -920,7 +937,7 @@ const filteredMedia = useMemo(() => {
                   className="flex items-center gap-2 rounded-xl bg-[#ff2a44] px-4 py-2 text-xs font-bold text-white transition-all hover:brightness-110 shadow-lg shadow-[#ff2a44]/25"
                 >
                   <FolderOpen className="h-4 w-4" />
-                  <span>📂 Mở thư mục ảnh trong Explorer</span>
+                  <span>Mở thư mục ảnh trong Explorer</span>
                 </button>
                 <button
                   type="button"
@@ -937,7 +954,7 @@ const filteredMedia = useMemo(() => {
                   ) : (
                     <>
                       <Zap className="h-4 w-4" />
-                      <span>⚡ Đồng bộ ảnh F6 &amp; Drive</span>
+                      <span>Đồng bộ ảnh F6 &amp; Drive</span>
                     </>
                   )}
                 </button>
@@ -1085,19 +1102,9 @@ const filteredMedia = useMemo(() => {
         <Lightbox
           items={mediaItems.filter((m) => m.type === 'image')}
           currentIndex={lightboxIndex}
-          gameId={game.id}
           isOpen={lightboxIndex !== null}
           onClose={() => setLightboxIndex(null)}
           onNavigate={(newIdx) => setLightboxIndex(newIdx)}
-          onCoverUpdated={(type, newUrl) => {
-            const updated = {
-              ...game,
-              cover_url: type === 'poster' ? newUrl : game.cover_url,
-              banner_url: type === 'banner' ? newUrl : game.banner_url,
-            };
-setGame(updated);
-            onGameUpdated(updated);
-          }}
         />
       )}
 
@@ -1109,19 +1116,6 @@ setGame(updated);
           isOpen={activeVideo !== null}
           onClose={() => setActiveVideo(null)}
           onOpenFolder={handleOpenFolder}
-        />
-      )}
-
-      {/* Cover Art Modal */}
-      {coverModalOpen && (
-        <CoverArtModal
-          game={game}
-          isOpen={coverModalOpen}
-          onClose={() => setCoverModalOpen(false)}
-          onSuccess={(updatedGame) => {
-            setGame(updatedGame);
-            onGameUpdated(updatedGame);
-          }}
         />
       )}
 
@@ -1199,9 +1193,55 @@ setGame(updated);
         onCancel={() => setDeleteConfirmOpen(false)}
       />
 
+      {/* Unsaved Changes Prompt on ESC / Back */}
+      {unsavedConfirmOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm animate-in fade-in duration-150">
+          <div className="w-full max-w-md rounded-2xl border border-[#2a2e3d] bg-[#161822] p-6 text-white shadow-2xl space-y-4">
+            <h3 className="text-base font-bold text-white">Bạn có thay đổi chưa lưu</h3>
+            <p className="text-xs leading-relaxed text-[#b8bfce]">
+              Trạng thái chơi, điểm cá nhân hoặc cảm nhận của <strong className="text-white">{game?.title}</strong> đã được chỉnh sửa nhưng chưa bấm lưu. Bạn muốn lưu lại trước khi thoát không?
+            </p>
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setUnsavedConfirmOpen(false)}
+                className="rounded-lg border border-[#2a2e3d] bg-[#202433] px-3 py-2 text-xs font-semibold text-[#cbd5e1] hover:text-white transition"
+              >
+                Ở lại
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setUnsavedConfirmOpen(false);
+                  onBack();
+                }}
+                className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-300 hover:bg-red-500/20 transition"
+              >
+                Hủy thay đổi &amp; Thoát
+              </button>
+              <button
+                type="button"
+                disabled={savingNotes}
+                onClick={async () => {
+                  const ok = await handleSaveNotes();
+                  if (ok) {
+                    setUnsavedConfirmOpen(false);
+                    onBack();
+                  }
+                }}
+                className="flex items-center gap-1.5 rounded-lg bg-[#ff2a44] px-4 py-2 text-xs font-bold text-white shadow hover:brightness-110 transition disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{savingNotes ? 'Đang lưu…' : 'Lưu & Thoát'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Floating Sticky Corner Back Button - Always visible when scrolling down */}
       <button
-        onClick={onBack}
+        onClick={attemptBack}
         className="fixed bottom-8 left-8 z-40 flex items-center gap-2.5 rounded-full border border-[#2a2e3d] bg-[#161821]/95 px-4 py-2.5 text-xs font-bold text-white shadow-2xl backdrop-blur-md transition-all hover:scale-105 hover:border-[#ff2a44] hover:bg-[#ff2a44] hover:shadow-[#ff2a44]/30 active:scale-95 group"
         title="Quay lại Thư viện (ESC)"
       >

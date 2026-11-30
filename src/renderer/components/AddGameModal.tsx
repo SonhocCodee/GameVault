@@ -27,6 +27,26 @@ export interface AddGameModalProps {
 
 const STEAM_HEADER_CDN_BASE = 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps';
 
+const STATUS_DISPLAY: Record<string, string> = {
+  playing: 'Đang chơi',
+  completed: 'Đã phá đảo',
+  backlog: 'Chờ chơi',
+  paused: 'Tạm dừng',
+  dropped: 'Bỏ dở',
+};
+
+const normGameTitle = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+const getRatingDescriptor = (r: number | null): string => {
+  if (!r || r <= 0) return 'Chưa chấm điểm';
+  if (r >= 9.5) return 'Kiệt tác (Masterpiece)';
+  if (r >= 8.5) return 'Cực kỳ xuất sắc (Excellent)';
+  if (r >= 7.5) return 'Rất hay (Great)';
+  if (r >= 6.0) return 'Khá ổn (Good)';
+  if (r >= 4.5) return 'Trung bình (Average)';
+  return 'Chưa ưng ý';
+};
+
 const steamImgFallbacks = (appId: number): string[] => [
   `${STEAM_HEADER_CDN_BASE}/${appId}/header.jpg`,
   `${STEAM_HEADER_CDN_BASE}/${appId}/capsule_231x87.jpg`,
@@ -72,6 +92,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
   const [browsingExe, setBrowsingExe] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [existingGames, setExistingGames] = useState<Game[]>([]);
 
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -100,6 +121,10 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
       setBrowsingExe(false);
       setSubmitting(false);
       setError(null);
+
+      window.electronAPI?.getGames?.({}).then((list) => {
+        setExistingGames(Array.isArray(list) ? list : []);
+      }).catch(() => {});
 
       // Defer focus slightly to avoid Chromium Windows modal focus lock
       const focusTimer = setTimeout(() => {
@@ -167,7 +192,24 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
 
   if (!isOpen) return null;
 
+  const findDuplicateGame = (gameTitle: string, steamAppId?: number | null): Game | undefined => {
+    const norm = normGameTitle(gameTitle);
+    return existingGames.find((g) => {
+      if (steamAppId && steamAppId > 0 && Number(g.steam_id) === Number(steamAppId)) {
+        return true;
+      }
+      return Boolean(norm) && normGameTitle(g.title) === norm;
+    });
+  };
+
+  const duplicateMatch = findDuplicateGame(title.trim(), selectedSteam?.appId);
+
   const handlePickSteam = (item: WishlistSearchResult) => {
+    const dup = findDuplicateGame(item.name, item.appId);
+    if (dup) {
+      setError(`"${dup.title}" đã có trong thư viện (${STATUS_DISPLAY[dup.status] || dup.status}). Hãy mở game đó trong Thư viện để chỉnh sửa.`);
+      return;
+    }
     setSelectedSteam(item);
     setTitle(item.name);
     setSteamResults([]);
@@ -230,6 +272,12 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
     const cleanTitle = title.trim();
     if (!cleanTitle) {
       setError('Vui lòng nhập tên hoặc chọn game từ Steam / file .exe');
+      return;
+    }
+
+    const dup = findDuplicateGame(cleanTitle, selectedSteam?.appId);
+    if (dup) {
+      setError(`"${dup.title}" đã có trong thư viện (${STATUS_DISPLAY[dup.status] || dup.status}). Không thể thêm trùng hoặc đánh giá lại từ đây.`);
       return;
     }
 
@@ -432,30 +480,42 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
               {/* Steam Search Results Dropdown */}
               {steamResults.length > 0 && (
                 <div className="mt-2 max-h-52 space-y-1 overflow-y-auto rounded-xl border border-[#2a2e3d] bg-[#0e1015] p-1.5">
-                  {steamResults.map((item) => (
-                    <button
-                      key={item.appId}
-                      type="button"
-                      onClick={() => handlePickSteam(item)}
-                      className="flex w-full items-center gap-3 rounded-lg p-1.5 text-left transition-colors hover:bg-[#1e2230]"
-                    >
-                      <div className="h-9 w-16 shrink-0 overflow-hidden rounded border border-[#2a2e3d] bg-[#161821]">
-                        <img
-                          src={item.headerUrl}
-                          alt={item.name}
-                          onError={(e) => handleSteamImgError(e, item.appId)}
-                          className="h-full w-full object-cover"
-                        />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-semibold text-white">{item.name}</p>
-                        <p className="text-[10px] text-[#8e95a5]">Steam AppID: {item.appId}</p>
-                      </div>
-                      <span className="shrink-0 rounded-md bg-[#ff2a44]/15 px-2 py-0.5 text-[10px] font-bold text-[#ff2a44]">
-                        Chọn
-                      </span>
-                    </button>
-                  ))}
+                  {steamResults.map((item) => {
+                    const dup = findDuplicateGame(item.name, item.appId);
+                    return (
+                      <button
+                        key={item.appId}
+                        type="button"
+                        disabled={Boolean(dup)}
+                        onClick={() => handlePickSteam(item)}
+                        className={`flex w-full items-center gap-3 rounded-lg p-1.5 text-left transition-colors ${
+                          dup ? 'opacity-65 cursor-not-allowed bg-[#161821]/60' : 'hover:bg-[#1e2230]'
+                        }`}
+                      >
+                        <div className="h-9 w-16 shrink-0 overflow-hidden rounded border border-[#2a2e3d] bg-[#161821]">
+                          <img
+                            src={item.headerUrl}
+                            alt={item.name}
+                            onError={(e) => handleSteamImgError(e, item.appId)}
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-semibold text-white">{item.name}</p>
+                          <p className="text-[10px] text-[#8e95a5]">Steam AppID: {item.appId}</p>
+                        </div>
+                        {dup ? (
+                          <span className="shrink-0 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                            Đã có ({STATUS_DISPLAY[dup.status] || dup.status})
+                          </span>
+                        ) : (
+                          <span className="shrink-0 rounded-md bg-[#ff2a44]/15 px-2 py-0.5 text-[10px] font-bold text-[#ff2a44]">
+                            Chọn
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
 
@@ -526,34 +586,67 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
           </div>
 
           {status === 'completed' && (
-            <div className="space-y-2.5 rounded-xl border border-amber-500/25 bg-amber-500/5 p-3">
+            <div className="space-y-2.5 rounded-xl border border-amber-500/25 bg-amber-500/5 p-3.5">
               <div className="flex items-center justify-between gap-2">
-                <label className="flex items-center gap-1.5 font-semibold text-amber-400">
-                  <Star className="h-3.5 w-3.5" />
+                <span className="flex items-center gap-1.5 font-semibold text-amber-300">
+                  <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
                   <span>Điểm đánh giá (tuỳ chọn):</span>
-                </label>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="number"
-                    min={1}
-                    max={10}
-                    step={0.5}
-                    value={userRating ?? ''}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      if (!v) {
-                        setUserRating(null);
-                      } else {
-                        const num = Math.max(1, Math.min(10, Number(v)));
-                        setUserRating(Number.isFinite(num) ? num : null);
-                      }
-                    }}
-                    placeholder="1-10"
-                    className="w-16 rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-2 py-1 text-center text-white outline-none focus:border-amber-400"
-                  />
-                  <span className="text-[11px] text-[#8e95a5]">/ 10</span>
+                </span>
+                <div className="flex items-center gap-2">
+                  <span className={`text-sm font-black ${userRating && userRating > 0 ? 'text-amber-400' : 'text-[#8e95a5]'}`}>
+                    {userRating && userRating > 0 ? `${userRating} / 10` : 'Chưa chấm'}
+                  </span>
+                  {userRating && userRating > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setUserRating(null)}
+                      className="text-[10px] text-[#8e95a5] underline hover:text-[#ff2a44]"
+                    >
+                      (Xóa)
+                    </button>
+                  )}
                 </div>
               </div>
+
+              {/* 10-Star Interactive Picker */}
+              <div className="flex items-center justify-between gap-0.5 py-0.5">
+                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((star) => (
+                  <button
+                    key={star}
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => setUserRating(star)}
+                    className="p-0.5 transition-transform hover:scale-125 focus:outline-none"
+                    title={`Chấm ${star} điểm`}
+                  >
+                    <Star
+                      className={`h-5 w-5 ${
+                        userRating !== null && userRating >= star
+                          ? 'fill-amber-400 text-amber-400'
+                          : 'text-[#2a2e3d] hover:text-amber-300'
+                      }`}
+                    />
+                  </button>
+                ))}
+              </div>
+
+              {/* Smooth 0.5-step Slider */}
+              <div className="flex items-center gap-3">
+                <input
+                  type="range"
+                  min="1"
+                  max="10"
+                  step="0.5"
+                  disabled={submitting}
+                  value={userRating && userRating > 0 ? userRating : 7.5}
+                  onChange={(e) => setUserRating(parseFloat(e.target.value))}
+                  className="h-1.5 flex-1 cursor-pointer appearance-none rounded bg-[#0e1015] accent-amber-400 outline-none"
+                />
+                <span className="shrink-0 text-[10px] font-medium italic text-[#8e95a5]">
+                  {getRatingDescriptor(userRating)}
+                </span>
+              </div>
+
               <textarea
                 rows={2}
                 value={notes}
@@ -561,6 +654,15 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
                 placeholder="Ghi chú / cảm nhận về game (không bắt buộc)..."
                 className="w-full resize-none rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-2.5 py-1.5 text-white outline-none focus:border-amber-400"
               />
+            </div>
+          )}
+
+          {duplicateMatch && (
+            <div className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-[11px] text-amber-200">
+              <AlertCircle className="h-4 w-4 shrink-0 text-amber-400" />
+              <span>
+                Game <strong>{duplicateMatch.title}</strong> đã có trong thư viện ({STATUS_DISPLAY[duplicateMatch.status] || duplicateMatch.status}). Hãy mở game đó trong Thư viện để cập nhật trạng thái hoặc điểm đánh giá.
+              </span>
             </div>
           )}
 
@@ -575,7 +677,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || Boolean(duplicateMatch)}
               className="flex items-center gap-1.5 rounded-lg bg-[#ff2a44] px-4 py-1.5 font-bold text-white shadow hover:brightness-110 disabled:opacity-50"
             >
               {submitting ? (

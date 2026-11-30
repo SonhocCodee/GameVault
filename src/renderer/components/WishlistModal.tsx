@@ -1,7 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Search, X, Loader2, BookmarkPlus, AlertCircle, Gamepad2, CheckCircle2, Trophy } from 'lucide-react';
-import type { WishlistSearchResult } from '../../shared/types.js';
+import type { Game, WishlistSearchResult } from '../../shared/types.js';
 import { AddGameDetailsModal, type PendingAddGame } from './AddGameDetailsModal.js';
+
+const WISHLIST_STATUS_LABELS: Record<string, string> = {
+  playing: 'Đang chơi',
+  completed: 'Đã phá đảo',
+  backlog: 'Chờ chơi',
+  paused: 'Tạm dừng',
+  dropped: 'Bỏ dở',
+};
+
+const normWishlistTitle = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 export interface WishlistModalProps {
   isOpen: boolean;
@@ -51,6 +61,7 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({ isOpen, onClose, o
   const [lastAdded, setLastAdded] = useState<{ title: string; status: AddStatus } | null>(null);
   const [pendingAdd, setPendingAdd] = useState<PendingAddGame | null>(null);
   const [pendingError, setPendingError] = useState<string | null>(null);
+  const [existingGames, setExistingGames] = useState<Game[]>([]);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchRequestRef = useRef(0);
 
@@ -107,6 +118,9 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({ isOpen, onClose, o
       setLastAdded(null);
       setPendingAdd(null);
       setPendingError(null);
+      window.electronAPI?.getGames?.({}).then((list) => {
+        setExistingGames(Array.isArray(list) ? list : []);
+      }).catch(() => {});
     }
   }, [isOpen]);
 
@@ -242,6 +256,11 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({ isOpen, onClose, o
               {results.map((r) => {
                 const added = addedIds[r.appId];
                 const isAdding = addingId === r.appId;
+                const existing = existingGames.find(
+                  (g) =>
+                    (Number(g.steam_id) > 0 && Number(g.steam_id) === Number(r.appId)) ||
+                    (normWishlistTitle(g.title) !== '' && normWishlistTitle(g.title) === normWishlistTitle(r.name))
+                );
                 return (
                   <div
                     key={r.appId}
@@ -260,7 +279,12 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({ isOpen, onClose, o
                       </p>
                       <p className="text-[10px] text-[#8e95a5]">Steam AppID: {r.appId}</p>
                     </div>
-                    {added ? (
+                    {existing ? (
+                      <span className="flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-2 text-xs font-bold text-sky-300">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>Đã có ({WISHLIST_STATUS_LABELS[existing.status] || existing.status})</span>
+                      </span>
+                    ) : added ? (
                       <span className="flex shrink-0 items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-600/20 px-3 py-2 text-xs font-bold text-emerald-400">
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         <span>{added === 'completed' ? 'Đã phá đảo' : 'Đã thêm'}</span>

@@ -137,6 +137,7 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({ onChanged, onOpenAdminModa
       ) : (
         <div className="relative" ref={menuRef}>
           <button
+            data-tour="auth-settings"
             onClick={() => setMenuOpen((v) => !v)}
             aria-label="Menu tài khoản"
             aria-expanded={menuOpen}

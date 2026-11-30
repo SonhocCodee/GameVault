@@ -703,6 +703,7 @@ export interface ElectronAPI {
   // F6 Hotkey & Real-time Auto-Sync
   getF6Status?(): Promise<any>;
   syncF6Now?(): Promise<any>;
+  testCaptureScreenshot?(): Promise<{ dataUrl: string; hotkey: string; targetDir: string }>;
 
   // Settings & System Controls
   getSettings?(): Promise<AppSettings>;
@@ -800,6 +801,10 @@ export interface ElectronAPI {
   sendDiagnosticLog?(note?: string): Promise<{ ok: boolean; id?: number; error?: string }>;
   openLogFolder?(): Promise<string>;
   scanLocalGames?(): Promise<LocalGameScanSummary>;
+
+  // Interactive Feature Tour (per-account local + cloud D1)
+  getTourStatus?(): Promise<{ completed: boolean }>;
+  markTourCompleted?(): Promise<{ completed: boolean }>;
 }
 
 export interface AppUpdateStatus {
@@ -849,6 +854,7 @@ export interface CreateBugReportPayload {
   category: BugCategory;
   severity: BugSeverity;
   description: string;
+  screenshots?: string[];
   includeLogs?: boolean;
 }
 

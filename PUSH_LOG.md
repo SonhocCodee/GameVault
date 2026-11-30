@@ -6,6 +6,37 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 
+<!-- LATEST_FIRST -->
+## [2026-11-30 11:05] — Máy: CNTT-PM6 — Branch: main
+
+### Tóm tắt công việc
+- **Phát hành `v1.0.19` — Interactive Walkthrough 11 bước, nâng cấp tìm kiếm & xem review cộng đồng, ảnh screenshot/IGDB cho GameHub, sửa Top 10 Offline & báo lỗi kèm ảnh**:
+  - **Interactive Walkthrough 11 bước & lưu trạng thái theo nick trên D1**: Thêm `FeatureTourOverlay.tsx`, ảnh minh họa `public/tour/`, migration `0014_tutorial_completed.sql`, API `/api/community/me/tutorial`; nâng cấp chọn 10 sao (`0.5`) & chặn thêm trùng ở `AddGameModal.tsx` / `WishlistModal.tsx`; sửa `GameDetail.tsx` không tự lưu khi chưa bấm Lưu và hỏi lưu khi nhấn `ESC`.
+  - **Sửa tìm kiếm số/phần tiếp theo & hiển thị đầy đủ trên Navbar**: Cập nhật `src/main/covers.ts` và `Navbar.tsx` để tìm được theo số phần/tiêu đề con (ví dụ `warhammer 4`, `space marine 2`) và hiển thị toàn bộ kết quả trong dropdown cuộn được; chia dropdown Navbar thành 2 mục ("Game của bạn" & "Game" Steam) mở thẳng `GameHub` xem review.
+  - **Trang chi tiết game cộng đồng (`GameHub.tsx`) & Bảng tin (`CommunityHub.tsx`)**: Worker `/games/:gameKey/requirements` dùng `l=vietnamese`, trả `screenshots` và fallback IGDB + proxy `/api/community/igdb-image/:size/:imageId`; sửa UI Top 10 Game Offline sticky đều 10 dòng và phân trang bảng tin (`limit=10`).
+  - **Gỡ tự đổi ảnh bìa/banner phía người dùng & chuẩn hóa danh tính game**: Xóa `CoverArtModal.tsx`, gỡ nút đổi cover/banner ở `GameDetail.tsx` & `Lightbox.tsx`; thêm `resolveCanonicalGameIdentity` ở `worker/src/community-common.ts` & `worker/src/routes/library.ts`.
+  - **Báo lỗi đính kèm ảnh**: Thêm `0013_bug_report_screenshots.sql`, hỗ trợ dán tối đa 3 ảnh trong `BugAndUpdateModal.tsx` và hiển thị ở `admin-web/src/components/BugReportsPanel.tsx`.
+  - Tăng `version` lên `1.0.19` trong `package.json`, cập nhật `src/shared/changelog.ts`, làm sạch `PENDING_PUSH.md` và deploy Cloudflare Worker.
+
+### File chính đã thay đổi
+- `src/renderer/components/FeatureTourOverlay.tsx`, `public/tour/*`, `src/renderer/components/Navbar.tsx`, `src/renderer/components/AddGameModal.tsx`, `src/renderer/components/WishlistModal.tsx`, `src/renderer/components/GameDetail.tsx`, `src/renderer/components/Lightbox.tsx`, `src/renderer/components/BugAndUpdateModal.tsx`, `src/renderer/components/SettingsModal.tsx`, `src/renderer/components/TimelineView.tsx`, `src/renderer/components/ConfirmModal.tsx`, `src/renderer/components/AuthBadge.tsx`, `CoverArtModal.tsx` (đã xóa)
+- `src/renderer/community/CommunityHub.tsx`, `src/renderer/community/GameHub.tsx`, `src/renderer/community/PostComposer.tsx`, `src/renderer/community/community.css`, `src/renderer/App.tsx`
+- `src/main/covers.ts`, `src/main/main.ts`, `src/main/bugs.ts`, `src/preload/preload.ts`, `src/shared/types.ts`, `src/shared/community.ts`, `src/shared/changelog.ts`
+- `worker/src/index.ts`, `worker/src/community-common.ts`, `worker/src/routes/community.ts`, `worker/src/routes/discovery.ts`, `worker/src/routes/bugs.ts`, `worker/src/routes/library.ts`, `worker/migrations/0013_bug_report_screenshots.sql`, `worker/migrations/0014_tutorial_completed.sql`
+- `admin-web/src/api.ts`, `admin-web/src/components/BugReportsPanel.tsx`
+- `tests/community.test.js`, `tests/ui.test.js`, `tests/wishlist.test.js`, `package.json`, `PENDING_PUSH.md`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npx tsc --noEmit -p worker/tsconfig.json`: Pass.
+- `npm run build`: Pass (`dist-electron` 60ms + `vite build` 2.58s).
+- `npm test`: Pass `570/574` (`0` fail, `4` skipped).
+- `npx wrangler d1 migrations list game-vault-d1 --remote`: `No migrations to apply!` (`0013` và `0014` đã có trên remote D1).
+- `npm run deploy:worker`: Đã chạy deploy Worker + admin-web + community-web.
+
+### Bàn giao cho máy kia (Notes / Next)
+- GitHub Actions `.github/workflows/release.yml` tự build và phát hành bản `v1.0.19`.
+
 ## [2026-11-29 21:43] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc

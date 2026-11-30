@@ -29,7 +29,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4 animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/75 p-4 animate-in fade-in duration-150">
       <div className="w-full max-w-md rounded-2xl border border-[#2a2e3d] bg-[#161821] p-5 shadow-2xl">
         <div className="flex items-center justify-between border-b border-[#2a2e3d] pb-3 mb-3">
           <h3 className="text-sm font-bold text-white flex items-center gap-2">

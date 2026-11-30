@@ -859,6 +859,84 @@ test("Steam requirements fall back across regions and never return 404 when unav
     configureSteamDiscovery();
   }
 });
+test("Steam requirements include screenshots and non-Steam games fall back to IGDB", async () => {
+  const f = await fixture();
+  f.env.TWITCH_CLIENT_ID = "twitch-id";
+  f.env.TWITCH_CLIENT_SECRET = "twitch-secret";
+  let requestedSteamUrl = "";
+  configureSteamDiscovery(async (url) => {
+    const target = String(url);
+    if (target.includes("store.steampowered.com")) {
+      requestedSteamUrl = target;
+      return new Response(
+        JSON.stringify({
+          570: {
+            success: true,
+            data: {
+              name: "Dota 2",
+              short_description: "Mo ta Dota 2",
+              screenshots: [
+                {
+                  path_thumbnail: "https://shared.fastly.steamstatic.com/shot1_thumb.jpg",
+                  path_full: "https://shared.fastly.steamstatic.com/shot1_full.jpg",
+                },
+              ],
+            },
+          },
+        }),
+      );
+    }
+    if (target.includes("id.twitch.tv/oauth2/token")) {
+      return new Response(
+        JSON.stringify({ access_token: "mock-token", expires_in: 3600 }),
+      );
+    }
+    if (target.includes("api.igdb.com/v4/games")) {
+      return new Response(
+        JSON.stringify([
+          {
+            id: 123,
+            name: "Valorant",
+            summary: "5v5 tactical shooter by Riot Games.",
+            genres: [{ name: "Shooter" }],
+            involved_companies: [{ developer: true, company: { name: "Riot Games" } }],
+            first_release_date: 1591056000,
+            screenshots: [{ image_id: "sc8abc" }],
+            artworks: [{ image_id: "ar9xyz" }],
+            url: "https://www.igdb.com/games/valorant",
+          },
+        ]),
+      );
+    }
+    return new Response("{}", { status: 404 });
+  });
+  try {
+    const steamRes = await (await f.call("/games/570/requirements")).json();
+    assert.ok(requestedSteamUrl.includes("l=vietnamese"));
+    assert.equal(steamRes.source, "steam");
+    assert.equal(steamRes.screenshots.length, 1);
+    assert.equal(
+      steamRes.screenshots[0].full,
+      "https://shared.fastly.steamstatic.com/shot1_full.jpg",
+    );
+
+    const igdbRes = await (
+      await f.call("/games/riot_valorant/requirements?title=Valorant")
+    ).json();
+    assert.equal(igdbRes.available, true);
+    assert.equal(igdbRes.source, "igdb");
+    assert.equal(igdbRes.title, "Valorant");
+    assert.equal(igdbRes.description, "5v5 tactical shooter by Riot Games.");
+    assert.deepEqual(igdbRes.developers, ["Riot Games"]);
+    assert.equal(igdbRes.screenshots.length, 2);
+    assert.equal(
+      igdbRes.screenshots[0].thumbnail,
+      "/api/community/igdb-image/t_720p/sc8abc.jpg",
+    );
+  } finally {
+    configureSteamDiscovery();
+  }
+});
 test("Steam search validates IDs and does not search private library data", async () => {
   const f = await fixture();
   f.d1.sqlite

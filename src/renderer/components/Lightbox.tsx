@@ -6,9 +6,6 @@ import {
   ZoomIn,
   ZoomOut,
   RotateCcw,
-  Image as ImageIcon,
-  LayoutTemplate,
-  Check,
   Calendar,
   HardDrive
 } from 'lucide-react';
@@ -17,25 +14,19 @@ import type { MediaItem } from '../../shared/types.js';
 export interface LightboxProps {
   items: MediaItem[];
   currentIndex: number;
-  gameId: number;
   isOpen: boolean;
   onClose: () => void;
   onNavigate: (index: number) => void;
-  onCoverUpdated?: (type: 'poster' | 'banner', newUrl: string) => void;
 }
 
 export const Lightbox: React.FC<LightboxProps> = ({
   items,
   currentIndex,
-  gameId,
   isOpen,
   onClose,
   onNavigate,
-  onCoverUpdated,
 }) => {
   const [zoomLevel, setZoomLevel] = useState<number>(1);
-  const [posterSuccess, setPosterSuccess] = useState(false);
-  const [bannerSuccess, setBannerSuccess] = useState(false);
 
   const currentItem = items[currentIndex];
 
@@ -79,35 +70,6 @@ export const Lightbox: React.FC<LightboxProps> = ({
 
   if (!isOpen || !currentItem) return null;
 
-  const handleSetCover = async (type: 'poster' | 'banner') => {
-    try {
-      if (window.electronAPI?.setCoverFromScreenshot) {
-        const resultUrl = await window.electronAPI.setCoverFromScreenshot(gameId, type, currentItem.path);
-        if (type === 'poster') {
-          setPosterSuccess(true);
-          setTimeout(() => setPosterSuccess(false), 2500);
-        } else {
-          setBannerSuccess(true);
-          setTimeout(() => setBannerSuccess(false), 2500);
-        }
-        onCoverUpdated?.(type, resultUrl);
-      } else if (window.electronAPI?.updateGame) {
-        const updateData = type === 'poster' ? { cover_url: currentItem.url } : { banner_url: currentItem.url };
-        await window.electronAPI.updateGame(gameId, updateData);
-        if (type === 'poster') {
-          setPosterSuccess(true);
-          setTimeout(() => setPosterSuccess(false), 2500);
-        } else {
-          setBannerSuccess(true);
-          setTimeout(() => setBannerSuccess(false), 2500);
-        }
-        onCoverUpdated?.(type, currentItem.url);
-      }
-    } catch (err) {
-      console.error('Failed to set cover from lightbox screenshot:', err);
-    }
-  };
-
   const formatFileSize = (bytes: number): string => {
     if (!bytes) return '0 B';
     const mb = bytes / (1024 * 1024);
@@ -144,36 +106,8 @@ export const Lightbox: React.FC<LightboxProps> = ({
           </div>
         </div>
 
-        {/* Right: Actions (Set as Poster/Banner, Zoom, Close) */}
+        {/* Right: Actions (Zoom, Close) */}
         <div className="flex items-center gap-3">
-          {/* Set as Poster */}
-          <button
-            onClick={() => handleSetCover('poster')}
-            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${
-              posterSuccess
-                ? 'border-emerald-500 bg-emerald-500/20 text-emerald-400'
-                : 'border-[#2a2e3d] bg-[#161821] text-[#f1f3f7] hover:border-[#ff2a44] hover:text-[#ff2a44]'
-            }`}
-          >
-            {posterSuccess ? <Check className="h-3.5 w-3.5" /> : <ImageIcon className="h-3.5 w-3.5 text-[#ff2a44]" />}
-            <span>{posterSuccess ? 'Đã đặt Poster!' : 'Đặt làm Poster (2:3)'}</span>
-          </button>
-
-          {/* Set as Banner */}
-          <button
-            onClick={() => handleSetCover('banner')}
-            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${
-              bannerSuccess
-                ? 'border-emerald-500 bg-emerald-500/20 text-emerald-400'
-                : 'border-[#2a2e3d] bg-[#161821] text-[#f1f3f7] hover:border-[#ff2a44] hover:text-[#ff2a44]'
-            }`}
-          >
-            {bannerSuccess ? <Check className="h-3.5 w-3.5" /> : <LayoutTemplate className="h-3.5 w-3.5 text-amber-400" />}
-            <span>{bannerSuccess ? 'Đã đặt Banner!' : 'Đặt làm Hero Banner (16:9)'}</span>
-          </button>
-
-          <div className="h-5 w-px bg-[#2a2e3d]" />
-
           {/* Zoom controls */}
           <div className="flex items-center gap-1 bg-[#161821] rounded-lg border border-[#2a2e3d] p-0.5">
             <button

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Settings,
   Camera,
@@ -130,6 +130,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       unsub?.();
     };
   }, [isOpen]);
+
+  useEffect(() => {
+    const onTourTab = (e: Event) => {
+      const tab = (e as CustomEvent<{ tab?: typeof activeTab }>).detail?.tab;
+      if (tab) setActiveTab(tab);
+    };
+    window.addEventListener('gv-tour-settings-tab', onTourTab);
+    return () => window.removeEventListener('gv-tour-settings-tab', onTourTab);
+  }, []);
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('gv-tour-hotkey-changed', { detail: { hotkey: screenshotHotkey } }));
+  }, [screenshotHotkey]);
 
   // Load settings on open
   const loadData = useCallback(async () => {
@@ -345,6 +358,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setSaving(false);
     }
   };
+
+  const handleSaveRef = useRef<() => Promise<void>>(async () => {});
+  handleSaveRef.current = handleSave;
+
+  useEffect(() => {
+    const onTourSave = () => {
+      void handleSaveRef.current();
+    };
+    window.addEventListener('gv-tour-save-settings', onTourSave);
+    return () => window.removeEventListener('gv-tour-save-settings', onTourSave);
+  }, []);
 
   const handleTestStorage = async () => {
     if (!window.electronAPI?.testStorageConnection) return;
@@ -663,6 +687,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </button>
                     </div>
 
+                    {/* Hotkey Selector & Key Recorder + Storage Destination (Tour target) */}
+                    <div data-tour="settings-hotkey-area" className="space-y-4">
                     {/* Hotkey Selector & Key Recorder */}
                     <div className="rounded-xl border border-[#2a2e3d] bg-[#161822] p-4 space-y-3">
                       <div className="flex items-center justify-between">
@@ -683,6 +709,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           </div>
 
                           <button
+                            data-listening-hotkey={isListeningKey ? 'true' : undefined}
                             onClick={() => setIsListeningKey(true)}
                             className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-all ${
                               isListeningKey
@@ -851,6 +878,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           </div>
                         )}
                       </div>
+                    </div>
                     </div>
 
                     {/* Controller / Gamepad Macro Guide Box */}

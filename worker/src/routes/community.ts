@@ -29,6 +29,7 @@ import {
   refreshSharedLibrary,
   requireAdmin,
   requireUser,
+  resolveCanonicalGameIdentity,
   safeName,
   text,
   visibleTo,
@@ -261,6 +262,7 @@ export function registerCommunityRoutes(router: Router) {
       defaultAvatarUrl: publicUrl(p.default_avatar_url || user.photoUrl),
       defaultBannerUrl: publicUrl(topBanner?.banner_url),
       shareLibrary: !!p.share_library,
+      tutorialCompleted: !!p.tutorial_completed,
       suspended: !!p.suspended,
       isAdmin: isAdminUser(user, env),
       ...await followStats(env, user.uid, user.uid),
@@ -297,6 +299,16 @@ export function registerCommunityRoutes(router: Router) {
     return jsonResponse({
       success: true,
     });
+  });
+  add("POST", "/me/tutorial", async (request, env) => {
+    const user = await requireUser(request, env);
+    await ensureProfile(env, user);
+    await env.DB.prepare(
+      "UPDATE community_profiles SET tutorial_completed = 1, updated_at = datetime('now') WHERE uid = ?",
+    )
+      .bind(user.uid)
+      .run();
+    return jsonResponse({ tutorialCompleted: true });
   });
   add("DELETE", "/me", async (request, env) => {
     const user = await requireUser(request, env, true);
@@ -632,9 +644,16 @@ export function registerCommunityRoutes(router: Router) {
     await rateLimit(env, user.uid, "post", 5, 300);
     await ensureProfile(env, user);
     const b = await jsonBody(request);
-    const gameKey = key(b.gameKey),
+    const rawGameKey = key(b.gameKey),
       title = text(b.title, 160, true),
       body = text(b.body, 4000, true);
+    const resolved = await resolveCanonicalGameIdentity(
+      env,
+      rawGameKey,
+      title,
+      typeof b.steamId === "number" ? b.steamId : null,
+    );
+    const gameKey = resolved.gameKey;
     if (!["photo", "thought", "question", "completed"].includes(b.kind))
       throw new CommunityError("Invalid post kind");
     if (b.imageKeys != null && !Array.isArray(b.imageKeys))
@@ -1057,8 +1076,15 @@ export function registerCommunityRoutes(router: Router) {
     const user = await requireUser(request, env);
     await rateLimit(env, user.uid, "review", 5, 300);
     await ensureProfile(env, user);
-    const gameKey = key(ctx.params?.gameKey),
+    const rawGameKey = key(ctx.params?.gameKey),
       b = await jsonBody(request);
+    const resolved = await resolveCanonicalGameIdentity(
+      env,
+      rawGameKey,
+      typeof b.title === "string" ? b.title : null,
+      typeof b.steamId === "number" ? b.steamId : null,
+    );
+    const gameKey = resolved.gameKey;
     const safe = {
       gameTitle: text(b.title, 160, true),
       coverUrl: publicUrl(b.coverUrl),
@@ -1078,7 +1104,7 @@ export function registerCommunityRoutes(router: Router) {
         body: JSON.stringify(safe),
       }),
       env,
-      ctx,
+      { ...ctx, params: { ...ctx.params, gameKey } },
     );
     if (!result.ok) return result;
     await env.DB.prepare(

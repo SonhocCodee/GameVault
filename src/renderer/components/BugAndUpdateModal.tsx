@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Download,
   FolderOpen,
+  Image as ImageIcon,
   Loader2,
   RefreshCw,
   Send,
@@ -53,6 +54,32 @@ const STATUS_META: Record<BugStatus, { label: string; cls: string }> = {
   wontfix: { label: 'Đã đóng', cls: 'border-zinc-500/40 bg-zinc-500/15 text-zinc-400' },
 };
 
+const MAX_SCREENSHOTS = 3;
+const MAX_SCREENSHOT_DATA_URL_CHARS = 520_000;
+
+async function compressScreenshot(file: Blob): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Không thể xử lý ảnh trong clipboard.');
+    context.fillStyle = '#0e1015';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+    for (const quality of [0.82, 0.7, 0.58, 0.46]) {
+      const dataUrl = canvas.toDataURL('image/jpeg', quality);
+      if (dataUrl.length <= MAX_SCREENSHOT_DATA_URL_CHARS) return dataUrl;
+    }
+    throw new Error('Ảnh quá lớn sau khi nén. Vui lòng thử ảnh nhỏ hơn.');
+  } finally {
+    bitmap.close();
+  }
+}
+
 export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
   isOpen,
   initialTab = 'bugs',
@@ -69,6 +96,9 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
   const [severity, setSeverity] = useState<BugSeverity>('medium');
   const [description, setDescription] = useState('');
   const [includeLogs, setIncludeLogs] = useState(true);
+  const [screenshots, setScreenshots] = useState<string[]>([]);
+  const [screenshotError, setScreenshotError] = useState<string | null>(null);
+  const [processingScreenshots, setProcessingScreenshots] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
@@ -174,6 +204,7 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
         category,
         severity,
         description: description.trim(),
+        screenshots,
         includeLogs,
       });
       if (!res?.ok) {
@@ -182,6 +213,8 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
       }
       setTitle('');
       setDescription('');
+      setScreenshots([]);
+      setScreenshotError(null);
       setFormSuccess('Đã gửi báo lỗi thành công! Cảm ơn bạn đã góp ý.');
       onToast?.('Đã gửi báo lỗi lên hệ thống!');
       await loadBugs(bugScope);
@@ -189,6 +222,34 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
       setFormError(err?.message || 'Lỗi không xác định khi gửi báo lỗi.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleDescriptionPaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const images = Array.from(e.clipboardData.items)
+      .filter((item) => item.type.startsWith('image/'))
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => Boolean(file));
+    if (images.length === 0) return;
+
+    e.preventDefault();
+    if (processingScreenshots) return;
+    const remaining = MAX_SCREENSHOTS - screenshots.length;
+    if (remaining <= 0) {
+      setScreenshotError('Đã đạt giới hạn 3 ảnh đính kèm. Hãy xóa ảnh cũ để thêm ảnh khác.');
+      return;
+    }
+
+    setScreenshotError(null);
+    setProcessingScreenshots(true);
+    try {
+      const converted = await Promise.all(images.slice(0, remaining).map(compressScreenshot));
+      setScreenshots((current) => [...current, ...converted].slice(0, MAX_SCREENSHOTS));
+      if (images.length > remaining) setScreenshotError('Chỉ nhận tối đa 3 ảnh cho mỗi báo lỗi.');
+    } catch (err) {
+      setScreenshotError(err instanceof Error ? err.message : 'Không thể đọc ảnh trong clipboard.');
+    } finally {
+      setProcessingScreenshots(false);
     }
   };
 
@@ -357,10 +418,42 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                       rows={5}
                       value={description}
                       onChange={(e) => setDescription(e.target.value)}
+                      onPaste={handleDescriptionPaste}
                       placeholder="Mô tả bạn đã thao tác gì trước khi gặp lỗi, lỗi hiển thị ra sao..."
                       maxLength={4000}
                       className="w-full resize-none rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-2 text-xs text-white placeholder-[#6b7280] outline-none focus:border-[#ff2a44]"
                     />
+                    <div className="mt-2 flex items-center justify-between gap-2 text-[10px] text-[#8e95a5]">
+                      <span className="flex items-center gap-1.5">
+                        <ImageIcon className="h-3 w-3" />
+                        Dán ảnh chụp màn hình bằng Ctrl+V
+                      </span>
+                      <span>{screenshots.length}/{MAX_SCREENSHOTS}</span>
+                    </div>
+                    {(screenshots.length > 0 || processingScreenshots) && (
+                      <div className="mt-2 grid grid-cols-3 gap-2">
+                        {screenshots.map((src, index) => (
+                          <div key={`${index}-${src.length}`} className="relative aspect-video overflow-hidden rounded-md border border-[#2a2e3d] bg-[#0e1015]">
+                            <img src={src} alt={`Ảnh đính kèm ${index + 1}`} className="h-full w-full object-contain" />
+                            <button
+                              type="button"
+                              onClick={() => setScreenshots((current) => current.filter((_, i) => i !== index))}
+                              className="absolute right-1 top-1 rounded-md bg-black/75 p-1 text-white hover:bg-[#ff2a44]"
+                              title={`Xóa ảnh ${index + 1}`}
+                              aria-label={`Xóa ảnh ${index + 1}`}
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </div>
+                        ))}
+                        {processingScreenshots && (
+                          <div className="flex aspect-video items-center justify-center rounded-md border border-dashed border-[#2a2e3d] text-[#8e95a5]">
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {screenshotError && <p className="mt-1 text-[11px] text-red-300">{screenshotError}</p>}
                   </div>
 
                   <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-[#2a2e3d] bg-[#0e1015]/70 p-2.5 text-[11px] text-[#9aa3b8]">
@@ -391,7 +484,7 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
 
                   <button
                     type="submit"
-                    disabled={submitting}
+                    disabled={submitting || processingScreenshots}
                     className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#ff2a44] px-4 py-2.5 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50 transition-all"
                   >
                     {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}

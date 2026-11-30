@@ -17,6 +17,7 @@ import { GameRowSection } from './components/GameRowSection.js';
 import { TimelineView } from './components/TimelineView.js';
 import { ConfirmModal } from './components/ConfirmModal.js';
 import { BugAndUpdateModal } from './components/BugAndUpdateModal.js';
+import { FeatureTourOverlay, FEATURE_TOUR_STORAGE_KEY } from './components/FeatureTourOverlay.js';
 import {
   Plus,
   Gamepad2,
@@ -33,6 +34,7 @@ import {
   CheckCircle2,
   Flame,
   PauseCircle,
+  Users,
   XCircle,
   PlayCircle,
   ArrowLeft,
@@ -69,6 +71,9 @@ export default function App() {
   const [games, setGames] = useState<Game[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [firstRunOpen, setFirstRunOpen] = useState<boolean>(false);
+  const [onboardingChecked, setOnboardingChecked] = useState<boolean>(false);
+  const [featureTourOpen, setFeatureTourOpen] = useState<boolean>(false);
+  const [tourCanSkip, setTourCanSkip] = useState<boolean>(false);
   const [view, setView] = useState<'library' | 'detail' | 'community'>('library');
   const [communitySearch, setCommunitySearch] = useState<CommunitySearchRequest>();
   const [selectedGameId, setSelectedGameId] = useState<number | null>(null);
@@ -300,12 +305,42 @@ export default function App() {
       }
     } catch {
       // Setup check is best-effort
+    } finally {
+      setOnboardingChecked(true);
     }
   }, []);
 
   useEffect(() => {
     void refreshOnboardingState();
   }, [refreshOnboardingState]);
+
+  useEffect(() => {
+    if (!onboardingChecked || firstRunOpen || loading || bugModalOpen) return;
+    let cancelled = false;
+    const checkTour = async () => {
+      try {
+        if (window.electronAPI?.getTourStatus) {
+          const res = await window.electronAPI.getTourStatus();
+          if (!cancelled && !res?.completed) {
+            setTourCanSkip(false);
+            setFeatureTourOpen(true);
+          }
+          return;
+        }
+        if (!localStorage.getItem(FEATURE_TOUR_STORAGE_KEY) && !cancelled) {
+          setTourCanSkip(false);
+          setFeatureTourOpen(true);
+        }
+      } catch {
+        // best-effort
+      }
+    };
+    const timer = setTimeout(() => { void checkTour(); }, 450);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [onboardingChecked, firstRunOpen, loading, bugModalOpen, authStatus?.profile?.uid]);
 
   const handleFirstRunLogin = async () => {
     if (!window.electronAPI?.login) return;
@@ -787,6 +822,42 @@ export default function App() {
     }
   };
 
+  const handleTourSwitchView = useCallback((nextView: 'library' | 'community') => {
+    setCommunitySearch(undefined);
+    setCommunityGame(null);
+    setSelectedGameId(null);
+    setView(nextView);
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  const handleTourOpenGameDetail = useCallback((gameId: number) => {
+    setSelectedGameId(gameId);
+    setView('detail');
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  const handleTourSetSettingsOpen = useCallback((open: boolean, tab?: 'hotkey' | 'paths') => {
+    setSettingsModalOpen(open);
+    if (open && tab) {
+      setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('gv-tour-settings-tab', { detail: { tab } }));
+      }, 40);
+    }
+  }, []);
+
+  const handleTourSetSearchQuery = useCallback((q: string) => {
+    setSearchQuery(q);
+  }, []);
+
+  const handleTourSetLibraryLayout = useCallback((layout: 'grid' | 'timeline') => {
+    setLibraryLayout(layout);
+  }, []);
+
+  const handleTourClose = useCallback(() => {
+    setFeatureTourOpen(false);
+    void fetchGames();
+  }, [fetchGames]);
+
   return (
     <div className="min-h-screen bg-[#0e1015] text-[#f1f3f7]">
       {/* Top Navbar */}
@@ -800,6 +871,15 @@ export default function App() {
         isDetailView={view === 'detail'}
         selectedGameTitle={selectedGame?.title}
         onBackToLibrary={handleBackToLibrary}
+        onSelectLibraryGame={handleSelectGame}
+        onOpenCommunityGame={(game) => {
+          setProfileRequest(0);
+          setDiscoverRequest(0);
+          setCommunityGame(game);
+          setCommunitySearch(undefined);
+          setView('community');
+          window.scrollTo({ top: 0 });
+        }}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         statusFilter={statusFilter}
@@ -823,6 +903,10 @@ export default function App() {
         onOpenBugAndUpdateModal={(tab = 'bugs') => {
           setBugModalTab(tab);
           setBugModalOpen(true);
+        }}
+        onOpenFeatureTour={() => {
+          setTourCanSkip(true);
+          setFeatureTourOpen(true);
         }}
         hasUpdateBadge={updateBanner?.state === 'downloaded' || Boolean(postUpdateInfo?.justUpdated)}
         onEnrichCovers={handleEnrichCovers}
@@ -1219,6 +1303,26 @@ export default function App() {
                               ) : (
                                 <div className="flex shrink-0 items-center gap-2">
                                   <button
+                                    onClick={() => {
+                                      setProfileRequest(0);
+                                      setDiscoverRequest(0);
+                                      setCommunityGame({
+                                        gameKey: String(r.appId),
+                                        title: r.name,
+                                        steamId: r.appId,
+                                        coverUrl: r.headerUrl,
+                                      });
+                                      setCommunitySearch(undefined);
+                                      setView('community');
+                                      window.scrollTo({ top: 0 });
+                                    }}
+                                    className="flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-400 transition-all hover:bg-sky-500 hover:text-white"
+                                    title="Xem cộng đồng có ai chơi chưa và đọc review"
+                                  >
+                                    <Users className="h-3.5 w-3.5" />
+                                    <span>Xem review</span>
+                                  </button>
+                                  <button
                                     onClick={() => handleAddExternal(r, 'completed')}
                                     className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#ff2a44] to-[#e02424] px-3 py-2 text-xs font-bold text-white shadow hover:brightness-110"
                                     title="Đã chơi game này (máy khác) — thêm vào thư viện với trạng thái Đã phá đảo"
@@ -1418,6 +1522,25 @@ export default function App() {
           )}
         </div>
       )}
+
+      <FeatureTourOverlay
+        isOpen={featureTourOpen}
+        canSkip={tourCanSkip}
+        currentView={view}
+        selectedGameId={selectedGameId}
+        searchQuery={searchQuery}
+        isLoggedIn={Boolean(authStatus?.loggedIn)}
+        addGameModalOpen={addGameModalOpen}
+        bugModalOpen={bugModalOpen}
+        pausedByModal={addGameModalOpen || bugModalOpen || syncModalOpen || wishlistModalOpen}
+        onSwitchView={handleTourSwitchView}
+        onOpenGameDetail={handleTourOpenGameDetail}
+        onSetLibraryLayout={handleTourSetLibraryLayout}
+        onRefreshGames={fetchGames}
+        onSetSettingsOpen={handleTourSetSettingsOpen}
+        onSetSearchQuery={handleTourSetSearchQuery}
+        onClose={handleTourClose}
+      />
 
       {/* Real-time Floating Toast Notification */}
       {toastMsg && (

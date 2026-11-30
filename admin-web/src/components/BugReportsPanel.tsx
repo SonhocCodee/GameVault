@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bug, CheckCircle2, Loader2, RefreshCw, Save } from 'lucide-react';
+import { Bug, CheckCircle2, Image as ImageIcon, Loader2, RefreshCw, Save } from 'lucide-react';
 import {
   type AdminBugReportItem,
   fetchAdminBugDetail,
@@ -27,6 +27,15 @@ export const BugReportsPanel: React.FC = () => {
   const [adminNote, setAdminNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+
+  const screenshots = (() => {
+    try {
+      const parsed = JSON.parse(detail?.screenshots_json || '[]');
+      return Array.isArray(parsed) ? parsed.filter((image): image is string => typeof image === 'string') : [];
+    } catch {
+      return [];
+    }
+  })();
 
   const loadBugs = useCallback(async (st = statusFilter) => {
     setLoading(true);
@@ -183,6 +192,22 @@ export const BugReportsPanel: React.FC = () => {
                 {detail.description}
               </div>
             </div>
+
+            {screenshots.length > 0 && (
+              <div>
+                <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#8e95a5]">
+                  <ImageIcon className="h-3.5 w-3.5" />
+                  Ảnh chụp màn hình ({screenshots.length})
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {screenshots.map((src, index) => (
+                    <a key={index} href={src} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border border-[#262b3d] bg-[#0b0d13]">
+                      <img src={src} alt={`Ảnh chụp màn hình ${index + 1}`} className="aspect-video w-full object-contain" />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <form onSubmit={handleSave} className="space-y-3 rounded-lg border border-[#262b3d] bg-[#161a26] p-3.5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

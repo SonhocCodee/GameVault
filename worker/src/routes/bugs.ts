@@ -7,6 +7,8 @@ const VALID_CATEGORIES = new Set(['ui', 'tracker', 'sync', 'updater', 'other']);
 const VALID_SEVERITIES = new Set(['low', 'medium', 'high']);
 const VALID_STATUSES = new Set(['open', 'in_progress', 'fixed', 'wontfix']);
 const MAX_LOG_TEXT_CHARS = 120_000;
+const MAX_SCREENSHOTS = 3;
+const MAX_SCREENSHOTS_CHARS = 1_560_000;
 
 export const handleCreateBugReport: RouteHandler = async (request, env) => {
   const user = await authenticate(request, env);
@@ -46,12 +48,23 @@ export const handleCreateBugReport: RouteHandler = async (request, env) => {
   const platform = String(body?.platform || '').trim().slice(0, 128);
   const gpuSummary = String(body?.gpu_summary || '').trim().slice(0, 500);
   const logText = String(body?.log_text || '').slice(-MAX_LOG_TEXT_CHARS);
+  const screenshots = Array.isArray(body?.screenshots) ? body.screenshots : [];
+  if (screenshots.length > MAX_SCREENSHOTS) {
+    return errorResponse('Chỉ được đính kèm tối đa 3 ảnh.', 400);
+  }
+  if (screenshots.some((image: unknown) => typeof image !== 'string' || !image.startsWith('data:image/jpeg;base64,'))) {
+    return errorResponse('Ảnh đính kèm không hợp lệ.', 400);
+  }
+  const screenshotsJson = JSON.stringify(screenshots);
+  if (screenshotsJson.length > MAX_SCREENSHOTS_CHARS) {
+    return errorResponse('Tổng dung lượng ảnh vượt quá giới hạn.', 400);
+  }
 
   const res = await env.DB.prepare(
     `INSERT INTO bug_reports (
       uid, email, display_name, title, category, severity, description,
-      app_version, platform, gpu_summary, log_text
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      app_version, platform, gpu_summary, log_text, screenshots_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       user.uid,
@@ -64,7 +77,8 @@ export const handleCreateBugReport: RouteHandler = async (request, env) => {
       appVersion,
       platform,
       gpuSummary,
-      logText
+      logText,
+      screenshotsJson
     )
     .run();
 

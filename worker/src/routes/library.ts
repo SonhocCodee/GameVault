@@ -429,15 +429,57 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
       AND LOWER(TRIM(title)) = LOWER(TRIM(?))
   `);
 
+  const steamIdByLowerTitle = new Map<string, number>();
+  const unresolvedTitles = Array.from(
+    new Set(
+      items
+        .filter(
+          (it: any) =>
+            typeof it?.gameKey === 'string' &&
+            it.gameKey.trim().startsWith('t_') &&
+            !(Number(it?.steamId) > 0) &&
+            typeof it?.title === 'string' &&
+            it.title.trim().length >= 3
+        )
+        .map((it: any) => it.title.trim().toLowerCase())
+    )
+  ).slice(0, 60);
+  if (unresolvedTitles.length > 0) {
+    try {
+      const ph = unresolvedTitles.map(() => '?').join(', ');
+      const coverMatches = await env.DB.prepare(
+        `SELECT LOWER(TRIM(title)) AS ltitle, steam_id FROM game_covers WHERE steam_id > 0 AND steam_id < 2147483647 AND LOWER(TRIM(title)) IN (${ph})`
+      ).bind(...unresolvedTitles).all<{ ltitle: string; steam_id: number }>();
+      for (const row of coverMatches.results || []) {
+        if (row.ltitle && row.steam_id && !steamIdByLowerTitle.has(row.ltitle)) {
+          steamIdByLowerTitle.set(row.ltitle, Number(row.steam_id));
+        }
+      }
+    } catch {
+      // Non-fatal: continue with client-provided keys if lookup fails
+    }
+  }
+
   const libStmts: any[] = [];
   for (const item of items) {
     if (!item || typeof item.gameKey !== 'string' || !item.gameKey.trim()) {
       continue;
     }
 
-    const gameKey = item.gameKey.trim();
+    const rawGameKey = item.gameKey.trim();
     const title = typeof item.title === 'string' && item.title.trim() ? item.title.trim() : 'Unknown Game';
-    const steamId = item.steamId != null && !isNaN(Number(item.steamId)) ? Number(item.steamId) : null;
+    const rawSteamId = item.steamId != null && !isNaN(Number(item.steamId)) ? Number(item.steamId) : null;
+    const resolvedCatalogSteamId =
+      rawSteamId && rawSteamId > 0
+        ? rawSteamId
+        : rawGameKey.startsWith('t_')
+          ? steamIdByLowerTitle.get(title.toLowerCase()) ?? null
+          : null;
+    const steamId = resolvedCatalogSteamId;
+    const gameKey =
+      rawGameKey.startsWith('t_') && steamId && steamId > 0 && steamId < 2147483647
+        ? `s_${steamId}`
+        : rawGameKey;
     const coverUrl = isValidStoredCoverUrl(item.coverUrl) ? item.coverUrl.trim() : null;
     const bannerUrl = isValidStoredCoverUrl(item.bannerUrl) ? item.bannerUrl.trim() : null;
     const status: GameLibraryStatus = VALID_STATUSES.has(item.status) ? item.status : 'backlog';

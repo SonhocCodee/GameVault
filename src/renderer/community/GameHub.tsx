@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   BookmarkPlus,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
   Clock,
   Cpu,
@@ -12,6 +13,7 @@ import {
   ExternalLink,
   Flag,
   Gauge,
+  Images,
   Loader2,
   MessageSquareText,
   Monitor,
@@ -53,6 +55,7 @@ import { PostComposer } from "./PostComposer.tsx";
 import {
   Avatar,
   ConfirmModal,
+  ImageLightbox,
   formatScore,
   getMetacriticTier,
   getMetacriticVerdict,
@@ -101,6 +104,8 @@ export function GameHub({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
+  const [activeShotIndex, setActiveShotIndex] = useState(0);
 
   const [reports, setReports] = useState<Page<PerformanceReport>>(emptyPage());
   const [localPreview, setLocalPreview] = useState<PerformancePreview | null>(null);
@@ -316,8 +321,9 @@ export function GameHub({
     setSteamError("");
     setReviewsLoading(true);
     setReviewsError("");
+    const reqQuery = game.title ? `?title=${encodeURIComponent(game.title)}` : "";
     const results = await Promise.allSettled([
-      api.request<SteamRequirements>(`${base}/requirements`),
+      api.request<SteamRequirements>(`${base}/requirements${reqQuery}`),
       api.request<Page<PerformanceReport>>(`${base}/performance`),
       api.request<Page<CommunityReview>>(`${base}/reviews`).then(
         (value) => {
@@ -524,6 +530,17 @@ export function GameHub({
             className="gv-game-hero-cover"
             src={coverImg}
             alt={`Ảnh bìa ${activeGame.title}`}
+            onError={(e) => {
+              const img = e.currentTarget;
+              if (
+                activeGame.steamId &&
+                img.src.includes("library_600x900") &&
+                !img.dataset.fallbackApplied
+              ) {
+                img.dataset.fallbackApplied = "1";
+                img.src = `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${activeGame.steamId}/header.jpg`;
+              }
+            }}
           />
         ) : (
           <div
@@ -614,7 +631,7 @@ export function GameHub({
                 rel="noreferrer"
                 style={{ marginLeft: 4 }}
               >
-                Steam Store <ExternalLink size={11} />
+                {requirements.source === "igdb" ? "IGDB" : "Steam Store"} <ExternalLink size={11} />
               </a>
             )}
           </div>
@@ -684,6 +701,101 @@ export function GameHub({
       {/* TAB 0: TỔNG QUAN (THÔNG TIN + ĐIỂM + ĐÁNH GIÁ ĐẦU, FPS Ở CUỐI) */}
       {hubTab === "overview" && (
         <div className="gv-stack">
+          {!!requirements?.screenshots?.length && (() => {
+            const shots = requirements.screenshots;
+            const safeIdx = Math.min(activeShotIndex, shots.length - 1);
+            const current = shots[safeIdx];
+            const currentFull = qualifyCommunityUrl(api.publicBase, current.full) || current.full;
+            const prevShot = (e: React.MouseEvent) => {
+              e.stopPropagation();
+              setActiveShotIndex((safeIdx - 1 + shots.length) % shots.length);
+            };
+            const nextShot = (e: React.MouseEvent) => {
+              e.stopPropagation();
+              setActiveShotIndex((safeIdx + 1) % shots.length);
+            };
+            return (
+              <div className="gv-card gv-stack">
+                <div className="gv-top">
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <Images size={17} style={{ color: "var(--gv-cyan)" }} />
+                    <h2>Hình ảnh trong game</h2>
+                  </div>
+                  <span className="gv-muted" style={{ fontSize: 12 }}>
+                    {safeIdx + 1} / {shots.length} · {requirements.source === "igdb" ? "IGDB" : "Steam"}
+                  </span>
+                </div>
+                <div className="gv-gallery-showcase">
+                  <div
+                    className="gv-gallery-stage"
+                    onClick={() => setLightboxSrc(currentFull)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setLightboxSrc(currentFull);
+                      } else if (e.key === "ArrowLeft" && shots.length > 1) {
+                        setActiveShotIndex((safeIdx - 1 + shots.length) % shots.length);
+                      } else if (e.key === "ArrowRight" && shots.length > 1) {
+                        setActiveShotIndex((safeIdx + 1) % shots.length);
+                      }
+                    }}
+                    title="Bấm để phóng to ảnh"
+                  >
+                    <img
+                      src={currentFull}
+                      alt={`${activeGame.title} screenshot ${safeIdx + 1}`}
+                    />
+                    {shots.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          className="gv-gallery-nav-btn prev"
+                          onClick={prevShot}
+                          aria-label="Ảnh trước"
+                        >
+                          <ChevronLeft size={22} />
+                        </button>
+                        <button
+                          type="button"
+                          className="gv-gallery-nav-btn next"
+                          onClick={nextShot}
+                          aria-label="Ảnh tiếp theo"
+                        >
+                          <ChevronRight size={22} />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  {shots.length > 1 && (
+                    <div className="gv-gallery-rail" aria-label="Danh sách ảnh trong game">
+                      {shots.map((shot, idx) => {
+                        const thumb = qualifyCommunityUrl(api.publicBase, shot.thumbnail) || shot.thumbnail;
+                        return (
+                          <button
+                            key={`${shot.full}-${idx}`}
+                            type="button"
+                            className={`gv-gallery-rail-item${idx === safeIdx ? " active" : ""}`}
+                            onClick={() => setActiveShotIndex(idx)}
+                            aria-current={idx === safeIdx ? "true" : undefined}
+                            title={`Ảnh ${idx + 1}`}
+                          >
+                            <img
+                              src={thumb}
+                              alt={`${activeGame.title} thumbnail ${idx + 1}`}
+                              loading="lazy"
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
           {/* 1. Đánh giá nổi bật từ người chơi */}
           <div className="gv-card gv-stack">
             <div className="gv-top">
@@ -1779,6 +1891,12 @@ export function GameHub({
             .catch((e) => setError(communityError(e)))
             .finally(() => setBusy(false));
         }}
+      />
+
+      <ImageLightbox
+        src={lightboxSrc}
+        alt={activeGame.title}
+        onClose={() => setLightboxSrc(null)}
       />
 
       <ReportModal

@@ -293,6 +293,7 @@ export interface AdminBugReportItem {
   gpu_summary: string;
   log_length?: number;
   log_text?: string;
+  screenshots_json?: string;
   status: 'open' | 'in_progress' | 'fixed' | 'wontfix';
   fixed_in_version: string;
   admin_note: string;
