@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertTriangle,
   Camera,
+  ChevronLeft,
+  ChevronRight,
   CircleAlert,
   Flag,
   HelpCircle,
@@ -290,16 +293,72 @@ export function ReportModal({
 
 export function ImageLightbox({
   src,
+  images,
+  index = null,
+  onIndexChange,
   alt,
   onClose,
 }: {
-  src: string | null;
+  src?: string | null;
+  images?: string[];
+  index?: number | null;
+  onIndexChange?: (next: number) => void;
   alt?: string;
   onClose: () => void;
 }) {
-  if (!src) return null;
-  return (
-    <div className="gv-modal-backdrop gv-lightbox" role="dialog" aria-modal="true" onClick={onClose}>
+  const list = images && images.length > 0 ? images : src ? [src] : [];
+  const hasGallery = Boolean(images && images.length > 0);
+  const currentIndex = hasGallery
+    ? index !== null && index >= 0 && index < list.length
+      ? index
+      : -1
+    : src
+      ? 0
+      : -1;
+  const activeSrc = currentIndex >= 0 ? list[currentIndex] : null;
+  const canNavigate = list.length > 1 && Boolean(onIndexChange);
+
+  useEffect(() => {
+    if (!activeSrc) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      } else if (canNavigate && e.key === "ArrowLeft") {
+        e.preventDefault();
+        onIndexChange?.((currentIndex - 1 + list.length) % list.length);
+      } else if (canNavigate && e.key === "ArrowRight") {
+        e.preventDefault();
+        onIndexChange?.((currentIndex + 1) % list.length);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeSrc, canNavigate, currentIndex, list.length, onClose, onIndexChange]);
+
+  if (!activeSrc) return null;
+
+  const goPrev = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onIndexChange?.((currentIndex - 1 + list.length) % list.length);
+  };
+
+  const goNext = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onIndexChange?.((currentIndex + 1) % list.length);
+  };
+
+  const lightboxNode = (
+    <div
+      className="gv-modal-backdrop gv-lightbox"
+      role="dialog"
+      aria-modal="true"
+      onClick={onClose}
+    >
+      {list.length > 1 && (
+        <div className="gv-lightbox-counter" onClick={(e) => e.stopPropagation()}>
+          {currentIndex + 1} / {list.length}
+        </div>
+      )}
       <button
         type="button"
         className="gv-lightbox-close"
@@ -308,7 +367,60 @@ export function ImageLightbox({
       >
         <X size={20} />
       </button>
-      <img src={src} alt={alt || "Ảnh phóng to"} onClick={(e) => e.stopPropagation()} />
+
+      {canNavigate && (
+        <button
+          type="button"
+          className="gv-lightbox-nav gv-lightbox-prev"
+          onClick={goPrev}
+          aria-label="Ảnh trước"
+        >
+          <ChevronLeft size={24} />
+        </button>
+      )}
+
+      <div className="gv-lightbox-stage" onClick={(e) => e.stopPropagation()}>
+        <img
+          className="gv-lightbox-img"
+          src={activeSrc}
+          alt={
+            list.length > 1
+              ? `${alt || "Ảnh phóng to"} (${currentIndex + 1}/${list.length})`
+              : alt || "Ảnh phóng to"
+          }
+        />
+      </div>
+
+      {canNavigate && (
+        <button
+          type="button"
+          className="gv-lightbox-nav gv-lightbox-next"
+          onClick={goNext}
+          aria-label="Ảnh tiếp theo"
+        >
+          <ChevronRight size={24} />
+        </button>
+      )}
+
+      {canNavigate && (
+        <div className="gv-lightbox-thumbs" onClick={(e) => e.stopPropagation()}>
+          {list.map((url, idx) => (
+            <button
+              key={`${url}-${idx}`}
+              type="button"
+              className={`gv-lightbox-thumb${idx === currentIndex ? " is-active" : ""}`}
+              onClick={() => onIndexChange?.(idx)}
+              aria-label={`Xem ảnh ${idx + 1}`}
+            >
+              <img src={url} alt="" />
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
+
+  return typeof document !== "undefined"
+    ? createPortal(lightboxNode, document.body)
+    : lightboxNode;
 }

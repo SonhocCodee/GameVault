@@ -14,6 +14,20 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.21',
+    date: '2026-11-30',
+    summary:
+      'Nâng cấp hiển thị nhiều ảnh bài viết cộng đồng kiểu Steam kèm Lightbox chuyển ảnh, mở thẳng thư mục ảnh của game khi đăng bài, và sửa click thông báo trên Windows.',
+    improvements: [
+      'Bố cục hiển thị nhiều ảnh bài viết cộng đồng kiểu Steam (1 ảnh full-width, 2 ảnh chia đôi 16/10, 3 ảnh với 1 ảnh lớn phía trên và 2 ảnh phía dưới).',
+      'Nâng cấp Lightbox xem ảnh với nút Trước/Sau, phím mũi tên trái/phải + Escape, bộ đếm 1 / N và dải thumbnail bên dưới.',
+      'Khi bấm chọn ảnh đăng bài (PostComposer), hộp thoại tự mở thẳng vào thư mục ảnh của game đã chọn.',
+    ],
+    fixes: [
+      'Sửa lỗi click thông báo gợi ý đăng ảnh và thông báo cộng đồng trên Windows không bật cửa sổ GameVault lên foreground.',
+    ],
+  },
+  {
     version: '1.0.20',
     date: '2026-11-30',
     summary:

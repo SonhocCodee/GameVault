@@ -788,6 +788,7 @@ export interface ElectronAPI {
   onHighlightPrompt?(callback: (payload: HighlightPromptPayload) => void): () => void;
   consumeHighlightPrompt?(): Promise<HighlightPromptPayload | null>;
   readHighlightImages?(imagePaths: string[]): Promise<Array<{ name: string; mimeType: string; dataBase64: string }>>;
+  pickPostImages?(gameTitle?: string, maxCount?: number): Promise<Array<{ name: string; mimeType: string; dataBase64: string }>>;
 
   // In-app Auto Updater
   getUpdateStatus?(): Promise<AppUpdateStatus>;

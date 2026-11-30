@@ -201,3 +201,19 @@ export function parseSteamRequirements(raw?: string | null): SpecRow[] {
   }
   return rows;
 }
+
+/**
+ * Converts IPC-returned base64 image payloads into browser File objects.
+ */
+export function base64ImagesToFiles(
+  images: Array<{ name: string; mimeType: string; dataBase64: string }>,
+): File[] {
+  return images.map((img) => {
+    const bin = atob(img.dataBase64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return new File([bytes], img.name, { type: img.mimeType });
+  });
+}

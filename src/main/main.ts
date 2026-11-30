@@ -56,6 +56,8 @@ import {
   openMediaFolder,
   getGameMedia,
   getGameFolderPath,
+  findGameFolder,
+  resolveMediaRoot,
   setMediaBaseDir,
   normalizeForMatch,
 } from './media.js';
@@ -238,6 +240,10 @@ if (!app.isPackaged) {
   app.setPath('userData', path.join(app.getPath('appData'), `${app.getName()}-dev`));
 }
 
+if (process.platform === 'win32') {
+  app.setAppUserModelId('com.gamevault.app');
+}
+
 // Single instance: a second launch (double-clicking the exe while the app
 // sits in the tray) must focus the running window, never spawn a duplicate
 // tracker/watcher pair
@@ -260,7 +266,14 @@ function showMainWindow(): void {
     mainWindow.restore();
   }
   mainWindow.show();
-  mainWindow.focus();
+  if (process.platform === 'win32') {
+    mainWindow.setAlwaysOnTop(true);
+    mainWindow.focus();
+    mainWindow.setAlwaysOnTop(false);
+  } else {
+    mainWindow.focus();
+  }
+  app.focus({ steal: true });
 }
 
 function createTray(): void {
@@ -420,6 +433,27 @@ function createWindow(startHidden: boolean = false): BrowserWindow {
   return mainWindow;
 }
 
+function resolvePostImagesDefaultDir(gameTitle?: string): string | undefined {
+  const mediaRoot = resolveMediaRoot();
+  const title = typeof gameTitle === 'string' ? gameTitle.trim() : '';
+  if (title) {
+    const game = getGameByTitle(title);
+    if (game?.media_folder) {
+      const candidate = path.isAbsolute(game.media_folder)
+        ? game.media_folder
+        : path.join(mediaRoot, game.media_folder);
+      if (fs.existsSync(candidate)) return candidate;
+    }
+    const existingFolder = findGameFolder(title, mediaRoot);
+    if (existingFolder && fs.existsSync(existingFolder)) return existingFolder;
+    if (game && game.status !== 'backlog') {
+      const { fullPath } = getGameFolderPath(title, mediaRoot);
+      if (fullPath && fs.existsSync(fullPath)) return fullPath;
+    }
+  }
+  return fs.existsSync(mediaRoot) ? mediaRoot : undefined;
+}
+
 // Register all IPC handlers
 function registerIpcHandlers(): void {
   ipcMain.handle('community:request', (_event, path, method, body) => communityRequest(path, method, body));
@@ -429,6 +463,22 @@ function registerIpcHandlers(): void {
   ipcMain.handle('community:readHighlightImages', (_event, imagePaths: string[]) =>
     readHighlightImagesAsBase64(Array.isArray(imagePaths) ? imagePaths : []),
   );
+  ipcMain.handle('community:pickPostImages', async (_event, gameTitle?: string, maxCount = 3) => {
+    const limit = Math.max(1, Math.min(3, Number(maxCount) || 3));
+    const defaultPath = resolvePostImagesDefaultDir(gameTitle);
+    const options: Electron.OpenDialogOptions = {
+      title: 'Chọn ảnh đăng bài',
+      defaultPath,
+      properties: limit > 1 ? ['openFile', 'multiSelections'] : ['openFile'],
+      filters: [{ name: 'Ảnh (JPG, PNG, WebP)', extensions: ['jpg', 'jpeg', 'png', 'webp'] }],
+    };
+    const result =
+      mainWindow && !mainWindow.isDestroyed()
+        ? await dialog.showOpenDialog(mainWindow, options)
+        : await dialog.showOpenDialog(options);
+    if (result.canceled || !result.filePaths.length) return [];
+    return readHighlightImagesAsBase64(result.filePaths.slice(0, limit));
+  });
   ipcMain.handle('performance:preview', (_event, gameId) => getPerformancePreview(gameId));
   ipcMain.handle('performance:saveGraphics', (_event, gameId, graphics) => saveGameGraphics(gameId, graphics));
   ipcMain.handle('performance:prepareReport', (_event, gameId, sessionId) => prepareMeasuredReport(gameId, sessionId));
@@ -1259,8 +1309,8 @@ app.whenReady().then(() => {
   // Create Window immediately for instant UX
   createWindow(startHidden);
   createTray();
-  startCommunityNotifications(() => mainWindow);
-  startHighlightCapture(() => mainWindow);
+  startCommunityNotifications(() => mainWindow, showMainWindow);
+  startHighlightCapture(() => mainWindow, showMainWindow);
   initAutoUpdater(() => mainWindow, () => { forceQuit = true; });
 
   // Re-ensure the Startup shortcut exists (e.g. after a folder cleanup)

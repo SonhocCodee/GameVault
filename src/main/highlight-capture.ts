@@ -55,9 +55,11 @@ interface CooldownState {
 
 let enabled = true;
 let getWindow: () => BrowserWindow | null = () => null;
+let revealMainWindow: () => void = () => {};
 let active: ActiveCaptureState | null = null;
 let pendingStartupTimer: NodeJS.Timeout | null = null;
 let latestPromptToOpen: HighlightPromptPayload | null = null;
+const activeNotifications = new Set<Notification>();
 
 function capturesRootDir(): string {
   return path.join(app.getPath('userData'), 'highlight-captures');
@@ -197,6 +199,10 @@ function clearSessionTimers(state: ActiveCaptureState | null): void {
 }
 
 function deliverPromptToWindow(payload: HighlightPromptPayload, focusWindow: boolean): void {
+  if (focusWindow) {
+    revealMainWindow();
+  }
+
   const window = getWindow();
   if (!window || window.isDestroyed()) {
     latestPromptToOpen = payload;
@@ -206,7 +212,14 @@ function deliverPromptToWindow(payload: HighlightPromptPayload, focusWindow: boo
   if (focusWindow) {
     if (window.isMinimized()) window.restore();
     window.show();
-    window.focus();
+    if (process.platform === 'win32') {
+      window.setAlwaysOnTop(true);
+      window.focus();
+      window.setAlwaysOnTop(false);
+    } else {
+      window.focus();
+    }
+    app.focus({ steal: true });
   }
 
   if (window.webContents.isLoading()) {
@@ -234,9 +247,16 @@ function showHighlightNotification(payload: HighlightPromptPayload, fromPrevious
     body,
     icon: path.join(__dirname, '../assets/icon.png'),
   });
+  activeNotifications.add(notification);
+  const cleanup = () => {
+    activeNotifications.delete(notification);
+  };
   notification.on('click', () => {
+    cleanup();
     deliverPromptToWindow(payload, true);
   });
+  notification.on('close', cleanup);
+  notification.on('failed', cleanup);
   notification.show();
 }
 
@@ -300,8 +320,12 @@ function checkPendingStartupPrompt(): void {
   );
 }
 
-export function startHighlightCapture(getWindowCallback: () => BrowserWindow | null): void {
+export function startHighlightCapture(
+  getWindowCallback: () => BrowserWindow | null,
+  revealWindowCallback?: () => void,
+): void {
   getWindow = getWindowCallback;
+  revealMainWindow = revealWindowCallback || (() => {});
   const settings = loadAppSettings();
   enabled = settings.highlightCaptureEnabled;
   cleanupOldCaptures();

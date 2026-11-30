@@ -16,6 +16,7 @@ import type {
   PublicGame,
 } from "../../shared/community.ts";
 import {
+  base64ImagesToFiles,
   communityError,
   qualifyCommunityUrl,
   uploadPostImages,
@@ -198,6 +199,27 @@ export function PostComposer({
     void publish();
   };
 
+  const hasDesktopPicker =
+    typeof window !== "undefined" && Boolean(window.electronAPI?.pickPostImages);
+
+  const pickDesktopImages = async () => {
+    if (busy || !window.electronAPI?.pickPostImages) return;
+    if (files.length >= 3) {
+      setError("Chỉ chọn tối đa 3 ảnh cho mỗi bài viết.");
+      return;
+    }
+    try {
+      const picked = await window.electronAPI.pickPostImages(
+        selected?.title,
+        Math.max(1, 3 - files.length),
+      );
+      if (!picked?.length) return;
+      addFiles(base64ImagesToFiles(picked));
+    } catch (err) {
+      setError(communityError(err));
+    }
+  };
+
   return (
     <form className="gv-card gv-stack" data-tour="community-post-composer-open" onSubmit={submit}>
       <div className="gv-top">
@@ -341,6 +363,11 @@ export function PostComposer({
       <div className="gv-stack-sm">
         <label
           className={`gv-dropzone${dragOver ? " gv-dropzone-active" : ""}`}
+          onClick={(e) => {
+            if (!hasDesktopPicker) return;
+            e.preventDefault();
+            void pickDesktopImages();
+          }}
           onDragOver={(e) => {
             if (!e.dataTransfer.types.includes("Files")) return;
             e.preventDefault();

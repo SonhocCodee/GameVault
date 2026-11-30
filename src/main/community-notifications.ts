@@ -26,8 +26,10 @@ const FIRST_POLL_DELAY_MS = 20_000;
 
 let timer: NodeJS.Timeout | null = null;
 let getWindow: () => BrowserWindow | null = () => null;
+let revealMainWindow: () => void = () => {};
 let polling = false;
 let seen: SeenState | null = null;
+const activeNotifications = new Set<Notification>();
 
 function statePath(): string {
   return path.join(app.getPath('userData'), 'community-notifications.json');
@@ -63,12 +65,21 @@ function describe(item: CommunityNotificationItem): string {
   return `${who} có hoạt động mới`;
 }
 
-function revealWindow(window: BrowserWindow): void {
-  if (window.isDestroyed()) return;
-  if (window.isMinimized()) window.restore();
-  window.show();
-  window.focus();
-  window.webContents.send('community:notify-open');
+function revealWindow(window: BrowserWindow | null): void {
+  revealMainWindow();
+  const target = window && !window.isDestroyed() ? window : getWindow();
+  if (!target || target.isDestroyed()) return;
+  if (target.isMinimized()) target.restore();
+  target.show();
+  if (process.platform === 'win32') {
+    target.setAlwaysOnTop(true);
+    target.focus();
+    target.setAlwaysOnTop(false);
+  } else {
+    target.focus();
+  }
+  app.focus({ steal: true });
+  target.webContents.send('community:notify-open');
 }
 
 function showSummary(fresh: CommunityNotificationItem[]): void {
@@ -82,10 +93,16 @@ function showSummary(fresh: CommunityNotificationItem[]): void {
     body,
     icon: path.join(__dirname, '../assets/icon.png'),
   });
+  activeNotifications.add(notification);
+  const cleanup = () => {
+    activeNotifications.delete(notification);
+  };
   notification.on('click', () => {
-    const window = getWindow();
-    if (window) revealWindow(window);
+    cleanup();
+    revealWindow(getWindow());
   });
+  notification.on('close', cleanup);
+  notification.on('failed', cleanup);
   notification.show();
 }
 
@@ -132,8 +149,10 @@ function armTimer(minutes: number): void {
 
 export function startCommunityNotifications(
   getWindowCallback: () => BrowserWindow | null,
+  revealWindowCallback?: () => void,
 ): void {
   getWindow = getWindowCallback;
+  revealMainWindow = revealWindowCallback || (() => {});
   seen = loadSeenState();
   const settings = loadAppSettings();
   armTimer(settings.communityNotifyIntervalMinutes);

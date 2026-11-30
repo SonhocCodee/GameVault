@@ -75,7 +75,18 @@ export function PostCard({
     type: "post" | "comment";
     id: string;
   } | null>(null);
-  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const validImages = post.images
+    .map((url, index) => ({
+      url,
+      index,
+      src: qualifyCommunityUrl(api.publicBase, url),
+    }))
+    .filter(
+      (item): item is { url: string; index: number; src: string } =>
+        Boolean(item.src),
+    );
+  const lightboxImages = validImages.map((item) => item.src);
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -117,7 +128,7 @@ export function PostCard({
 
   useEffect(() => {
     setRevealed(false);
-    setLightboxSrc(null);
+    setLightboxIndex(null);
   }, [post.id, post.spoiler]);
 
   const coverUrl = post.coverUrl
@@ -243,26 +254,22 @@ export function PostCard({
             <p className="gv-post-body">{post.body}</p>
           )}
 
-          {post.images.length > 0 && (
-            <div className="gv-images">
-              {post.images.map((url, index) => {
-                const src = qualifyCommunityUrl(api.publicBase, url);
-                if (!src) return null;
-                return (
-                  <button
-                    key={url}
-                    type="button"
-                    className="gv-img-btn"
-                    onClick={() => setLightboxSrc(src)}
-                  >
-                    <img
-                      src={src}
-                      loading="lazy"
-                      alt={`${post.title} — ảnh ${index + 1} của ${post.nickname}`}
-                    />
-                  </button>
-                );
-              })}
+          {validImages.length > 0 && (
+            <div className="gv-images" data-count={validImages.length}>
+              {validImages.map(({ url, index, src }, idx) => (
+                <button
+                  key={url}
+                  type="button"
+                  className="gv-img-btn"
+                  onClick={() => setLightboxIndex(idx)}
+                >
+                  <img
+                    src={src}
+                    loading="lazy"
+                    alt={`${post.title} — ảnh ${index + 1} của ${post.nickname}`}
+                  />
+                </button>
+              ))}
             </div>
           )}
         </>
@@ -514,9 +521,11 @@ export function PostCard({
       />
 
       <ImageLightbox
-        src={lightboxSrc}
+        images={lightboxImages}
+        index={lightboxIndex}
+        onIndexChange={setLightboxIndex}
         alt={post.title}
-        onClose={() => setLightboxSrc(null)}
+        onClose={() => setLightboxIndex(null)}
       />
     </article>
   );

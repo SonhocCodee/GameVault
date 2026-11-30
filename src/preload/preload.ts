@@ -447,6 +447,9 @@ const electronAPI: ElectronAPI = {
   readHighlightImages: (imagePaths: string[]) => {
     return ipcRenderer.invoke('community:readHighlightImages', imagePaths);
   },
+  pickPostImages: (gameTitle?: string, maxCount?: number) => {
+    return ipcRenderer.invoke('community:pickPostImages', gameTitle, maxCount);
+  },
 
   // In-app Auto Updater
   getUpdateStatus: (): Promise<AppUpdateStatus> => {

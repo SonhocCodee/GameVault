@@ -46,6 +46,7 @@ import type {
 import type { AuthStatus, Game } from "../../shared/types.ts";
 import { TimelineView } from "../components/TimelineView.tsx";
 import {
+  base64ImagesToFiles,
   communityError,
   formatRelativeTime,
   qualifyCommunityUrl,
@@ -695,14 +696,7 @@ export function CommunityHub({
       const rawImages =
         (await window.electronAPI?.readHighlightImages?.(payload.imagePaths)) || [];
       if (cancelled) return;
-      const files: File[] = rawImages.map((img) => {
-        const bin = atob(img.dataBase64);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i += 1) {
-          bytes[i] = bin.charCodeAt(i);
-        }
-        return new File([bytes], img.name, { type: img.mimeType });
-      });
+      const files: File[] = base64ImagesToFiles(rawImages);
       const matched = games.find(
         (g) =>
           (payload.steamId && g.steamId === payload.steamId) ||

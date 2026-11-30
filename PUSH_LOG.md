@@ -7,6 +7,29 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 
 <!-- LATEST_FIRST -->
+## [2026-11-30 15:30] — Máy: CNTT-PM6 — Branch: main
+
+### Tóm tắt công việc
+- **Phát hành `v1.0.21` — Bố cục nhiều ảnh kiểu Steam & Lightbox, mở đúng thư mục ảnh khi đăng bài, sửa click thông báo Windows**:
+  - **Bố cục nhiều ảnh bài viết cộng đồng & Lightbox chuyển ảnh**: Nâng cấp `.gv-images` (1 ảnh full-width `max-height: 560px`; 2 ảnh chia 2 cột `16/10`; 3 ảnh kiểu Steam với ảnh đầu full-width `16/9` phía trên và 2 ảnh `16/9` phía dưới); nâng cấp `ImageLightbox` hỗ trợ nút Trước/Sau, phím mũi tên + `Escape`, bộ đếm `1 / N`, dải thumbnail và `object-fit: contain`.
+  - **Mở đúng thư mục ảnh của game khi chọn ảnh đăng bài**: Thêm IPC `community:pickPostImages` (`resolvePostImagesDefaultDir`) mở hộp thoại chọn ảnh thẳng vào `media_folder` của game đã chọn (fallback về `mediaRoot`), đọc tối đa 3 ảnh qua `readHighlightImagesAsBase64` và chuyển đổi bằng `base64ImagesToFiles`.
+  - **Sửa click thông báo trên Windows**: Đặt `app.setAppUserModelId('com.gamevault.app')` trên Windows, nâng cấp `showMainWindow()` kéo cửa sổ lên foreground và giữ tham chiếu `Notification` trong `activeNotifications` ở `highlight-capture.ts` và `community-notifications.ts` tránh V8 GC trước khi người dùng bấm.
+  - Tăng `version` lên `1.0.21` trong `package.json`, cập nhật `src/shared/changelog.ts` và làm sạch `PENDING_PUSH.md`.
+
+### File chính đã thay đổi
+- `src/main/main.ts`, `src/main/highlight-capture.ts`, `src/main/community-notifications.ts`, `src/preload/preload.ts`, `src/shared/types.ts`, `src/shared/changelog.ts`
+- `src/renderer/community/PostCard.tsx`, `src/renderer/community/CommunityWidgets.tsx`, `src/renderer/community/PostComposer.tsx`, `src/renderer/community/CommunityHub.tsx`, `src/renderer/community/client.ts`, `src/renderer/community/community.css`
+- `package.json`, `PENDING_PUSH.md`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npm run build`: Pass.
+- `npm test`: Pass `584/588` (`0` fail, `4` skipped).
+- Worker đã deploy trước đó lên `game-vault-worker.gamevault-son.workers.dev`.
+
+### Bàn giao cho máy kia (Notes / Next)
+- GitHub Actions `.github/workflows/release.yml` sẽ tự build và phát hành bản `v1.0.21`.
+
 ## [2026-11-30 14:52] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc
