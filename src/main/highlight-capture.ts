@@ -321,57 +321,22 @@ function checkPendingStartupPrompt(): void {
 }
 
 export function startHighlightCapture(
-  getWindowCallback: () => BrowserWindow | null,
-  revealWindowCallback?: () => void,
+  _getWindowCallback: () => BrowserWindow | null,
+  _revealWindowCallback?: () => void,
 ): void {
-  getWindow = getWindowCallback;
-  revealMainWindow = revealWindowCallback || (() => {});
-  const settings = loadAppSettings();
-  enabled = settings.highlightCaptureEnabled;
+  enabled = false;
   cleanupOldCaptures();
-  if (pendingStartupTimer) clearTimeout(pendingStartupTimer);
-  pendingStartupTimer = setTimeout(() => {
-    checkPendingStartupPrompt();
-  }, STARTUP_CHECK_DELAY_MS);
-  pendingStartupTimer.unref?.();
 }
 
-export function updateHighlightCaptureConfig(settings: AppSettings): void {
-  enabled = settings.highlightCaptureEnabled;
-  if (!enabled && active) {
+export function updateHighlightCaptureConfig(_settings: AppSettings): void {
+  enabled = false;
+  if (active) {
     clearSessionTimers(active);
   }
 }
 
-export function beginHighlightSession(session: ActiveSessionInfo): void {
-  clearSessionTimers(active);
-  const game = getGameById(session.gameId);
-  const state: ActiveCaptureState = {
-    sessionId: session.sessionId,
-    gameId: session.gameId,
-    gameTitle: session.gameTitle,
-    steamId: game?.steam_id ?? undefined,
-    processName: session.processName || '',
-    pid: session.pid,
-    startedAtMs: session.startTime.getTime(),
-    autoPaths: [],
-    f6Paths: [],
-    firstTimer: null,
-    intervalTimer: null,
-    capturing: false,
-  };
-  active = state;
-
-  if (!enabled) return;
-
-  state.firstTimer = setTimeout(() => {
-    void captureForegroundGameFrame(state);
-    state.intervalTimer = setInterval(() => {
-      void captureForegroundGameFrame(state);
-    }, CAPTURE_INTERVAL_MS);
-    state.intervalTimer.unref?.();
-  }, FIRST_CAPTURE_DELAY_MS);
-  state.firstTimer.unref?.();
+export function beginHighlightSession(_session: ActiveSessionInfo): void {
+  return;
 }
 
 export function recordHighlightF6Screenshot(gameTitle: string, filePath: string): void {

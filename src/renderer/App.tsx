@@ -41,6 +41,7 @@ import {
   Library,
   SlidersHorizontal,
   Compass,
+  Trash2,
 } from 'lucide-react';
 
 // Normalizes a title for alphanumeric matching (library titles vs Steam results)
@@ -803,6 +804,34 @@ export default function App() {
     }
   };
 
+  const [bulkSelectMode, setBulkSelectMode] = useState(false);
+  const [selectedGameIds, setSelectedGameIds] = useState<Set<number>>(new Set());
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+
+  const toggleSelectGame = (gameId: number) => {
+    setSelectedGameIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(gameId)) next.delete(gameId);
+      else next.add(gameId);
+      return next;
+    });
+  };
+
+  const handleBulkDeleteGames = async () => {
+    if (bulkDeleting || selectedGameIds.size === 0 || !window.electronAPI?.deleteGame) return;
+    setBulkDeleting(true);
+    try {
+      for (const id of selectedGameIds) {
+        await window.electronAPI.deleteGame(id);
+      }
+      setSelectedGameIds(new Set());
+      setBulkSelectMode(false);
+      fetchGames();
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
   const handleGameUpdated = (updatedGame: Game) => {
     setGames((prev) => prev.map((g) => (g.id === updatedGame.id ? updatedGame : g)));
   };
@@ -1106,6 +1135,51 @@ export default function App() {
                 ) : (
                   /* Home Page ("Tất cả" tab): Top row = Game chơi gần đây, Bottom = All games grid with search & A-Z filter */
                   <div>
+                    {/* Bulk select / delete toolbar */}
+                    {games.length > 0 && (
+                      <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
+                        {!bulkSelectMode ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedGameIds(new Set());
+                              setBulkSelectMode(true);
+                            }}
+                            className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#161821] px-3 py-1.5 text-xs font-semibold text-[#8e95a5] transition-colors hover:border-[#ff2a44]/60 hover:text-white"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>Chọn nhiều để xóa</span>
+                          </button>
+                        ) : (
+                          <>
+                            <span className="text-xs text-[#8e95a5]">
+                              Đã chọn <strong className="text-white">{selectedGameIds.size}</strong> game
+                            </span>
+                            <button
+                              type="button"
+                              disabled={bulkDeleting || selectedGameIds.size === 0}
+                              onClick={() => void handleBulkDeleteGames()}
+                              className="flex items-center gap-1.5 rounded-lg bg-[#ff2a44] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#e0243b] disabled:opacity-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span>{bulkDeleting ? 'Đang xóa...' : `Xóa đã chọn (${selectedGameIds.size})`}</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={bulkDeleting}
+                              onClick={() => {
+                                setBulkSelectMode(false);
+                                setSelectedGameIds(new Set());
+                              }}
+                              className="rounded-lg border border-[#2a2e3d] bg-[#161821] px-3 py-1.5 text-xs font-semibold text-[#8e95a5] hover:text-white"
+                            >
+                              Hủy
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
+
                     {/* Row 1: Game chơi gần đây */}
                     {categorizedGames.playing.length > 0 ? (
                       <GameRowSection
@@ -1120,6 +1194,9 @@ export default function App() {
                         onSelectGame={handleSelectGame}
                         onDeleteGame={handleDeleteGameCard}
                         onFilterToThisStatus={() => setStatusFilter('playing')}
+                        selectionMode={bulkSelectMode}
+                        selectedGameIds={selectedGameIds}
+                        onToggleSelectGame={toggleSelectGame}
                       />
                     ) : (
                       !searchQuery && games.length > 0 && (

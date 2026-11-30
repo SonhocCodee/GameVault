@@ -107,6 +107,27 @@ function normalizeTitleKey(title: string): string {
   return String(title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+const EDITION_SUFFIX_REGEX =
+  /(?:\s*[-–—:]\s*|\s+)(?:tarnished\s+edition|retail|demo|open\s+beta|closed\s+beta|beta|playtest|goty|game\s+of\s+the\s+year(?:\s+edition)?|deluxe(?:\s+edition)?|ultimate(?:\s+edition)?|definitive(?:\s+edition)?|complete(?:\s+edition)?|enhanced(?:\s+edition)?|collector'?s?(?:\s+edition)?|director'?s?\s+cut|remastered|hd)\s*$/i;
+
+function normalizeBaseTitleKey(title: string): string {
+  let clean = String(title || '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .trim();
+  for (let i = 0; i < 3; i++) {
+    const next = clean.replace(EDITION_SUFFIX_REGEX, '').trim();
+    if (next === clean) break;
+    clean = next;
+  }
+  return normalizeTitleKey(clean);
+}
+
+const SYSTEM_MEDIA_APP_REGEX =
+  /^(?:windows\s+media\s+player|media\s+player|movies\s*&\s*tv|windows\s+terminal|powershell|command\s+prompt|vlc\s+media\s+player|potplayer|mpc-hc|obs\s+studio|streamlabs|microsoft\s+(?:word|excel|powerpoint|outlook|onenote|teams|office))$/i;
+const SYSTEM_MEDIA_EXE_REGEX =
+  /^(?:wmplayer|mpc-hc64?|potplayer(?:mini)?64?|vlc|obs64|obs32|windowsterminal|powershell|pwsh|cmd|explorer|notepad|mspaint|calc|winword|excel|powerpnt|outlook|onenote|ms-teams)\.exe$/i;
+
 function isUtilityExeOrTitle(title: string, exePath?: string | null): boolean {
   const cleanTitle = (title || '').trim();
   const lowerTitle = cleanTitle.toLowerCase();
@@ -116,6 +137,7 @@ function isUtilityExeOrTitle(title: string, exePath?: string | null): boolean {
   if (
     !cleanTitle ||
     NON_GAME_TITLE_REGEX.test(cleanTitle) ||
+    SYSTEM_MEDIA_APP_REGEX.test(cleanTitle) ||
     lowerTitle.includes('codex_retention_probe') ||
     lowerTitle.includes('crash handler') ||
     lowerTitle.includes('streaming_client') ||
@@ -125,7 +147,16 @@ function isUtilityExeOrTitle(title: string, exePath?: string | null): boolean {
     return true;
   }
 
-  if (exeBase && (KNOWN_LAUNCHER_OR_CLIENT_REGEX.test(exeBase) || INSTALLER_OR_TOOL_EXE_REGEX.test(exeBase))) {
+  if (
+    exeBase &&
+    (KNOWN_LAUNCHER_OR_CLIENT_REGEX.test(exeBase) ||
+      INSTALLER_OR_TOOL_EXE_REGEX.test(exeBase) ||
+      SYSTEM_MEDIA_EXE_REGEX.test(exeBase))
+  ) {
+    return true;
+  }
+
+  if (lowerExe.includes(':\\windows\\')) {
     return true;
   }
 
@@ -1034,11 +1065,16 @@ export async function scanAndImportLocalGames(
   const byExePath = new Map<string, Game>();
   const byExeName = new Map<string, Game>();
   const byTitle = new Map<string, Game>();
+  const byBaseTitle = new Map<string, Game>();
   for (const g of existingGames) {
     if (g.steam_id && g.steam_id > 0) bySteam.set(Number(g.steam_id), g);
     if (g.exe_path) byExePath.set(path.normalize(g.exe_path).toLowerCase(), g);
     if (g.exe_name) byExeName.set(g.exe_name.toLowerCase(), g);
-    if (g.title) byTitle.set(normalizeTitleKey(g.title), g);
+    if (g.title) {
+      byTitle.set(normalizeTitleKey(g.title), g);
+      const baseKey = normalizeBaseTitleKey(g.title);
+      if (baseKey && !byBaseTitle.has(baseKey)) byBaseTitle.set(baseKey, g);
+    }
   }
 
   let importedGames = 0;
@@ -1050,6 +1086,7 @@ export async function scanAndImportLocalGames(
 
   for (const candidate of allCandidates) {
     const titleKey = normalizeTitleKey(candidate.title);
+    const baseTitleKey = normalizeBaseTitleKey(candidate.title);
     const exeNameLower = candidate.exeName ? candidate.exeName.toLowerCase() : '';
     const exePathKey = candidate.exePath ? path.normalize(candidate.exePath).toLowerCase() : '';
     const steamId = candidate.steamId && candidate.steamId > 0 ? candidate.steamId : null;
@@ -1067,7 +1104,8 @@ export async function scanAndImportLocalGames(
       (steamId ? bySteam.get(steamId) : undefined) ||
       (exePathKey ? byExePath.get(exePathKey) : undefined) ||
       (exeNameLower ? byExeName.get(exeNameLower) : undefined) ||
-      (titleKey ? byTitle.get(titleKey) : undefined);
+      (titleKey ? byTitle.get(titleKey) : undefined) ||
+      (baseTitleKey ? byBaseTitle.get(baseTitleKey) : undefined);
 
     if (existing) {
       let didUpdate = false;

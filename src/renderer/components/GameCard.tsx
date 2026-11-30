@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Star, Clock, Trophy, PlayCircle, PauseCircle, XCircle, BookmarkCheck, Gamepad2, FolderOpen, Trash2, Gauge } from 'lucide-react';
+import { Star, Clock, Trophy, PlayCircle, PauseCircle, XCircle, BookmarkCheck, Gamepad2, FolderOpen, Trash2, Gauge, Check } from 'lucide-react';
 import type { Game, GameStatus } from '../../shared/types.js';
 import { formatScore } from '../community/CommunityWidgets.tsx';
 
@@ -8,6 +8,9 @@ export interface GameCardProps {
   onSelect: (gameId: number) => void;
   onDelete?: (gameId: number, gameTitle: string) => void;
   isActive?: boolean;
+  selectionMode?: boolean;
+  isSelected?: boolean;
+  onToggleSelect?: (gameId: number) => void;
 }
 
 export const formatPlaytime = (minutes: number): string => {
@@ -96,7 +99,15 @@ export const formatDisplayUrl = (
   return finalUrl;
 };
 
-export const GameCard: React.FC<GameCardProps> = ({ game, onSelect, onDelete, isActive }) => {
+export const GameCard: React.FC<GameCardProps> = ({
+  game,
+  onSelect,
+  onDelete,
+  isActive,
+  selectionMode = false,
+  isSelected = false,
+  onToggleSelect,
+}) => {
   const [imageError, setImageError] = useState(false);
   const statusMeta = getStatusMeta(game.status);
   const coverSrc = formatDisplayUrl(game.cover_url, { thumb: true, width: 400 });
@@ -105,13 +116,32 @@ export const GameCard: React.FC<GameCardProps> = ({ game, onSelect, onDelete, is
 
   return (
     <div
-      onClick={() => onSelect(game.id)}
+      onClick={() => {
+        if (selectionMode && onToggleSelect) {
+          onToggleSelect(game.id);
+        } else {
+          onSelect(game.id);
+        }
+      }}
       className={`group relative cursor-pointer overflow-hidden rounded-xl border bg-[#161821] transition-all duration-300 hover:-translate-y-1.5 ${
-        isActive
-          ? 'border-emerald-500 shadow-[0_0_25px_rgba(16,185,129,0.4)] ring-2 ring-emerald-500/70'
-          : 'border-[#2a2e3d] hover:border-[#ff2a44] hover:shadow-[0_10px_30px_rgba(255,42,68,0.25)]'
+        selectionMode && isSelected
+          ? 'border-[#ff2a44] shadow-[0_0_20px_rgba(255,42,68,0.45)] ring-2 ring-[#ff2a44]'
+          : isActive
+            ? 'border-emerald-500 shadow-[0_0_25px_rgba(16,185,129,0.4)] ring-2 ring-emerald-500/70'
+            : 'border-[#2a2e3d] hover:border-[#ff2a44] hover:shadow-[0_10px_30px_rgba(255,42,68,0.25)]'
       }`}
     >
+      {selectionMode && (
+        <div
+          className={`absolute right-2.5 top-2.5 z-30 flex h-6 w-6 items-center justify-center rounded-md border transition-colors ${
+            isSelected
+              ? 'border-[#ff2a44] bg-[#ff2a44] text-white shadow-md'
+              : 'border-white/50 bg-black/60 text-transparent hover:border-white'
+          }`}
+        >
+          <Check className="h-4 w-4 stroke-[3]" />
+        </div>
+      )}
       {/* 2:3 Vertical Poster Container */}
       <div className="relative aspect-[2/3] w-full overflow-hidden bg-[#0e1015]">
         {coverSrc && !imageError ? (

@@ -1371,28 +1371,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </div>
                     </div>
 
-                    {/* Auto-capture in-game highlights */}
-                    <div className="flex items-center justify-between gap-4 rounded-xl border border-[#2a2e3d] bg-[#161822] p-4">
-                      <div>
-                        <span className="font-bold text-xs text-white">Tự chụp khoảnh khắc & gợi ý đăng bài</span>
-                        <p className="mt-1 text-[11px] text-[#8e95a5]">
-                          Khi game đang mở ở màn hình chính, app tự lưu vài ảnh khoảnh khắc cục bộ (ưu tiên ảnh F6 nếu bạn tự chụp). Tắt game (hoặc mở lại máy sau đó) sẽ hiện thông báo nhỏ mời bạn đăng bài kèm ảnh — ảnh chưa đăng tự xóa sau 48h.
-                        </p>
-                      </div>
-                      <button
-                        onClick={() => setHighlightCaptureEnabled(!highlightCaptureEnabled)}
-                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-                          highlightCaptureEnabled ? 'bg-emerald-500' : 'bg-[#2a2e3d]'
-                        }`}
-                      >
-                        <span
-                          className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                            highlightCaptureEnabled ? 'translate-x-6' : 'translate-x-1'
-                          }`}
-                        />
-                      </button>
-                    </div>
-
                     {/* App Version & Auto-Update */}
                     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#2a2e3d] bg-[#161822] p-4">
                       <div className="min-w-0 flex-1">

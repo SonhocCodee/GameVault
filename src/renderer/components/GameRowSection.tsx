@@ -23,6 +23,9 @@ export interface GameRowSectionProps {
   onSelectGame: (gameId: number) => void;
   onDeleteGame?: (gameId: number, gameTitle: string) => void;
   onFilterToThisStatus?: () => void;
+  selectionMode?: boolean;
+  selectedGameIds?: Set<number>;
+  onToggleSelectGame?: (gameId: number) => void;
 }
 
 const getColumnCountFromWidth = (width: number): number => {
@@ -45,6 +48,9 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
   onSelectGame,
   onDeleteGame,
   onFilterToThisStatus,
+  selectionMode = false,
+  selectedGameIds,
+  onToggleSelectGame,
 }) => {
   const sectionRef = useRef<HTMLElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -389,6 +395,9 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
                 isActive={isGameActive(game)}
                 onSelect={onSelectGame}
                 onDelete={onDeleteGame}
+                selectionMode={selectionMode}
+                isSelected={Boolean(selectedGameIds?.has(game.id))}
+                onToggleSelect={onToggleSelectGame}
               />
             ))}
           </div>
@@ -485,6 +494,9 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
                   isActive={isGameActive(game)}
                   onSelect={onSelectGame}
                   onDelete={onDeleteGame}
+                  selectionMode={selectionMode}
+                  isSelected={Boolean(selectedGameIds?.has(game.id))}
+                  onToggleSelect={onToggleSelectGame}
                 />
               </div>
             ))}

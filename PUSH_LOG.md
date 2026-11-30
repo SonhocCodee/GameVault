@@ -5,8 +5,50 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
+## [2026-11-30 20:47] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Cải thiện Quét tự động & Thêm xóa hàng loạt trong Thư viện**:
+  - Lọc bỏ app hệ thống/media/Office (`Windows Media Player`, `Microsoft Word/Excel/PowerPoint/...`, `VLC`, `PotPlayer`, `OBS`, `PowerShell`, các `.exe` trong `:\Windows\`) trong `src/main/local-game-scanner.ts`.
+  - Thêm chuẩn hóa tên gốc `normalizeBaseTitleKey` (bỏ hậu tố `Edition`, `Retail`, `Demo`, `Open Beta`, `Playtest`, `GOTY`, `Remastered`...) để không tạo bản sao khi game gốc đã có sẵn trong thư viện.
+  - Thêm chế độ **Chọn nhiều để xóa** trên giao diện Thư viện (`src/renderer/App.tsx`, `src/renderer/components/GameCard.tsx`, `src/renderer/components/GameRowSection.tsx`) giúp tick chọn và xóa hàng loạt.
+- **Tắt tính năng tự chụp khoảnh khắc & gợi ý đăng bài kèm ảnh**:
+  - Vô hiệu hóa `startHighlightCapture`, `updateHighlightCaptureConfig`, `beginHighlightSession` trong `src/main/highlight-capture.ts` và bỏ mục toggle tương ứng trong `src/renderer/components/SettingsModal.tsx`.
+
+### File chính đã thay đổi
+- `src/main/local-game-scanner.ts`, `src/main/highlight-capture.ts`
+- `src/renderer/App.tsx`, `src/renderer/components/GameCard.tsx`, `src/renderer/components/GameRowSection.tsx`, `src/renderer/components/SettingsModal.tsx`
+- `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npm run build`: Pass.
+
+### Bàn giao cho máy kia (Notes / Next)
+- Không có.
 
 <!-- LATEST_FIRST -->
+## [2026-11-30 20:47] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Cải thiện Quét tự động & Thêm xóa hàng loạt trong Thư viện**:
+  - Lọc bỏ app hệ thống/media/Office (`Windows Media Player`, `Microsoft Word/Excel/PowerPoint/...`, `VLC`, `PotPlayer`, `OBS`, `PowerShell`, các `.exe` trong `:\Windows\`) trong `src/main/local-game-scanner.ts`.
+  - Thêm chuẩn hóa tên gốc `normalizeBaseTitleKey` (bỏ hậu tố `Edition`, `Retail`, `Demo`, `Open Beta`, `Playtest`, `GOTY`, `Remastered`...) để không tạo bản sao khi game gốc đã có sẵn trong thư viện.
+  - Thêm chế độ **Chọn nhiều để xóa** trên giao diện Thư viện (`src/renderer/App.tsx`, `src/renderer/components/GameCard.tsx`, `src/renderer/components/GameRowSection.tsx`) giúp tick chọn và xóa hàng loạt.
+- **Tắt tính năng tự chụp khoảnh khắc & gợi ý đăng bài kèm ảnh**:
+  - Vô hiệu hóa `startHighlightCapture`, `updateHighlightCaptureConfig`, `beginHighlightSession` trong `src/main/highlight-capture.ts` và bỏ mục toggle tương ứng trong `src/renderer/components/SettingsModal.tsx`.
+
+### File chính đã thay đổi
+- `src/main/local-game-scanner.ts`, `src/main/highlight-capture.ts`
+- `src/renderer/App.tsx`, `src/renderer/components/GameCard.tsx`, `src/renderer/components/GameRowSection.tsx`, `src/renderer/components/SettingsModal.tsx`
+- `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npm run build`: Pass.
+
+### Bàn giao cho máy kia (Notes / Next)
+- Không có.
 ## [2026-11-30 17:30] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc
@@ -673,6 +715,27 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 ---
 
 <!-- LATEST_FIRST -->
+## [2026-11-30 20:47] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Cải thiện Quét tự động & Thêm xóa hàng loạt trong Thư viện**:
+  - Lọc bỏ app hệ thống/media/Office (`Windows Media Player`, `Microsoft Word/Excel/PowerPoint/...`, `VLC`, `PotPlayer`, `OBS`, `PowerShell`, các `.exe` trong `:\Windows\`) trong `src/main/local-game-scanner.ts`.
+  - Thêm chuẩn hóa tên gốc `normalizeBaseTitleKey` (bỏ hậu tố `Edition`, `Retail`, `Demo`, `Open Beta`, `Playtest`, `GOTY`, `Remastered`...) để không tạo bản sao khi game gốc đã có sẵn trong thư viện.
+  - Thêm chế độ **Chọn nhiều để xóa** trên giao diện Thư viện (`src/renderer/App.tsx`, `src/renderer/components/GameCard.tsx`, `src/renderer/components/GameRowSection.tsx`) giúp tick chọn và xóa hàng loạt.
+- **Tắt tính năng tự chụp khoảnh khắc & gợi ý đăng bài kèm ảnh**:
+  - Vô hiệu hóa `startHighlightCapture`, `updateHighlightCaptureConfig`, `beginHighlightSession` trong `src/main/highlight-capture.ts` và bỏ mục toggle tương ứng trong `src/renderer/components/SettingsModal.tsx`.
+
+### File chính đã thay đổi
+- `src/main/local-game-scanner.ts`, `src/main/highlight-capture.ts`
+- `src/renderer/App.tsx`, `src/renderer/components/GameCard.tsx`, `src/renderer/components/GameRowSection.tsx`, `src/renderer/components/SettingsModal.tsx`
+- `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npm run build`: Pass.
+
+### Bàn giao cho máy kia (Notes / Next)
+- Không có.
 
 ## [2026-11-28 17:48] — Máy: CNTT-PM6 — Branch: main
 
