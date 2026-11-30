@@ -28,6 +28,7 @@ import type {
   SteamTopResponse,
   PublicGame,
 } from "../../../src/shared/community.ts";
+import { findNonSteamIdentityByTitle } from "../../../src/shared/game-identity.ts";
 let steamFetch: typeof fetch | undefined;
 export function configureSteamDiscovery(fetcher?: typeof fetch) {
   steamFetch = fetcher;
@@ -910,28 +911,21 @@ export function registerDiscoveryRoutes(router: Router) {
       }
     };
 
-    if (!/^\d+$/.test(gameKey)) {
-      const row = await env.DB.prepare(
-        "SELECT title,steam_id,cover_url FROM game_covers WHERE game_key=?",
-      )
-        .bind(gameKey)
-        .first<any>();
-      const linkedSteamId = Number(row?.steam_id || 0);
-      if (Number.isInteger(linkedSteamId) && linkedSteamId > 0 && linkedSteamId < 2147483647) {
-        return jsonResponse(await loadSteamDetails(linkedSteamId, `details-v4:${gameKey}`));
-      }
-
-      const lookupTitle = titleHint || row?.title || gameKey;
-      const details = await cached<SteamRequirements>(
+    const loadIgdbRequirements = async (
+      targetKey: string,
+      lookupTitle: string,
+      coverUrl?: string | null,
+    ): Promise<SteamRequirements> =>
+      cached<SteamRequirements>(
         env,
-        `details-v4:igdb:${gameKey}:${normalizeMatchKey(lookupTitle) || "none"}`,
+        `details-v4:igdb:${targetKey}:${normalizeMatchKey(lookupTitle) || "none"}`,
         async () => {
-          const igdb = await fetchIgdbDetails(env, gameKey, lookupTitle, row?.cover_url);
+          const igdb = await fetchIgdbDetails(env, targetKey, lookupTitle, coverUrl);
           if (igdb) return igdb;
           return {
-            gameKey,
-            title: row?.title || titleHint || gameKey,
-            coverUrl: publicUrl(row?.cover_url) || null,
+            gameKey: targetKey,
+            title: lookupTitle || targetKey,
+            coverUrl: publicUrl(coverUrl) || null,
             screenshots: [],
             source: null,
             minimum: null,
@@ -943,10 +937,45 @@ export function registerDiscoveryRoutes(router: Router) {
         },
         (value) => (value.available ? 43200 : 1800),
       );
+
+    if (!/^\d+$/.test(gameKey)) {
+      const row = await env.DB.prepare(
+        "SELECT title,steam_id,cover_url FROM game_covers WHERE game_key=?",
+      )
+        .bind(gameKey)
+        .first<any>();
+      const knownNonSteam = findNonSteamIdentityByTitle(titleHint || row?.title || "");
+      const linkedSteamId = knownNonSteam ? 0 : Number(row?.steam_id || 0);
+      if (Number.isInteger(linkedSteamId) && linkedSteamId > 0 && linkedSteamId < 2147483647) {
+        return jsonResponse(await loadSteamDetails(linkedSteamId, `details-v4:${gameKey}`));
+      }
+
+      const lookupTitle = titleHint || row?.title || gameKey;
+      const details = await loadIgdbRequirements(
+        knownNonSteam?.gameKey || gameKey,
+        lookupTitle,
+        row?.cover_url,
+      );
       return jsonResponse(details);
     }
 
     const id = number(Number(gameKey), 1, 2147483646, true);
+    let knownNonSteam = titleHint ? findNonSteamIdentityByTitle(titleHint) : null;
+    if (!knownNonSteam) {
+      const coverRow = await env.DB.prepare(
+        "SELECT title FROM game_covers WHERE game_key=? OR steam_id=? LIMIT 1",
+      )
+        .bind(gameKey, id)
+        .first<{ title: string | null }>();
+      if (coverRow?.title) {
+        knownNonSteam = findNonSteamIdentityByTitle(coverRow.title);
+      }
+    }
+    if (knownNonSteam) {
+      return jsonResponse(
+        await loadIgdbRequirements(knownNonSteam.gameKey, knownNonSteam.title, null),
+      );
+    }
     return jsonResponse(await loadSteamDetails(id));
   });
   add("GET", "/games/:gameKey/players", async (request, env, ctx) => {

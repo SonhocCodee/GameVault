@@ -29,6 +29,17 @@ export const NON_STEAM_GAME_IDENTITIES: readonly NonSteamGameIdentity[] = [
     title: "Roblox",
     titleAliases: ["Roblox", "Roblox Player", "RobloxPlayerBeta"],
   },
+  {
+    gameKey: "t_fconline",
+    title: "FC Online",
+    titleAliases: [
+      "FC Online",
+      "EA Sports FC Online",
+      "EA SPORTS FC Online",
+      "FIFA Online 4",
+    ],
+    keyAliases: ["t_easportsfconline", "t_fifaonline4"],
+  },
 ];
 
 function legacyTitleToken(value: string): string {
@@ -70,6 +81,14 @@ export function canonicalNonSteamGameKey(gameKey: string): string {
 
 export function canonicalNonSteamGameTitle(gameKey: string, fallback: string): string {
   return identityByKey.get(String(gameKey || "").trim().toLowerCase())?.title || fallback;
+}
+
+export function findNonSteamIdentityByTitle(title: string): NonSteamGameIdentity | null {
+  const clean = String(title || "").trim();
+  if (!clean) return null;
+  const legacy = `t_${legacyTitleToken(clean)}`;
+  const unicode = `t_${unicodeTitleToken(clean)}`;
+  return identityByKey.get(legacy) || identityByKey.get(unicode) || null;
 }
 
 /** Build the matching CASE expression used by D1 grouping and joins. */

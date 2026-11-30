@@ -724,6 +724,38 @@ describe('Media Management & HTTP 206 Streaming Suite (R5 & R6)', () => {
       // cleanup: drop the test credentials so other suites stay unconfigured
       setIgdbConfig('', '');
     });
+
+    it('R9-17: rejects non-Latin Steam titles collapsed to a generic suffix and treats FC Online as non-Steam', async () => {
+      assert.equal(
+        pickBestAppMatch('FC ONLINE', [{ appid: 1361330, name: 'Симулятор Бухания Online' }]),
+        null,
+        'Cyrillic title stripped to "online" must never match "FC ONLINE"'
+      );
+      assert.equal(
+        pickBestAppMatch('Some Cool Online', [{ appid: 999999, name: 'Online' }]),
+        null,
+        'single generic trailing word must not match multi-word query'
+      );
+      assert.equal(resolveSteamAppId('FC Online'), null);
+
+      const cacheDir = path.join(tempDir, 'cache_r9_17');
+      fs.mkdirSync(cacheDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(cacheDir, 'steam-appid-cache.json'),
+        JSON.stringify({
+          somegameonline: { appId: 1361330, name: 'Симулятор Бухания Online', resolvedAt: Date.now() },
+        })
+      );
+      const stub = makeRouteStub({
+        searchResults: { 'some game online': [{ appid: 1361330, name: 'Симулятор Бухания Online' }] },
+      });
+      assert.equal(await resolveAppIdLive('Some Game Online', { fetchImpl: stub, cacheDir }), null);
+      assert.equal(await resolveAppIdLive('FC Online', { fetchImpl: stub, cacheDir }), null);
+
+      const covers = await searchSteamCovers('FC ONLINE', 1361330, { fetchImpl: stub, cacheDir });
+      assert.equal(covers.appId, undefined);
+      assert.ok(covers.posterUrl.includes('co74g5'));
+    });
   });
 
   // TIER 4: REAL-WORLD E:\GAME DIRECTORY VERIFICATION

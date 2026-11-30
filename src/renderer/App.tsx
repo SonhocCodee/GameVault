@@ -1496,9 +1496,18 @@ export default function App() {
             <div className="min-w-0 flex-1">
               <p className="font-bold text-white">
                 {updateBanner.state === 'downloaded'
-                  ? `Bản cập nhật${updateBanner.version ? ` v${updateBanner.version}` : ''} đã sẵn sàng!`
-                  : `Đang tải bản cập nhật${updateBanner.version ? ` v${updateBanner.version}` : ''}...`}
+                  ? `Bản cập nhật${
+                      updateBanner.version ? ` v${updateBanner.version}` : ''
+                    } đã sẵn sàng!`
+                  : `Đang tải bản cập nhật${
+                      updateBanner.version ? ` v${updateBanner.version}` : ''
+                    }...`}
               </p>
+              {updateBanner.state === 'downloaded' && (
+                <p className="mt-1 text-[11px] text-[#8e95a5]">
+                  Tự cài ngầm khi thoát hẳn, hoặc khởi động lại để dùng ngay.
+                </p>
+              )}
               {updateBanner.state !== 'downloaded' && (
                 <div className="mt-2">
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#242838]">

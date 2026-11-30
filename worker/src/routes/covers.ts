@@ -8,7 +8,7 @@ import {
 } from './images.ts';
 import { authenticate, isAdminUser } from '../auth.ts';
 import { rateLimit, CommunityError } from '../community-common.ts';
-import { canonicalNonSteamGameKey } from '../../../src/shared/game-identity.ts';
+import { canonicalNonSteamGameKey, findNonSteamIdentityByTitle } from '../../../src/shared/game-identity.ts';
 
 const STEAM_STATIC_CDN_BASE = 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps';
 const IGDB_API_URL = 'https://api.igdb.com/v4/games';
@@ -547,9 +547,14 @@ export const handleCacheCover: RouteHandler = async (request, env) => {
     }
   }
 
-  const gameKey = sanitizeGameKey(body.gameKey);
   const title = (body.title || 'Unknown Game').trim().slice(0, 200);
-  const steamId = body.steamId && Number(body.steamId) > 0 ? Number(body.steamId) : null;
+  const knownNonSteam = findNonSteamIdentityByTitle(title);
+  const gameKey = knownNonSteam ? knownNonSteam.gameKey : sanitizeGameKey(body.gameKey);
+  const steamId = knownNonSteam
+    ? null
+    : body.steamId && Number(body.steamId) > 0
+      ? Number(body.steamId)
+      : null;
 
   // 1. Check if already cached in cloud
   const existing = await env.DB.prepare(

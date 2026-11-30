@@ -8,6 +8,7 @@ import { normalizeForMatch, resolveFolderAlias, levenshteinDistance } from './me
 import { optimizeAndSaveCover } from './thumbnails.ts';
 import { getCloudGameCover, cacheCloudGameCover, uploadCloudGameCover } from './cloud-db.ts';
 import { encryptSecretString, decryptSecretString, writePrivateFileAtomic } from './secure-storage.ts';
+import { canonicalNonSteamGameKeyFromTitle, findNonSteamIdentityByTitle } from '../shared/game-identity.ts';
 
 // In Electron runtime, electronModule has app, dialog. In test mode, fallback safely.
 const electron = (typeof electronModule === 'object' && electronModule !== null ? electronModule : {}) as any;
@@ -210,6 +211,18 @@ export const NON_STEAM_COVERS: Record<string, { poster: string; banner: string }
   'crosshair v2': {
     poster: 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1874980/library_600x900_2x.jpg',
     banner: 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1874980/library_hero.jpg'
+  },
+  'fc online': {
+    poster: 'https://images.igdb.com/igdb/image/upload/t_cover_big/co74g5.jpg',
+    banner: 'https://images.igdb.com/igdb/image/upload/t_1080p/ar6pm.jpg'
+  },
+  'ea sports fc online': {
+    poster: 'https://images.igdb.com/igdb/image/upload/t_cover_big/co74g5.jpg',
+    banner: 'https://images.igdb.com/igdb/image/upload/t_1080p/ar6pm.jpg'
+  },
+  'fifa online 4': {
+    poster: 'https://images.igdb.com/igdb/image/upload/t_cover_big/co74g5.jpg',
+    banner: 'https://images.igdb.com/igdb/image/upload/t_1080p/ar6pm.jpg'
   }
 };
 
@@ -355,6 +368,44 @@ function extractNumbersWithRoman(norm: string): string {
   return normalized.match(/\d+/g)?.join('') || '';
 }
 
+function stripDiacritics(raw: string): string {
+  return raw
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd');
+}
+
+function hasNonLatinLetters(raw: string): boolean {
+  const letters = stripDiacritics(raw).replace(/[^\p{L}]/gu, '');
+  return /[^\x00-\x7F]/.test(letters);
+}
+
+function findNonSteamCover(title: string): { poster: string; banner: string } | undefined {
+  const normTitle = (title || '').trim().toLowerCase();
+  const normMatch = normalizeForMatch(title || '');
+  if (NON_STEAM_COVERS[normTitle]) return NON_STEAM_COVERS[normTitle];
+  if (!normMatch) return undefined;
+  for (const [key, val] of Object.entries(NON_STEAM_COVERS)) {
+    if (normalizeForMatch(key) === normMatch) return val;
+  }
+  return undefined;
+}
+
+function isKnownNonSteamTitle(title: string): boolean {
+  return Boolean(findNonSteamIdentityByTitle(title) || findNonSteamCover(title));
+}
+
+function isWholeWordSubMatch(rawTitle: string, rawName: string, titleNorm: string, nameNorm: string): boolean {
+  if (titleNorm.startsWith(nameNorm)) return true;
+  const nameWords = stripDiacritics(rawName).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  if (nameWords.length < 2) return false;
+  const titleWords = stripDiacritics(rawTitle).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  for (let i = 0; i <= titleWords.length - nameWords.length; i++) {
+    if (nameWords.every((w, j) => titleWords[i + j] === w)) return true;
+  }
+  return false;
+}
+
 /**
  * Scores a single Steam search candidate against the requested title.
  * exact=3 > result contains title=2 > title contains result=1 > typo tolerance=1.
@@ -362,6 +413,9 @@ function extractNumbersWithRoman(norm: string): string {
  * 1-2 char names (e.g. the game "Z") never match everything.
  */
 function scoreCandidate(titleNorm: string, nameNorm: string, rawTitle?: string, rawName?: string): number {
+  if (rawTitle && rawName && hasNonLatinLetters(rawName) !== hasNonLatinLetters(rawTitle)) {
+    return 0;
+  }
   if (nameNorm === titleNorm) return 3;
 
   // Numbers (sequels, year editions) are distinguishing:
@@ -390,8 +444,16 @@ function scoreCandidate(titleNorm: string, nameNorm: string, rawTitle?: string, 
   // Name contains the full query — legit even with long subtitles/editions;
   // allow 2+ char prefixes ("ho" → Horizon) but reject 1-char noise.
   if (titleNorm.length >= 2 && nameNorm.includes(titleNorm)) return 2;
-  // Title contains the name — the name must be a real chunk of the title.
-  if (nameNorm.length >= 5 && nameNorm.length / titleNorm.length >= 0.6 && titleNorm.includes(nameNorm)) return 1;
+  // Title contains the name — the name must be a real chunk of the title
+  // (prefix or multi-word boundary match, never a generic 1-word suffix like "Online").
+  if (
+    nameNorm.length >= 5 &&
+    nameNorm.length / titleNorm.length >= 0.6 &&
+    titleNorm.includes(nameNorm) &&
+    (!rawTitle || !rawName || isWholeWordSubMatch(rawTitle, rawName, titleNorm, nameNorm))
+  ) {
+    return 1;
+  }
   const dist = levenshteinDistance(titleNorm, nameNorm);
   if (dist / Math.max(titleNorm.length, nameNorm.length) <= 0.25) return 1;
   return 0;
@@ -668,7 +730,8 @@ function filterCatalogByQuery(
   for (const a of apps) {
     const n = normalizeForMatch(a.name);
     if (!n) continue;
-    if (n === q || n.includes(q) || q.includes(n)) {
+    if (hasNonLatinLetters(a.name) !== hasNonLatinLetters(query)) continue;
+    if (n === q || n.includes(q) || (q.includes(n) && isWholeWordSubMatch(query, a.name, q, n))) {
       out.push(a);
       if (out.length >= cap) break;
     }
@@ -780,16 +843,23 @@ export async function resolveAppIdLive(
 ): Promise<{ appId: number; name: string } | null> {
   const clean = (title || '').trim();
   const key = normalizeForMatch(clean);
-  if (!key) return null;
+  if (!key || isKnownNonSteamTitle(clean)) return null;
 
   const cacheDir = opts.cacheDir || app.getPath('userData');
   const cache = loadAppIdCache(cacheDir);
   const cached = cache[key];
   if (cached) {
     if (cached.appId && cached.appId > 0) {
-      return { appId: cached.appId, name: cached.name || '' };
-    }
-    if (Date.now() - (cached.resolvedAt || 0) < NEGATIVE_CACHE_TTL_MS) {
+      const stale =
+        typeof cached.name === 'string' &&
+        cached.name.trim() &&
+        scoreCandidate(key, normalizeForMatch(cached.name), clean, cached.name) === 0;
+      if (!stale) {
+        return { appId: cached.appId, name: cached.name || '' };
+      }
+      delete cache[key];
+      scheduleAppIdCacheSave(cacheDir);
+    } else if (Date.now() - (cached.resolvedAt || 0) < NEGATIVE_CACHE_TTL_MS) {
       return null; // recently confirmed missing
     }
   }
@@ -1311,7 +1381,7 @@ export async function fetchIgdbPoster(
       let best: { imageId: string; score: number } | null = null;
       for (const r of rows) {
         if (!r?.cover?.image_id) continue;
-        const score = scoreCandidate(titleNorm, normalizeForMatch(r.name || ''));
+        const score = scoreCandidate(titleNorm, normalizeForMatch(r.name || ''), clean, r.name || '');
         if (score > 0 && (!best || score > best.score)) {
           best = { imageId: r.cover.image_id, score };
         }
@@ -1375,6 +1445,10 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * Resolves Steam AppID using user input or curated dictionary.
  */
 export function resolveSteamAppId(gameTitle: string, steamId?: number): number | null {
+  if (gameTitle && isKnownNonSteamTitle(gameTitle)) {
+    return null;
+  }
+
   const sid = sanitizeSteamId(steamId);
   if (sid) {
     return sid;
@@ -1612,22 +1686,13 @@ export async function searchSteamCovers(
   steamId?: number,
   opts: LiveResolveOptions = {}
 ): Promise<SteamCoversResult> {
-  const normTitle = (gameTitle || '').trim().toLowerCase();
   const normMatch = normalizeForMatch(gameTitle);
 
-  // 1. Check curated non-steam covers first (e.g. Alan Wake 2, Requiem, Bloodborne, LoL, etc.)
-  let nonSteamItem = NON_STEAM_COVERS[normTitle];
-  if (!nonSteamItem) {
-    for (const [key, val] of Object.entries(NON_STEAM_COVERS)) {
-      if (normalizeForMatch(key) === normMatch) {
-        nonSteamItem = val;
-        break;
-      }
-    }
-  }
+  // 1. Check curated non-steam covers first (e.g. Alan Wake 2, Requiem, Bloodborne, LoL, FC Online)
+  const nonSteamItem = findNonSteamCover(gameTitle);
 
   if (nonSteamItem) {
-    const nonSteamGameKey = `t_${normMatch}`;
+    const nonSteamGameKey = canonicalNonSteamGameKeyFromTitle(gameTitle);
     // Ingest to cloud in background
     cacheCloudGameCover({
       gameKey: nonSteamGameKey,
@@ -1818,19 +1883,10 @@ export async function resolveWebCoversForGame(
   g: any,
   opts: LiveResolveOptions = {}
 ): Promise<{ poster?: string; banner?: string; verified: boolean }> {
-  const cleanTitle = (g.title || '').toLowerCase().trim();
   const normTitle = normalizeForMatch(g.title);
 
-  // 1. Curated non-Steam map (e.g. Alan Wake 2, Bloodborne, LoL) — trusted hand-picked URLs
-  let nonSteamItem = NON_STEAM_COVERS[cleanTitle];
-  if (!nonSteamItem) {
-    for (const [key, val] of Object.entries(NON_STEAM_COVERS)) {
-      if (normalizeForMatch(key) === normTitle) {
-        nonSteamItem = val;
-        break;
-      }
-    }
-  }
+  // 1. Curated non-Steam map (e.g. Alan Wake 2, Bloodborne, LoL, FC Online) — trusted hand-picked URLs
+  const nonSteamItem = findNonSteamCover(g.title);
 
   if (nonSteamItem) {
     // If the non-Steam game was mistakenly saved with a steam_id, reset it
@@ -1840,7 +1896,7 @@ export async function resolveWebCoversForGame(
         g.steam_id = -1;
       } catch {}
     }
-    const gameKey = `t_${normTitle}`;
+    const gameKey = canonicalNonSteamGameKeyFromTitle(g.title);
     // Ingest to cloud in background
     cacheCloudGameCover({
       gameKey,
@@ -2063,8 +2119,11 @@ export async function autoEnrichAllGameCovers(
     const games = db.prepare('SELECT id, title, exe_name, exe_path, steam_id, cover_url, banner_url FROM games').all() as any[];
 
     for (const g of games) {
+      const hasStaleNonSteamId = Boolean(
+        g.steam_id && g.steam_id > 0 && isKnownNonSteamTitle(g.title || '')
+      );
       const isCoverHttp = g.cover_url && (g.cover_url.startsWith('http://') || g.cover_url.startsWith('https://'));
-      const isCoverMissingOrNonCanonical = !isCoverHttp;
+      const isCoverMissingOrNonCanonical = !isCoverHttp || hasStaleNonSteamId;
 
       if (!isCoverMissingOrNonCanonical) {
         continue;
@@ -2078,7 +2137,9 @@ export async function autoEnrichAllGameCovers(
 
       if (targetPoster) {
         db.prepare(
-          "UPDATE games SET cover_url = ?, banner_url = COALESCE(banner_url, ?), updated_at = datetime('now', 'localtime') WHERE id = ?"
+          hasStaleNonSteamId
+            ? "UPDATE games SET cover_url = ?, banner_url = ?, updated_at = datetime('now', 'localtime') WHERE id = ?"
+            : "UPDATE games SET cover_url = ?, banner_url = COALESCE(banner_url, ?), updated_at = datetime('now', 'localtime') WHERE id = ?"
         ).run(targetPoster, targetBanner || targetPoster, g.id);
         updated++;
       } else if (targetBanner) {

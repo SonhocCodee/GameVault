@@ -18,3 +18,11 @@ test("League of Legends aliases converge, including the legacy Vietnamese key", 
   assert.equal(canonicalNonSteamGameKey("t_linminhhuynthoi"), "t_leagueoflegends");
   assert.equal(canonicalNonSteamGameTitle("t_linminhhuynthoi", "Liên Minh Huyền Thoại"), "League of Legends");
 });
+
+test("FC Online aliases converge on t_fconline", () => {
+  assert.equal(canonicalNonSteamGameKeyFromTitle("FC Online"), "t_fconline");
+  assert.equal(canonicalNonSteamGameKeyFromTitle("FC ONLINE"), "t_fconline");
+  assert.equal(canonicalNonSteamGameKeyFromTitle("EA Sports FC Online"), "t_fconline");
+  assert.equal(canonicalNonSteamGameKeyFromTitle("FIFA Online 4"), "t_fconline");
+  assert.equal(canonicalNonSteamGameKey("t_easportsfconline"), "t_fconline");
+});

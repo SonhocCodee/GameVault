@@ -1,0 +1,777 @@
+[
+  {
+    "id": "sekiro",
+    "label": "Sekiro: Shadows Die Twice",
+    "aliases": [
+      "sekiro",
+      "wolf",
+      "shinobi",
+      "bóng ma"
+    ],
+    "stickers": [
+      {
+        "id": "wolf-laugh",
+        "label": "Wolf · Cười",
+        "asset": "comment-stickers/sekiro/wolf-laugh.webp",
+        "width": 246,
+        "height": 316
+      },
+      {
+        "id": "wolf-like",
+        "label": "Wolf · Thích",
+        "asset": "comment-stickers/sekiro/wolf-like.webp",
+        "width": 268,
+        "height": 316
+      },
+      {
+        "id": "wolf-love",
+        "label": "Wolf · Thả tim",
+        "asset": "comment-stickers/sekiro/wolf-love.webp",
+        "width": 268,
+        "height": 316
+      },
+      {
+        "id": "wolf-angry",
+        "label": "Wolf · Tức giận",
+        "asset": "comment-stickers/sekiro/wolf-angry.webp",
+        "width": 305,
+        "height": 316
+      },
+      {
+        "id": "wolf-wow",
+        "label": "Wolf · Háo hức",
+        "asset": "comment-stickers/sekiro/wolf-wow.webp",
+        "width": 267,
+        "height": 316
+      },
+      {
+        "id": "wolf-confused",
+        "label": "Wolf · Khó hiểu",
+        "asset": "comment-stickers/sekiro/wolf-confused.webp",
+        "width": 268,
+        "height": 316
+      },
+      {
+        "id": "wolf-lol",
+        "label": "Wolf · Cười lăn lộn",
+        "asset": "comment-stickers/sekiro/wolf-lol.webp",
+        "width": 316,
+        "height": 301
+      },
+      {
+        "id": "wolf-surprised",
+        "label": "Wolf · Bất ngờ",
+        "asset": "comment-stickers/sekiro/wolf-surprised.webp",
+        "width": 281,
+        "height": 316
+      },
+      {
+        "id": "wolf-shocked",
+        "label": "Wolf · Hoảng hốt",
+        "asset": "comment-stickers/sekiro/wolf-shocked.webp",
+        "width": 282,
+        "height": 316
+      }
+    ]
+  },
+  {
+    "id": "rdr2",
+    "label": "Red Dead Redemption 2",
+    "aliases": [
+      "rdr2",
+      "rdr 2",
+      "red dead redemption",
+      "red redemption",
+      "arthur",
+      "cao bồi"
+    ],
+    "stickers": [
+      {
+        "id": "arthur-laugh",
+        "label": "Arthur Morgan · Cười",
+        "asset": "comment-stickers/rdr2/arthur-laugh.webp",
+        "width": 299,
+        "height": 316
+      },
+      {
+        "id": "arthur-like",
+        "label": "Arthur Morgan · Thích",
+        "asset": "comment-stickers/rdr2/arthur-like.webp",
+        "width": 311,
+        "height": 316
+      },
+      {
+        "id": "arthur-love",
+        "label": "Arthur Morgan · Thả tim",
+        "asset": "comment-stickers/rdr2/arthur-love.webp",
+        "width": 297,
+        "height": 316
+      },
+      {
+        "id": "arthur-angry",
+        "label": "Arthur Morgan · Tức giận",
+        "asset": "comment-stickers/rdr2/arthur-angry.webp",
+        "width": 316,
+        "height": 294
+      },
+      {
+        "id": "arthur-wow",
+        "label": "Arthur Morgan · Háo hức",
+        "asset": "comment-stickers/rdr2/arthur-wow.webp",
+        "width": 295,
+        "height": 316
+      },
+      {
+        "id": "arthur-confused",
+        "label": "Arthur Morgan · Khó hiểu",
+        "asset": "comment-stickers/rdr2/arthur-confused.webp",
+        "width": 293,
+        "height": 316
+      },
+      {
+        "id": "arthur-lol",
+        "label": "Arthur Morgan · Cười lăn lộn",
+        "asset": "comment-stickers/rdr2/arthur-lol.webp",
+        "width": 316,
+        "height": 311
+      },
+      {
+        "id": "arthur-surprised",
+        "label": "Arthur Morgan · Bất ngờ",
+        "asset": "comment-stickers/rdr2/arthur-surprised.webp",
+        "width": 280,
+        "height": 316
+      },
+      {
+        "id": "arthur-shocked",
+        "label": "Arthur Morgan · Hoảng hốt",
+        "asset": "comment-stickers/rdr2/arthur-shocked.webp",
+        "width": 305,
+        "height": 316
+      }
+    ]
+  },
+  {
+    "id": "ff7-remake",
+    "label": "Final Fantasy VII Remake",
+    "aliases": [
+      "ff7",
+      "ff7 remake",
+      "ff vii",
+      "final fantasy 7",
+      "aerith",
+      "tifa",
+      "cloud"
+    ],
+    "stickers": [
+      {
+        "id": "aerith-laugh",
+        "label": "Aerith · Cười",
+        "asset": "comment-stickers/ff7-remake/aerith-laugh.webp",
+        "width": 316,
+        "height": 314
+      },
+      {
+        "id": "aerith-like",
+        "label": "Aerith · Thích",
+        "asset": "comment-stickers/ff7-remake/aerith-like.webp",
+        "width": 314,
+        "height": 316
+      },
+      {
+        "id": "aerith-love",
+        "label": "Aerith · Thả tim",
+        "asset": "comment-stickers/ff7-remake/aerith-love.webp",
+        "width": 309,
+        "height": 316
+      },
+      {
+        "id": "aerith-angry",
+        "label": "Aerith · Tức giận",
+        "asset": "comment-stickers/ff7-remake/aerith-angry.webp",
+        "width": 316,
+        "height": 311
+      },
+      {
+        "id": "aerith-wow",
+        "label": "Aerith · Háo hức",
+        "asset": "comment-stickers/ff7-remake/aerith-wow.webp",
+        "width": 316,
+        "height": 311
+      },
+      {
+        "id": "aerith-confused",
+        "label": "Aerith · Khó hiểu",
+        "asset": "comment-stickers/ff7-remake/aerith-confused.webp",
+        "width": 267,
+        "height": 316
+      },
+      {
+        "id": "aerith-lol",
+        "label": "Aerith · Cười lăn lộn",
+        "asset": "comment-stickers/ff7-remake/aerith-lol.webp",
+        "width": 316,
+        "height": 291
+      },
+      {
+        "id": "aerith-surprised",
+        "label": "Aerith · Bất ngờ",
+        "asset": "comment-stickers/ff7-remake/aerith-surprised.webp",
+        "width": 304,
+        "height": 316
+      },
+      {
+        "id": "aerith-shocked",
+        "label": "Aerith · Hoảng hốt",
+        "asset": "comment-stickers/ff7-remake/aerith-shocked.webp",
+        "width": 316,
+        "height": 300
+      },
+      {
+        "id": "tifa-laugh",
+        "label": "Tifa · Cười",
+        "asset": "comment-stickers/ff7-remake/tifa-laugh.webp",
+        "width": 272,
+        "height": 316
+      },
+      {
+        "id": "tifa-like",
+        "label": "Tifa · Thích",
+        "asset": "comment-stickers/ff7-remake/tifa-like.webp",
+        "width": 272,
+        "height": 316
+      },
+      {
+        "id": "tifa-love",
+        "label": "Tifa · Thả tim",
+        "asset": "comment-stickers/ff7-remake/tifa-love.webp",
+        "width": 292,
+        "height": 316
+      },
+      {
+        "id": "tifa-angry",
+        "label": "Tifa · Tức giận",
+        "asset": "comment-stickers/ff7-remake/tifa-angry.webp",
+        "width": 306,
+        "height": 316
+      },
+      {
+        "id": "tifa-wow",
+        "label": "Tifa · Háo hức",
+        "asset": "comment-stickers/ff7-remake/tifa-wow.webp",
+        "width": 277,
+        "height": 316
+      },
+      {
+        "id": "tifa-confused",
+        "label": "Tifa · Khó hiểu",
+        "asset": "comment-stickers/ff7-remake/tifa-confused.webp",
+        "width": 266,
+        "height": 316
+      },
+      {
+        "id": "tifa-lol",
+        "label": "Tifa · Cười lăn lộn",
+        "asset": "comment-stickers/ff7-remake/tifa-lol.webp",
+        "width": 297,
+        "height": 316
+      },
+      {
+        "id": "tifa-surprised",
+        "label": "Tifa · Bất ngờ",
+        "asset": "comment-stickers/ff7-remake/tifa-surprised.webp",
+        "width": 277,
+        "height": 316
+      },
+      {
+        "id": "tifa-shocked",
+        "label": "Tifa · Hoảng hốt",
+        "asset": "comment-stickers/ff7-remake/tifa-shocked.webp",
+        "width": 299,
+        "height": 316
+      },
+      {
+        "id": "cloud-laugh",
+        "label": "Cloud · Cười",
+        "asset": "comment-stickers/ff7-remake/cloud-laugh.webp",
+        "width": 244,
+        "height": 316
+      },
+      {
+        "id": "cloud-like",
+        "label": "Cloud · Thích",
+        "asset": "comment-stickers/ff7-remake/cloud-like.webp",
+        "width": 316,
+        "height": 304
+      },
+      {
+        "id": "cloud-love",
+        "label": "Cloud · Thả tim",
+        "asset": "comment-stickers/ff7-remake/cloud-love.webp",
+        "width": 269,
+        "height": 316
+      },
+      {
+        "id": "cloud-angry",
+        "label": "Cloud · Tức giận",
+        "asset": "comment-stickers/ff7-remake/cloud-angry.webp",
+        "width": 302,
+        "height": 316
+      },
+      {
+        "id": "cloud-wow",
+        "label": "Cloud · Háo hức",
+        "asset": "comment-stickers/ff7-remake/cloud-wow.webp",
+        "width": 253,
+        "height": 316
+      },
+      {
+        "id": "cloud-confused",
+        "label": "Cloud · Khó hiểu",
+        "asset": "comment-stickers/ff7-remake/cloud-confused.webp",
+        "width": 268,
+        "height": 316
+      },
+      {
+        "id": "cloud-lol",
+        "label": "Cloud · Cười lăn lộn",
+        "asset": "comment-stickers/ff7-remake/cloud-lol.webp",
+        "width": 293,
+        "height": 316
+      },
+      {
+        "id": "cloud-surprised",
+        "label": "Cloud · Bất ngờ",
+        "asset": "comment-stickers/ff7-remake/cloud-surprised.webp",
+        "width": 300,
+        "height": 316
+      },
+      {
+        "id": "cloud-shocked",
+        "label": "Cloud · Hoảng hốt",
+        "asset": "comment-stickers/ff7-remake/cloud-shocked.webp",
+        "width": 278,
+        "height": 316
+      }
+    ]
+  },
+  {
+    "id": "resident-evil",
+    "label": "Resident Evil",
+    "aliases": [
+      "resident evil",
+      "residen evil",
+      "re",
+      "ada",
+      "ada wong",
+      "claire",
+      "leon"
+    ],
+    "stickers": [
+      {
+        "id": "ada-laugh",
+        "label": "Ada Wong · Cười",
+        "asset": "comment-stickers/resident-evil/ada-laugh.webp",
+        "width": 253,
+        "height": 316
+      },
+      {
+        "id": "ada-like",
+        "label": "Ada Wong · Thích",
+        "asset": "comment-stickers/resident-evil/ada-like.webp",
+        "width": 287,
+        "height": 316
+      },
+      {
+        "id": "ada-love",
+        "label": "Ada Wong · Thả tim",
+        "asset": "comment-stickers/resident-evil/ada-love.webp",
+        "width": 285,
+        "height": 316
+      },
+      {
+        "id": "ada-angry",
+        "label": "Ada Wong · Tức giận",
+        "asset": "comment-stickers/resident-evil/ada-angry.webp",
+        "width": 291,
+        "height": 316
+      },
+      {
+        "id": "ada-wow",
+        "label": "Ada Wong · Háo hức",
+        "asset": "comment-stickers/resident-evil/ada-wow.webp",
+        "width": 285,
+        "height": 316
+      },
+      {
+        "id": "ada-confused",
+        "label": "Ada Wong · Khó hiểu",
+        "asset": "comment-stickers/resident-evil/ada-confused.webp",
+        "width": 288,
+        "height": 316
+      },
+      {
+        "id": "ada-lol",
+        "label": "Ada Wong · Cười lăn lộn",
+        "asset": "comment-stickers/resident-evil/ada-lol.webp",
+        "width": 297,
+        "height": 316
+      },
+      {
+        "id": "ada-surprised",
+        "label": "Ada Wong · Bất ngờ",
+        "asset": "comment-stickers/resident-evil/ada-surprised.webp",
+        "width": 295,
+        "height": 316
+      },
+      {
+        "id": "ada-shocked",
+        "label": "Ada Wong · Hoảng hốt",
+        "asset": "comment-stickers/resident-evil/ada-shocked.webp",
+        "width": 311,
+        "height": 316
+      },
+      {
+        "id": "claire-laugh",
+        "label": "Claire Redfield · Cười",
+        "asset": "comment-stickers/resident-evil/claire-laugh.webp",
+        "width": 292,
+        "height": 316
+      },
+      {
+        "id": "claire-like",
+        "label": "Claire Redfield · Thích",
+        "asset": "comment-stickers/resident-evil/claire-like.webp",
+        "width": 305,
+        "height": 316
+      },
+      {
+        "id": "claire-love",
+        "label": "Claire Redfield · Thả tim",
+        "asset": "comment-stickers/resident-evil/claire-love.webp",
+        "width": 301,
+        "height": 316
+      },
+      {
+        "id": "claire-angry",
+        "label": "Claire Redfield · Tức giận",
+        "asset": "comment-stickers/resident-evil/claire-angry.webp",
+        "width": 293,
+        "height": 316
+      },
+      {
+        "id": "claire-wow",
+        "label": "Claire Redfield · Háo hức",
+        "asset": "comment-stickers/resident-evil/claire-wow.webp",
+        "width": 278,
+        "height": 316
+      },
+      {
+        "id": "claire-confused",
+        "label": "Claire Redfield · Khó hiểu",
+        "asset": "comment-stickers/resident-evil/claire-confused.webp",
+        "width": 286,
+        "height": 316
+      },
+      {
+        "id": "claire-lol",
+        "label": "Claire Redfield · Cười lăn lộn",
+        "asset": "comment-stickers/resident-evil/claire-lol.webp",
+        "width": 304,
+        "height": 316
+      },
+      {
+        "id": "claire-surprised",
+        "label": "Claire Redfield · Bất ngờ",
+        "asset": "comment-stickers/resident-evil/claire-surprised.webp",
+        "width": 296,
+        "height": 316
+      },
+      {
+        "id": "claire-shocked",
+        "label": "Claire Redfield · Hoảng hốt",
+        "asset": "comment-stickers/resident-evil/claire-shocked.webp",
+        "width": 297,
+        "height": 316
+      },
+      {
+        "id": "leon-laugh",
+        "label": "Leon Kennedy · Cười",
+        "asset": "comment-stickers/resident-evil/leon-laugh.webp",
+        "width": 257,
+        "height": 316
+      },
+      {
+        "id": "leon-like",
+        "label": "Leon Kennedy · Thích",
+        "asset": "comment-stickers/resident-evil/leon-like.webp",
+        "width": 278,
+        "height": 316
+      },
+      {
+        "id": "leon-love",
+        "label": "Leon Kennedy · Thả tim",
+        "asset": "comment-stickers/resident-evil/leon-love.webp",
+        "width": 261,
+        "height": 316
+      },
+      {
+        "id": "leon-angry",
+        "label": "Leon Kennedy · Tức giận",
+        "asset": "comment-stickers/resident-evil/leon-angry.webp",
+        "width": 314,
+        "height": 316
+      },
+      {
+        "id": "leon-wow",
+        "label": "Leon Kennedy · Háo hức",
+        "asset": "comment-stickers/resident-evil/leon-wow.webp",
+        "width": 270,
+        "height": 316
+      },
+      {
+        "id": "leon-confused",
+        "label": "Leon Kennedy · Khó hiểu",
+        "asset": "comment-stickers/resident-evil/leon-confused.webp",
+        "width": 299,
+        "height": 316
+      },
+      {
+        "id": "leon-lol",
+        "label": "Leon Kennedy · Cười lăn lộn",
+        "asset": "comment-stickers/resident-evil/leon-lol.webp",
+        "width": 314,
+        "height": 316
+      },
+      {
+        "id": "leon-surprised",
+        "label": "Leon Kennedy · Bất ngờ",
+        "asset": "comment-stickers/resident-evil/leon-surprised.webp",
+        "width": 300,
+        "height": 316
+      },
+      {
+        "id": "leon-shocked",
+        "label": "Leon Kennedy · Hoảng hốt",
+        "asset": "comment-stickers/resident-evil/leon-shocked.webp",
+        "width": 293,
+        "height": 316
+      }
+    ]
+  },
+  {
+    "id": "cyberpunk-2077",
+    "label": "Cyberpunk 2077",
+    "aliases": [
+      "cyberpunk",
+      "cyberpunk 2077",
+      "2077",
+      "v nam",
+      "v nữ"
+    ],
+    "stickers": [
+      {
+        "id": "v-male-laugh",
+        "label": "V nam · Cười",
+        "asset": "comment-stickers/cyberpunk-2077/v-male-laugh.webp",
+        "width": 287,
+        "height": 316
+      },
+      {
+        "id": "v-male-like",
+        "label": "V nam · Thích",
+        "asset": "comment-stickers/cyberpunk-2077/v-male-like.webp",
+        "width": 295,
+        "height": 316
+      },
+      {
+        "id": "v-male-love",
+        "label": "V nam · Thả tim",
+        "asset": "comment-stickers/cyberpunk-2077/v-male-love.webp",
+        "width": 269,
+        "height": 316
+      },
+      {
+        "id": "v-male-angry",
+        "label": "V nam · Tức giận",
+        "asset": "comment-stickers/cyberpunk-2077/v-male-angry.webp",
+        "width": 316,
+        "height": 301
+      },
+      {
+        "id": "v-male-wow",
+        "label": "V nam · Háo hức",
+        "asset": "comment-stickers/cyberpunk-2077/v-male-wow.webp",
+        "width": 293,
+        "height": 316
+      },
+      {
+        "id": "v-male-confused",
+        "label": "V nam · Khó hiểu",
+        "asset": "comment-stickers/cyberpunk-2077/v-male-confused.webp",
+        "width": 314,
+        "height": 316
+      },
+      {
+        "id": "v-male-lol",
+        "label": "V nam · Cười lăn lộn",
+        "asset": "comment-stickers/cyberpunk-2077/v-male-lol.webp",
+        "width": 316,
+        "height": 295
+      },
+      {
+        "id": "v-male-surprised",
+        "label": "V nam · Bất ngờ",
+        "asset": "comment-stickers/cyberpunk-2077/v-male-surprised.webp",
+        "width": 281,
+        "height": 316
+      },
+      {
+        "id": "v-male-shocked",
+        "label": "V nam · Hoảng hốt",
+        "asset": "comment-stickers/cyberpunk-2077/v-male-shocked.webp",
+        "width": 306,
+        "height": 316
+      },
+      {
+        "id": "v-female-laugh",
+        "label": "V nữ · Cười",
+        "asset": "comment-stickers/cyberpunk-2077/v-female-laugh.webp",
+        "width": 311,
+        "height": 316
+      },
+      {
+        "id": "v-female-like",
+        "label": "V nữ · Thích",
+        "asset": "comment-stickers/cyberpunk-2077/v-female-like.webp",
+        "width": 299,
+        "height": 316
+      },
+      {
+        "id": "v-female-love",
+        "label": "V nữ · Thả tim",
+        "asset": "comment-stickers/cyberpunk-2077/v-female-love.webp",
+        "width": 273,
+        "height": 316
+      },
+      {
+        "id": "v-female-angry",
+        "label": "V nữ · Tức giận",
+        "asset": "comment-stickers/cyberpunk-2077/v-female-angry.webp",
+        "width": 316,
+        "height": 298
+      },
+      {
+        "id": "v-female-wow",
+        "label": "V nữ · Háo hức",
+        "asset": "comment-stickers/cyberpunk-2077/v-female-wow.webp",
+        "width": 301,
+        "height": 316
+      },
+      {
+        "id": "v-female-confused",
+        "label": "V nữ · Khó hiểu",
+        "asset": "comment-stickers/cyberpunk-2077/v-female-confused.webp",
+        "width": 303,
+        "height": 316
+      },
+      {
+        "id": "v-female-lol",
+        "label": "V nữ · Cười lăn lộn",
+        "asset": "comment-stickers/cyberpunk-2077/v-female-lol.webp",
+        "width": 316,
+        "height": 273
+      },
+      {
+        "id": "v-female-surprised",
+        "label": "V nữ · Bất ngờ",
+        "asset": "comment-stickers/cyberpunk-2077/v-female-surprised.webp",
+        "width": 307,
+        "height": 316
+      },
+      {
+        "id": "v-female-shocked",
+        "label": "V nữ · Hoảng hốt",
+        "asset": "comment-stickers/cyberpunk-2077/v-female-shocked.webp",
+        "width": 316,
+        "height": 300
+      }
+    ]
+  },
+  {
+    "id": "horizon-zero-dawn",
+    "label": "Horizon Zero Dawn",
+    "aliases": [
+      "horizon",
+      "horizon zero dawn",
+      "horion",
+      "horion zero dawn",
+      "aloy"
+    ],
+    "stickers": [
+      {
+        "id": "aloy-laugh",
+        "label": "Aloy · Cười",
+        "asset": "comment-stickers/horizon-zero-dawn/aloy-laugh.webp",
+        "width": 288,
+        "height": 316
+      },
+      {
+        "id": "aloy-like",
+        "label": "Aloy · Thích",
+        "asset": "comment-stickers/horizon-zero-dawn/aloy-like.webp",
+        "width": 294,
+        "height": 316
+      },
+      {
+        "id": "aloy-love",
+        "label": "Aloy · Thả tim",
+        "asset": "comment-stickers/horizon-zero-dawn/aloy-love.webp",
+        "width": 288,
+        "height": 316
+      },
+      {
+        "id": "aloy-angry",
+        "label": "Aloy · Tức giận",
+        "asset": "comment-stickers/horizon-zero-dawn/aloy-angry.webp",
+        "width": 316,
+        "height": 297
+      },
+      {
+        "id": "aloy-wow",
+        "label": "Aloy · Háo hức",
+        "asset": "comment-stickers/horizon-zero-dawn/aloy-wow.webp",
+        "width": 283,
+        "height": 316
+      },
+      {
+        "id": "aloy-confused",
+        "label": "Aloy · Khó hiểu",
+        "asset": "comment-stickers/horizon-zero-dawn/aloy-confused.webp",
+        "width": 303,
+        "height": 316
+      },
+      {
+        "id": "aloy-lol",
+        "label": "Aloy · Cười lăn lộn",
+        "asset": "comment-stickers/horizon-zero-dawn/aloy-lol.webp",
+        "width": 316,
+        "height": 313
+      },
+      {
+        "id": "aloy-surprised",
+        "label": "Aloy · Bất ngờ",
+        "asset": "comment-stickers/horizon-zero-dawn/aloy-surprised.webp",
+        "width": 306,
+        "height": 316
+      },
+      {
+        "id": "aloy-shocked",
+        "label": "Aloy · Hoảng hốt",
+        "asset": "comment-stickers/horizon-zero-dawn/aloy-shocked.webp",
+        "width": 291,
+        "height": 316
+      }
+    ]
+  }
+]

@@ -14,6 +14,19 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.22',
+    date: '2026-11-30',
+    summary:
+      'Chuyển cơ chế cập nhật sang tự động cài ngầm kiểu Discord (không hiện wizard Next/Next) và sửa lỗi nhận nhầm game FC Online sang Steam AppID.',
+    improvements: [
+      'Tự động tải bản cập nhật ở nền, cài đặt im lặng (silent install) khi bấm Khởi động lại hoặc khi thoát hẳn app.',
+      'Thêm nút Cập nhật & Khởi động lại ngay trên menu chuột phải của icon System Tray khi có bản mới sẵn sàng.',
+    ],
+    fixes: [
+      'Sửa lỗi nhận nhầm FC Online sang Steam AppID 1361330 và siết chặt logic khớp tên game trên Steam.',
+    ],
+  },
+  {
     version: '1.0.21',
     date: '2026-11-30',
     summary:

@@ -14,7 +14,7 @@ import {
   recalculatePlaytime,
 } from './db.ts';
 import { normalizeForMatch } from './media.ts';
-import { canonicalNonSteamGameKeyFromTitle } from '../shared/game-identity.ts';
+import { canonicalNonSteamGameKeyFromTitle, findNonSteamIdentityByTitle } from '../shared/game-identity.ts';
 import { autoEnrichAllGameCovers } from './covers.ts';
 import { NON_GAME_TITLE_REGEX } from './tracker.ts';
 import { getValidSessionToken, getAuthStatus, getCurrentSession, getCloudConfig, type FetchLike } from './auth.ts';
@@ -156,6 +156,8 @@ export async function communityUploadImage(bytes: ArrayBuffer, mime: string): Pr
 }
 
 export function computeGameKey(game: Game): string {
+  const nonSteam = findNonSteamIdentityByTitle(game.title);
+  if (nonSteam) return nonSteam.gameKey;
   const sid = Number(game.steam_id);
   if (Number.isInteger(sid) && sid > 0 && sid < 2147483647) return String(sid);
   return canonicalNonSteamGameKeyFromTitle(game.title);
@@ -1170,9 +1172,21 @@ async function runSyncLibraryWithCloud(options?: LibrarySyncOptions): Promise<Li
     );
     const validRemoteBanner = isRemoteBannerValid ? qualifiedRemoteBanner : null;
 
+    const isKnownNonSteam = Boolean(findNonSteamIdentityByTitle(remote.title || ''));
+    const remoteBadSid = remote.steamId && remote.steamId > 0 ? String(remote.steamId) : '';
+    const isStaleSteamCover = (url: string | null) =>
+      Boolean(
+        isKnownNonSteam &&
+        url &&
+        remoteBadSid &&
+        (url.includes(`cover_${remoteBadSid}_`) || url.includes(`/apps/${remoteBadSid}/`))
+      );
+    const effectiveRemoteCover = isStaleSteamCover(validRemoteCover) ? null : validRemoteCover;
+    const effectiveRemoteBanner = isStaleSteamCover(validRemoteBanner) ? null : validRemoteBanner;
+
     // Check if game exists locally by steam_id or title
     let existing: Game | null = null;
-    if (remote.steamId && remote.steamId > 0) {
+    if (!isKnownNonSteam && remote.steamId && remote.steamId > 0) {
       const row = db.prepare('SELECT * FROM games WHERE steam_id = ?').get(remote.steamId) as any;
       if (row) existing = row;
     }
@@ -1187,9 +1201,9 @@ async function runSyncLibraryWithCloud(options?: LibrarySyncOptions): Promise<Li
         status: remote.status,
         playtime_minutes: remote.playtimeMinutes,
         recorded_playtime_minutes: remote.recordedPlaytimeMinutes ?? remote.playtimeMinutes,
-        cover_url: validRemoteCover,
-        banner_url: validRemoteBanner,
-        steam_id: remote.steamId || -1,
+        cover_url: effectiveRemoteCover,
+        banner_url: effectiveRemoteBanner,
+        steam_id: isKnownNonSteam ? -1 : remote.steamId || -1,
         user_rating: remote.userScore,
         notes: remote.userNotes,
         completed_at: remote.completedAt || null,
@@ -1202,6 +1216,11 @@ async function runSyncLibraryWithCloud(options?: LibrarySyncOptions): Promise<Li
       // Game exists locally: reconcile status, playtime, covers
       const patch: Partial<Game> = {};
       let needsUpdate = false;
+      const existingNonSteam = isKnownNonSteam || Boolean(findNonSteamIdentityByTitle(existing.title || ''));
+      if (existingNonSteam && existing.steam_id && existing.steam_id > 0) {
+        patch.steam_id = -1;
+        needsUpdate = true;
+      }
       const remoteMs = parseTimestampMs(remote.clientUpdatedAt);
       const localMs = parseTimestampMs(existing.updated_at);
       const remoteIsNewer = Number.isFinite(remoteMs) && Number.isFinite(localMs) && remoteMs > localMs;
@@ -1223,12 +1242,12 @@ async function runSyncLibraryWithCloud(options?: LibrarySyncOptions): Promise<Li
           patch.recorded_playtime_minutes = remoteRecorded;
           needsUpdate = true;
         }
-        if (validRemoteCover && validRemoteCover !== existing.cover_url) {
-          patch.cover_url = validRemoteCover;
+        if (effectiveRemoteCover && effectiveRemoteCover !== existing.cover_url) {
+          patch.cover_url = effectiveRemoteCover;
           needsUpdate = true;
         }
-        if (validRemoteBanner && validRemoteBanner !== existing.banner_url) {
-          patch.banner_url = validRemoteBanner;
+        if (effectiveRemoteBanner && effectiveRemoteBanner !== existing.banner_url) {
+          patch.banner_url = effectiveRemoteBanner;
           needsUpdate = true;
         }
         if ((remote.userScore ?? null) !== (existing.user_rating ?? null)) {
@@ -1239,7 +1258,7 @@ async function runSyncLibraryWithCloud(options?: LibrarySyncOptions): Promise<Li
           patch.notes = remote.userNotes ?? null;
           needsUpdate = true;
         }
-        if (remote.steamId && remote.steamId > 0 && remote.steamId !== existing.steam_id) {
+        if (!existingNonSteam && remote.steamId && remote.steamId > 0 && remote.steamId !== existing.steam_id) {
           patch.steam_id = remote.steamId;
           needsUpdate = true;
         }
@@ -1274,22 +1293,22 @@ async function runSyncLibraryWithCloud(options?: LibrarySyncOptions): Promise<Li
         // Covers & metadata enrichment from cloud:
         // Master catalog (game_covers) or permanent /api/images/ URLs override stale/broken local covers
         const hasMasterCover = Boolean((remote as any).masterCoverUpdatedAt);
-        const isCloudHostedCover = Boolean(validRemoteCover && validRemoteCover.includes('/api/images/'));
+        const isCloudHostedCover = Boolean(effectiveRemoteCover && effectiveRemoteCover.includes('/api/images/'));
         if (
-          validRemoteCover &&
-          validRemoteCover !== existing.cover_url &&
+          effectiveRemoteCover &&
+          effectiveRemoteCover !== existing.cover_url &&
           (!existing.cover_url || hasMasterCover || isCloudHostedCover)
         ) {
-          patch.cover_url = validRemoteCover;
+          patch.cover_url = effectiveRemoteCover;
           needsUpdate = true;
         }
-        const isCloudHostedBanner = Boolean(validRemoteBanner && validRemoteBanner.includes('/api/images/'));
+        const isCloudHostedBanner = Boolean(effectiveRemoteBanner && effectiveRemoteBanner.includes('/api/images/'));
         if (
-          validRemoteBanner &&
-          validRemoteBanner !== existing.banner_url &&
+          effectiveRemoteBanner &&
+          effectiveRemoteBanner !== existing.banner_url &&
           (!existing.banner_url || hasMasterCover || isCloudHostedBanner)
         ) {
-          patch.banner_url = validRemoteBanner;
+          patch.banner_url = effectiveRemoteBanner;
           needsUpdate = true;
         }
         if (existing.user_rating == null && remote.userScore != null) {
@@ -1300,7 +1319,7 @@ async function runSyncLibraryWithCloud(options?: LibrarySyncOptions): Promise<Li
           patch.notes = remote.userNotes;
           needsUpdate = true;
         }
-        if ((!existing.steam_id || existing.steam_id <= 0) && remote.steamId && remote.steamId > 0) {
+        if (!existingNonSteam && (!existing.steam_id || existing.steam_id <= 0) && remote.steamId && remote.steamId > 0) {
           patch.steam_id = remote.steamId;
           needsUpdate = true;
         }
@@ -1351,6 +1370,7 @@ async function runSyncLibraryWithCloud(options?: LibrarySyncOptions): Promise<Li
       const idByKey = new Map<string, number>();
       for (const g of refreshedGames) {
         idByKey.set(computeGameKey(g), g.id);
+        idByKey.set(canonicalNonSteamGameKeyFromTitle(g.title), g.id);
         if (g.steam_id && g.steam_id > 0) {
           idByKey.set(String(g.steam_id), g.id);
           idByKey.set(`s_${g.steam_id}`, g.id);

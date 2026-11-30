@@ -5,6 +5,7 @@ import {
   canonicalNonSteamGameKey,
   canonicalNonSteamGameKeySql,
   canonicalNonSteamGameTitleSql,
+  findNonSteamIdentityByTitle,
 } from "../../src/shared/game-identity.ts";
 export class CommunityError extends Error {
   status: number;
@@ -59,22 +60,41 @@ export async function resolveCanonicalGameIdentity(
   steamId?: number | null,
   options?: { allowRemoteLookup?: boolean },
 ): Promise<{ gameKey: string; steamId: number | null }> {
+  const cleanTitle = typeof title === "string" ? title.trim() : "";
+  const knownNonSteam = cleanTitle ? findNonSteamIdentityByTitle(cleanTitle) : null;
+
   if (steamId && Number.isInteger(steamId) && steamId > 0 && steamId < 2147483647) {
+    if (knownNonSteam && steamId === 1361330) {
+      return { gameKey: knownNonSteam.gameKey, steamId: null };
+    }
     return { gameKey: String(steamId), steamId };
   }
   const trimmed = String(rawGameKey || "").trim();
   const sMatch = /^s_(\d+)$/.exec(trimmed);
   if (sMatch) {
     const id = Number(sMatch[1]);
-    if (id > 0 && id < 2147483647) return { gameKey: String(id), steamId: id };
+    if (id > 0 && id < 2147483647) {
+      if (knownNonSteam && id === 1361330) {
+        return { gameKey: knownNonSteam.gameKey, steamId: null };
+      }
+      return { gameKey: String(id), steamId: id };
+    }
   }
   if (/^\d+$/.test(trimmed)) {
     const id = Number(trimmed);
-    if (id > 0 && id < 2147483647) return { gameKey: String(id), steamId: id };
+    if (id > 0 && id < 2147483647) {
+      if (knownNonSteam && id === 1361330) {
+        return { gameKey: knownNonSteam.gameKey, steamId: null };
+      }
+      return { gameKey: String(id), steamId: id };
+    }
+  }
+
+  if (knownNonSteam) {
+    return { gameKey: knownNonSteam.gameKey, steamId: null };
   }
 
   const canonicalNonSteam = canonicalNonSteamGameKey(trimmed);
-  const cleanTitle = typeof title === "string" ? title.trim() : "";
   if (!cleanTitle || cleanTitle.length < 3) {
     return { gameKey: canonicalNonSteam, steamId: null };
   }

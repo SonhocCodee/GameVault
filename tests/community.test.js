@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import worker from "../worker/src/index.ts";
 import {
   createTestWorkerEnv,
@@ -575,6 +576,59 @@ test("comments, notifications and blocking work together", async () => {
     404,
   );
 });
+test("sticker-only and mixed Vietnamese comments survive public reads and personal history", async () => {
+  const packs = JSON.parse(readFileSync(new URL("../src/shared/comment-sticker-packs.json", import.meta.url), "utf8"));
+  const sticker = `[sticker:${packs[0].id}/${packs[0].stickers[0].id}]`;
+  const otherSticker = `[sticker:${packs[1].id}/${packs[1].stickers[0].id}]`;
+  const f = await fixture();
+  const { id } = await (await f.call("/posts", "POST", post, "alice")).json();
+  const expected = new Map();
+  for (const body of [
+    sticker,
+    `Đánh boss khó quá! ${sticker} Cố thêm lần nữa ${otherSticker}`,
+    "Bình luận tiếng Việt không có icon vẫn giữ nguyên.",
+  ]) {
+    const response = await f.call(`/posts/${id}/comments`, "POST", { body }, "bob");
+    assert.equal(response.status, 201);
+    const { id: commentId } = await response.json();
+    expected.set(commentId, body);
+    assert.equal(f.d1.sqlite.prepare("SELECT body FROM community_comments WHERE id=?").get(commentId).body, body);
+  }
+  for (const viewer of [undefined, "alice", "carol"]) {
+    const response = await f.call(`/posts/${id}/comments`, "GET", undefined, viewer);
+    assert.equal(response.status, 200);
+    const { items } = await response.json();
+    assert.equal(items.length, expected.size);
+    for (const comment of items) {
+      assert.equal(comment.body, expected.get(comment.id));
+      assert.equal(comment.uid, "bob");
+    }
+  }
+  const history = await (await f.call("/me/comments", "GET", undefined, "bob")).json();
+  assert.equal(history.items.length, expected.size);
+  for (const comment of history.items) {
+    assert.equal(comment.body, expected.get(comment.id));
+    assert.equal(comment.postId, id);
+    assert.equal(comment.gameTitle, post.title);
+  }
+  assert.equal((await (await f.call("/me/comments", "GET", undefined, "alice")).json()).items.length, 0);
+});
+
+test("sticker comments retain authentication and the complete 1500-character body limit", async () => {
+  const [pack] = JSON.parse(readFileSync(new URL("../src/shared/comment-sticker-packs.json", import.meta.url), "utf8"));
+  const sticker = `[sticker:${pack.id}/${pack.stickers[0].id}]`;
+  const f = await fixture();
+  const { id } = await (await f.call("/posts", "POST", post, "alice")).json();
+  assert.equal((await f.call(`/posts/${id}/comments`, "POST", { body: sticker })).status, 401);
+  const body = "x".repeat(1500 - sticker.length) + sticker;
+  assert.equal((await f.call(`/posts/${id}/comments`, "POST", { body }, "bob")).status, 201);
+  assert.equal((await f.call(`/posts/${id}/comments`, "POST", { body: body + "x" }, "bob")).status, 400);
+  const comments = await (await f.call(`/posts/${id}/comments`)).json();
+  assert.equal(comments.items.length, 1);
+  assert.equal(comments.items[0].body, body);
+  assert.equal(f.d1.sqlite.prepare("SELECT COUNT(*) AS n FROM community_comments WHERE post_id=?").get(id).n, 1);
+});
+
 test("review updates keep one review and one feed entry; score ranking includes early reviews", async () => {
   const f = await fixture();
   for (const uid of ["alice", "bob", "carol"]) {
@@ -991,6 +1045,12 @@ test("Steam requirements include screenshots and non-Steam games fall back to IG
       igdbRes.screenshots[0].thumbnail,
       "/api/community/igdb-image/t_720p/sc8abc.jpg",
     );
+
+    const fcRes = await (
+      await f.call("/games/1361330/requirements?title=FC%20ONLINE")
+    ).json();
+    assert.equal(fcRes.source, "igdb");
+    assert.equal(fcRes.gameKey, "t_fconline");
   } finally {
     configureSteamDiscovery();
   }

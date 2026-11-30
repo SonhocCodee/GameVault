@@ -276,6 +276,31 @@ function showMainWindow(): void {
   app.focus({ steal: true });
 }
 
+function refreshTrayMenu(readyUpdateVersion?: string): void {
+  if (!tray) return;
+  const devSuffix = app.isPackaged ? '' : ' [DEV]';
+  const items: Electron.MenuItemConstructorOptions[] = [
+    { label: `Mở GameVault${devSuffix}`, click: () => showMainWindow() },
+  ];
+  if (readyUpdateVersion) {
+    items.push({
+      label: `Cập nhật v${readyUpdateVersion} && Khởi động lại`,
+      click: () => installUpdate(),
+    });
+  }
+  items.push(
+    { type: 'separator' },
+    {
+      label: 'Thoát hoàn toàn',
+      click: () => {
+        forceQuit = true;
+        app.quit();
+      },
+    }
+  );
+  tray.setContextMenu(Menu.buildFromTemplate(items));
+}
+
 function createTray(): void {
   if (tray) return;
   if (process.platform !== 'win32') return;
@@ -284,18 +309,10 @@ function createTray(): void {
 
   const devSuffix = app.isPackaged ? '' : ' [DEV]';
   tray = new Tray(iconPath);
-  tray.setToolTip(`GameVault${devSuffix} — đang chạy ngầm, theo dõi giờ chơi`);
-  tray.setContextMenu(Menu.buildFromTemplate([
-    { label: `Mở GameVault${devSuffix}`, click: () => showMainWindow() },
-    { type: 'separator' },
-    {
-      label: 'Thoát hoàn toàn',
-      click: () => {
-        forceQuit = true;
-        app.quit();
-      },
-    },
-  ]));
+  tray.setToolTip(
+    `GameVault${devSuffix} — đang chạy ngầm, theo dõi giờ chơi`
+  );
+  refreshTrayMenu();
   tray.on('click', () => showMainWindow());
 }
 
@@ -1311,7 +1328,15 @@ app.whenReady().then(() => {
   createTray();
   startCommunityNotifications(() => mainWindow, showMainWindow);
   startHighlightCapture(() => mainWindow, showMainWindow);
-  initAutoUpdater(() => mainWindow, () => { forceQuit = true; });
+  initAutoUpdater(
+    () => mainWindow,
+    () => {
+      forceQuit = true;
+    },
+    (version) => {
+      refreshTrayMenu(version);
+    }
+  );
 
   // Re-ensure the Startup shortcut exists (e.g. after a folder cleanup)
   if (appSettings.appStartupEnabled) {

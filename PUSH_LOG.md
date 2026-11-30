@@ -7,6 +7,29 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 
 <!-- LATEST_FIRST -->
+## [2026-11-30 16:19] — Máy: CNTT-PM6 — Branch: main
+
+### Tóm tắt công việc
+- **Phát hành `v1.0.22` — Tự động cập nhật ngầm kiểu Discord & sửa nhận diện FC Online**:
+  - **Cập nhật nền kiểu Discord (Silent Install)**: Đổi `autoUpdater.quitAndInstall(false, true)` sang `autoUpdater.quitAndInstall(true, true)` trong `src/main/updater.ts` để bỏ wizard Next/Next khi cập nhật; thêm mục `"Cập nhật vX.Y.Z & Khởi động lại"` trên menu chuột phải System Tray (`src/main/main.ts`) và làm rõ mô tả trên banner cập nhật trong `src/renderer/App.tsx`.
+  - **Sửa lỗi nhận nhầm FC Online sang Steam AppID `1361330` & siết chặt khớp tên Steam**: Gom các thay đổi từ `PENDING_PUSH.md` (`src/main/covers.ts`, `src/shared/game-identity.ts`, `src/main/db.ts`, `src/main/cloud-db.ts`, `worker/src/community-common.ts`, `worker/src/routes/discovery.ts`, `worker/src/routes/covers.ts`, `worker/migrations/0017_fix_fc_online_identity.sql`) cùng comment stickers & tests.
+  - Tăng `version` lên `1.0.22` trong `package.json`, cập nhật `src/shared/changelog.ts` và làm sạch `PENDING_PUSH.md`.
+
+### File chính đã thay đổi
+- `src/main/updater.ts`, `src/main/main.ts`, `src/renderer/App.tsx`, `src/shared/changelog.ts`
+- `src/main/covers.ts`, `src/main/db.ts`, `src/main/cloud-db.ts`, `src/shared/game-identity.ts`
+- `worker/src/community-common.ts`, `worker/src/routes/covers.ts`, `worker/src/routes/discovery.ts`, `worker/migrations/0017_fix_fc_online_identity.sql`
+- `public/comment-stickers/`, `src/shared/comment-stickers.ts`, `src/shared/comment-sticker-packs.json`, `tests/`
+- `package.json`, `PENDING_PUSH.md`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npm run build`: Pass.
+- `npm test`: Pass `594/598` (`0` fail, `4` skipped).
+
+### Bàn giao cho máy kia (Notes / Next)
+- GitHub Actions `.github/workflows/release.yml` sẽ tự build và phát hành bản `v1.0.22`.
+
 ## [2026-11-30 15:30] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc

@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import fs from 'node:fs';
 import { normalizeForMatch } from './media.ts';
+import { findNonSteamIdentityByTitle } from '../shared/game-identity.ts';
 import type { Game, Session, GameFilter, GameStatus, SessionSource, SavePathConfig, SaveBackup } from '../shared/types.js';
 
 let dbInstance: DatabaseSync | null = null;
@@ -130,6 +131,32 @@ function migrateSchema(db: DatabaseSync): void {
   } catch {
     // Best-effort: a failure here means the column check itself failed;
     // tracker writes are wrapped so the app keeps running regardless
+  }
+
+  try {
+    const mislinked = db
+      .prepare('SELECT id, title, steam_id, cover_url, banner_url FROM games WHERE steam_id > 0')
+      .all() as any[];
+    for (const row of mislinked) {
+      if (!findNonSteamIdentityByTitle(row.title || '')) continue;
+      const badSid = String(row.steam_id);
+      const badCover =
+        typeof row.cover_url === 'string' &&
+        (row.cover_url.includes(`cover_${badSid}_`) || row.cover_url.includes(`/apps/${badSid}/`));
+      const badBanner =
+        typeof row.banner_url === 'string' &&
+        (row.banner_url.includes(`cover_${badSid}_`) || row.banner_url.includes(`/apps/${badSid}/`));
+      db.prepare(`
+        UPDATE games
+        SET steam_id = -1,
+            cover_url = CASE WHEN ? THEN NULL ELSE cover_url END,
+            banner_url = CASE WHEN ? THEN NULL ELSE banner_url END,
+            updated_at = datetime('now', 'localtime')
+        WHERE id = ?
+      `).run(badCover ? 1 : 0, badBanner ? 1 : 0, row.id);
+    }
+  } catch {
+    // Non-fatal startup cleanup
   }
 }
 

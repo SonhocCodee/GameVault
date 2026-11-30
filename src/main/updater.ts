@@ -13,6 +13,7 @@ let currentStatus: AppUpdateStatus = {
 
 let getWindowRef: (() => BrowserWindow | null) | null = null;
 let onBeforeInstallRef: (() => void) | null = null;
+let onUpdateDownloadedRef: ((version: string) => void) | null = null;
 let initialized = false;
 let checkTimer: NodeJS.Timeout | null = null;
 
@@ -157,16 +158,18 @@ export function installUpdate(): boolean {
     return false;
   }
   onBeforeInstallRef?.();
-  autoUpdater.quitAndInstall(false, true);
+  autoUpdater.quitAndInstall(true, true);
   return true;
 }
 
 export function initAutoUpdater(
   getWindow: () => BrowserWindow | null,
-  onBeforeInstall: () => void
+  onBeforeInstall: () => void,
+  onUpdateDownloaded?: (version: string) => void
 ): void {
   getWindowRef = getWindow;
   onBeforeInstallRef = onBeforeInstall;
+  onUpdateDownloadedRef = onUpdateDownloaded ?? null;
 
   if (initialized) return;
   initialized = true;
@@ -224,10 +227,15 @@ export function initAutoUpdater(
       state: 'downloaded',
       currentVersion: app.getVersion(),
       latestVersion: info.version,
-      releaseNotes: extractReleaseNotes((info as any)?.releaseNotes) ?? currentStatus.releaseNotes,
+      releaseNotes:
+        extractReleaseNotes((info as any)?.releaseNotes) ??
+        currentStatus.releaseNotes,
       percent: 100,
-      message: `Bản v${info.version} đã tải xong. Khởi động lại để cài đặt!`,
+      message:
+        `Bản v${info.version} đã tải xong. ` +
+        'Sẽ tự cài ngầm khi thoát hoặc bấm Khởi động lại để cập nhật ngay.',
     });
+    onUpdateDownloadedRef?.(info.version);
   });
 
   autoUpdater.on('error', (err) => {
