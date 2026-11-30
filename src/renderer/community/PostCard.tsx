@@ -8,10 +8,8 @@ import {
   Heart,
   MessageCircle,
   Pencil,
-  Share2,
   Star,
   Trash2,
-  ExternalLink,
 } from "lucide-react";
 import type {
   CommunityAdapter,
@@ -27,7 +25,6 @@ import {
   formatRelativeTime,
   minutesLabel,
   qualifyCommunityUrl,
-  shareUrl,
 } from "./client.ts";
 import {
   Avatar,
@@ -163,8 +160,8 @@ export function PostCard({
             </div>
             <div className="gv-muted" style={{ fontSize: 12 }} title={formatCommunityDate(post.createdAt)}>
               {formatRelativeTime(post.createdAt)}
-              {post.playtimeMinutes && post.playtimeMinutes > 0
-                ? ` · Đã chơi ${minutesLabel(post.playtimeMinutes)}`
+              {post.playtimeMinutes != null && post.playtimeMinutes >= 0
+                ? ` · Tổng thời gian chơi: ${minutesLabel(post.playtimeMinutes)}`
                 : ""}
               {post.edited ? " · Đã chỉnh sửa" : ""}
             </div>
@@ -329,29 +326,6 @@ export function PostCard({
         </div>
 
         <div className="gv-actions">
-          <button
-            type="button"
-            onClick={() =>
-              void navigator.clipboard
-                .writeText(shareUrl(api.publicBase, "post", post.id))
-                .then(() => onToast?.("Đã sao chép liên kết bài viết."))
-                .catch(() => setError("Không sao chép được liên kết."))
-            }
-          >
-            <Share2 size={14} />
-            Chia sẻ
-          </button>
-
-          <a
-            className="gv-button"
-            href={shareUrl(api.publicBase, "post", post.id)}
-            target="_blank"
-            rel="noreferrer"
-            title="Mở liên kết công khai"
-          >
-            <ExternalLink size={14} />
-          </a>
-
           {me?.uid === post.uid ? (
             <>
               <button

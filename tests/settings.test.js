@@ -33,6 +33,19 @@ describe('Settings & Customizable Screenshot Hotkey Suite', () => {
     assert.equal(s.autoDetectGames, true);
     assert.equal(s.pollIntervalSeconds, 5);
     assert.equal(s.hddMode, true);
+    assert.equal(s.autoBackupSaves, true);
+    assert.equal(s.vaultRoot, path.resolve('E:\\SaveVault'));
+  });
+
+  it('keeps vaultRoot alongside mediaBaseDir when mediaBaseDir changes unless customized', () => {
+    const updated = saveAppSettings({ mediaBaseDir: 'D:\\GameVault\\Media', autoBackupSaves: false }, db);
+    assert.equal(updated.vaultRoot, path.resolve('D:\\GameVault\\SaveVault'));
+    assert.equal(updated.autoBackupSaves, false);
+
+    // Custom vaultRoot must be preserved when mediaBaseDir changes later
+    saveAppSettings({ vaultRoot: 'F:\\CustomSaves' }, db);
+    const afterMediaChange = saveAppSettings({ mediaBaseDir: 'G:\\My Drive\\GameVault' }, db);
+    assert.equal(afterMediaChange.vaultRoot, 'F:\\CustomSaves');
   });
 
   it('persists and retrieves updated settings including hddMode', () => {

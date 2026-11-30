@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   Camera,
   Search,
-  Lock,
   ZoomIn,
   Circle,
 } from 'lucide-react';
@@ -721,7 +720,7 @@ export const FeatureTourOverlay: React.FC<FeatureTourOverlayProps> = ({
     }
   })();
 
-  const isStepUnlocked = canSkip || stepActionDone;
+  const isStepUnlocked = true;
 
   const handleNext = useCallback(async () => {
     if (!isStepUnlocked) return;
@@ -763,9 +762,8 @@ export const FeatureTourOverlay: React.FC<FeatureTourOverlayProps> = ({
         if (e.key === 'Escape') setZoomedImage(null);
         return;
       }
-      // First-time mandatory users CANNOT close the tour with ESC
-      if (e.key === 'Escape' && canSkip && !pausedByModal) {
-        void finishAndPersist(false);
+      if (e.key === 'Escape' && !pausedByModal) {
+        void finishAndPersist(!canSkip);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -784,15 +782,13 @@ export const FeatureTourOverlay: React.FC<FeatureTourOverlayProps> = ({
         <span className="text-[#b8bfce]">
           Đang xem <strong className="text-white">{step.title}</strong> — đóng hộp thoại để bấm <strong className="text-white">Tiếp</strong>.
         </span>
-        {canSkip && (
-          <button
-            type="button"
-            onClick={() => void finishAndPersist(false)}
-            className="rounded-md border border-[#2a2e3d] px-2 py-1 text-[11px] font-semibold text-[#8e95a5] hover:text-white"
-          >
-            Đóng tour
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => void finishAndPersist(!canSkip)}
+          className="rounded-md border border-[#2a2e3d] px-2 py-1 text-[11px] font-semibold text-[#8e95a5] hover:text-white"
+        >
+          {canSkip ? 'Đóng tour' : 'Bỏ qua'}
+        </button>
       </div>,
       document.body
     );
@@ -948,20 +944,14 @@ export const FeatureTourOverlay: React.FC<FeatureTourOverlayProps> = ({
             <Sparkles className="h-3 w-3" />
             {step.badge}
           </span>
-          {canSkip ? (
-            <button
-              type="button"
-              onClick={() => void finishAndPersist(false)}
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-[#8e95a5] transition hover:bg-[#202433] hover:text-white"
-              title="Đóng hướng dẫn (Esc)"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          ) : (
-            <span className="text-[10px] font-semibold text-amber-300/80">
-              Hướng dẫn lần đầu
-            </span>
-          )}
+          <button
+            type="button"
+            onClick={() => void finishAndPersist(!canSkip)}
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-[#8e95a5] transition hover:bg-[#202433] hover:text-white"
+            title={canSkip ? 'Đóng hướng dẫn (Esc)' : 'Bỏ qua hướng dẫn (Esc)'}
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
 
         <h3 className="text-sm font-bold text-white leading-snug">{step.title}</h3>
@@ -1098,46 +1088,31 @@ export const FeatureTourOverlay: React.FC<FeatureTourOverlayProps> = ({
         {/* Progress & Navigation */}
         <div className="mt-3.5 flex items-center justify-between gap-2 pt-2.5 border-t border-[#2a2e3d]/70">
           <div className="flex items-center gap-1">
-            {TOUR_STEPS.map((s, idx) =>
-              canSkip ? (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setStepIndex(idx)}
-                  aria-label={`Chuyển tới bước ${idx + 1}`}
-                  className={`h-1.5 rounded-full transition-all ${
-                    idx === stepIndex
-                      ? 'w-4 bg-[#ff2a44]'
-                      : idx < stepIndex
-                        ? 'w-1.5 bg-emerald-400/70'
-                        : 'w-1.5 bg-[#2a2e3d] hover:bg-[#3c4257]'
-                  }`}
-                />
-              ) : (
-                <span
-                  key={s.id}
-                  className={`h-1.5 rounded-full transition-all ${
-                    idx === stepIndex
-                      ? 'w-4 bg-[#ff2a44]'
-                      : idx < stepIndex
-                        ? 'w-1.5 bg-emerald-400/70'
-                        : 'w-1.5 bg-[#2a2e3d]'
-                  }`}
-                />
-              )
-            )}
+            {TOUR_STEPS.map((s, idx) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setStepIndex(idx)}
+                aria-label={`Chuyển tới bước ${idx + 1}`}
+                className={`h-1.5 rounded-full transition-all ${
+                  idx === stepIndex
+                    ? 'w-4 bg-[#ff2a44]'
+                    : idx < stepIndex
+                      ? 'w-1.5 bg-emerald-400/70'
+                      : 'w-1.5 bg-[#2a2e3d] hover:bg-[#3c4257]'
+                }`}
+              />
+            ))}
           </div>
 
           <div className="flex items-center gap-1.5">
-            {canSkip && (
-              <button
-                type="button"
-                onClick={() => void finishAndPersist(false)}
-                className="px-2 py-1 text-[11px] font-semibold text-[#8e95a5] transition hover:text-white"
-              >
-                Đóng
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => void finishAndPersist(!canSkip)}
+              className="px-2 py-1 text-[11px] font-semibold text-[#8e95a5] transition hover:text-white"
+            >
+              {canSkip ? 'Đóng' : 'Bỏ qua'}
+            </button>
 
             {stepIndex > 0 && step.id !== 'delete-demo-game' && (
               <button
@@ -1152,21 +1127,10 @@ export const FeatureTourOverlay: React.FC<FeatureTourOverlayProps> = ({
 
             <button
               type="button"
-              disabled={!isStepUnlocked}
               onClick={() => void handleNext()}
-              className={`flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                isStepUnlocked
-                  ? 'bg-[#ff2a44] text-white shadow-sm shadow-[#ff2a44]/30 hover:brightness-110'
-                  : 'bg-[#2a2e3d] text-[#8e95a5] cursor-not-allowed'
-              }`}
-              title={!isStepUnlocked ? 'Hãy thực hiện thao tác hướng dẫn để mở khóa' : undefined}
+              className="flex items-center gap-1 rounded-lg bg-[#ff2a44] px-3 py-1.5 text-xs font-bold text-white shadow-sm shadow-[#ff2a44]/30 transition hover:brightness-110"
             >
-              {!isStepUnlocked ? (
-                <>
-                  <Lock className="h-3 w-3" />
-                  <span>Làm theo để tiếp</span>
-                </>
-              ) : stepIndex === TOUR_STEPS.length - 1 ? (
+              {stepIndex === TOUR_STEPS.length - 1 ? (
                 <>
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   <span>Hoàn tất</span>
@@ -1174,7 +1138,7 @@ export const FeatureTourOverlay: React.FC<FeatureTourOverlayProps> = ({
               ) : (
                 <>
                   <span>
-                    {canSkip && !stepActionDone
+                    {!stepActionDone
                       ? `Bỏ qua (${stepIndex + 1}/${TOUR_STEPS.length})`
                       : `Tiếp (${stepIndex + 1}/${TOUR_STEPS.length})`}
                   </span>

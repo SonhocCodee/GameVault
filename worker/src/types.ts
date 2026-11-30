@@ -83,6 +83,10 @@ export interface Env {
   ADMIN_EMAILS?: string;
   TWITCH_CLIENT_ID?: string;
   TWITCH_CLIENT_SECRET?: string;
+  CF_API_TOKEN?: string;
+  CF_ACCOUNT_ID?: string;
+  CF_D1_ID?: string;
+  CF_WORKER_NAME?: string;
 }
 
 export interface AuthUser {
@@ -90,6 +94,21 @@ export interface AuthUser {
   email: string;
   displayName?: string;
   photoUrl?: string;
+}
+
+export interface HardwareProfile {
+  gpu: string;
+  cpu: string;
+  ramGb: number;
+  machineKey?: string;
+  machineName?: string;
+}
+
+export interface HardwareMachineProfile extends HardwareProfile {
+  machineKey: string;
+  machineName: string;
+  firstSeenAt?: string;
+  lastSeenAt?: string;
 }
 
 export interface UserProfile {
@@ -100,14 +119,9 @@ export interface UserProfile {
   gpu?: string;
   cpu?: string;
   ramGb?: number;
+  hardwareProfiles?: HardwareMachineProfile[];
   createdAt?: string;
   updatedAt?: string;
-}
-
-export interface HardwareProfile {
-  gpu: string;
-  cpu: string;
-  ramGb: number;
 }
 
 export interface CloudReview {

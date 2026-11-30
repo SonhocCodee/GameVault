@@ -46,6 +46,7 @@ const CONFIDENCE_META: Record<string, { label: string; className: string }> = {
 
 const TRIGGER_LABEL: Record<string, string> = {
   manual: 'Thủ công',
+  auto_session: 'Tự động sau phiên',
   pre_restore: 'An toàn tự động',
   host_snapshot: 'Save chủ máy',
   my_save: 'Save của tôi',
@@ -53,6 +54,7 @@ const TRIGGER_LABEL: Record<string, string> = {
 
 const TRIGGER_STYLE: Record<string, string> = {
   manual: 'bg-[#2a2e3d] text-[#8e95a5] border-[#2a2e3d]',
+  auto_session: 'bg-sky-500/15 text-sky-400 border-sky-500/30',
   pre_restore: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
   host_snapshot: 'bg-indigo-500/15 text-indigo-400 border-indigo-500/30 font-semibold',
   my_save: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30 font-semibold',
@@ -122,6 +124,17 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
     setWebCandidates(null);
     refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    const unsub = window.electronAPI?.onSaveAutoBackedUp?.((info) => {
+      if (info.gameId === gameId) {
+        refresh();
+      }
+    });
+    return () => {
+      unsub?.();
+    };
+  }, [gameId, refresh]);
 
   const run = async (key: string, fn: () => Promise<void>) => {
     setBusy(key);
@@ -262,7 +275,9 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
       setError('Game đang chạy! Vui lòng thoát game trước khi đổi file save để tránh lỗi dữ liệu.');
       return;
     }
-    const mySaves = backups.filter((b) => b.trigger === 'my_save' || b.trigger === 'manual');
+    const mySaves = backups.filter(
+      (b) => b.trigger === 'my_save' || b.trigger === 'manual' || b.trigger === 'auto_session'
+    );
     if (mySaves.length === 0) {
       setConfirmState({
         title: 'Chưa có bản save cá nhân trong vault',

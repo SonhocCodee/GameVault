@@ -95,6 +95,7 @@ export interface CommunityPost extends PublicGame {
   saved: boolean;
   reviewScore?: number | null;
   reviewDropped?: boolean;
+  /** Latest shared library total for this author and game, not a posting-time snapshot. */
   playtimeMinutes?: number | null;
 }
 export interface CommunityComment {
@@ -283,5 +284,7 @@ export interface SteamTopGame {
 }
 export interface SteamTopResponse {
   items: SteamTopGame[];
+  offline?: SteamTopGame[];
+  online?: SteamTopGame[];
   updatedAt: number;
 }

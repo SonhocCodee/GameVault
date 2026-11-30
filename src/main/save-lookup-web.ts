@@ -65,18 +65,19 @@ const PH_STEAM_FOLDER = '<STEAMFOLDER>';
 
 function normalizePlaceholders(text: string): string {
   return text
-    .replace(/<(your account id|steam ?id|user ?id|your user id|account ?id|steam id number)>/gi, PH_STEAM_ID)
+    .replace(/<(your account id|steam ?id|user ?id|your user id|account ?id|steam id number|ubisoft ?id)>/gi, PH_STEAM_ID)
     .replace(/<(path[- ]to[- ]game|game ?dir|install(ation)? ?dir(ectory)?|game folder|installed folder)>/gi, PH_PATH_TO_GAME)
     .replace(/<(steam ?folder|steam ?library|steam ?installation)>/gi, PH_STEAM_FOLDER)
     .replace(/%user ?profile%/gi, '%USERPROFILE%')
     .replace(/%app ?data%/gi, '%APPDATA%')
     .replace(/%local ?app ?data%/gi, '%LOCALAPPDATA%')
+    .replace(/%local ?low%/gi, '%LOCALLOW%')
     .replace(/%program ?data%/gi, '%PROGRAMDATA%')
     .replace(/%system ?drive%/gi, '%SYSTEMDRIVE%');
 }
 
 const PATH_PREFIX =
-  '(?:%USERPROFILE%|%APPDATA%|%LOCALAPPDATA%|%PROGRAMDATA%|%SYSTEMDRIVE%|' +
+  '(?:%USERPROFILE%|%APPDATA%|%LOCALAPPDATA%|%LOCALLOW%|%PROGRAMDATA%|%SYSTEMDRIVE%|' +
   '<PATHTOGAME>|<STEAMFOLDER>|' +
   '[A-Za-z]:\\\\Users|Documents\\\\|Saved Games\\\\|AppData\\\\|My Games\\\\|steamapps\\\\)';
 // Space-containing segments must look like real folder names (each word
@@ -206,12 +207,36 @@ export interface LookupEnv {
   userProfile?: string;
   appData?: string;
   localAppData?: string;
+  localLow?: string;
   programData?: string;
   systemDrive?: string;
   documentsDir?: string;
   savedGamesDir?: string;
   exePath?: string;
   steamFolder?: string;
+}
+
+function detectSteamFolderOnDisk(exePath?: string | null, systemDrive: string = 'C:'): string {
+  if (exePath && /steamapps/i.test(exePath)) {
+    const idx = exePath.toLowerCase().indexOf('steamapps');
+    if (idx > 0) {
+      return path.resolve(exePath.slice(0, idx));
+    }
+  }
+  const candidates = [
+    path.join(systemDrive, 'Program Files (x86)', 'Steam'),
+    path.join(systemDrive, 'Program Files', 'Steam'),
+    'D:\\Steam',
+    'E:\\Steam',
+  ];
+  for (const dir of candidates) {
+    try {
+      if (fs.existsSync(path.join(dir, 'userdata')) || fs.existsSync(path.join(dir, 'steamapps'))) {
+        return dir;
+      }
+    } catch {}
+  }
+  return path.join(systemDrive, 'Program Files (x86)', 'Steam');
 }
 
 function getEnvDirectories(options: LookupEnv): Required<Omit<LookupEnv, 'exePath' | 'steamFolder'>> & { exePath: string | null; steamFolder: string | null } {
@@ -221,14 +246,13 @@ function getEnvDirectories(options: LookupEnv): Required<Omit<LookupEnv, 'exePat
     userProfile: profile,
     appData: options.appData || process.env.APPDATA || path.join(profile, 'AppData', 'Roaming'),
     localAppData: options.localAppData || process.env.LOCALAPPDATA || path.join(profile, 'AppData', 'Local'),
+    localLow: options.localLow || path.join(profile, 'AppData', 'LocalLow'),
     programData: options.programData || path.join(systemDrive, 'ProgramData'),
     systemDrive,
     documentsDir: options.documentsDir || path.join(profile, 'Documents'),
     savedGamesDir: options.savedGamesDir || path.join(profile, 'Saved Games'),
     exePath: options.exePath !== undefined ? options.exePath : null,
-    steamFolder: options.steamFolder || (options.exePath && options.exePath.includes('steamapps')
-      ? path.resolve(options.exePath.split('steamapps')[0])
-      : path.join(systemDrive, 'Program Files (x86)', 'Steam')),
+    steamFolder: options.steamFolder || detectSteamFolderOnDisk(options.exePath, systemDrive),
   };
 }
 
@@ -269,6 +293,9 @@ export function expandPath(raw: string, env: ReturnType<typeof getEnvDirectories
   } else if (/^%LOCALAPPDATA%$/i.test(first)) {
     prefix = env.localAppData;
     rest = segments.slice(1);
+  } else if (/^%LOCALLOW%$/i.test(first)) {
+    prefix = env.localLow;
+    rest = segments.slice(1);
   } else if (/^%PROGRAMDATA%$/i.test(first)) {
     prefix = env.programData;
     rest = segments.slice(1);
@@ -284,15 +311,20 @@ export function expandPath(raw: string, env: ReturnType<typeof getEnvDirectories
   } else if (/^steamapps$/i.test(first)) {
     prefix = env.steamFolder;
     rest = segments;
-  } else if (/^[A-Za-z]:$/.test(first) && /^Users$/.test(segments[1] || '')) {
-    // "C:\Users\Somebody\Documents\..." — the drive-letter + Users prefix spans
-    // two split segments, and the snippet author's username is unknowable;
-    // restart expansion from the first known folder segment.
-    const restartIdx = segments.slice(2).findIndex((seg) =>
-      /^(Documents|Saved Games|My Games|AppData)$/i.test(seg)
-    );
-    if (restartIdx === -1) return null;
-    return expandPath(segments.slice(2 + restartIdx).join('\\'), env);
+  } else if (/^[A-Za-z]:$/.test(first) && /^Users$/i.test(segments[1] || '')) {
+    if (/^Public$/i.test(segments[2] || '')) {
+      prefix = path.join(env.systemDrive, 'Users', 'Public');
+      rest = segments.slice(3);
+    } else {
+      // "C:\Users\Somebody\Documents\..." — the drive-letter + Users prefix spans
+      // two split segments, and the snippet author's username is unknowable;
+      // restart expansion from the first known folder segment.
+      const restartIdx = segments.slice(2).findIndex((seg) =>
+        /^(Documents|Saved Games|My Games|AppData)$/i.test(seg)
+      );
+      if (restartIdx === -1) return null;
+      return expandPath(segments.slice(2 + restartIdx).join('\\'), env);
+    }
   } else if (/^Documents$/i.test(first)) {
     prefix = env.documentsDir;
     rest = segments.slice(1);
@@ -303,13 +335,16 @@ export function expandPath(raw: string, env: ReturnType<typeof getEnvDirectories
     prefix = path.join(env.documentsDir, 'My Games');
     rest = segments.slice(1);
   } else if (/^AppData$/i.test(first)) {
-    // "AppData\Roaming\..." or "AppData\Local\..." style
+    // "AppData\Roaming\..." or "AppData\Local\..." or "AppData\LocalLow\..."
     const branch = segments[1];
     if (/^Roaming$/i.test(branch || '')) {
       prefix = env.appData;
       rest = segments.slice(2);
     } else if (/^Local$/i.test(branch || '')) {
       prefix = env.localAppData;
+      rest = segments.slice(2);
+    } else if (/^LocalLow$/i.test(branch || '')) {
+      prefix = env.localLow;
       rest = segments.slice(2);
     } else {
       prefix = env.userProfile;
@@ -344,6 +379,210 @@ export function expandPath(raw: string, env: ReturnType<typeof getEnvDirectories
     return joined; // parent (placeholders stripped)
   }
   return joined;
+}
+
+/**
+ * When a documented path contains `<STEAMID>` in the middle (e.g.
+ * `<STEAMFOLDER>\userdata\<STEAMID>\1245620\remote`), probes real existing
+ * subdirectories on disk for the `<STEAMID>` slot and returns every existing
+ * resolved folder. Returns `[]` if none exist on disk.
+ */
+function expandMidPathSteamIdOnDisk(
+  raw: string,
+  env: ReturnType<typeof getEnvDirectories>
+): string[] {
+  const segments = raw.split('\\').filter(Boolean);
+  const placeholderIdx = segments.findIndex((seg) => /^<STEAMID>$/i.test(seg));
+  if (placeholderIdx <= 0 || placeholderIdx === segments.length - 1) return [];
+  const beforeRaw = segments.slice(0, placeholderIdx).join('\\');
+  const afterSegments = segments.slice(placeholderIdx + 1);
+  if (afterSegments.some((seg) => /<STEAMID>|<PATHTOGAME>|<STEAMFOLDER>/i.test(seg))) {
+    return [];
+  }
+  const baseDir = expandPath(beforeRaw, env);
+  if (!baseDir || !fs.existsSync(baseDir)) return [];
+
+  const matches: string[] = [];
+  try {
+    const entries = fs.readdirSync(baseDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
+      const candidate = path.resolve(path.join(baseDir, entry.name, ...afterSegments));
+      if (fs.existsSync(candidate)) {
+        matches.push(candidate);
+      }
+    }
+  } catch {}
+  return matches;
+}
+
+// ==========================================
+// PCGamingWiki Structured API Lookup
+// ==========================================
+
+function expandPcgwMacros(rawTemplatePath: string): string {
+  return rawTemplatePath
+    .replace(/<ref[\s\S]*?<\/ref>/gi, '')
+    .replace(/<ref[^>]*\/>/gi, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/\{\{cn[^}]*\}\}/gi, '')
+    .replace(/\{\{Note\|[^}]*\}\}/gi, '')
+    .replace(/\{\{p\|userprofile\}\}/gi, '%USERPROFILE%')
+    .replace(/\{\{p\|appdata\}\}/gi, '%APPDATA%')
+    .replace(/\{\{p\|localappdata\}\}/gi, '%LOCALAPPDATA%')
+    .replace(/\{\{p\|locallow\}\}/gi, '%LOCALLOW%')
+    .replace(/\{\{p\|savedgames\}\}/gi, 'Saved Games')
+    .replace(/\{\{p\|documents\}\}/gi, 'Documents')
+    .replace(/\{\{p\|programdata\}\}/gi, '%PROGRAMDATA%')
+    .replace(/\{\{p\|public\}\}/gi, 'C:\\Users\\Public')
+    .replace(/\{\{p\|game\}\}/gi, '<PATHTOGAME>')
+    .replace(/\{\{p\|steam\}\}/gi, '<STEAMFOLDER>')
+    .replace(/\{\{p\|uid\}\}/gi, '<STEAMID>')
+    .replace(/\{\{p\|ubisoft\}\}/gi, 'C:\\Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher')
+    .replace(/\{\{p\|ea\}\}/gi, '%LOCALAPPDATA%\\Origin')
+    .replace(/\{\{p\|origin\}\}/gi, '%LOCALAPPDATA%\\Origin')
+    .replace(/\{\{code\|([^}]+)\}\}/gi, '$1')
+    .replace(/\{\{filepath\|([^}|]+)[^}]*\}\}/gi, '$1')
+    .replace(/\//g, '\\')
+    .trim();
+}
+
+export function extractPcgwWindowsSavePaths(wikitext: string): string[] {
+  if (!wikitext) return [];
+  const results: string[] = [];
+  const allowedPlatforms = new Set([
+    'windows',
+    'steam',
+    'epic games store',
+    'gog.com',
+    'microsoft store',
+    'ubisoft connect',
+    'ea app',
+    'origin',
+    'battle.net',
+    'amazon games',
+    'retail',
+    'launcher',
+    'pc',
+  ]);
+
+  // Match {{Game data/saves|<platform>|<path>...}} supporting nested {{p|...}} templates
+  const marker = /\{\{Game data\/saves\|/gi;
+  let m: RegExpExecArray | null;
+  while ((m = marker.exec(wikitext)) !== null) {
+    let idx = m.index + 2; // inside outer {{
+    let depth = 1;
+    let end = -1;
+    while (idx < wikitext.length) {
+      if (wikitext[idx] === '{' && wikitext[idx + 1] === '{') {
+        depth++;
+        idx += 2;
+        continue;
+      }
+      if (wikitext[idx] === '}' && wikitext[idx + 1] === '}') {
+        depth--;
+        idx += 2;
+        if (depth === 0) {
+          end = idx - 2;
+          break;
+        }
+        continue;
+      }
+      idx++;
+    }
+    if (end === -1) continue;
+
+    const inner = wikitext.slice(m.index + '{{Game data/saves|'.length, end);
+    const pipeIdx = inner.indexOf('|');
+    if (pipeIdx === -1) continue;
+    const platform = inner.slice(0, pipeIdx).trim().toLowerCase();
+    if (!allowedPlatforms.has(platform)) continue;
+
+    const rawPathPart = inner.slice(pipeIdx + 1);
+    const expanded = expandPcgwMacros(rawPathPart)
+      .split(/[\r\n]+|,\s*(?=%|<|[A-Za-z]:\\|Documents\\|Saved Games\\|AppData\\)/)
+      .map((s) => s.replace(/\\+$/, '').trim())
+      .filter(Boolean);
+
+    for (const candidate of expanded) {
+      const cleaned = candidate.replace(/\s*\([^)]*file[^)]*\)\s*$/i, '').trim();
+      if (cleaned.length >= 5 && !/\{\{|\}\}/.test(cleaned) && !results.includes(cleaned)) {
+        results.push(cleaned);
+      }
+    }
+  }
+  return results;
+}
+
+async function fetchJson(fetchImpl: FetchLike, url: string, timeoutMs: number): Promise<any | null> {
+  try {
+    const text = await fetchText(fetchImpl, url, timeoutMs);
+    if (!text) return null;
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchPcGamingWikiSavePaths(
+  game: Game,
+  fetchImpl: FetchLike,
+  steamAppIdOverride?: number | null
+): Promise<{ pageTitle: string; pageUrl: string; paths: string[] } | null> {
+  const steamAppId =
+    steamAppIdOverride && steamAppIdOverride > 0
+      ? steamAppIdOverride
+      : game.steam_id && game.steam_id > 0
+        ? game.steam_id
+        : null;
+
+  let pageTitle: string | null = null;
+
+  // 1. Exact Cargo lookup by Steam AppID
+  if (steamAppId) {
+    const where = encodeURIComponent(`Steam_AppID HOLDS '${steamAppId}'`);
+    const cargoUrl =
+      `https://www.pcgamingwiki.com/w/api.php?action=cargoquery&tables=Infobox_game&fields=_pageName%3DPage&where=${where}&format=json`;
+    const cargoJson = await fetchJson(fetchImpl, cargoUrl, PAGE_TIMEOUT_MS);
+    const firstRow = cargoJson?.cargoquery?.[0]?.title;
+    if (firstRow?.Page) {
+      pageTitle = String(firstRow.Page);
+    }
+  }
+
+  // 2. Fallback: OpenSearch by game title
+  if (!pageTitle) {
+    const cleanTitle = game.title.replace(/[™®]/g, '').trim();
+    const searchUrl =
+      `https://www.pcgamingwiki.com/w/api.php?action=opensearch&search=${encodeURIComponent(cleanTitle)}&limit=5&namespace=0&format=json`;
+    const searchJson = await fetchJson(fetchImpl, searchUrl, PAGE_TIMEOUT_MS);
+    const titles: string[] = Array.isArray(searchJson?.[1]) ? searchJson[1] : [];
+    const targetSlug = normalizeForMatch(cleanTitle);
+    if (titles.length > 0) {
+      const exact = titles.find((t) => normalizeForMatch(t) === targetSlug);
+      const contained = titles.find((t) => {
+        const s = normalizeForMatch(t);
+        return s.length >= 4 && (s.includes(targetSlug) || targetSlug.includes(s));
+      });
+      pageTitle = exact || contained || null;
+    }
+  }
+
+  if (!pageTitle) return null;
+
+  // 3. Parse wikitext for {{Game data/saves|...}}
+  const parseUrl =
+    `https://www.pcgamingwiki.com/w/api.php?action=parse&page=${encodeURIComponent(pageTitle)}&prop=wikitext&format=json`;
+  const parseJson = await fetchJson(fetchImpl, parseUrl, PAGE_TIMEOUT_MS);
+  const wikitext = parseJson?.parse?.wikitext?.['*'];
+  if (typeof wikitext !== 'string' || !wikitext) return null;
+
+  const paths = extractPcgwWindowsSavePaths(wikitext);
+  return {
+    pageTitle,
+    pageUrl: `https://www.pcgamingwiki.com/wiki/${encodeURIComponent(pageTitle.replace(/ /g, '_'))}`,
+    paths,
+  };
 }
 
 // ==========================================
@@ -400,7 +639,7 @@ function scoreConfidence(exists: boolean, weight: number, occurrences: number): 
  */
 export async function searchSaveLocationsWeb(
   gameId: number,
-  options: LookupEnv & { fetchImpl?: FetchLike; forceRefresh?: boolean } = {}
+  options: LookupEnv & { fetchImpl?: FetchLike; forceRefresh?: boolean; steamAppId?: number | null } = {}
 ): Promise<WebSearchSummary> {
   const game = getGameById(gameId);
   if (!game) {
@@ -429,6 +668,9 @@ export async function searchSaveLocationsWeb(
   const queries = buildQueries(game);
   const query = queries[0];
 
+  // Run PCGamingWiki structured API + DuckDuckGo/Bing in parallel
+  const pcgwPromise = fetchPcGamingWikiSavePaths(game, fetchImpl, options.steamAppId).catch(() => null);
+
   // Fan out over engines in parallel (each result keeps its source URL)
   const engineTasks = queries.map(async (q) => {
     const encoded = encodeURIComponent(q);
@@ -443,13 +685,14 @@ export async function searchSaveLocationsWeb(
       })),
     ]);
   });
-  const engineResults = (await Promise.all(engineTasks)).flat();
+  const [pcgwResult, engineBatches] = await Promise.all([pcgwPromise, Promise.all(engineTasks)]);
+  const engineResults = engineBatches.flat();
   const searchPages = engineResults.filter((page): page is { url: string; html: string } => Boolean(page.html));
-  if (searchPages.length === 0) {
-    errors.push('Không kết nối được Bing/DuckDuckGo (mạng hoặc bị chặn)');
+  if (searchPages.length === 0 && (!pcgwResult || pcgwResult.paths.length === 0)) {
+    errors.push('Không kết nối được PCGamingWiki/Bing/DuckDuckGo (mạng hoặc bị chặn)');
   }
 
-  // Collect raw paths from snippets + result page URLs
+  // Collect raw paths from PCGamingWiki + snippets + result page URLs
   const rawPaths = new Map<string, { count: number; domains: Set<string>; url: string }>();
   const recordPath = (raw: string, domain: string, url: string) => {
     const existing = rawPaths.get(raw);
@@ -460,6 +703,12 @@ export async function searchSaveLocationsWeb(
     }
     rawPaths.set(raw, { count: 1, domains: new Set([domain]), url });
   };
+
+  if (pcgwResult && pcgwResult.paths.length > 0) {
+    for (const p of pcgwResult.paths) {
+      recordPath(p, 'pcgamingwiki.com', pcgwResult.pageUrl);
+    }
+  }
 
   const resultLinks: Array<{ url: string; domain: string }> = [];
   for (const page of searchPages) {
@@ -509,6 +758,7 @@ export async function searchSaveLocationsWeb(
     userProfile: options.userProfile,
     appData: options.appData,
     localAppData: options.localAppData,
+    localLow: options.localLow,
     programData: options.programData,
     systemDrive: options.systemDrive,
     documentsDir: options.documentsDir,
@@ -519,32 +769,41 @@ export async function searchSaveLocationsWeb(
   const candidates: WebSaveCandidate[] = [];
   const seenResolved = new Set<string>();
   for (const [raw, meta] of rawPaths) {
-    const resolved = expandPath(raw, env);
-    const hasPlaceholder = /<STEAMID>|<PATHTOGAME>|<STEAMFOLDER>/i.test(raw);
-    if (process.env.GAMEVAULT_DEBUG_LOOKUP) {
-      console.log('[save-lookup] raw-segments:', JSON.stringify(raw.split('\\')), '→ resolved:', JSON.stringify(resolved));
-    }
-    // Snippet-only paths that neither resolve nor carry a documented
-    // placeholder are regex noise — drop them
-    if (meta.domains.size === 1 && meta.domains.has('search-snippet') && !resolved && !hasPlaceholder) continue;
-    const dedupeKey = (resolved || raw).toLowerCase();
-    if (seenResolved.has(dedupeKey)) continue;
-    seenResolved.add(dedupeKey);
+    const resolvedSingle = expandPath(raw, env);
+    const wildcardMatches =
+      resolvedSingle === null && /<STEAMID>/i.test(raw)
+        ? expandMidPathSteamIdOnDisk(raw, env)
+        : [];
+    const resolvedTargets: Array<string | null> =
+      wildcardMatches.length > 0 ? wildcardMatches : [resolvedSingle];
 
-    const domain = Array.from(meta.domains).find((d) => d !== 'search-snippet') || 'search-snippet';
-    const exists = resolved ? fs.existsSync(resolved) : false;
-    const weight = Math.max(...Array.from(meta.domains).map(pickSourceWeight));
-    candidates.push({
-      rawPath: raw,
-      resolvedPath: resolved || raw,
-      exists,
-      source: domain,
-      url: meta.url,
-      confidence: scoreConfidence(exists, weight, meta.count),
-      // expandPath returns null exactly when the path still carries an
-      // unexpandable placeholder — those are display-only hints
-      selectable: resolved !== null,
-    });
+    for (const resolved of resolvedTargets) {
+      const hasPlaceholder = /<STEAMID>|<PATHTOGAME>|<STEAMFOLDER>/i.test(raw);
+      if (process.env.GAMEVAULT_DEBUG_LOOKUP) {
+        console.log('[save-lookup] raw-segments:', JSON.stringify(raw.split('\\')), '→ resolved:', JSON.stringify(resolved));
+      }
+      // Snippet-only paths that neither resolve nor carry a documented
+      // placeholder are regex noise — drop them
+      if (meta.domains.size === 1 && meta.domains.has('search-snippet') && !resolved && !hasPlaceholder) continue;
+      const dedupeKey = (resolved || raw).toLowerCase();
+      if (seenResolved.has(dedupeKey)) continue;
+      seenResolved.add(dedupeKey);
+
+      const domain = Array.from(meta.domains).find((d) => d !== 'search-snippet') || 'search-snippet';
+      const exists = resolved ? fs.existsSync(resolved) : false;
+      const weight = Math.max(...Array.from(meta.domains).map(pickSourceWeight));
+      candidates.push({
+        rawPath: raw,
+        resolvedPath: resolved || raw,
+        exists,
+        source: domain,
+        url: meta.url,
+        confidence: scoreConfidence(exists, weight, meta.count),
+        // expandPath returns null exactly when the path still carries an
+        // unexpandable placeholder — those are display-only hints
+        selectable: resolved !== null,
+      });
+    }
   }
 
   const confidenceRank = { high: 0, medium: 1, low: 2 };

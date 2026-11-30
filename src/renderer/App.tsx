@@ -366,8 +366,30 @@ export default function App() {
       field === 'media' ? firstRunPaths.mediaBaseDir : field === 'screenshots' ? firstRunPaths.screenshotsDir : firstRunPaths.vaultRoot;
     const chosen = await window.electronAPI.browseFolder(initial || undefined);
     if (!chosen) return;
-    if (field === 'media') setFirstRunPaths((p) => ({ ...p, mediaBaseDir: chosen }));
-    else if (field === 'screenshots') setFirstRunPaths((p) => ({ ...p, screenshotsDir: chosen }));
+    if (field === 'media') {
+      const cleanedPrev = firstRunPaths.mediaBaseDir.trim().replace(/[\\/]+$/, '');
+      const prevSep = Math.max(cleanedPrev.lastIndexOf('\\'), cleanedPrev.lastIndexOf('/'));
+      const prevParent = prevSep > 0 ? cleanedPrev.slice(0, prevSep) : '';
+      const prevSibling = prevParent
+        ? `${/^[A-Za-z]:$/.test(prevParent) ? `${prevParent}\\` : prevParent}${prevParent.endsWith('\\') ? '' : '\\'}SaveVault`
+        : '';
+      const cleanedNew = chosen.trim().replace(/[\\/]+$/, '');
+      const newSep = Math.max(cleanedNew.lastIndexOf('\\'), cleanedNew.lastIndexOf('/'));
+      const newParent = newSep > 0 ? cleanedNew.slice(0, newSep) : cleanedNew;
+      const nextSibling = /^[A-Za-z]:$/.test(newParent)
+        ? `${newParent}\\SaveVault`
+        : `${newParent}\\SaveVault`;
+      setFirstRunPaths((p) => ({
+        ...p,
+        mediaBaseDir: chosen,
+        vaultRoot:
+          !p.vaultRoot.trim() ||
+          p.vaultRoot.trim().toLowerCase() === prevSibling.toLowerCase() ||
+          p.vaultRoot.trim().toLowerCase() === `${cleanedPrev}\\savevault`
+            ? nextSibling
+            : p.vaultRoot,
+      }));
+    } else if (field === 'screenshots') setFirstRunPaths((p) => ({ ...p, screenshotsDir: chosen }));
     else setFirstRunPaths((p) => ({ ...p, vaultRoot: chosen }));
   };
 

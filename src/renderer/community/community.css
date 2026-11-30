@@ -722,8 +722,8 @@
 
 .gv-steam-top-card {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 12px;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  gap: 10px;
   height: 100%;
   min-height: 0;
   overflow: hidden;
@@ -784,13 +784,53 @@
   cursor: default;
 }
 
+.gv-steam-top-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--gv-border);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.gv-community button.gv-steam-top-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  min-height: 0;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--gv-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.gv-community button.gv-steam-top-tab:hover:not(.is-active) {
+  color: var(--gv-text);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.gv-community button.gv-steam-top-tab.is-active {
+  color: #f8fafc;
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
 .gv-steam-top-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-auto-rows: minmax(0, 1fr);
+  grid-auto-rows: minmax(46px, 1fr);
   gap: 6px;
   min-height: 0;
   overflow-y: auto;
+  padding-right: 2px;
 }
 
 .gv-community button.gv-steam-top-item {
@@ -882,6 +922,38 @@
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.04);
   animation: gv-pulse 1.4s ease-in-out infinite;
+}
+
+.gv-steam-top-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gv-community button.gv-steam-top-more,
+.gv-community button.gv-steam-top-collapse {
+  flex: 1;
+  min-height: 32px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--gv-border);
+  background: rgba(255, 255, 255, 0.04);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.gv-community button.gv-steam-top-more:hover,
+.gv-community button.gv-steam-top-collapse:hover {
+  color: var(--gv-text);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(74, 82, 108, 0.9);
+}
+
+.gv-community button.gv-steam-top-collapse {
+  flex: 0 0 auto;
 }
 
 @keyframes gv-pulse {

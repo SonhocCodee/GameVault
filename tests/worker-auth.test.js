@@ -125,6 +125,49 @@ describe('Worker Auth & Google OAuth Test Suite', () => {
       assert.equal(row.ram_gb, 64);
     });
 
+    test('T1-AUTH-05B: Multi-machine hardware profiles are preserved separately without overwriting', async () => {
+      const token = await createTestSessionToken({ uid: 'multi_hw_user', email: 'multi@test.com' }, env.SESSION_SECRET);
+
+      const res1 = await worker.fetch(
+        new Request('http://localhost/api/users/me/hardware', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', ...authHeader(token) },
+          body: JSON.stringify({
+            machineKey: 'pc-home-1',
+            machineName: 'HOME-PC',
+            gpu: 'AMD Radeon RX 7800 XT',
+            cpu: 'Intel Core i5-13400F',
+            ramGb: 32,
+          }),
+        }),
+        env
+      );
+      assert.equal(res1.status, 200);
+
+      const res2 = await worker.fetch(
+        new Request('http://localhost/api/users/me/hardware', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', ...authHeader(token) },
+          body: JSON.stringify({
+            machineKey: 'pc-office-2',
+            machineName: 'OFFICE-PC',
+            gpu: 'Intel(R) UHD Graphics 730',
+            cpu: 'Intel(R) Core(TM) i5-14400',
+            ramGb: 32,
+          }),
+        }),
+        env
+      );
+      assert.equal(res2.status, 200);
+
+      const profileRes = await worker.fetch(new Request('http://localhost/api/users/multi_hw_user'), env);
+      assert.equal(profileRes.status, 200);
+      const profile = await profileRes.json();
+      assert.equal(profile.hardwareProfiles.length, 2);
+      const keys = profile.hardwareProfiles.map((p) => p.machineKey).sort();
+      assert.deepEqual(keys, ['pc-home-1', 'pc-office-2']);
+    });
+
     test('T1-AUTH-06: Session token claims verification (alg=HS256, typ=JWT, sub/uid, email, iat, exp)', async () => {
       const token = await createTestSessionToken({ uid: 'claims_user', email: 'claims@test.com' }, env.SESSION_SECRET);
       const payload = await verifyTestSessionToken(token, env.SESSION_SECRET);

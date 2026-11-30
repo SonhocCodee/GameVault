@@ -259,6 +259,16 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
                   type="button"
                   onClick={() => {
                     onFieldChange('media', gdriveDetected.path);
+                    const cleaned = gdriveDetected.path.trim().replace(/[\\/]+$/, '');
+                    const sepIdx = Math.max(cleaned.lastIndexOf('\\'), cleaned.lastIndexOf('/'));
+                    if (sepIdx > 0) {
+                      const parent = cleaned.slice(0, sepIdx);
+                      const finalParent = /^[A-Za-z]:$/.test(parent) ? `${parent}\\` : parent;
+                      const siblingVault = finalParent.endsWith('\\') || finalParent.endsWith('/')
+                        ? `${finalParent}SaveVault`
+                        : `${finalParent}\\SaveVault`;
+                      onFieldChange('vault', siblingVault);
+                    }
                     onHddModeChange(false);
                   }}
                   className="shrink-0 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 text-[11px] font-bold text-white transition-colors"

@@ -125,6 +125,64 @@ test("public feed does not require login, and anonymous mutations fail", async (
   assert.equal((await f.call("/posts", "POST", post)).status, 401);
 });
 
+test("all post kinds show the author's current game total and update after library sync", async () => {
+  const f = await fixture();
+  const insert = f.d1.sqlite.prepare("INSERT INTO user_library(uid,game_key,title,steam_id,status,playtime_minutes) VALUES (?,?,?,?,?,?)");
+  insert.run("alice", "s_814380", "Sekiro", 814380, "playing", 120);
+  insert.run("alice", "292030", "The Witcher 3", 292030, "playing", 9000);
+  insert.run("bob", "814380", "Sekiro", 814380, "playing", 6000);
+  for (const uid of ["alice", "bob"]) {
+    assert.equal((await f.call("/me", "PUT", { nickname: uid, bio: "" }, uid)).status, 200);
+  }
+  const ids = [];
+  for (const kind of ["photo", "thought", "question", "completed"]) {
+    const response = await f.call("/posts", "POST", { ...post, kind }, "alice");
+    assert.equal(response.status, 201);
+    ids.push((await response.json()).id);
+  }
+  assert.equal((await f.call("/games/814380/reviews", "POST", {
+    title: "Sekiro", score: 9, review: "Great combat", playtimeMinutes: 30,
+  }, "alice")).status, 200);
+  const readFeed = async () => (await (await f.call("/posts?uid=alice&gameKey=814380")).json()).items;
+  const first = await readFeed();
+  assert.equal(first.length, 5);
+  assert.ok(first.every(p => p.playtimeMinutes === 120));
+  assert.equal(first.find(p => p.kind === "review").reviewScore, 9);
+  assert.equal((await (await f.call(`/posts/${ids[0]}`)).json()).playtimeMinutes, 120);
+
+  f.d1.sqlite.prepare("UPDATE user_library SET playtime_minutes=185 WHERE uid='alice' AND game_key='s_814380'").run();
+  await f.call("/me", "PUT", { nickname: "alice", bio: "" }, "alice");
+  assert.ok((await readFeed()).every(p => p.playtimeMinutes === 185));
+  assert.equal((await (await f.call(`/posts/${ids[0]}`)).json()).playtimeMinutes, 185);
+  assert.equal(f.d1.sqlite.prepare("SELECT playtime_minutes FROM ratings WHERE uid='alice'").get().playtime_minutes, 30);
+  assert.equal((await f.call(`/posts/${ids[0]}/save`, "PUT", undefined, "bob")).status, 200);
+  const saved = await (await f.call("/posts?saved=true", "GET", undefined, "bob")).json();
+  assert.equal(saved.items[0].playtimeMinutes, 185);
+});
+
+test("post playtime distinguishes zero from unavailable data without using review snapshots", async () => {
+  const f = await fixture();
+  const { id } = await (await f.call("/posts", "POST", post, "alice")).json();
+  const readPost = async () => (await f.call(`/posts/${id}`)).json();
+  assert.equal((await readPost()).playtimeMinutes, undefined);
+  f.d1.sqlite.prepare("INSERT INTO user_library(uid,game_key,title,status,playtime_minutes) VALUES ('alice','814380','Sekiro','backlog',0)").run();
+  await f.call("/me", "PUT", { nickname: "alice", bio: "" }, "alice");
+  assert.equal((await readPost()).playtimeMinutes, 0);
+
+  await f.call("/games/814380/reviews", "POST", {
+    title: "Sekiro", score: 8, review: "Review with an old total", playtimeMinutes: 90,
+  }, "alice");
+  f.d1.sqlite.prepare("UPDATE community_profiles SET share_library=0 WHERE uid='alice'").run();
+  let feed = await (await f.call("/posts?uid=alice")).json();
+  assert.equal(feed.items.length, 2);
+  assert.ok(feed.items.every(p => p.playtimeMinutes === undefined));
+
+  f.d1.sqlite.prepare("UPDATE user_library SET is_deleted=1 WHERE uid='alice'").run();
+  await f.call("/me", "PUT", { nickname: "alice", bio: "" }, "alice");
+  feed = await (await f.call("/posts?uid=alice")).json();
+  assert.ok(feed.items.every(p => p.playtimeMinutes === undefined));
+});
+
 test("profile totals include idle apps, zero-hour completed games and games beyond the display limit", async () => {
   const f = await fixture();
   const insert = f.d1.sqlite.prepare("INSERT INTO user_library(uid,game_key,title,status,playtime_minutes,is_deleted) VALUES ('alice',?,?,?,?,?)");

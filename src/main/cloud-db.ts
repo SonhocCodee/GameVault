@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import crypto from 'node:crypto';
 import {
   getGameById,
@@ -655,11 +656,37 @@ export async function unvotePick(): Promise<CommunityPick> {
   return resp.json();
 }
 
-export async function setMyHardwareProfile(profile: HardwareProfile): Promise<HardwareProfile> {
-  const clean: HardwareProfile = {
+const MACHINE_SYNC_ID_KEY = 'machine_sync_id';
+const LAST_HW_SYNC_SIG_KEY = 'last_hw_sync_signature';
+
+function getMachineIdentity(): { machineKey: string; machineName: string } {
+  const machineName = String(os.hostname() || 'PC').trim().slice(0, 64) || 'PC';
+  let machineKey = '';
+  try {
+    const existing = String(getSetting(MACHINE_SYNC_ID_KEY) || '').trim();
+    if (existing && /^[a-zA-Z0-9_-]{8,64}$/.test(existing)) {
+      machineKey = existing;
+    }
+  } catch {}
+  if (!machineKey) {
+    machineKey = `pc-${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    try {
+      setSetting(MACHINE_SYNC_ID_KEY, machineKey);
+    } catch {}
+  }
+  return { machineKey, machineName };
+}
+
+export async function setMyHardwareProfile(
+  profile: HardwareProfile & { machineKey?: string; machineName?: string }
+): Promise<HardwareProfile> {
+  const identity = getMachineIdentity();
+  const clean = {
     gpu: String(profile.gpu || '').slice(0, 80).trim(),
     cpu: String(profile.cpu || '').slice(0, 80).trim(),
     ramGb: Math.max(0, Math.min(512, Math.round(Number(profile.ramGb) || 0))),
+    machineKey: String(profile.machineKey || identity.machineKey).slice(0, 64).trim(),
+    machineName: String(profile.machineName || identity.machineName).slice(0, 64).trim(),
   };
   const resp = await apiFetch(
     '/api/users/me/hardware',
@@ -686,8 +713,8 @@ export async function getMyHardwareProfile(): Promise<HardwareProfile | null> {
 
 /**
  * Auto-detects the current machine's actual hardware (primary GPU, CPU, RAM)
- * and syncs it to the logged-in user's cloud profile so switching machines
- * always reflects the active PC's real specs.
+ * and syncs it to the logged-in user's cloud profile under a per-machine key
+ * so switching machines preserves each PC's specs instead of overwriting them.
  */
 export async function syncCurrentMachineHardwareProfile(force = false): Promise<HardwareProfile | null> {
   const status = getAuthStatus();
@@ -700,7 +727,51 @@ export async function syncCurrentMachineHardwareProfile(force = false): Promise<
   const ramGb = info.ram_gb ? Math.round(info.ram_gb) : 0;
   if (!gpu && !cpu && !ramGb) return null;
 
-  return setMyHardwareProfile({ gpu, cpu, ramGb });
+  const { machineKey, machineName } = getMachineIdentity();
+  const signature = JSON.stringify({ uid: status.profile.uid, machineKey, machineName, gpu, cpu, ramGb });
+  if (!force) {
+    try {
+      const prev = getSetting(LAST_HW_SYNC_SIG_KEY);
+      if (prev === signature) {
+        return { gpu, cpu, ramGb };
+      }
+    } catch {}
+  }
+
+  const saved = await setMyHardwareProfile({ gpu, cpu, ramGb, machineKey, machineName });
+  try {
+    setSetting(LAST_HW_SYNC_SIG_KEY, signature);
+  } catch {}
+  return saved;
+}
+
+/**
+ * Sends a lightweight presence signal (only on app startup/login and app quit,
+ * no continuous polling) so the Admin dashboard can see who currently has the app open.
+ */
+export async function sendPresenceHeartbeat(options?: {
+  activeGame?: string;
+  offline?: boolean;
+}): Promise<void> {
+  const status = getAuthStatus();
+  if (!status.loggedIn || !status.profile?.uid) return;
+  try {
+    const { machineName } = getMachineIdentity();
+    await apiFetch(
+      '/api/users/me/heartbeat',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          offline: Boolean(options?.offline),
+          activeGame: options?.activeGame ? String(options.activeGame).slice(0, 120) : '',
+          machineName,
+        }),
+      },
+      true
+    );
+  } catch {
+    // Presence is best-effort and must never interrupt app lifecycle
+  }
 }
 
 export async function getUserDoc(uid: string): Promise<Record<string, any> | null> {

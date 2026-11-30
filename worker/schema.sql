@@ -9,9 +9,14 @@ CREATE TABLE IF NOT EXISTS users (
     gpu TEXT NOT NULL DEFAULT '',
     cpu TEXT NOT NULL DEFAULT '',
     ram_gb INTEGER NOT NULL DEFAULT 0,
+    is_online INTEGER NOT NULL DEFAULT 0,
+    last_active_at TEXT,
+    active_game TEXT NOT NULL DEFAULT '',
+    active_machine TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE INDEX IF NOT EXISTS idx_users_online_active ON users(is_online, last_active_at DESC);
 
 -- 2. Ratings Table (Game Reviews & Metrics)
 CREATE TABLE IF NOT EXISTS ratings (
@@ -254,3 +259,17 @@ CREATE TRIGGER IF NOT EXISTS monthly_rating_delete AFTER DELETE ON ratings BEGIN
   INSERT INTO community_rating_history(uid, game_key, game_title, cover_url, score, effective_at)
   VALUES (OLD.uid, OLD.game_key, OLD.game_title, OLD.cover_url, NULL, strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 END;
+
+CREATE TABLE IF NOT EXISTS user_hardware_profiles (
+  uid TEXT NOT NULL,
+  machine_key TEXT NOT NULL,
+  machine_name TEXT NOT NULL DEFAULT '',
+  gpu TEXT NOT NULL DEFAULT '',
+  cpu TEXT NOT NULL DEFAULT '',
+  ram_gb INTEGER NOT NULL DEFAULT 0,
+  first_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+  last_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (uid, machine_key)
+);
+CREATE INDEX IF NOT EXISTS idx_user_hw_uid_last_seen
+  ON user_hardware_profiles (uid, last_seen_at DESC);

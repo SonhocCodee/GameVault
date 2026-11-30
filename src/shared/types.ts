@@ -171,7 +171,7 @@ export interface SavePathConfig {
   created_at: string;
 }
 
-export type SaveBackupTrigger = 'manual' | 'pre_restore' | 'host_snapshot' | 'my_save';
+export type SaveBackupTrigger = 'manual' | 'pre_restore' | 'host_snapshot' | 'my_save' | 'auto_session';
 
 export type ActiveSaveProfile = 'host' | 'my_save' | 'custom' | null;
 
@@ -545,6 +545,8 @@ export interface AppSettings {
   communityNotifyIntervalMinutes: number;
   /** Auto-capture periodic in-game highlights and prompt to share after closing a game. */
   highlightCaptureEnabled: boolean;
+  /** Automatically backup configured/detected save folders when a play session ends. */
+  autoBackupSaves?: boolean;
   googleApiKey: string;
   googleCseId: string;
   /** Image Storage Provider: 'cloudflare_r2' (default) or 'google_photos' */
@@ -779,6 +781,7 @@ export interface ElectronAPI {
   // Real-time Event Subscriptions
   onGameAdded?(callback: (game: Game) => void): () => void;
   onGameUpdated?(callback: (game: Game) => void): () => void;
+  onSaveAutoBackedUp?(callback: (info: { gameId: number; backupId: number; slotTime: string; totalFiles: number }) => void): () => void;
   onScreenshotSynced?(callback: (info: { gameTitle: string; file: string; targetPath: string }) => void): () => void;
   onDriveMediaProgress?(callback: (progress: DriveMediaProgress) => void): () => void;
   onCommunityNotifyOpen?(callback: () => void): () => void;

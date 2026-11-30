@@ -1,5 +1,6 @@
 import path from 'node:path';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import electronModule from 'electron';
 import {
   getGameById,
@@ -20,7 +21,8 @@ import {
   getSetting,
   setSetting,
 } from './db.ts';
-import { sanitizeTitleForFolder, normalizeForMatch, levenshteinDistance } from './media.ts';
+import { sanitizeTitleForFolder, normalizeForMatch, levenshteinDistance, FOLDER_ALIASES } from './media.ts';
+import { searchSaveLocationsWeb } from './save-lookup-web.ts';
 import type {
   ActiveSaveProfile,
   Game,
@@ -47,13 +49,33 @@ const shell = electron.shell || {
 // ==========================================
 
 export const SETTING_VAULT_ROOT = 'save_vault_root';
-export const DEFAULT_VAULT_ROOT = 'E:\\Game\\SaveVault';
+export const DEFAULT_VAULT_ROOT = 'E:\\SaveVault';
+export const MAX_AUTO_SESSION_BACKUPS = 10;
 const VAULT_MARKER_FILE = 'gamevault.vault.json';
 const POINTER_REL_PATH = path.join('GameVault', 'savevault.json');
 const MANIFEST_FILE = 'manifest.json';
 const DEFAULT_SAVE_DIR_NAMES = new Set([
   'save', 'saves', 'saved', 'savedata', 'savegames', 'save game', 'my games', 'gamedata', 'userdata',
 ]);
+const IGNORED_CACHE_SUBDIRS = new Set([
+  'shadercache', 'shadercache_dx12', 'd3dscache', 'pipelinecache', 'gpucache',
+  'code cache', 'dawncache', 'webcache', 'crashdumps', 'crashes', 'dxvk-cache', 'grshadercache',
+]);
+
+/**
+ * Derives the default Save Vault root as a sibling folder alongside the game
+ * media/screenshots folder (e.g. `E:\Game` -> `E:\SaveVault`,
+ * `G:\My Drive\GameVault` -> `G:\My Drive\SaveVault`).
+ */
+export function deriveVaultRootFromMediaDir(mediaBaseDir?: string | null): string {
+  const trimmed = String(mediaBaseDir || '').trim();
+  if (!trimmed) {
+    return DEFAULT_VAULT_ROOT;
+  }
+  const resolved = path.resolve(trimmed);
+  const parent = path.dirname(resolved);
+  return path.join(parent, 'SaveVault');
+}
 
 export interface SaveManagerOptions {
   /** Override vault root (tests / one-off operations). */
@@ -87,10 +109,17 @@ function getPointerFilePath(options?: SaveManagerOptions): string {
 }
 
 function getDefaultVaultRoot(options?: SaveManagerOptions): string {
-  // Keep vault next to the media library when the standard E:\Game exists,
-  // otherwise fall back inside Documents (survives app reinstalls).
-  if (process.platform === 'win32' && fs.existsSync('E:\\Game')) {
-    return 'E:\\Game\\SaveVault';
+  // Place SaveVault alongside the configured media folder (sibling folder in the same parent)
+  try {
+    const mediaDir = getSetting('media_base_dir');
+    if (mediaDir && mediaDir.trim()) {
+      return deriveVaultRootFromMediaDir(mediaDir);
+    }
+  } catch {
+    // DB may not be initialized yet
+  }
+  if (process.platform === 'win32' && (fs.existsSync('E:\\Game') || fs.existsSync('E:\\'))) {
+    return DEFAULT_VAULT_ROOT;
   }
   return path.join(getDocumentsDir(options), 'GameVault', 'SaveVault');
 }
@@ -173,6 +202,30 @@ export function initSaveVault(options?: SaveManagerOptions): VaultInfo {
         // Adopting is still worthwhile even if re-index fails
       }
     }
+  } else if (!options?.vaultRoot && !options?.documentsDir) {
+    // Migrate legacy nested `<mediaDir>\SaveVault` (e.g. `E:\Game\SaveVault`)
+    // to sibling `<parent>\SaveVault` if the nested folder has no backups yet.
+    try {
+      const mediaDir = getSetting('media_base_dir') || 'E:\\Game';
+      const legacyNested = path.join(path.resolve(mediaDir), 'SaveVault');
+      if (path.resolve(setting).toLowerCase() === legacyNested.toLowerCase() && countSaveBackups() === 0) {
+        const hasRealBackupSlots =
+          fs.existsSync(legacyNested) &&
+          fs.readdirSync(legacyNested, { withFileTypes: true }).some((e) => e.isDirectory());
+        if (!hasRealBackupSlots) {
+          const siblingRoot = deriveVaultRootFromMediaDir(mediaDir);
+          setSetting(SETTING_VAULT_ROOT, siblingRoot);
+          if (fs.existsSync(legacyNested)) {
+            const entries = fs.readdirSync(legacyNested);
+            if (entries.every((name) => name === VAULT_MARKER_FILE)) {
+              fs.rmSync(legacyNested, { recursive: true, force: true });
+            }
+          }
+        }
+      }
+    } catch {
+      // Migration is best-effort
+    }
   }
   return getVaultInfo(options);
 }
@@ -231,6 +284,10 @@ interface WalkStats {
 
 const DETECT_WALK_CAP = 2000; // detection only needs "non-trivial folder" hints
 
+function isIgnoredCacheSubdir(name: string): boolean {
+  return IGNORED_CACHE_SUBDIRS.has(name.toLowerCase());
+}
+
 function walkStats(dir: string, depth: number = 0, maxFiles: number = Infinity): WalkStats {
   const stats: WalkStats = { files: 0, bytes: 0 };
   if (depth > 32 || stats.files >= maxFiles) return stats;
@@ -246,6 +303,7 @@ function walkStats(dir: string, depth: number = 0, maxFiles: number = Infinity):
     try {
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
+        if (isIgnoredCacheSubdir(entry.name)) continue;
         const sub = walkStats(fullPath, depth + 1, maxFiles - stats.files);
         stats.files += sub.files;
         stats.bytes += sub.bytes;
@@ -258,6 +316,89 @@ function walkStats(dir: string, depth: number = 0, maxFiles: number = Infinity):
     }
   }
   return stats;
+}
+
+interface FolderEvidence {
+  files: number;
+  bytes: number;
+  saveLikeFiles: number;
+  junkOnlyFiles: number;
+}
+
+const SAVE_LIKE_EXTS = new Set([
+  '.sav', '.save', '.dat', '.bin', '.slot', '.sl2', '.vdf', '.json', '.xml', '.ini', '.cfg',
+  '.db', '.sqlite', '.sqlite3', '.bak', '.rpgsave', '.rvdata2', '.sol', '.ess', '.fos', '.skse',
+  '.bds', '.mcworld', '.wld', '.plr', '.ark', '.con', '.profile', '.sii', '.scs', '.nh', '.gvs',
+  '.ltx', '.sav2', '.sv', '.usf', '.ugs', '.state',
+]);
+const JUNK_ONLY_EXTS = new Set(['.log', '.dmp', '.tmp', '.etl', '.exe', '.dll', '.pdb', '.pak', '.lnk', '.lock']);
+const SAVE_NAME_RE = /(save|slot|profile|user|auto|quick|world|char|campaign|progress|remote|cloud|gameinfo|settings)/i;
+
+function inspectFolderEvidence(dir: string, depth: number = 0, state: FolderEvidence = { files: 0, bytes: 0, saveLikeFiles: 0, junkOnlyFiles: 0 }): FolderEvidence {
+  if (depth > 10 || state.files >= DETECT_WALK_CAP) return state;
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return state;
+  }
+  for (const entry of entries) {
+    if (state.files >= DETECT_WALK_CAP) break;
+    const fullPath = path.join(dir, entry.name);
+    try {
+      if (entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) {
+        if (isIgnoredCacheSubdir(entry.name)) continue;
+        inspectFolderEvidence(fullPath, depth + 1, state);
+      } else if (entry.isFile()) {
+        state.files++;
+        state.bytes += fs.statSync(fullPath).size;
+        const ext = path.extname(entry.name).toLowerCase();
+        if (SAVE_LIKE_EXTS.has(ext) || SAVE_NAME_RE.test(entry.name) || ext === '') {
+          state.saveLikeFiles++;
+        } else if (JUNK_ONLY_EXTS.has(ext)) {
+          state.junkOnlyFiles++;
+        }
+      }
+    } catch {}
+  }
+  return state;
+}
+
+export function computeSaveFingerprint(sourcePaths: string[]): string {
+  const records: string[] = [];
+  const walk = (root: string, dir: string, depth: number) => {
+    if (depth > 32 || records.length >= 20000) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      if (records.length >= 20000) break;
+      if (entry.isSymbolicLink()) continue;
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (isIgnoredCacheSubdir(entry.name)) continue;
+        walk(root, fullPath, depth + 1);
+      } else if (entry.isFile()) {
+        try {
+          const st = fs.statSync(fullPath);
+          const rel = path.relative(root, fullPath);
+          records.push(`${root}|${rel}|${st.size}|${Math.floor(st.mtimeMs)}`);
+        } catch {}
+      }
+    }
+  };
+
+  for (const sp of [...sourcePaths].sort()) {
+    if (fs.existsSync(sp)) {
+      walk(sp, sp, 0);
+    }
+  }
+  return crypto.createHash('sha1').update(records.join('\n')).digest('hex');
 }
 
 function formatSlotTime(date: Date): string {
@@ -334,6 +475,11 @@ export interface DetectOptions {
   localDir?: string;
   localLowDir?: string;
   savedGamesDir?: string;
+  programDataDir?: string;
+  publicDocsDir?: string;
+  oneDriveDocsDir?: string;
+  steamRoots?: string[];
+  steamAppId?: number | null;
   /** Override exe path (defaults to game.exe_path). */
   exePath?: string;
   /** Additional root folders to scan one level deep. */
@@ -345,29 +491,315 @@ interface SlugHit {
   reason: string;
 }
 
-function buildSlugs(game: Game, exePath?: string | null): SlugHit[] {
+const GENERIC_SLUG_TOKENS = new Set([
+  'game', 'games', 'launcher', 'shipping', 'win64', 'win32', 'x64', 'x86', 'bin', 'binaries',
+  'release', 'retail', 'steam', 'common', 'programfiles', 'programfilesx86', 'programdata',
+  'users', 'documents', 'appdata', 'local', 'roaming', 'locallow', 'savedgames', 'mygames',
+  'start', 'play', 'client', 'main', 'app', 'loader', 'bootstrapper', 'unreal', 'unity', 'engine',
+]);
+
+const CONTAINER_DIR_NAMES = new Set([
+  'common', 'steamapps', 'games', 'my games', 'program files', 'program files (x86)',
+  'xboxgames', 'epic games', 'gog games', 'ubisoft game launcher',
+]);
+
+const IGNORED_VENDOR_DIRS = new Set([
+  'microsoft', 'windows', 'nvidia', 'amd', 'intel', 'google', 'mozilla', 'adobe', 'apple',
+  'discord', 'spotify', 'temp', 'tmp', 'd3dscache', 'crashdumps', 'packages', 'programs',
+  'gamevault', 'savevault', 'onedrive', 'steam', 'epicgameslauncher', 'crashreportclient',
+  'squirreltemp', 'pip', 'npm', 'python', 'jetbrains', 'vscode', 'node_modules', 'cache',
+  'logs', 'crashes', 'shadercache', 'gpucache', 'webcache', 'toastnotification',
+]);
+
+const LAUNCHER_SUBDIR_NAMES = new Set([
+  'bin', 'binaries', 'win64', 'win32', 'x64', 'x86', 'shipping', 'retail', 'release', 'game', 'launcher',
+]);
+
+function resolveInstallRoot(exePath: string | null | undefined): string | null {
+  if (!exePath) return null;
+  try {
+    let dir = path.dirname(path.resolve(exePath));
+    for (let i = 0; i < 4; i++) {
+      const base = path.basename(dir).toLowerCase();
+      const parent = path.dirname(dir);
+      if (!parent || parent === dir) break;
+      const parentBase = path.basename(parent).toLowerCase();
+      if (CONTAINER_DIR_NAMES.has(parentBase) && !LAUNCHER_SUBDIR_NAMES.has(base)) {
+        break;
+      }
+      if (LAUNCHER_SUBDIR_NAMES.has(base)) {
+        dir = parent;
+      } else {
+        break;
+      }
+    }
+    return dir;
+  } catch {
+    return null;
+  }
+}
+
+function discoverSteamRoots(exePath?: string | null): string[] {
+  const roots: string[] = [];
+  const push = (dir: string | null | undefined) => {
+    if (!dir) return;
+    const resolved = path.resolve(dir);
+    if (!roots.some((r) => r.toLowerCase() === resolved.toLowerCase()) && fs.existsSync(resolved)) {
+      roots.push(resolved);
+    }
+  };
+  if (exePath && /steamapps/i.test(exePath)) {
+    const idx = exePath.toLowerCase().indexOf('steamapps');
+    if (idx > 0) push(exePath.slice(0, idx));
+  }
+  const sysDrive = process.env.SYSTEMDRIVE || 'C:';
+  push(path.join(sysDrive, 'Program Files (x86)', 'Steam'));
+  push(path.join(sysDrive, 'Program Files', 'Steam'));
+  push('D:\\Steam');
+  push('E:\\Steam');
+  return roots;
+}
+
+interface LocalGameHints {
+  steamAppIds: number[];
+  emuSavePaths: string[];
+  unityCompany: string | null;
+  unityProduct: string | null;
+  unrealProjectNames: string[];
+  installRoot: string | null;
+}
+
+function parseSteamIdString(raw: string): number | null {
+  const n = parseInt(raw.trim(), 10);
+  return Number.isFinite(n) && n >= 10 && n < 10_000_000_000 ? n : null;
+}
+
+function extractLocalGameHints(
+  game: Game,
+  exePath: string | null | undefined,
+  steamRoots: string[],
+  envDirs: { roaming: string; local: string; localLow: string; documents: string; savedGames: string; programData?: string; publicDocs?: string },
+  explicitSteamAppId?: number | null
+): LocalGameHints {
+  const steamAppIds: number[] = [];
+  const addAppId = (id: number | null | undefined) => {
+    if (id && id >= 10 && !steamAppIds.includes(id)) steamAppIds.push(id);
+  };
+  addAppId(explicitSteamAppId);
+  if (game.steam_id && game.steam_id > 0) addAppId(game.steam_id);
+
+  const emuSavePaths: string[] = [];
+  let unityCompany: string | null = null;
+  let unityProduct: string | null = null;
+  const unrealProjectNames: string[] = [];
+
+  const installRoot = resolveInstallRoot(exePath);
+  const dirsToCheck = Array.from(
+    new Set([exePath ? path.dirname(path.resolve(exePath)) : null, installRoot].filter(Boolean) as string[])
+  );
+
+  for (const dir of dirsToCheck) {
+    if (!fs.existsSync(dir)) continue;
+
+    // 1. steam_appid.txt (in game dir or Goldberg steam_settings)
+    for (const rel of ['steam_appid.txt', path.join('steam_settings', 'steam_appid.txt')]) {
+      try {
+        const p = path.join(dir, rel);
+        if (fs.existsSync(p)) {
+          addAppId(parseSteamIdString(fs.readFileSync(p, 'utf-8')));
+        }
+      } catch {}
+    }
+
+    // 2. Steam emu .ini configs (AppId + explicit SavePath)
+    const iniFiles = [
+      'steam_emu.ini', 'codex.ini', 'rune.ini', 'tenoke.ini', 'flt.ini',
+      'ali213.ini', '3dmgame.ini', 'skidrow.ini', 'SmartSteamEmu.ini',
+      path.join('steam_settings', 'configs.user.ini'),
+    ];
+    for (const rel of iniFiles) {
+      try {
+        const p = path.join(dir, rel);
+        if (!fs.existsSync(p)) continue;
+        const content = fs.readFileSync(p, 'utf-8');
+        const appIdMatch = content.match(/^\s*(?:AppId|RealAppId|SteamAppId)\s*=\s*(\d+)/im);
+        if (appIdMatch) addAppId(parseSteamIdString(appIdMatch[1]));
+        const savePathMatch = content.match(/^\s*(?:SavePath|SaveFolder|UserSavePath)\s*=\s*([^\r\n;#]+)/im);
+        if (savePathMatch) {
+          let sp = savePathMatch[1].trim().replace(/^["']|["']$/g, '');
+          if (sp && sp.toLowerCase() !== 'appdata' && sp.toLowerCase() !== 'default') {
+            sp = sp
+              .replace(/%APPDATA%/gi, envDirs.roaming)
+              .replace(/%LOCALAPPDATA%/gi, envDirs.local)
+              .replace(/%USERPROFILE%\\Documents/gi, envDirs.documents)
+              .replace(/%DOCUMENTS%/gi, envDirs.documents)
+              .replace(/%PROGRAMDATA%/gi, envDirs.programData || '');
+            if (!path.isAbsolute(sp)) sp = path.resolve(dir, sp);
+            if (fs.existsSync(sp) && !emuSavePaths.includes(sp)) {
+              emuSavePaths.push(sp);
+            }
+          }
+        }
+      } catch {}
+    }
+  }
+
+  if (installRoot && fs.existsSync(installRoot)) {
+    // 4a. When exe is <Root>/<Project>/Binaries/Win64/*.exe, installRoot itself is <Project>
+    const rootBase = path.basename(installRoot);
+    if (
+      rootBase &&
+      rootBase.toLowerCase() !== 'engine' &&
+      !CONTAINER_DIR_NAMES.has(rootBase.toLowerCase()) &&
+      (fs.existsSync(path.join(installRoot, 'Content', 'Paks')) ||
+        fs.existsSync(path.join(installRoot, 'Binaries', 'Win64')))
+    ) {
+      if (!unrealProjectNames.includes(rootBase)) {
+        unrealProjectNames.push(rootBase);
+      }
+    }
+
+    try {
+      const children = fs.readdirSync(installRoot, { withFileTypes: true });
+      for (const entry of children) {
+        if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
+        // 3. Unity <Name>_Data/app.info (2 lines: CompanyName, ProductName)
+        if (entry.name.endsWith('_Data')) {
+          const appInfoPath = path.join(installRoot, entry.name, 'app.info');
+          if (fs.existsSync(appInfoPath)) {
+            const lines = fs
+              .readFileSync(appInfoPath, 'utf-8')
+              .split(/\r?\n/)
+              .map((l) => l.trim())
+              .filter(Boolean);
+            if (lines.length >= 2) {
+              unityCompany = lines[0];
+              unityProduct = lines[1];
+            }
+          }
+        }
+        // 4b. Unreal Engine project subfolder (<Project>/Content/Paks or <Project>/Binaries)
+        if (entry.name.toLowerCase() !== 'engine') {
+          const hasPaks = fs.existsSync(path.join(installRoot, entry.name, 'Content', 'Paks'));
+          const hasBins = fs.existsSync(path.join(installRoot, entry.name, 'Binaries'));
+          if ((hasPaks || hasBins) && !unrealProjectNames.includes(entry.name)) {
+            unrealProjectNames.push(entry.name);
+          }
+        }
+      }
+    } catch {}
+  }
+
+  // 5. Steam appmanifest_*.acf lookup (matches installdir or game title)
+  if (steamAppIds.length === 0 && steamRoots.length > 0) {
+    const titleSlug = normalizeForMatch(game.title);
+    const installSlug = installRoot ? normalizeForMatch(path.basename(installRoot)) : '';
+    for (const steamRoot of steamRoots) {
+      const steamappsDir = path.join(steamRoot, 'steamapps');
+      if (!fs.existsSync(steamappsDir)) continue;
+      try {
+        const manifests = fs.readdirSync(steamappsDir).filter((f) => /^appmanifest_\d+\.acf$/i.test(f));
+        for (const mf of manifests) {
+          const raw = fs.readFileSync(path.join(steamappsDir, mf), 'utf-8');
+          const idM = raw.match(/"appid"\s+"(\d+)"/i);
+          const nameM = raw.match(/"name"\s+"([^"]+)"/i);
+          const dirM = raw.match(/"installdir"\s+"([^"]+)"/i);
+          if (!idM) continue;
+          const mNameSlug = nameM ? normalizeForMatch(nameM[1]) : '';
+          const mDirSlug = dirM ? normalizeForMatch(dirM[1]) : '';
+          if (
+            (mNameSlug && mNameSlug === titleSlug) ||
+            (installSlug && mDirSlug && mDirSlug === installSlug)
+          ) {
+            addAppId(parseSteamIdString(idM[1]));
+          }
+        }
+      } catch {}
+    }
+  }
+
+  return {
+    steamAppIds,
+    emuSavePaths,
+    unityCompany,
+    unityProduct,
+    unrealProjectNames,
+    installRoot,
+  };
+}
+
+function stripEditionSuffixes(title: string): string {
+  return title
+    .replace(/[™®©]/g, '')
+    .replace(
+      /\b(game of the year|goty|definitive|enhanced|complete|ultimate|deluxe|anniversary|special|remastered|collector'?s|director'?s cut)\s*(edition)?\b/gi,
+      ''
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function buildSlugs(game: Game, exePath?: string | null, hints?: LocalGameHints): SlugHit[] {
   const hits: SlugHit[] = [];
   const push = (value: string | null | undefined, reason: string) => {
     if (!value) return;
     const normalized = normalizeForMatch(value);
     if (!normalized || normalized.length < 3) return;
+    if (GENERIC_SLUG_TOKENS.has(normalized)) return;
     if (hits.some((h) => h.slug === normalized)) return;
     hits.push({ slug: normalized, reason });
   };
 
   push(game.title, 'title');
-  const exeName = path.basename(String(exePath || game.exe_name || '')).replace(/\.exe$/i, '');
-  push(exeName, 'exe');
-  const exeDir = path.basename(path.dirname(String(exePath || '')));
-  if (exeDir && exeDir !== exeName) {
-    push(exeDir, 'install_dir');
+  const strippedTitle = stripEditionSuffixes(game.title);
+  if (strippedTitle && strippedTitle !== game.title) {
+    push(strippedTitle, 'title');
   }
+  const alias = FOLDER_ALIASES[game.title.trim().toLowerCase()];
+  if (alias) push(alias, 'title');
+
+  // Roman numeral <-> Arabic conversions (e.g. III <-> 3)
+  const romanSwap = strippedTitle
+    .replace(/\bVIII\b/g, '8')
+    .replace(/\bVII\b/g, '7')
+    .replace(/\bVI\b/g, '6')
+    .replace(/\bIV\b/g, '4')
+    .replace(/\bIII\b/g, '3')
+    .replace(/\bII\b/g, '2');
+  if (romanSwap !== strippedTitle) push(romanSwap, 'title');
+
+  const rawExe = path.basename(String(exePath || game.exe_name || '')).replace(/\.exe$/i, '');
+  const cleanExe = rawExe
+    .replace(/[-_](win64|win32|x64|x86|shipping|retail|release|dx11|dx12|vulkan)/gi, '')
+    .trim();
+  push(rawExe, 'exe');
+  if (cleanExe && cleanExe !== rawExe) push(cleanExe, 'exe');
+
+  if (hints?.installRoot) {
+    const rootName = path.basename(hints.installRoot);
+    if (rootName && !CONTAINER_DIR_NAMES.has(rootName.toLowerCase())) {
+      push(rootName, 'install_dir');
+    }
+  } else {
+    const exeDir = path.basename(path.dirname(String(exePath || '')));
+    if (exeDir && exeDir !== rawExe && !CONTAINER_DIR_NAMES.has(exeDir.toLowerCase())) {
+      push(exeDir, 'install_dir');
+    }
+  }
+
+  for (const proj of hints?.unrealProjectNames || []) {
+    push(proj, 'unreal_project');
+  }
+  if (hints?.unityProduct) {
+    push(hints.unityProduct, 'unity_appinfo');
+  }
+
   return hits;
 }
 
 function scoreCandidate(folderName: string, slugs: SlugHit[]): { reason: string; confidence: 'high' | 'medium' | 'low' } | null {
   const normalized = normalizeForMatch(folderName);
-  if (!normalized) return null;
+  if (!normalized || GENERIC_SLUG_TOKENS.has(normalized)) return null;
 
   for (const hit of slugs) {
     if (normalized === hit.slug) {
@@ -381,9 +813,10 @@ function scoreCandidate(folderName: string, slugs: SlugHit[]): { reason: string;
     }
   }
   for (const hit of slugs) {
-    if (hit.slug.length >= 5) {
+    if (hit.slug.length >= 6) {
+      const maxDist = hit.slug.length >= 10 ? 2 : 1;
       const distance = levenshteinDistance(normalized, hit.slug);
-      if (distance <= 2) {
+      if (distance <= maxDist) {
         return { reason: hit.reason, confidence: 'low' };
       }
     }
@@ -404,10 +837,20 @@ function listDirectories(root: string | undefined): string[] {
   }
 }
 
-function pushCandidate(candidates: Map<string, SaveLocationCandidate>, dirPath: string, folderName: string, score: { reason: string; confidence: 'high' | 'medium' | 'low' }) {
+function pushCandidate(
+  candidates: Map<string, SaveLocationCandidate>,
+  dirPath: string,
+  folderName: string,
+  score: { reason: string; confidence: 'high' | 'medium' | 'low' }
+): void {
   const resolved = path.resolve(dirPath);
+  const evidence = inspectFolderEvidence(resolved);
+  if (evidence.files === 0) return;
+  // Anti-false-positive: skip folders containing only logs, crash dumps, or binaries
+  if (evidence.saveLikeFiles === 0 && evidence.junkOnlyFiles === evidence.files) return;
+  if (score.confidence === 'low' && score.reason !== 'install_dir' && evidence.saveLikeFiles === 0) return;
+
   if (candidates.has(resolved)) {
-    // Upgrade confidence if a stronger match was found for the same folder
     const existing = candidates.get(resolved)!;
     const rank = { low: 0, medium: 1, high: 2 };
     if (rank[score.confidence] > rank[existing.confidence]) {
@@ -416,88 +859,228 @@ function pushCandidate(candidates: Map<string, SaveLocationCandidate>, dirPath: 
     }
     return;
   }
-  const stats = walkStats(resolved, 0, DETECT_WALK_CAP);
   candidates.set(resolved, {
     path: resolved,
     folderName,
-    sizeBytes: stats.bytes,
-    fileCount: stats.files,
+    sizeBytes: evidence.bytes,
+    fileCount: evidence.files,
     matchReason: score.reason,
     confidence: score.confidence,
   });
 }
 
+function resolveUnrealSaveSubdirIfCleaner(dirPath: string): string | null {
+  const ueSaveGames = path.join(dirPath, 'Saved', 'SaveGames');
+  if (fs.existsSync(ueSaveGames)) {
+    const st = walkStats(ueSaveGames, 0, DETECT_WALK_CAP);
+    if (st.files > 0) return ueSaveGames;
+  }
+  return null;
+}
+
 /**
- * Heuristic scan of the standard Windows save locations for folders that look
- * like they belong to this game. One level deep per root (fast, no deep walk).
+ * Heuristic + exact-metadata scan of Windows save locations:
+ * - Unity `*_Data/app.info` (Company/Product in LocalLow)
+ * - Unreal Engine `<Project>/Saved/SaveGames`
+ * - Steam AppID (`steam_appid.txt`, `.ini` emu configs, `appmanifest_*.acf`, `userdata/<uid>/<appid>`)
+ * - 1-level & 2-level (`<Root>/<Publisher>/<Game>`) scan across Documents, OneDrive, Saved Games,
+ *   Roaming, Local, LocalLow, ProgramData, and Public Documents
+ * - Strict evidence filtering to avoid empty/log/crash/binary-only false positives
  */
 export function detectSaveLocations(game: Game, options: DetectOptions = {}): SaveLocationCandidate[] {
+  const isTestSandbox = Boolean(
+    options.documentsDir || options.roamingDir || options.localDir || options.localLowDir || options.savedGamesDir
+  );
   const documents = options.documentsDir || getDocumentsDir(options);
   const profile = process.env.USERPROFILE || process.env.HOME || '';
   const roaming = options.roamingDir || process.env.APPDATA || path.join(profile, 'AppData', 'Roaming');
   const local = options.localDir || process.env.LOCALAPPDATA || path.join(profile, 'AppData', 'Local');
   const localLow = options.localLowDir || path.join(profile, 'AppData', 'LocalLow');
   const savedGames = options.savedGamesDir || path.join(profile, 'Saved Games');
+  const programData = options.programDataDir ?? (isTestSandbox ? undefined : process.env.PROGRAMDATA || 'C:\\ProgramData');
+  const publicDocs = options.publicDocsDir ?? (isTestSandbox ? undefined : 'C:\\Users\\Public\\Documents');
   const exePath = options.exePath !== undefined ? options.exePath : game.exe_path || null;
+  const steamRoots = options.steamRoots ?? (isTestSandbox ? [] : discoverSteamRoots(exePath));
 
-  const slugs = buildSlugs(game, exePath);
-  if (slugs.length === 0) return [];
-
-  const candidates = new Map<string, SaveLocationCandidate>();
-
-  // Standard per-user save roots
-  const roots: Array<{ dir: string; allowGeneric: boolean }> = [
-    { dir: path.join(documents, 'My Games'), allowGeneric: true },
-    { dir: documents, allowGeneric: true },
-    { dir: savedGames, allowGeneric: true },
-    { dir: roaming, allowGeneric: true },
-    { dir: local, allowGeneric: true },
-    { dir: localLow, allowGeneric: true },
-  ];
-
-  for (const root of roots) {
-    for (const name of listDirectories(root.dir)) {
-      const score = scoreCandidate(name, slugs);
-      if (score) {
-        pushCandidate(candidates, path.join(root.dir, name), name, score);
+  let oneDriveDocs: string | undefined = options.oneDriveDocsDir;
+  if (!oneDriveDocs && !isTestSandbox) {
+    const od = process.env.OneDrive || process.env.OneDriveConsumer;
+    if (od) {
+      const candidateOd = path.join(od, 'Documents');
+      if (path.resolve(candidateOd).toLowerCase() !== path.resolve(documents).toLowerCase()) {
+        oneDriveDocs = candidateOd;
       }
     }
   }
 
-  // Folders next to the game executable (some games keep saves in install dir)
-  if (exePath && fs.existsSync(exePath)) {
-    const exeDir = path.dirname(exePath);
-    const dirsToInspect = [exeDir, path.dirname(exeDir), path.dirname(path.dirname(exeDir))];
-    const seen = new Set<string>();
-    for (const dir of dirsToInspect) {
-      if (!dir || seen.has(dir)) continue;
-      seen.add(dir);
-      for (const name of listDirectories(dir)) {
-        // Unreal-style "Saved" folder or a folder named like the game
-        const isGeneric = DEFAULT_SAVE_DIR_NAMES.has(name.toLowerCase());
-        const isSavedDir = name.toLowerCase() === 'saved' && dir === path.dirname(path.dirname(exeDir));
-        const score = scoreCandidate(name, slugs);
-        if (score) {
-          pushCandidate(candidates, path.join(dir, name), name, score);
-        } else if (isGeneric || isSavedDir) {
-          const stats = walkStats(path.join(dir, name), 0, DETECT_WALK_CAP);
-          if (stats.files > 0) {
-            pushCandidate(candidates, path.join(dir, name), name, {
-              reason: 'install_dir',
-              confidence: 'low',
+  const hints = extractLocalGameHints(
+    game,
+    exePath,
+    steamRoots,
+    { roaming, local, localLow, documents, savedGames, programData, publicDocs },
+    options.steamAppId
+  );
+  const slugs = buildSlugs(game, exePath, hints);
+  const candidates = new Map<string, SaveLocationCandidate>();
+
+  // 1. Exact Unity LocalLow/<Company>/<Product>
+  if (hints.unityCompany && hints.unityProduct) {
+    const unityDir = path.join(localLow, hints.unityCompany, hints.unityProduct);
+    if (fs.existsSync(unityDir)) {
+      pushCandidate(candidates, unityDir, hints.unityProduct, { reason: 'unity_appinfo', confidence: 'high' });
+    }
+  }
+
+  // 2. Exact Unreal Engine <ProjectName>/Saved/SaveGames
+  for (const proj of hints.unrealProjectNames) {
+    for (const ueCandidate of [
+      path.join(local, proj, 'Saved', 'SaveGames'),
+      path.join(documents, 'My Games', proj, 'Saved', 'SaveGames'),
+    ]) {
+      if (fs.existsSync(ueCandidate)) {
+        pushCandidate(candidates, ueCandidate, `${proj}\\Saved\\SaveGames`, {
+          reason: 'unreal_project',
+          confidence: 'high',
+        });
+      }
+    }
+  }
+
+  // 3. Explicit Steam emu SavePath= configs
+  for (const emuPath of hints.emuSavePaths) {
+    pushCandidate(candidates, emuPath, path.basename(emuPath), { reason: 'emu_config', confidence: 'high' });
+  }
+
+  // 4. Exact Steam AppID userdata & SteamEmu save paths
+  for (const appId of hints.steamAppIds) {
+    const appIdStr = String(appId);
+    for (const steamRoot of steamRoots) {
+      const userdataDir = path.join(steamRoot, 'userdata');
+      for (const uid of listDirectories(userdataDir)) {
+        if (!/^\d+$/.test(uid)) continue;
+        for (const sub of ['remote', 'local']) {
+          const target = path.join(userdataDir, uid, appIdStr, sub);
+          if (fs.existsSync(target)) {
+            pushCandidate(candidates, target, `Steam\\${appIdStr}\\${sub}`, {
+              reason: 'steam_userdata',
+              confidence: 'high',
             });
           }
         }
       }
     }
+    const emuAppIdDirs = [
+      path.join(roaming, 'Goldberg SteamEmu Saves', appIdStr),
+      path.join(roaming, 'GSE Saves', appIdStr),
+      path.join(roaming, 'SmartSteamEmu', appIdStr),
+      path.join(roaming, 'Steam', 'CODEX', appIdStr),
+      path.join(roaming, 'EMPRESS', appIdStr),
+      path.join(documents, 'SKIDROW', appIdStr),
+      ...(publicDocs
+        ? [
+            path.join(publicDocs, 'Steam', 'CODEX', appIdStr),
+            path.join(publicDocs, 'Steam', 'RUNE', appIdStr),
+            path.join(publicDocs, 'OnlineFix', appIdStr),
+            path.join(publicDocs, 'EMPRESS', appIdStr),
+          ]
+        : []),
+      ...(programData
+        ? [path.join(programData, 'Steam', 'RLD!', appIdStr), path.join(programData, 'EMPRESS', appIdStr)]
+        : []),
+    ];
+    for (const dir of emuAppIdDirs) {
+      if (fs.existsSync(dir)) {
+        pushCandidate(candidates, dir, path.basename(dir), { reason: 'steam_emu_appid', confidence: 'high' });
+      }
+    }
   }
 
-  // Caller-provided roots (power users / tests)
-  for (const extra of options.extraRoots || []) {
-    for (const name of listDirectories(extra)) {
-      const score = scoreCandidate(name, slugs);
-      if (score) {
-        pushCandidate(candidates, path.join(extra, name), name, score);
+  if (slugs.length > 0) {
+    // 5. Standard per-user & system save roots (1-level + 2-level Publisher/Game)
+    const roots: string[] = [
+      path.join(documents, 'My Games'),
+      documents,
+      savedGames,
+      roaming,
+      local,
+      localLow,
+      ...(oneDriveDocs ? [path.join(oneDriveDocs, 'My Games'), oneDriveDocs] : []),
+      ...(programData ? [programData] : []),
+      ...(publicDocs ? [publicDocs] : []),
+    ];
+
+    const seenRoots = new Set<string>();
+    for (const rootDir of roots) {
+      if (!rootDir) continue;
+      const resolvedRoot = path.resolve(rootDir);
+      if (seenRoots.has(resolvedRoot.toLowerCase())) continue;
+      seenRoots.add(resolvedRoot.toLowerCase());
+
+      for (const name of listDirectories(resolvedRoot)) {
+        if (IGNORED_VENDOR_DIRS.has(name.toLowerCase())) continue;
+        const fullDir = path.join(resolvedRoot, name);
+        const score = scoreCandidate(name, slugs);
+        if (score) {
+          const ueSub = resolveUnrealSaveSubdirIfCleaner(fullDir);
+          if (ueSub) {
+            pushCandidate(candidates, ueSub, `${name}\\Saved\\SaveGames`, score);
+          } else {
+            pushCandidate(candidates, fullDir, name, score);
+          }
+        } else {
+          // 2-level check: <Root>/<Publisher or Developer>/<Game>
+          for (const child of listDirectories(fullDir)) {
+            if (IGNORED_VENDOR_DIRS.has(child.toLowerCase())) continue;
+            const childScore = scoreCandidate(child, slugs);
+            if (childScore) {
+              const childFull = path.join(fullDir, child);
+              const ueSub = resolveUnrealSaveSubdirIfCleaner(childFull);
+              if (ueSub) {
+                pushCandidate(candidates, ueSub, `${name}\\${child}\\Saved\\SaveGames`, childScore);
+              } else {
+                pushCandidate(candidates, childFull, `${name}\\${child}`, childScore);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 6. Folders inside the game's own install directory (never scan container roots like steamapps/common)
+    if (exePath && fs.existsSync(exePath)) {
+      const exeDir = path.dirname(path.resolve(exePath));
+      const dirsToInspect = [exeDir, hints.installRoot].filter(Boolean) as string[];
+      const seen = new Set<string>();
+      for (const dir of dirsToInspect) {
+        if (!dir || seen.has(dir.toLowerCase())) continue;
+        seen.add(dir.toLowerCase());
+        for (const name of listDirectories(dir)) {
+          const isGeneric = DEFAULT_SAVE_DIR_NAMES.has(name.toLowerCase());
+          const isSavedDir = name.toLowerCase() === 'saved';
+          const score = scoreCandidate(name, slugs);
+          if (score) {
+            pushCandidate(candidates, path.join(dir, name), name, score);
+          } else if (isGeneric || isSavedDir) {
+            const subPath = path.join(dir, name);
+            const evidence = inspectFolderEvidence(subPath);
+            if (evidence.files > 0 && (evidence.saveLikeFiles > 0 || evidence.junkOnlyFiles < evidence.files)) {
+              pushCandidate(candidates, subPath, name, {
+                reason: 'install_dir',
+                confidence: isSavedDir && fs.existsSync(path.join(subPath, 'SaveGames')) ? 'medium' : 'low',
+              });
+            }
+          }
+        }
+      }
+    }
+
+    // 7. Caller-provided roots (power users / tests)
+    for (const extra of options.extraRoots || []) {
+      for (const name of listDirectories(extra)) {
+        const score = scoreCandidate(name, slugs);
+        if (score) {
+          pushCandidate(candidates, path.join(extra, name), name, score);
+        }
       }
     }
   }
@@ -568,10 +1151,15 @@ export function backupSavesNow(
     const destFolderName = `${index + 1}_${sanitizeFolderBase(path.basename(sourcePath))}`;
     const dest = path.join(backupDir, destFolderName);
     try {
+      const resolvedSource = path.resolve(sourcePath);
       fs.cpSync(sourcePath, dest, {
         recursive: true,
         force: true,
         preserveTimestamps: true,
+        filter: (src) => {
+          if (path.resolve(src) === resolvedSource) return true;
+          return !isIgnoredCacheSubdir(path.basename(src));
+        },
       });
       const copied = walkStats(dest);
       sources.push({ ...base, status: 'copied', files: copied.files, bytes: copied.bytes });
@@ -595,6 +1183,7 @@ export function backupSavesNow(
   const copiedSources = sources.filter((s) => s.status === 'copied');
   const totalFiles = copiedSources.reduce((acc, s) => acc + s.files, 0);
   const totalBytes = copiedSources.reduce((acc, s) => acc + s.bytes, 0);
+  const fingerprint = computeSaveFingerprint(copiedSources.map((s) => s.sourcePath));
 
   const manifest = {
     app: 'GameVault',
@@ -608,6 +1197,7 @@ export function backupSavesNow(
     createdAt: new Date().toISOString(),
     totalFiles,
     totalBytes,
+    fingerprint,
     sources: manifestSources,
   };
   fs.writeFileSync(path.join(backupDir, MANIFEST_FILE), JSON.stringify(manifest, null, 2), 'utf-8');
@@ -822,7 +1412,7 @@ export function reindexVault(rootPath?: string, options?: SaveManagerOptions): R
         slot_time: String(manifest.slotTime || slot),
         size_bytes: totalBytes,
         file_count: totalFiles,
-        trigger: (['pre_restore', 'host_snapshot', 'my_save'] as string[]).includes(manifest.trigger)
+        trigger: (['pre_restore', 'host_snapshot', 'my_save', 'auto_session'] as string[]).includes(manifest.trigger)
           ? manifest.trigger
           : 'manual',
         note: manifest.note ?? null,
@@ -985,7 +1575,9 @@ export function switchToMySave(
     if (mySave) {
       targetId = mySave.id;
     } else {
-      const manual = backups.find((b) => b.trigger === 'manual' && b.id !== hostBackupId);
+      const manual = backups.find(
+        (b) => (b.trigger === 'manual' || b.trigger === 'auto_session') && b.id !== hostBackupId
+      );
       if (manual) {
         targetId = manual.id;
       }
@@ -1167,6 +1759,150 @@ export async function downloadAndAdoptDriveBackup(
     });
   }
   return existing;
+}
+
+// ==========================================
+// Post-session auto-backup & retention
+// ==========================================
+
+export interface AutoBackupSessionResult {
+  status: 'backed_up' | 'unchanged' | 'no_paths' | 'skipped_error';
+  backupId?: number;
+  slotTime?: string;
+  totalFiles?: number;
+  autoRegisteredPaths?: string[];
+  prunedCount?: number;
+  error?: string;
+}
+
+/**
+ * Automatically backs up a game's save files after a play session ends:
+ * 1. If the game has no configured save paths yet, auto-discovers verified
+ *    high-confidence paths (local heuristics + optional PCGamingWiki/web lookup)
+ *    and registers them.
+ * 2. Computes a fast file fingerprint; skips creating a duplicate slot if the
+ *    saves on disk are identical to the latest backup.
+ * 3. Creates an `auto_session` backup and prunes old `auto_session` slots beyond
+ *    `maxRetention` (never touching manual/pre_restore/host_snapshot/my_save).
+ */
+export async function autoBackupAfterSession(
+  gameId: number,
+  options: SaveManagerOptions &
+    DetectOptions & {
+      durationMinutes?: number;
+      enableWebLookup?: boolean;
+      fetchImpl?: any;
+      maxRetention?: number;
+    } = {}
+): Promise<AutoBackupSessionResult> {
+  try {
+    const game = getGameById(gameId);
+    if (!game) {
+      return { status: 'no_paths' };
+    }
+
+    const autoRegisteredPaths: string[] = [];
+    const existingPaths = getSavePaths(gameId);
+
+    if (existingPaths.length === 0) {
+      const localCandidates = detectSaveLocations(game, options);
+      const verifiedHigh = localCandidates.filter((c) => c.confidence === 'high' && c.fileCount > 0);
+
+      for (const candidate of verifiedHigh) {
+        try {
+          addSavePath(gameId, candidate.path, `Tự nhận diện (${candidate.matchReason})`);
+          autoRegisteredPaths.push(candidate.path);
+        } catch {
+          // ignore duplicate path errors
+        }
+      }
+
+      if (autoRegisteredPaths.length === 0 && options.enableWebLookup !== false) {
+        try {
+          const webSummary = await searchSaveLocationsWeb(gameId, {
+            exePath: options.exePath ?? game.exe_path ?? undefined,
+            documentsDir: options.documentsDir,
+            appData: options.roamingDir,
+            localAppData: options.localDir,
+            localLow: options.localLowDir,
+            savedGamesDir: options.savedGamesDir,
+            programData: options.programDataDir,
+            steamAppId: options.steamAppId ?? (game.steam_id && game.steam_id > 0 ? game.steam_id : undefined),
+            fetchImpl: options.fetchImpl,
+          });
+          for (const candidate of webSummary.candidates) {
+            if (!candidate.selectable || !candidate.exists || candidate.confidence !== 'high') continue;
+            const evidence = inspectFolderEvidence(candidate.resolvedPath);
+            if (evidence.files === 0 || (evidence.saveLikeFiles === 0 && evidence.junkOnlyFiles === evidence.files)) {
+              continue;
+            }
+            try {
+              addSavePath(gameId, candidate.resolvedPath, `Tự nhận diện (${candidate.source})`);
+              autoRegisteredPaths.push(candidate.resolvedPath);
+            } catch {}
+          }
+        } catch {
+          // web lookup failure must never block or throw in session-close hook
+        }
+      }
+    }
+
+    const enabledPaths = getSavePaths(gameId).filter((p) => p.enabled === 1);
+    if (enabledPaths.length === 0) {
+      return { status: 'no_paths', autoRegisteredPaths };
+    }
+
+    const existingSources = enabledPaths
+      .map((p) => p.source_path)
+      .filter((sp) => fs.existsSync(sp) && walkStats(sp, 0, 1).files > 0);
+    if (existingSources.length === 0) {
+      return { status: 'no_paths', autoRegisteredPaths };
+    }
+
+    const currentFingerprint = computeSaveFingerprint(existingSources);
+    const latestBackup = getSaveBackups(gameId)[0];
+    if (latestBackup) {
+      const latestManifest = readManifest(latestBackup.backup_dir);
+      if (latestManifest?.fingerprint && latestManifest.fingerprint === currentFingerprint) {
+        return { status: 'unchanged', autoRegisteredPaths };
+      }
+    }
+
+    const note =
+      options.durationMinutes && options.durationMinutes > 0
+        ? `Tự động sao lưu sau phiên chơi (${options.durationMinutes} phút)`
+        : 'Tự động sao lưu sau phiên chơi';
+
+    const backupRes = backupSavesNow(gameId, note, {
+      ...options,
+      trigger: 'auto_session',
+    });
+
+    const maxKeep = Math.max(1, options.maxRetention ?? MAX_AUTO_SESSION_BACKUPS);
+    const autoSlots = getSaveBackups(gameId).filter((b) => b.trigger === 'auto_session');
+    let prunedCount = 0;
+    if (autoSlots.length > maxKeep) {
+      for (const old of autoSlots.slice(maxKeep)) {
+        try {
+          if (deleteSaveBackup(old.id)) prunedCount++;
+        } catch {}
+      }
+    }
+
+    return {
+      status: 'backed_up',
+      backupId: backupRes.backupId,
+      slotTime: backupRes.slotTime,
+      totalFiles: backupRes.totalFiles,
+      autoRegisteredPaths,
+      prunedCount,
+    };
+  } catch (err: any) {
+    return {
+      status: 'skipped_error',
+      error: String(err?.message || err),
+    };
+  }
 }
 
 // ==========================================

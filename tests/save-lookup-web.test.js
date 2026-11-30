@@ -4,7 +4,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { initDb, closeDb, createGame, deleteSetting } from '../src/main/db.ts';
-import { searchSaveLocationsWeb } from '../src/main/save-lookup-web.ts';
+import { searchSaveLocationsWeb, extractPcgwWindowsSavePaths } from '../src/main/save-lookup-web.ts';
 
 function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), `gamevault-weblookup-${prefix}-`));
@@ -206,5 +206,58 @@ describe('Save Vault — web location lookup (Tìm trên web)', () => {
     const summary = await searchSaveLocationsWeb(game.id, { ...env, fetchImpl });
     assert.equal(summary.cached, false, 'expired cache must be refreshed');
     assert.ok(summary.candidates.length > 0);
+  });
+
+  test('PCGamingWiki Cargo API + wikitext macro expansion resolves mid-path SteamID on disk', async () => {
+    const game = createGame({ title: 'Elden Ring', steam_id: 1245620 });
+    const env = makeEnv();
+    const steamDir = newTmp('steam');
+    const steamSaveDir = path.join(steamDir, 'userdata', '987654321', '1245620', 'remote');
+    writeSaveFile(steamSaveDir, 'ER0000.sl2', 'elden-save');
+    writeSaveFile(path.join(env.appData, 'EldenRing', '76561198000000001'), 'ER0000.sl2', 'roaming-save');
+
+    const fetchImpl = async (url) => {
+      if (url.includes('pcgamingwiki.com') && url.includes('action=cargoquery')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ cargoquery: [{ title: { Page: 'Elden Ring' } }] }),
+        };
+      }
+      if (url.includes('pcgamingwiki.com') && url.includes('action=parse')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              parse: {
+                wikitext: {
+                  '*': '{{Game data/saves|Windows|{{p|appdata}}\\EldenRing\\{{p|uid}}\\}}\n{{Game data/saves|Steam|{{p|steam}}\\userdata\\{{p|uid}}\\1245620\\remote\\}}',
+                },
+              },
+            }),
+        };
+      }
+      return { ok: false, status: 404, text: async () => '' };
+    };
+
+    const parsedPaths = extractPcgwWindowsSavePaths(
+      '{{Game data/saves|Windows|{{p|locallow}}\\Studio\\Game\\}}\n{{Game data/saves|Linux|~/.local/share/Game}}'
+    );
+    assert.deepEqual(parsedPaths, ['%LOCALLOW%\\Studio\\Game']);
+
+    const summary = await searchSaveLocationsWeb(game.id, {
+      ...env,
+      steamFolder: steamDir,
+      fetchImpl,
+      forceRefresh: true,
+    });
+
+    const steamCandidate = summary.candidates.find((c) => c.resolvedPath === steamSaveDir);
+    assert.ok(steamCandidate, 'PCGamingWiki Steam userdata path with mid-path <STEAMID> must resolve on disk');
+    assert.equal(steamCandidate.exists, true);
+    assert.equal(steamCandidate.selectable, true);
+    assert.equal(steamCandidate.confidence, 'high');
+    assert.equal(steamCandidate.source, 'pcgamingwiki.com');
   });
 });

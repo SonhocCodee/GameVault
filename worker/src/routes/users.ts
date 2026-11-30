@@ -1,7 +1,21 @@
-import type { RouteHandler, UserProfile, HardwareProfile } from '../types.ts';
-import { authenticate } from '../auth.ts';
+import type { RouteHandler, UserProfile, HardwareProfile, HardwareMachineProfile } from '../types.ts';
+import { authenticate, isAdminUser } from '../auth.ts';
 import { jsonResponse, errorResponse } from '../utils.ts';
 import { safeName } from '../community-common.ts';
+
+function sanitizeMachineKey(raw: unknown, cpu: string, gpu: string, ramGb: number): string {
+  if (typeof raw === 'string') {
+    const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+    if (cleaned) return cleaned;
+  }
+  const sig = `${cpu}|${gpu}|${ramGb}`.toLowerCase();
+  let hash = 2166136261;
+  for (let i = 0; i < sig.length; i++) {
+    hash ^= sig.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `hw-${(hash >>> 0).toString(16)}`;
+}
 
 export const handleGetUser: RouteHandler = async (request, env, ctx) => {
   const requestingUser = await authenticate(request, env);
@@ -10,18 +24,41 @@ export const handleGetUser: RouteHandler = async (request, env, ctx) => {
     return errorResponse('Missing uid in path', 400);
   }
 
-  const row = await env.DB.prepare(
-    `SELECT uid, email, display_name AS displayName, photo_url AS photoUrl,
-            gpu, cpu, ram_gb AS ramGb, created_at AS createdAt, updated_at AS updatedAt
-     FROM users
-     WHERE uid = ?`
-  )
-    .bind(uid)
-    .first<any>();
+  const [row, hwRows] = await Promise.all([
+    env.DB.prepare(
+      `SELECT uid, email, display_name AS displayName, photo_url AS photoUrl,
+              gpu, cpu, ram_gb AS ramGb, created_at AS createdAt, updated_at AS updatedAt
+       FROM users
+       WHERE uid = ?`
+    )
+      .bind(uid)
+      .first<any>(),
+    env.DB.prepare(
+      `SELECT machine_key AS machineKey, machine_name AS machineName,
+              gpu, cpu, ram_gb AS ramGb, first_seen_at AS firstSeenAt, last_seen_at AS lastSeenAt
+       FROM user_hardware_profiles
+       WHERE uid = ?
+       ORDER BY last_seen_at DESC
+       LIMIT 20`
+    )
+      .bind(uid)
+      .all<any>()
+      .catch(() => ({ results: [] })),
+  ]);
 
   if (!row) {
     return errorResponse('User not found', 404);
   }
+
+  const hardwareProfiles: HardwareMachineProfile[] = (hwRows.results || []).map((h: any) => ({
+    machineKey: String(h.machineKey || ''),
+    machineName: String(h.machineName || ''),
+    gpu: String(h.gpu || ''),
+    cpu: String(h.cpu || ''),
+    ramGb: Number(h.ramGb || 0),
+    firstSeenAt: h.firstSeenAt || '',
+    lastSeenAt: h.lastSeenAt || '',
+  }));
 
   const profile: UserProfile = {
     uid: row.uid,
@@ -31,6 +68,7 @@ export const handleGetUser: RouteHandler = async (request, env, ctx) => {
     gpu: row.gpu || '',
     cpu: row.cpu || '',
     ramGb: row.ramGb != null ? Number(row.ramGb) : 0,
+    hardwareProfiles,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -51,27 +89,219 @@ export const handleUpdateHardware: RouteHandler = async (request, env) => {
     return errorResponse('Invalid JSON body', 400);
   }
 
-  const gpu = typeof body?.gpu === 'string' ? body.gpu.trim() : '';
-  const cpu = typeof body?.cpu === 'string' ? body.cpu.trim() : '';
-  const ramGb = Number(body?.ramGb) || 0;
+  const gpu = typeof body?.gpu === 'string' ? body.gpu.trim().slice(0, 80) : '';
+  const cpu = typeof body?.cpu === 'string' ? body.cpu.trim().slice(0, 80) : '';
+  const ramGb = Math.max(0, Math.min(512, Math.round(Number(body?.ramGb) || 0)));
+  const machineName = typeof body?.machineName === 'string' ? body.machineName.trim().slice(0, 64) : '';
+  const machineKey = sanitizeMachineKey(body?.machineKey, cpu, gpu, ramGb);
 
-  await env.DB.prepare(
-    `INSERT INTO users (uid, email, display_name, gpu, cpu, ram_gb, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
-     ON CONFLICT(uid) DO UPDATE SET
-       gpu = excluded.gpu,
-       cpu = excluded.cpu,
-       ram_gb = excluded.ram_gb,
-       updated_at = datetime('now')`
-  )
-    .bind(user.uid, user.email, user.displayName || user.email, gpu, cpu, ramGb)
-    .run();
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO users (uid, email, display_name, gpu, cpu, ram_gb, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+       ON CONFLICT(uid) DO UPDATE SET
+         gpu = excluded.gpu,
+         cpu = excluded.cpu,
+         ram_gb = excluded.ram_gb,
+         updated_at = datetime('now')
+       WHERE users.gpu IS NOT excluded.gpu
+          OR users.cpu IS NOT excluded.cpu
+          OR users.ram_gb IS NOT excluded.ram_gb`
+    ).bind(user.uid, user.email, user.displayName || user.email, gpu, cpu, ramGb),
+    env.DB.prepare(
+      `INSERT INTO user_hardware_profiles (
+         uid, machine_key, machine_name, gpu, cpu, ram_gb, first_seen_at, last_seen_at
+       )
+       VALUES (?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+       ON CONFLICT(uid, machine_key) DO UPDATE SET
+         machine_name = CASE WHEN excluded.machine_name != '' THEN excluded.machine_name ELSE user_hardware_profiles.machine_name END,
+         gpu = excluded.gpu,
+         cpu = excluded.cpu,
+         ram_gb = excluded.ram_gb,
+         last_seen_at = datetime('now')`
+    ).bind(user.uid, machineKey, machineName, gpu, cpu, ramGb),
+  ]);
 
   const hardware: HardwareProfile = {
     gpu,
     cpu,
     ramGb,
+    machineKey,
+    machineName,
   };
 
   return jsonResponse(hardware);
+};
+
+export const handleUserHeartbeat: RouteHandler = async (request, env) => {
+  const user = await authenticate(request, env);
+  if (!user) {
+    return errorResponse('Unauthorized', 401);
+  }
+
+  let body: any = {};
+  try {
+    body = await request.json();
+  } catch {
+    body = {};
+  }
+
+  const offline = body?.offline === true;
+  const isOnline = offline ? 0 : 1;
+  const activeGame = offline
+    ? ''
+    : typeof body?.activeGame === 'string'
+      ? body.activeGame.trim().slice(0, 120)
+      : '';
+  const activeMachine = offline
+    ? ''
+    : typeof body?.machineName === 'string'
+      ? body.machineName.trim().slice(0, 64)
+      : '';
+
+  await env.DB.prepare(
+    `INSERT INTO users (uid, email, display_name, is_online, last_active_at, active_game, active_machine, created_at, updated_at)
+     VALUES (?, ?, ?, ?, datetime('now'), ?, ?, datetime('now'), datetime('now'))
+     ON CONFLICT(uid) DO UPDATE SET
+       is_online = excluded.is_online,
+       last_active_at = datetime('now'),
+       active_game = excluded.active_game,
+       active_machine = CASE WHEN excluded.is_online = 1 AND excluded.active_machine != '' THEN excluded.active_machine ELSE CASE WHEN excluded.is_online = 0 THEN '' ELSE users.active_machine END END`
+  )
+    .bind(user.uid, user.email, user.displayName || user.email, isOnline, activeGame, activeMachine)
+    .run();
+
+  return jsonResponse({ ok: true, isOnline: Boolean(isOnline) });
+};
+
+export const handleAdminGetUsers: RouteHandler = async (request, env, ctx) => {
+  const user = await authenticate(request, env);
+  if (!user) return errorResponse('Unauthorized', 401);
+  if (!isAdminUser(user, env)) return errorResponse('Forbidden', 403);
+
+  const q = (ctx.url.searchParams.get('query') || '').trim();
+  const onlineOnly = ctx.url.searchParams.get('onlineOnly') === '1' || ctx.url.searchParams.get('onlineOnly') === 'true';
+  const limit = Math.min(200, Math.max(1, Number(ctx.url.searchParams.get('limit') || 100)));
+  const offset = Math.max(0, Number(ctx.url.searchParams.get('offset') || 0));
+
+  const conditions: string[] = [];
+  const filterParams: any[] = [];
+  if (q) {
+    conditions.push('(u.display_name LIKE ? OR u.email LIKE ? OR u.uid LIKE ?)');
+    const likePattern = `%${q}%`;
+    filterParams.push(likePattern, likePattern, likePattern);
+  }
+  if (onlineOnly) {
+    conditions.push("u.is_online = 1 AND u.last_active_at >= datetime('now', '-12 hours')");
+  }
+  const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  const listParams = [...filterParams, limit, offset];
+
+  const [countRow, onlineCountRow, listResult] = await Promise.all([
+    env.DB.prepare(`SELECT COUNT(*) AS total FROM users u ${whereSql}`)
+      .bind(...filterParams)
+      .first<any>(),
+    env.DB.prepare("SELECT COUNT(*) AS total FROM users WHERE is_online = 1 AND last_active_at >= datetime('now', '-12 hours')")
+      .first<any>()
+      .catch(() => ({ total: 0 })),
+    env.DB.prepare(
+      `SELECT u.uid, u.email, u.display_name AS displayName, u.photo_url AS photoUrl,
+              u.gpu, u.cpu, u.ram_gb AS ramGb,
+              u.is_online AS isOnlineRaw, u.last_active_at AS lastActiveAt,
+              u.active_game AS activeGame, u.active_machine AS activeMachine,
+              CASE WHEN u.is_online = 1 AND u.last_active_at >= datetime('now', '-12 hours') THEN 1 ELSE 0 END AS isOnlineNow,
+              u.created_at AS createdAt, u.updated_at AS updatedAt,
+              (SELECT COUNT(*) FROM user_library l WHERE l.uid = u.uid AND l.is_deleted = 0) AS libraryCount,
+              (SELECT COUNT(*) FROM ratings r WHERE r.uid = u.uid) AS reviewsCount,
+              (SELECT COALESCE(SUM(l.playtime_minutes), 0) FROM user_library l WHERE l.uid = u.uid AND l.is_deleted = 0) AS totalPlaytimeMinutes
+       FROM users u
+       ${whereSql}
+       ORDER BY isOnlineNow DESC, COALESCE(u.last_active_at, u.updated_at, u.created_at) DESC
+       LIMIT ? OFFSET ?`
+    )
+      .bind(...listParams)
+      .all<any>(),
+  ]);
+
+  const rows = listResult.results || [];
+  const hwByUid = new Map<string, HardwareMachineProfile[]>();
+
+  if (rows.length > 0) {
+    const uids = rows.map((r: any) => String(r.uid));
+    const placeholders = uids.map(() => '?').join(',');
+    const hwRes = await env.DB.prepare(
+      `SELECT uid, machine_key AS machineKey, machine_name AS machineName,
+              gpu, cpu, ram_gb AS ramGb, first_seen_at AS firstSeenAt, last_seen_at AS lastSeenAt
+       FROM user_hardware_profiles
+       WHERE uid IN (${placeholders})
+       ORDER BY last_seen_at DESC`
+    )
+      .bind(...uids)
+      .all<any>()
+      .catch(() => ({ results: [] }));
+
+    for (const h of hwRes.results || []) {
+      const uid = String(h.uid);
+      const list = hwByUid.get(uid) || [];
+      list.push({
+        machineKey: String(h.machineKey || ''),
+        machineName: String(h.machineName || ''),
+        gpu: String(h.gpu || ''),
+        cpu: String(h.cpu || ''),
+        ramGb: Number(h.ramGb || 0),
+        firstSeenAt: h.firstSeenAt || '',
+        lastSeenAt: h.lastSeenAt || '',
+      });
+      hwByUid.set(uid, list);
+    }
+  }
+
+  const users = rows.map((row: any) => {
+    const uid = String(row.uid);
+    const gpu = row.gpu || '';
+    const cpu = row.cpu || '';
+    const ramGb = row.ramGb != null ? Number(row.ramGb) : 0;
+    let hardwareProfiles = hwByUid.get(uid) || [];
+    if (hardwareProfiles.length === 0 && (gpu || cpu || ramGb > 0)) {
+      hardwareProfiles = [
+        {
+          machineKey: 'legacy-default',
+          machineName: 'PC',
+          gpu,
+          cpu,
+          ramGb,
+          firstSeenAt: row.createdAt || '',
+          lastSeenAt: row.updatedAt || '',
+        },
+      ];
+    }
+
+    return {
+      uid,
+      email: row.email || '',
+      displayName: safeName(row.displayName || row.email),
+      photoUrl: row.photoUrl || '',
+      gpu,
+      cpu,
+      ramGb,
+      isOnline: Boolean(row.isOnlineNow),
+      lastActiveAt: row.lastActiveAt || '',
+      activeGame: row.activeGame || '',
+      activeMachine: row.activeMachine || '',
+      hardwareProfiles,
+      libraryCount: Number(row.libraryCount || 0),
+      reviewsCount: Number(row.reviewsCount || 0),
+      totalPlaytimeMinutes: Number(row.totalPlaytimeMinutes || 0),
+      createdAt: row.createdAt || '',
+      updatedAt: row.updatedAt || '',
+    };
+  });
+
+  return jsonResponse({
+    users,
+    total: Number(countRow?.total || 0),
+    onlineCount: Number(onlineCountRow?.total || 0),
+    limit,
+    offset,
+  });
 };

@@ -446,14 +446,20 @@ export function registerDiscoveryRoutes(router: Router) {
         return communityFailure(error);
       }
     });
+  const PUBG_STEAM_ID = 578080;
+  const PUBG_QUERY_RE = /^(pubg|bubg|bupg|bugb)(\s+.*)?$/i;
+  const isPubgTitle = (name: string) => /\bpubg\b/i.test(name);
+
   add("GET", "/search", async (request, env, ctx) => {
-    const q = text(ctx.url.searchParams.get("q"), 80, true);
-    if (q.length < 2)
+    const rawQ = text(ctx.url.searchParams.get("q"), 80, true);
+    if (rawQ.length < 2)
       return jsonResponse({
         items: [],
         upstreamAvailable: true,
       });
     await discoveryRate(request, env);
+    const isPubgQuery = PUBG_QUERY_RE.test(rawQ);
+    const q = isPubgQuery ? "pubg" : rawQ;
     const escaped = q.replace(/[\\%_]/g, "\\$&");
     const rows =
       (
@@ -463,12 +469,19 @@ export function registerDiscoveryRoutes(router: Router) {
           .bind(`%${escaped}%`)
           .all<any>()
       ).results || [];
-    const local: PublicGame[] = rows.map((r) => ({
-      gameKey: r.game_key,
-      title: r.title,
-      steamId: r.steam_id && r.steam_id > 0 ? r.steam_id : null,
-      coverUrl: publicUrl(r.cover_url),
-    }));
+    const local: PublicGame[] = rows.map((r) => {
+      const steamId = r.steam_id && r.steam_id > 0 ? r.steam_id : null;
+      const title =
+        steamId === PUBG_STEAM_ID || isPubgTitle(String(r.title || ""))
+          ? "Game Chó Rách"
+          : r.title;
+      return {
+        gameKey: r.game_key,
+        title,
+        steamId,
+        coverUrl: publicUrl(r.cover_url),
+      };
+    });
     try {
       const hits = await cached<any[]>(
         env,
@@ -490,13 +503,26 @@ export function registerDiscoveryRoutes(router: Router) {
       const map = new Map(local.map((g) => [g.gameKey, g]));
       for (const h of hits) {
         const id = String(h.id);
+        const rawTitle = String(h.name).slice(0, 160);
+        const title =
+          Number(h.id) === PUBG_STEAM_ID || isPubgTitle(rawTitle)
+            ? "Game Chó Rách"
+            : rawTitle;
         if (!map.has(id))
           map.set(id, {
             gameKey: id,
-            title: String(h.name).slice(0, 160),
+            title,
             steamId: h.id,
             coverUrl: publicUrl(h.tiny_image),
           });
+      }
+      if (isPubgQuery && !Array.from(map.values()).some((g) => g.steamId === PUBG_STEAM_ID)) {
+        map.set(String(PUBG_STEAM_ID), {
+          gameKey: String(PUBG_STEAM_ID),
+          title: "Game Chó Rách",
+          steamId: PUBG_STEAM_ID,
+          coverUrl: `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${PUBG_STEAM_ID}/header.jpg`,
+        });
       }
       return jsonResponse({
         items: Array.from(map.values()).slice(0, 30),
@@ -515,7 +541,7 @@ export function registerDiscoveryRoutes(router: Router) {
     await discoveryRate(request, env);
     const data = await cached<SteamTopResponse>(
       env,
-      "steam-top-offline:v2",
+      "steam-top-modes:v4",
       async () => {
         let rawRanks: any[] = [];
         try {
@@ -541,7 +567,7 @@ export function registerDiscoveryRoutes(router: Router) {
           peak_in_game: number;
         }> = rawRanks
           .filter((r: any) => Number.isInteger(r?.appid) && r.appid > 0)
-          .slice(0, 60)
+          .slice(0, 100)
           .map((r: any, idx: number) => ({
             rank: Number(r.rank) || idx + 1,
             appid: Number(r.appid),
@@ -549,7 +575,12 @@ export function registerDiscoveryRoutes(router: Router) {
             peak_in_game: Number(r.peak_in_game) || 0,
           }));
         if (!ranks.length) {
-          return { items: [], updatedAt: Math.floor(Date.now() / 1000) };
+          return {
+            items: [],
+            offline: [],
+            online: [],
+            updatedAt: Math.floor(Date.now() / 1000),
+          };
         }
         const now = Math.floor(Date.now() / 1000);
         const metaKeys = ranks.map((r) => `steam-app-meta:${r.appid}`);
@@ -565,6 +596,7 @@ export function registerDiscoveryRoutes(router: Router) {
         type SteamAppMeta = {
           title: string;
           isOffline: boolean;
+          isGame?: boolean;
           coverUrl: string | null;
         };
         const metaByAppId = new Map<number, SteamAppMeta>();
@@ -595,6 +627,7 @@ export function registerDiscoveryRoutes(router: Router) {
                   meta: {
                     title: String(appid),
                     isOffline: false,
+                    isGame: false,
                     coverUrl: null,
                   } as SteamAppMeta,
                 };
@@ -605,8 +638,9 @@ export function registerDiscoveryRoutes(router: Router) {
                   ? d.categories.map((c: any) => Number(c?.id))
                   : [],
               );
+              const isGame = d.type === "game";
               const isOffline =
-                d.type === "game" &&
+                isGame &&
                 catIds.has(2) &&
                 !catIds.has(20) &&
                 !(
@@ -623,7 +657,7 @@ export function registerDiscoveryRoutes(router: Router) {
               return {
                 appid,
                 ttl: 1209600,
-                meta: { title, isOffline, coverUrl } as SteamAppMeta,
+                meta: { title, isOffline, isGame, coverUrl } as SteamAppMeta,
               };
             }),
           );
@@ -644,13 +678,24 @@ export function registerDiscoveryRoutes(router: Router) {
           }
           if (batchStmts.length) await env.DB.batch(batchStmts);
         }
-        const items: SteamTopGame[] = [];
+        const STEAM_TOP_MAX = 30;
+        const offline: SteamTopGame[] = [];
+        const online: SteamTopGame[] = [];
         for (const r of ranks) {
+          if (r.appid === PUBG_STEAM_ID) continue;
           const meta = metaByAppId.get(r.appid);
-          if (!meta?.isOffline) continue;
-          items.push({
-            rank: items.length + 1,
-            steamRank: Number(r.rank) || items.length + 1,
+          if (!meta) continue;
+          if (isPubgTitle(meta.title)) continue;
+          const isValidGame =
+            typeof meta.isGame === "boolean"
+              ? meta.isGame
+              : Boolean(meta.coverUrl && meta.title !== String(r.appid));
+          if (!isValidGame) continue;
+          const target = meta.isOffline ? offline : online;
+          if (target.length >= STEAM_TOP_MAX) continue;
+          target.push({
+            rank: target.length + 1,
+            steamRank: Number(r.rank) || target.length + 1,
             steamId: r.appid,
             gameKey: String(r.appid),
             title: meta.title,
@@ -658,18 +703,39 @@ export function registerDiscoveryRoutes(router: Router) {
             currentPlayers: Number(r.concurrent_in_game || r.peak_in_game) || 0,
             peakPlayers: Number(r.peak_in_game) || 0,
           });
-          if (items.length >= 10) break;
+          if (offline.length >= STEAM_TOP_MAX && online.length >= STEAM_TOP_MAX) {
+            break;
+          }
         }
-        return { items, updatedAt: now };
+        return {
+          items: offline.slice(0, 10),
+          offline,
+          online,
+          updatedAt: now,
+        };
       },
-      (v) => (v.items.length >= 10 ? 1800 : 120),
+      (v) =>
+        (v.offline?.length ?? v.items.length) >= 10 &&
+        (v.online?.length ?? 0) >= 10
+          ? 1800
+          : 120,
     );
-    if (data.items.length > 0) {
+    const allItems = [
+      ...(data.offline?.length ? data.offline : data.items),
+      ...(data.online || []),
+    ];
+    if (allItems.length > 0) {
       try {
-        const steamIds = data.items.map((i) => i.steamId).filter((id) => id > 0);
-        const lowerTitles = data.items
-          .map((i) => i.title.trim().toLowerCase())
-          .filter(Boolean);
+        const steamIds = Array.from(
+          new Set(allItems.map((i) => i.steamId).filter((id) => id > 0)),
+        );
+        const lowerTitles = Array.from(
+          new Set(
+            allItems
+              .map((i) => i.title.trim().toLowerCase())
+              .filter(Boolean),
+          ),
+        );
         const titlePlaceholders = lowerTitles.map(() => "?").join(",");
         const idPlaceholders = steamIds.map(() => "?").join(",");
         const resolvedByTitle = new Map<string, string>();
@@ -684,7 +750,7 @@ export function registerDiscoveryRoutes(router: Router) {
                  WHERE hidden=0 AND LOWER(game_title) IN (${titlePlaceholders})
                  GROUP BY game_key, LOWER(game_title)
                  ORDER BY cnt DESC
-                 LIMIT 40`,
+                 LIMIT 100`,
               )
                 .bind(...lowerTitles)
                 .all<{ game_key: string; ltitle: string; cnt: number }>()
@@ -700,7 +766,7 @@ export function registerDiscoveryRoutes(router: Router) {
                 `SELECT game_key, steam_id, LOWER(title) AS ltitle
                  FROM community_library
                  WHERE LOWER(title) IN (${titlePlaceholders})
-                 LIMIT 40`,
+                 LIMIT 100`,
               )
                 .bind(...lowerTitles)
                 .all<{ game_key: string; steam_id: number | null; ltitle: string }>()
@@ -722,7 +788,7 @@ export function registerDiscoveryRoutes(router: Router) {
                 `SELECT game_key, steam_id, LOWER(title) AS ltitle
                  FROM game_covers
                  WHERE steam_id IN (${idPlaceholders}) OR LOWER(title) IN (${titlePlaceholders})
-                 LIMIT 40`,
+                 LIMIT 100`,
               )
                 .bind(...steamIds, ...lowerTitles)
                 .all<{ game_key: string; steam_id: number | null; ltitle: string }>()
@@ -737,7 +803,7 @@ export function registerDiscoveryRoutes(router: Router) {
           }
         }
 
-        for (const item of data.items) {
+        for (const item of allItems) {
           const matchedKey =
             resolvedByTitle.get(item.title.trim().toLowerCase()) ||
             resolvedBySteamId.get(item.steamId);

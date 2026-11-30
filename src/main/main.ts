@@ -106,6 +106,7 @@ import {
   getMyHardwareProfile,
   setMyHardwareProfile,
   syncCurrentMachineHardwareProfile,
+  sendPresenceHeartbeat,
   getCurrentPick,
   votePick,
   unvotePick,
@@ -139,6 +140,7 @@ import {
   updateSaveBackupMetadata,
   downloadAndAdoptDriveBackup,
   isGameRunning,
+  autoBackupAfterSession,
 } from './save-manager.js';
 import { searchSaveLocationsWeb } from './save-lookup-web.js';
 import {
@@ -213,6 +215,7 @@ async function changeAccount<T>(operation: () => Promise<T>): Promise<T> {
     setMediaBaseDir(loadAppSettings().mediaBaseDir);
     if (uid) {
       syncCurrentMachineHardwareProfile(false).catch(() => {});
+      sendPresenceHeartbeat({ offline: false }).catch(() => {});
     }
     // Recreate renderer state, pending selections and account-specific caches.
     setTimeout(() => mainWindow?.webContents.reload(), 0);
@@ -1366,6 +1369,33 @@ app.whenReady().then(() => {
       } catch (error) {
         console.warn('[performance] Automatic community share failed:', error);
       }
+      if (loadAppSettings().autoBackupSaves !== false) {
+        try {
+          // Brief grace delay so the closing game process finishes flushing save files to disk
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          initSaveVault();
+          const backupRes = await autoBackupAfterSession(result.gameId, {
+            durationMinutes: result.durationMinutes,
+          });
+          if (backupRes.status === 'backed_up' && backupRes.backupId) {
+            console.log(
+              `[save-vault] Auto-backed up game ${result.gameId} (${backupRes.totalFiles || 0} files -> ${backupRes.slotTime})`
+            );
+            try {
+              mainWindow?.webContents.send('saves:autoBackedUp', {
+                gameId: result.gameId,
+                backupId: backupRes.backupId,
+                slotTime: backupRes.slotTime,
+                totalFiles: backupRes.totalFiles || 0,
+              });
+            } catch {}
+          } else if (backupRes.status === 'skipped_error' && backupRes.error) {
+            console.warn(`[save-vault] Auto-backup failed for game ${result.gameId}:`, backupRes.error);
+          }
+        } catch (error) {
+          console.warn('[save-vault] Auto-backup after session close failed:', error);
+        }
+      }
       if (!changingAccount && getAuthStatus().loggedIn) {
         try {
           await syncLibraryWithCloud();
@@ -1387,6 +1417,7 @@ app.whenReady().then(() => {
   if (getAuthStatus().loggedIn) {
     tracker.start((appSettings.pollIntervalSeconds || 5) * 1000);
     syncCurrentMachineHardwareProfile(false).catch(() => {});
+    sendPresenceHeartbeat({ offline: false }).catch(() => {});
   }
   initDiscordDetectable();
 
@@ -1415,9 +1446,20 @@ app.whenReady().then(() => {
   });
 });
 
-app.on('before-quit', () => {
+let didSendOfflinePresence = false;
+app.on('before-quit', (event) => {
   // Allow the close-to-tray interceptor to let the window die for real
   forceQuit = true;
+  if (!didSendOfflinePresence && getAuthStatus().loggedIn) {
+    didSendOfflinePresence = true;
+    event.preventDefault();
+    Promise.race([
+      sendPresenceHeartbeat({ offline: true }),
+      new Promise((resolve) => setTimeout(resolve, 1200)),
+    ]).finally(() => {
+      app.quit();
+    });
+  }
 });
 
 app.on('will-quit', () => {

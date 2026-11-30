@@ -12,6 +12,8 @@ export interface AdminStats {
   libraryGamesCount: number;
   reviewsCount: number;
   storedImagesCount: number;
+  usersCount: number;
+  onlineUsersCount?: number;
 }
 
 export interface AdminCoverItem {
@@ -318,4 +320,159 @@ export async function updateAdminBug(
     method: 'PUT',
     body: JSON.stringify(payload),
   }, true);
+}
+
+export interface AdminUserHardwareProfile {
+  machineKey: string;
+  machineName: string;
+  gpu: string;
+  cpu: string;
+  ramGb: number;
+  firstSeenAt?: string;
+  lastSeenAt?: string;
+}
+
+export interface AdminUserListItem {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoUrl: string;
+  gpu: string;
+  cpu: string;
+  ramGb: number;
+  isOnline?: boolean;
+  lastActiveAt?: string;
+  activeGame?: string;
+  activeMachine?: string;
+  hardwareProfiles?: AdminUserHardwareProfile[];
+  libraryCount: number;
+  reviewsCount: number;
+  totalPlaytimeMinutes: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function fetchAdminUsers(params: {
+  query?: string;
+  onlineOnly?: boolean;
+  limit?: number;
+  offset?: number;
+} = {}): Promise<{
+  users: AdminUserListItem[];
+  total: number;
+  onlineCount?: number;
+  limit: number;
+  offset: number;
+}> {
+  const q = new URLSearchParams();
+  if (params.query) q.set('query', params.query);
+  if (params.onlineOnly) q.set('onlineOnly', '1');
+  if (params.limit !== undefined) q.set('limit', String(params.limit));
+  if (params.offset !== undefined) q.set('offset', String(params.offset));
+  return apiRequest(`/api/admin/users?${q.toString()}`, { method: 'GET' }, true);
+}
+
+const CF_TOKEN_STORAGE_KEY = 'gv_admin_cf_token';
+
+export function getStoredCfToken(): string {
+  return localStorage.getItem(CF_TOKEN_STORAGE_KEY) || '';
+}
+
+export function setStoredCfToken(token: string | null): void {
+  if (!token || !token.trim()) {
+    localStorage.removeItem(CF_TOKEN_STORAGE_KEY);
+  } else {
+    localStorage.setItem(CF_TOKEN_STORAGE_KEY, token.trim());
+  }
+}
+
+export interface ServerStatusDailyPoint {
+  date: string;
+  rowsRead: number;
+  rowsWritten: number;
+  readQueries: number;
+  writeQueries: number;
+  requests: number;
+  errors: number;
+  subrequests: number;
+  cpuTimeP50Ms: number;
+  cpuTimeP99Ms: number;
+}
+
+export interface ServerStatusTableInfo {
+  name: string;
+  label: string;
+  rows: number;
+  totalRows?: number;
+  bytes?: number;
+  extra?: string;
+}
+
+export interface ServerStatusResponse {
+  checkedAt: string;
+  environment: string;
+  workerName: string;
+  limits: {
+    d1RowsReadDaily: number;
+    d1RowsWrittenDaily: number;
+    d1StoragePerDbBytes: number;
+    d1StorageAccountBytes: number;
+    workerRequestsDaily: number;
+    workerCpuMs: number;
+  };
+  health: {
+    ok: boolean;
+    pingMs: number;
+    sqlDurationMs: number | null;
+    servedByRegion: string;
+    servedByColo: string;
+    databaseSizeBytes: number;
+    r2Enabled: boolean;
+    queryRowsRead: number;
+  };
+  activity24h: {
+    usersTotal: number;
+    usersOnlineNow: number;
+    usersActive24h: number;
+    libraryUpdated24h: number;
+    sessions24h: number;
+    posts24h: number;
+    openBugs: number;
+  };
+  tables: ServerStatusTableInfo[];
+  cloudflare: {
+    configured: boolean;
+    tokenSource: 'secret' | 'header' | 'none';
+    d1: {
+      name: string;
+      uuid: string;
+      numTables: number;
+      region: string;
+      databaseSizeBytes: number;
+      readQueries24h: number;
+      writeQueries24h: number;
+      rowsRead24h: number;
+      rowsWritten24h: number;
+    } | null;
+    d1Error: string | null;
+    worker: {
+      requests24h: number;
+      errors24h: number;
+      subrequests24h: number;
+      cpuTimeP50Ms: number;
+      cpuTimeP99Ms: number;
+    } | null;
+    workerError: string | null;
+    daily7d: ServerStatusDailyPoint[];
+    analyticsError: string | null;
+  };
+}
+
+export async function fetchAdminServerStatus(): Promise<ServerStatusResponse> {
+  const cfToken = getStoredCfToken();
+  const headers: Record<string, string> = {};
+  if (cfToken) {
+    headers['X-CF-Token'] = cfToken;
+  }
+  return apiRequest('/api/admin/server-status', { method: 'GET', headers }, true);
 }

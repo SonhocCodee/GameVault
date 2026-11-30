@@ -14,6 +14,25 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.20',
+    date: '2026-11-30',
+    summary:
+      'Tự động backup Save Game sau mỗi phiên chơi, nâng cấp nhận diện Save đa tầng, chia tab Top Game Steam Offline/Online (tối đa 30 game), cho phép bỏ qua Hướng dẫn lần đầu, lưu nhiều cấu hình PC theo máy và thêm trang Trạng thái Server.',
+    features: [
+      'Tự động backup Save Game sau mỗi phiên chơi (auto_session, giữ tối đa 10 bản mới nhất, bỏ qua nếu file save không đổi) và đặt thư mục SaveVault cùng cấp cạnh thư mục Media/Ảnh.',
+      'Top Game Steam trên Bảng tin Cộng đồng chia 2 tab Offline / Online với nút Xem thêm (tối đa 30 game) và Thu gọn.',
+      'Hỗ trợ lưu nhiều cấu hình phần cứng PC theo từng máy (machineKey / machineName) cho mỗi tài khoản và hiển thị trạng thái Online trên Admin.',
+      'Thêm tab Trạng thái Server & Hạn mức Cloudflare Free trên Admin (/admin/?tab=status và /status).',
+    ],
+    improvements: [
+      'Nâng cấp nhận diện đường dẫn Save đa tầng (Unity app.info, Unreal Saved/SaveGames, Steam appid/userdata, PCGamingWiki API) và lọc bỏ thư mục rác/cache.',
+      'Cho phép người dùng bỏ qua Hướng dẫn sử dụng lần đầu (Tutorial) ở mọi bước và tự dọn game mẫu Tutorial.',
+    ],
+    fixes: [
+      'Đồng bộ danh sách ảnh/kết quả tìm kiếm và lọc nội dung tìm kiếm cộng đồng theo cấu hình mới.',
+    ],
+  },
+  {
     version: '1.0.19',
     date: '2026-11-30',
     summary:

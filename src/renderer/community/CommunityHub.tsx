@@ -174,7 +174,10 @@ export function CommunityHub({
   const feedSequence = useRef(0);
   const [kind, setKind] = useState("");
   const [loading, setLoading] = useState(false);
-  const [steamTop, setSteamTop] = useState<SteamTopGame[]>([]);
+  const [steamTopOffline, setSteamTopOffline] = useState<SteamTopGame[]>([]);
+  const [steamTopOnline, setSteamTopOnline] = useState<SteamTopGame[]>([]);
+  const [steamTopMode, setSteamTopMode] = useState<"offline" | "online">("offline");
+  const [steamTopLimit, setSteamTopLimit] = useState(10);
   const [steamTopLoading, setSteamTopLoading] = useState(false);
   const [steamTopError, setSteamTopError] = useState(false);
   const steamTopLoadedRef = useRef(false);
@@ -310,7 +313,14 @@ export function CommunityHub({
       setSteamTopError(false);
       try {
         const res = await api.request<SteamTopResponse>("/steam-top");
-        setSteamTop(Array.isArray(res?.items) ? res.items : []);
+        const offline = Array.isArray(res?.offline)
+          ? res.offline
+          : Array.isArray(res?.items)
+            ? res.items
+            : [];
+        const online = Array.isArray(res?.online) ? res.online : [];
+        setSteamTopOffline(offline);
+        setSteamTopOnline(online);
       } catch {
         setSteamTopError(true);
       } finally {
@@ -549,10 +559,20 @@ export function CommunityHub({
         .then(([communityRes, steamRes]) => {
           if (ticket !== quickSearchSeq.current) return;
           const communityItems =
-            communityRes.status === "fulfilled" ? (communityRes.value.items || []).slice(0, 6) : [];
+            communityRes.status === "fulfilled"
+              ? (communityRes.value.items || []).slice(0, 6).map((g) =>
+                  g.steamId === 578080 || /\bpubg\b/i.test(g.title)
+                    ? { ...g, title: "Game Chó Rách" }
+                    : g,
+                )
+              : [];
           setQuickGameResults(communityItems);
 
-          const steamItems = steamRes.status === "fulfilled" ? steamRes.value || [] : [];
+          const steamItems = (steamRes.status === "fulfilled" ? steamRes.value || [] : []).map((s) =>
+            s.appId === 578080 || /\bpubg\b/i.test(s.name)
+              ? { ...s, name: "Game Chó Rách" }
+              : s,
+          );
           const existingKeys = new Set(communityItems.map((g) => g.gameKey));
           const existingSteamIds = new Set(
             communityItems.map((g) => g.steamId).filter((id): id is number => Boolean(id && id > 0)),
@@ -769,7 +789,7 @@ export function CommunityHub({
       window.removeEventListener("gv-tour-open-composer", onTourOpenComposer);
       window.removeEventListener("gv-tour-close-composer", onTourCloseComposer);
     };
-  }, [games, steamTop]);
+  }, [games, steamTopOffline, steamTopOnline]);
 
   const searchCommunity = (request: CommunitySearchRequest) => {
     setSearchVersion((version) => version + 1);
@@ -1776,91 +1796,155 @@ export function CommunityHub({
               )}
             </div>
 
-            {!route.post && (
-              <aside className="gv-feed-sidebar" aria-label="Top 10 game Offline Steam" data-tour="steam-top">
-                <div className="gv-steam-top-card">
-                  <div className="gv-steam-top-header">
-                    <div>
-                      <h3 className="gv-steam-top-title">
-                        <Gamepad2 size={16} /> Top 10 Game Offline
-                      </h3>
-                      <p className="gv-steam-top-sub">
-                        Đang chơi nhiều nhất trên Steam
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className="gv-steam-top-refresh"
-                      title="Làm mới bảng xếp hạng Steam"
-                      disabled={steamTopLoading}
-                      onClick={() => void loadSteamTop(true)}
-                    >
-                      <RefreshCw size={13} />
-                    </button>
-                  </div>
-
-                  {steamTopLoading && steamTop.length === 0 ? (
-                    <div className="gv-steam-top-list">
-                      {Array.from({ length: 6 }).map((_, idx) => (
-                        <div key={idx} className="gv-steam-top-skeleton" />
-                      ))}
-                    </div>
-                  ) : steamTopError && steamTop.length === 0 ? (
-                    <div className="gv-stack">
-                      <p className="gv-muted">Không tải được bảng xếp hạng Steam.</p>
+            {!route.post && (() => {
+              const activeSteamTop =
+                steamTopMode === "offline" ? steamTopOffline : steamTopOnline;
+              const maxSteamTop = Math.min(activeSteamTop.length, 30);
+              const visibleSteamTop = activeSteamTop.slice(0, steamTopLimit);
+              const canExpandSteamTop = steamTopLimit < maxSteamTop;
+              const canCollapseSteamTop = steamTopLimit > 10;
+              return (
+                <aside className="gv-feed-sidebar" aria-label="Top game Steam" data-tour="steam-top">
+                  <div className="gv-steam-top-card">
+                    <div className="gv-steam-top-header">
+                      <div>
+                        <h3 className="gv-steam-top-title">
+                          <Gamepad2 size={16} /> Top Game Steam
+                        </h3>
+                        <p className="gv-steam-top-sub">
+                          Đang chơi nhiều nhất trên Steam
+                        </p>
+                      </div>
                       <button
                         type="button"
+                        className="gv-steam-top-refresh"
+                        title="Làm mới bảng xếp hạng Steam"
+                        disabled={steamTopLoading}
                         onClick={() => void loadSteamTop(true)}
                       >
-                        Thử lại
+                        <RefreshCw size={13} />
                       </button>
                     </div>
-                  ) : steamTop.length === 0 ? (
-                    <p className="gv-muted">Chưa có dữ liệu bảng xếp hạng.</p>
-                  ) : (
-                    <div className="gv-steam-top-list">
-                      {steamTop.map((g) => (
+
+                    <div className="gv-steam-top-tabs" role="tablist" aria-label="Chế độ chơi Top Steam">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={steamTopMode === "offline"}
+                        className={`gv-steam-top-tab ${steamTopMode === "offline" ? "is-active" : ""}`}
+                        onClick={() => {
+                          setSteamTopMode("offline");
+                          setSteamTopLimit(10);
+                        }}
+                      >
+                        <WifiOff size={13} />
+                        Offline
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={steamTopMode === "online"}
+                        className={`gv-steam-top-tab ${steamTopMode === "online" ? "is-active" : ""}`}
+                        onClick={() => {
+                          setSteamTopMode("online");
+                          setSteamTopLimit(10);
+                        }}
+                      >
+                        <Wifi size={13} />
+                        Online
+                      </button>
+                    </div>
+
+                    {steamTopLoading && activeSteamTop.length === 0 ? (
+                      <div className="gv-steam-top-list">
+                        {Array.from({ length: 6 }).map((_, idx) => (
+                          <div key={idx} className="gv-steam-top-skeleton" />
+                        ))}
+                      </div>
+                    ) : steamTopError && activeSteamTop.length === 0 ? (
+                      <div className="gv-stack">
+                        <p className="gv-muted">Không tải được bảng xếp hạng Steam.</p>
                         <button
                           type="button"
-                          key={g.steamId}
-                          className="gv-steam-top-item"
-                          title={`${g.title} — ${g.currentPlayers.toLocaleString()} người đang chơi`}
-                          onClick={() =>
-                            onGame({
-                              gameKey: g.gameKey,
-                              title: g.title,
-                              steamId: g.steamId,
-                              coverUrl: null,
-                            })
-                          }
+                          onClick={() => void loadSteamTop(true)}
                         >
-                          <span className={`gv-steam-top-rank ${g.rank <= 3 ? `top-${g.rank}` : ""}`}>
-                            #{g.rank}
-                          </span>
-                          {g.coverUrl ? (
-                            <img
-                              src={g.coverUrl}
-                              alt=""
-                              className="gv-steam-top-thumb"
-                              loading="lazy"
-                            />
-                          ) : (
-                            <div className="gv-steam-top-thumb" />
-                          )}
-                          <span className="gv-steam-top-name">{g.title}</span>
-                          <span className="gv-steam-top-players">
-                            <span className="gv-steam-top-dot" />
-                            {g.currentPlayers >= 1000
-                              ? `${(g.currentPlayers / 1000).toFixed(1)}K`
-                              : g.currentPlayers}
-                          </span>
+                          Thử lại
                         </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </aside>
-            )}
+                      </div>
+                    ) : activeSteamTop.length === 0 ? (
+                      <p className="gv-muted">
+                        Chưa có dữ liệu game {steamTopMode === "offline" ? "Offline" : "Online"}.
+                      </p>
+                    ) : (
+                      <div className="gv-steam-top-list">
+                        {visibleSteamTop.map((g) => (
+                          <button
+                            type="button"
+                            key={g.steamId}
+                            className="gv-steam-top-item"
+                            title={`${g.title} — ${g.currentPlayers.toLocaleString()} người đang chơi`}
+                            onClick={() =>
+                              onGame({
+                                gameKey: g.gameKey,
+                                title: g.title,
+                                steamId: g.steamId,
+                                coverUrl: null,
+                              })
+                            }
+                          >
+                            <span className={`gv-steam-top-rank ${g.rank <= 3 ? `top-${g.rank}` : ""}`}>
+                              #{g.rank}
+                            </span>
+                            {g.coverUrl ? (
+                              <img
+                                src={g.coverUrl}
+                                alt=""
+                                className="gv-steam-top-thumb"
+                                loading="lazy"
+                              />
+                            ) : (
+                              <div className="gv-steam-top-thumb" />
+                            )}
+                            <span className="gv-steam-top-name">{g.title}</span>
+                            <span className="gv-steam-top-players">
+                              <span className="gv-steam-top-dot" />
+                              {g.currentPlayers >= 1000
+                                ? `${(g.currentPlayers / 1000).toFixed(1)}K`
+                                : g.currentPlayers}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {(canExpandSteamTop || canCollapseSteamTop) && (
+                      <div className="gv-steam-top-footer">
+                        {canExpandSteamTop && (
+                          <button
+                            type="button"
+                            className="gv-steam-top-more"
+                            onClick={() =>
+                              setSteamTopLimit((n) => Math.min(maxSteamTop, n + 10))
+                            }
+                          >
+                            Xem thêm game (+{Math.min(10, maxSteamTop - steamTopLimit)})
+                          </button>
+                        )}
+                        {canCollapseSteamTop && (
+                          <button
+                            type="button"
+                            className="gv-steam-top-collapse"
+                            onClick={() => setSteamTopLimit(10)}
+                          >
+                            Thu gọn
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </aside>
+              );
+            })()}
           </div>
         </section>
       ) : tab === "players" ? (

@@ -55,6 +55,19 @@ const POPULAR_KEYS = [
   { key: 'PrintScreen', vk: 0x2c, label: 'PrintScreen (PrtScn)' },
 ];
 
+function deriveSiblingSaveVaultPath(mediaDir: string): string {
+  const cleaned = mediaDir.trim().replace(/[\\/]+$/, '');
+  if (!cleaned) return 'E:\\SaveVault';
+  if (/^[A-Za-z]:$/.test(cleaned)) return `${cleaned}\\SaveVault`;
+  const sepIdx = Math.max(cleaned.lastIndexOf('\\'), cleaned.lastIndexOf('/'));
+  if (sepIdx <= 0) return `${cleaned}\\SaveVault`;
+  const parent = cleaned.slice(0, sepIdx);
+  const finalParent = /^[A-Za-z]:$/.test(parent) ? `${parent}\\` : parent;
+  return finalParent.endsWith('\\') || finalParent.endsWith('/')
+    ? `${finalParent}SaveVault`
+    : `${finalParent}\\SaveVault`;
+}
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
   onClose,
@@ -113,6 +126,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [communityNotifyEnabled, setCommunityNotifyEnabled] = useState<boolean>(true);
   const [communityNotifyIntervalMinutes, setCommunityNotifyIntervalMinutes] = useState<number>(10);
   const [highlightCaptureEnabled, setHighlightCaptureEnabled] = useState<boolean>(true);
+  const [autoBackupSaves, setAutoBackupSaves] = useState<boolean>(true);
   const [fpsAutoCaptureEnabled, setFpsAutoCaptureEnabled] = useState<boolean>(true);
   const [fpsAutoShareEnabled, setFpsAutoShareEnabled] = useState<boolean>(false);
   const [autoEnrichCovers, setAutoEnrichCovers] = useState<boolean>(true);
@@ -168,6 +182,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         setCommunityNotifyEnabled(data.communityNotifyEnabled !== undefined ? data.communityNotifyEnabled : true);
         setCommunityNotifyIntervalMinutes(data.communityNotifyIntervalMinutes || 10);
         setHighlightCaptureEnabled(data.highlightCaptureEnabled !== undefined ? data.highlightCaptureEnabled : true);
+        setAutoBackupSaves(data.autoBackupSaves !== undefined ? data.autoBackupSaves : true);
         setFpsAutoCaptureEnabled(data.fpsAutoCaptureEnabled);
         setFpsAutoShareEnabled(data.fpsAutoShareEnabled);
         setAutoEnrichCovers(data.autoEnrichCovers);
@@ -340,6 +355,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           communityNotifyEnabled,
           communityNotifyIntervalMinutes,
           highlightCaptureEnabled,
+          autoBackupSaves,
           fpsAutoCaptureEnabled,
           fpsAutoShareEnabled: fpsAutoCaptureEnabled && fpsAutoShareEnabled,
           autoEnrichCovers,
@@ -454,10 +470,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const res = await window.electronAPI.applyGoogleDriveDesktop(customPath);
       if (res.ok) {
         setMediaBaseDir(res.settings.mediaBaseDir);
+        setVaultRoot(res.settings.vaultRoot);
         setHddMode(false);
         setStatusMsg({
           type: 'success',
-          text: `Đã kích hoạt lưu trữ Google Drive: "${res.settings.mediaBaseDir}". Ảnh chụp sẽ lưu thẳng vào đây và tự động đồng bộ lên cloud!`,
+          text: `Đã kích hoạt lưu trữ Google Drive: "${res.settings.mediaBaseDir}" (Save Vault: "${res.settings.vaultRoot}"). Ảnh chụp và Save sẽ tự động đồng bộ lên cloud!`,
         });
         await loadGdriveStatus();
       } else {
@@ -489,8 +506,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const chosen = await window.electronAPI.browseFolder(initialPath);
     if (chosen) {
       if (field === 'screenshots') setScreenshotsDir(chosen);
-      else if (field === 'media') setMediaBaseDir(chosen);
-      else if (field === 'vault') setVaultRoot(chosen);
+      else if (field === 'media') {
+        const prevDerived = deriveSiblingSaveVaultPath(mediaBaseDir);
+        const prevNested = `${mediaBaseDir.trim().replace(/[\\/]+$/, '')}\\SaveVault`;
+        if (
+          !vaultRoot.trim() ||
+          vaultRoot.trim().toLowerCase() === prevDerived.toLowerCase() ||
+          vaultRoot.trim().toLowerCase() === prevNested.toLowerCase()
+        ) {
+          setVaultRoot(deriveSiblingSaveVaultPath(chosen));
+        }
+        setMediaBaseDir(chosen);
+      } else if (field === 'vault') setVaultRoot(chosen);
     }
   };
 
@@ -1178,23 +1205,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                     {/* Save Vault Root */}
                     <div className="rounded-xl border border-[#2a2e3d] bg-[#161822] p-4 space-y-2">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <label className="text-xs font-bold text-white flex items-center gap-1.5">
                             <Layers className="h-4 w-4 text-emerald-400" />
                             <span>Thư mục Save Vault Root (Sao lưu Save Game):</span>
                           </label>
                           <p className="text-[11px] text-[#8e95a5]">
-                            Mặc định là <code className="text-white">E:\GameVault-Saves</code>. Nơi lưu trữ vĩnh viễn các bản backup save game.
+                            Mặc định nằm cạnh thư mục Media (vd: <code className="text-white">{deriveSiblingSaveVaultPath(mediaBaseDir || 'E:\\Game')}</code>). Mỗi game có 1 folder save riêng bên trong.
                           </p>
                         </div>
-                        <button
-                          onClick={() => handleBrowseFolder('vault')}
-                          className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#202433] px-3 py-1.5 text-xs font-semibold text-white hover:border-[#ff2a44] hover:bg-[#ff2a44]/10 hover:text-[#ff2a44]"
-                        >
-                          <FolderOpen className="h-3.5 w-3.5" />
-                          <span>Duyệt thư mục...</span>
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setVaultRoot(deriveSiblingSaveVaultPath(mediaBaseDir || 'E:\\Game'))}
+                            className="rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-2.5 py-1.5 text-[11px] font-semibold text-emerald-400 hover:border-emerald-500/50 hover:bg-emerald-500/10"
+                            title="Đặt Save Vault nằm cùng cấp với thư mục Media Game"
+                          >
+                            Đặt cạnh thư mục Media
+                          </button>
+                          <button
+                            onClick={() => handleBrowseFolder('vault')}
+                            className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#202433] px-3 py-1.5 text-xs font-semibold text-white hover:border-[#ff2a44] hover:bg-[#ff2a44]/10 hover:text-[#ff2a44]"
+                          >
+                            <FolderOpen className="h-3.5 w-3.5" />
+                            <span>Duyệt thư mục...</span>
+                          </button>
+                        </div>
                       </div>
                       <input
                         type="text"
@@ -1202,6 +1239,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         onChange={(e) => setVaultRoot(e.target.value)}
                         className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-2 font-mono text-xs text-white outline-none focus:border-[#ff2a44]"
                       />
+                    </div>
+
+                    {/* Auto-backup save after each play session */}
+                    <div className="flex items-center justify-between gap-4 rounded-xl border border-[#2a2e3d] bg-[#161822] p-4">
+                      <div>
+                        <span className="font-bold text-xs text-white">Tự động backup Save Game sau mỗi phiên chơi</span>
+                        <p className="mt-1 text-[11px] text-[#8e95a5]">
+                          Khi tắt game, GameVault tự quét tìm thư mục save (nếu chưa khai báo), kiểm tra file có thay đổi mới sao lưu vào Save Vault và giữ tối đa 10 bản tự động gần nhất.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setAutoBackupSaves(!autoBackupSaves)}
+                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+                          autoBackupSaves ? 'bg-emerald-500' : 'bg-[#2a2e3d]'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                            autoBackupSaves ? 'translate-x-6' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
                     </div>
                   </div>
                 )}

@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import type { DatabaseSync } from 'node:sqlite';
 import { getDb, getDbDir, getSetting, setSetting } from './db.ts';
 import { DEFAULT_SCREENSHOTS_DIR, DEFAULT_MEDIA_DIR } from './sync-screenshots.ts';
-import { SETTING_VAULT_ROOT, DEFAULT_VAULT_ROOT, setVaultRoot } from './save-manager.ts';
+import { SETTING_VAULT_ROOT, DEFAULT_VAULT_ROOT, setVaultRoot, deriveVaultRootFromMediaDir } from './save-manager.ts';
 import { encryptSecretString, decryptSecretString } from './secure-storage.ts';
 import type { AppSettings, PlaytimeWatchStatus } from '../shared/types.js';
 
@@ -58,7 +58,8 @@ export function loadAppSettings(customDb?: DatabaseSync): AppSettings {
   const screenshotHotkeyVkStr = getSetting('screenshot_hotkey_vk', customDb);
   const screenshotsDir = getSetting('screenshots_dir', customDb) || DEFAULT_SCREENSHOTS_DIR;
   const mediaBaseDir = getSetting('media_base_dir', customDb) || DEFAULT_MEDIA_DIR;
-  const vaultRoot = getSetting(SETTING_VAULT_ROOT, customDb) || DEFAULT_VAULT_ROOT;
+  const storedVaultRoot = getSetting(SETTING_VAULT_ROOT, customDb);
+  const vaultRoot = storedVaultRoot || deriveVaultRootFromMediaDir(mediaBaseDir);
   const autoDetectStr = getSetting('auto_detect_games', customDb);
   const pollIntervalStr = getSetting('poll_interval_seconds', customDb);
   const amdWatcherStr = getSetting('amd_watcher_enabled', customDb);
@@ -73,6 +74,7 @@ export function loadAppSettings(customDb?: DatabaseSync): AppSettings {
   const communityNotifyStr = getSetting('community_notify_enabled', customDb);
   const communityNotifyIntervalStr = getSetting('community_notify_interval_min', customDb);
   const highlightCaptureStr = getSetting('highlight_capture_enabled', customDb);
+  const autoBackupSavesStr = getSetting('auto_backup_saves', customDb);
   const googleApiKey = decryptSecretString(getSetting('google_api_key', customDb) || '');
   const googleCseId = getSetting('google_cse_id', customDb) || '';
 
@@ -120,6 +122,7 @@ export function loadAppSettings(customDb?: DatabaseSync): AppSettings {
       ? Math.min(60, Math.max(5, parseInt(communityNotifyIntervalStr, 10) || 10))
       : 10,
     highlightCaptureEnabled: highlightCaptureStr === null ? true : highlightCaptureStr === 'true',
+    autoBackupSaves: autoBackupSavesStr === null ? true : autoBackupSavesStr === 'true',
     googleApiKey,
     googleCseId,
     imageStorageProvider: provider === 'cloudflare_r2' ? 'cloudflare_r2' : (provider === 'google_photos' ? 'google_photos' : 'google_drive'),
@@ -213,6 +216,9 @@ export function saveAppSettings(patch: Partial<AppSettings>, customDb?: Database
   if (patch.screenshotHotkeyVk !== undefined && !patch.screenshotHotkey) {
     setSetting('screenshot_hotkey_vk', String(patch.screenshotHotkeyVk), customDb);
   }
+  const prevMediaBaseDir = getSetting('media_base_dir', customDb) || DEFAULT_MEDIA_DIR;
+  const prevVaultRoot = getSetting(SETTING_VAULT_ROOT, customDb);
+
   if (patch.screenshotsDir !== undefined) {
     setSetting('screenshots_dir', patch.screenshotsDir, customDb);
   }
@@ -220,10 +226,29 @@ export function saveAppSettings(patch: Partial<AppSettings>, customDb?: Database
     setSetting('media_base_dir', patch.mediaBaseDir, customDb);
   }
   if (patch.vaultRoot !== undefined) {
-    try {
-      setVaultRoot(patch.vaultRoot);
-    } catch {}
+    if (!customDb) {
+      try {
+        setVaultRoot(patch.vaultRoot);
+      } catch {}
+    }
     setSetting(SETTING_VAULT_ROOT, patch.vaultRoot, customDb);
+  } else if (patch.mediaBaseDir !== undefined) {
+    const prevDerived = deriveVaultRootFromMediaDir(prevMediaBaseDir);
+    const prevNested = path.join(path.resolve(prevMediaBaseDir), 'SaveVault');
+    const normalizedPrevVault = prevVaultRoot ? path.resolve(prevVaultRoot) : '';
+    const shouldFollowMedia =
+      !prevVaultRoot ||
+      normalizedPrevVault.toLowerCase() === path.resolve(prevDerived).toLowerCase() ||
+      normalizedPrevVault.toLowerCase() === path.resolve(prevNested).toLowerCase();
+    if (shouldFollowMedia) {
+      const nextSiblingVault = deriveVaultRootFromMediaDir(patch.mediaBaseDir);
+      if (!customDb) {
+        try {
+          setVaultRoot(nextSiblingVault);
+        } catch {}
+      }
+      setSetting(SETTING_VAULT_ROOT, nextSiblingVault, customDb);
+    }
   }
   if (patch.autoDetectGames !== undefined) {
     setSetting('auto_detect_games', patch.autoDetectGames ? 'true' : 'false', customDb);
@@ -267,6 +292,9 @@ export function saveAppSettings(patch: Partial<AppSettings>, customDb?: Database
   }
   if (patch.highlightCaptureEnabled !== undefined) {
     setSetting('highlight_capture_enabled', patch.highlightCaptureEnabled ? 'true' : 'false', customDb);
+  }
+  if (patch.autoBackupSaves !== undefined) {
+    setSetting('auto_backup_saves', patch.autoBackupSaves ? 'true' : 'false', customDb);
   }
   if (patch.googleApiKey !== undefined) {
     const apiKey = (patch.googleApiKey || '').trim();

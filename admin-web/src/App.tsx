@@ -15,6 +15,8 @@ import {
   Loader2,
   Layers,
   Bug,
+  Users,
+  Server,
 } from 'lucide-react';
 import {
   type AdminCoverItem,
@@ -38,6 +40,21 @@ import {
 import { LoginView } from './components/LoginView.tsx';
 import { CoverEditorPanel } from './components/CoverEditorPanel.tsx';
 import { BugReportsPanel } from './components/BugReportsPanel.tsx';
+import { UsersPanel } from './components/UsersPanel.tsx';
+import { ServerStatusPanel } from './components/ServerStatusPanel.tsx';
+
+type AdminTab = 'covers' | 'users' | 'bugs' | 'status';
+
+function readInitialAdminTab(): AdminTab {
+  if (typeof window === 'undefined') return 'covers';
+  const searchTab = new URLSearchParams(window.location.search).get('tab');
+  const hashTab = new URLSearchParams((window.location.hash || '').replace(/^#/, '')).get('tab');
+  const raw = (searchTab || hashTab || '').toLowerCase();
+  if (raw === 'users' || raw === 'bugs' || raw === 'status' || raw === 'covers') {
+    return raw;
+  }
+  return 'covers';
+}
 
 export default function App() {
   const [user, setUser] = useState<AdminUserInfo | null>(null);
@@ -56,7 +73,7 @@ export default function App() {
   const [healthMap, setHealthMap] = useState<Record<string, HealthCheckItem>>({});
 
   const [bannerMsg, setBannerMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-  const [adminTab, setAdminTab] = useState<'covers' | 'bugs'>('covers');
+  const [adminTab, setAdminTab] = useState<AdminTab>(() => readInitialAdminTab());
 
   // Add new game modal
   const [showAddModal, setShowAddModal] = useState<boolean>(false);
@@ -313,6 +330,15 @@ export default function App() {
                 <span>Ảnh bìa</span>
               </button>
               <button
+                onClick={() => setAdminTab('users')}
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  adminTab === 'users' ? 'bg-sky-500 text-white' : 'text-[#8e95a5] hover:text-white'
+                }`}
+              >
+                <Users className="h-3.5 w-3.5" />
+                <span>Người dùng{stats ? ` (${stats.usersCount})` : ''}</span>
+              </button>
+              <button
                 onClick={() => setAdminTab('bugs')}
                 className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
                   adminTab === 'bugs' ? 'bg-red-500 text-white' : 'text-[#8e95a5] hover:text-white'
@@ -320,6 +346,15 @@ export default function App() {
               >
                 <Bug className="h-3.5 w-3.5" />
                 <span>Báo lỗi (Bugs)</span>
+              </button>
+              <button
+                onClick={() => setAdminTab('status')}
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  adminTab === 'status' ? 'bg-emerald-500 text-black' : 'text-[#8e95a5] hover:text-white'
+                }`}
+              >
+                <Server className="h-3.5 w-3.5" />
+                <span>Trạng thái Server</span>
               </button>
             </div>
             <div className="hidden sm:flex flex-col items-end text-right">
@@ -351,11 +386,32 @@ export default function App() {
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 space-y-5">
         {adminTab === 'bugs' ? (
           <BugReportsPanel />
+        ) : adminTab === 'users' ? (
+          <UsersPanel />
+        ) : adminTab === 'status' ? (
+          <ServerStatusPanel />
         ) : (
         <>
         {/* Overview Stats */}
         {stats && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <button
+              type="button"
+              onClick={() => setAdminTab('users')}
+              className="text-left rounded-xl border border-indigo-500/25 bg-indigo-500/5 hover:bg-indigo-500/10 transition p-3.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-[11px] text-indigo-300/80">Người dùng</div>
+                {(stats.onlineUsersCount ?? 0) > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                    {stats.onlineUsersCount} online
+                  </span>
+                )}
+              </div>
+              <div className="text-xl font-bold text-indigo-300 mt-0.5">{stats.usersCount}</div>
+              <div className="text-[10px] text-indigo-300/60">bấm để xem danh sách</div>
+            </button>
             <div className="rounded-xl border border-[#262b3d] bg-[#121520] p-3.5">
               <div className="text-[11px] text-[#8e95a5]">Master Catalog</div>
               <div className="text-xl font-bold text-white mt-0.5">{stats.totalCovers}</div>

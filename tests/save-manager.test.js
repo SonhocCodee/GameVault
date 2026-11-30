@@ -19,6 +19,7 @@ import {
   resolveVaultRoot,
   setVaultRoot,
   initSaveVault,
+  deriveVaultRootFromMediaDir,
   detectSaveLocations,
   backupSavesNow,
   restoreSaveBackup,
@@ -32,7 +33,9 @@ import {
   updateSaveBackupMetadata,
   setGameRunningCheck,
   getSavesList,
+  autoBackupAfterSession,
 } from '../src/main/save-manager.ts';
+import { getSavePaths } from '../src/main/db.ts';
 
 function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), `gamevault-${prefix}-`));
@@ -538,6 +541,175 @@ describe('Save Vault (backup / restore save game)', () => {
       assert.ok(list.profileInfo !== undefined);
       assert.equal(list.profileInfo.gameId, game.id);
       assert.equal(list.profileInfo.isGameRunning, false);
+    });
+  });
+
+  describe('Sibling Vault layout, advanced detection & autoBackupAfterSession', () => {
+    test('deriveVaultRootFromMediaDir places SaveVault alongside the media folder', () => {
+      assert.equal(deriveVaultRootFromMediaDir('E:\\Game'), path.resolve('E:\\SaveVault'));
+      assert.equal(deriveVaultRootFromMediaDir('D:\\Media\\Screenshots'), path.resolve('D:\\Media\\SaveVault'));
+      assert.equal(deriveVaultRootFromMediaDir('G:\\My Drive\\GameVault'), path.resolve('G:\\My Drive\\SaveVault'));
+    });
+
+    test('detects Unity LocalLow/<Company>/<Product>, Unreal <Project>/Saved/SaveGames, Steam userdata, and skips junk-only folders', () => {
+      const docs = newTmp('docs');
+      const local = newTmp('local');
+      const localLow = newTmp('locallow');
+      const roaming = newTmp('roaming');
+      const steamRoot = newTmp('steam');
+
+      // 1. Unity game with app.info
+      const unityInstall = newTmp('unity-game');
+      const unityExe = writeSaveFile(unityInstall, 'HollowKnight.exe', 'exe');
+      writeSaveFile(path.join(unityInstall, 'HollowKnight_Data'), 'app.info', 'Team Cherry\nHollow Knight\n');
+      writeSaveFile(path.join(localLow, 'Team Cherry', 'Hollow Knight'), 'user1.dat', 'hk-save');
+      const unityGame = createGame({ title: 'Hollow Knight', exe_name: 'HollowKnight.exe', exe_path: unityExe });
+
+      const unityCandidates = detectSaveLocations(unityGame, {
+        documentsDir: docs,
+        roamingDir: roaming,
+        localDir: local,
+        localLowDir: localLow,
+        savedGamesDir: newTmp('savedgames'),
+      });
+      const unityMatch = unityCandidates.find((c) => c.path === path.join(localLow, 'Team Cherry', 'Hollow Knight'));
+      assert.ok(unityMatch, 'Unity LocalLow/<Company>/<Product> must be detected');
+      assert.equal(unityMatch.confidence, 'high');
+
+      // 2. Unreal project codename (e.g. b1 != Black Myth Wukong)
+      const ueInstall = newTmp('ue-game');
+      const ueExe = writeSaveFile(path.join(ueInstall, 'b1', 'Binaries', 'Win64'), 'b1-Win64-Shipping.exe', 'exe');
+      writeSaveFile(path.join(ueInstall, 'b1', 'Content', 'Paks'), 'pakchunk0.pak', 'pak');
+      writeSaveFile(path.join(local, 'b1', 'Saved', 'SaveGames'), 'ArchiveSaveFile.sav', 'wukong');
+      writeSaveFile(path.join(local, 'b1', 'Saved', 'CrashDumps'), 'crash.dmp', 'junk');
+      const ueGame = createGame({ title: 'Black Myth Wukong', exe_name: 'b1-Win64-Shipping.exe', exe_path: ueExe });
+
+      const ueCandidates = detectSaveLocations(ueGame, {
+        documentsDir: docs,
+        roamingDir: roaming,
+        localDir: local,
+        localLowDir: localLow,
+        savedGamesDir: newTmp('savedgames'),
+      });
+      const ueMatch = ueCandidates.find((c) => c.path === path.join(local, 'b1', 'Saved', 'SaveGames'));
+      assert.ok(ueMatch, 'Unreal project SaveGames must be detected cleanly');
+      assert.equal(ueMatch.confidence, 'high');
+
+      // 3. Steam AppID via steam_appid.txt -> Steam userdata/<uid>/<appid>/remote
+      const steamInstall = newTmp('steam-game');
+      const steamExe = writeSaveFile(steamInstall, 'sekiro.exe', 'exe');
+      writeSaveFile(steamInstall, 'steam_appid.txt', '814380');
+      writeSaveFile(path.join(steamRoot, 'userdata', '12345678', '814380', 'remote'), 'S0000.sl2', 'sekiro-save');
+      const steamGame = createGame({ title: 'Sekiro Shadows Die Twice', exe_name: 'sekiro.exe', exe_path: steamExe });
+
+      const steamCandidates = detectSaveLocations(steamGame, {
+        documentsDir: docs,
+        roamingDir: roaming,
+        localDir: local,
+        localLowDir: localLow,
+        savedGamesDir: newTmp('savedgames'),
+        steamRoots: [steamRoot],
+      });
+      const steamMatch = steamCandidates.find(
+        (c) => c.path === path.join(steamRoot, 'userdata', '12345678', '814380', 'remote')
+      );
+      assert.ok(steamMatch, 'Steam userdata/<uid>/<appid>/remote must be detected');
+      assert.equal(steamMatch.confidence, 'high');
+
+      // 4. False positive check: folder with ONLY .log / .dmp files is rejected
+      const junkGame = createGame({ title: 'Junk Only Test', exe_name: 'junkonly.exe' });
+      writeSaveFile(path.join(local, 'Junk Only Test'), 'error.log', 'log');
+      writeSaveFile(path.join(local, 'Junk Only Test'), 'minidump.dmp', 'dmp');
+      const junkCandidates = detectSaveLocations(junkGame, {
+        documentsDir: docs,
+        roamingDir: roaming,
+        localDir: local,
+        localLowDir: localLow,
+        savedGamesDir: newTmp('savedgames'),
+        exePath: null,
+      });
+      assert.equal(junkCandidates.length, 0, 'log/dmp-only folder must be rejected');
+    });
+
+    test('backupSavesNow skips ShaderCache and CrashDumps subdirectories', () => {
+      const vaultRoot = newTmp('vault');
+      const docs = newTmp('docs');
+      const game = createGame({ title: 'Cache Filter Game' });
+      const saveDir = path.join(docs, 'My Games', 'Cache Filter Game');
+      writeSaveFile(saveDir, 'slot1.sav', 'real-save');
+      writeSaveFile(path.join(saveDir, 'ShaderCache'), 'huge.bin', 'junk-cache');
+      writeSaveFile(path.join(saveDir, 'CrashDumps'), 'crash.dmp', 'junk-dump');
+      addSavePath(game.id, saveDir);
+
+      const res = backupSavesNow(game.id, undefined, { vaultRoot, documentsDir: docs });
+      assert.equal(res.totalFiles, 1, 'only the real save file should be copied');
+    });
+
+    test('autoBackupAfterSession auto-discovers saves, deduplicates unchanged runs, and prunes old auto slots', async () => {
+      const vaultRoot = newTmp('vault');
+      const docs = newTmp('docs');
+      const localLow = newTmp('locallow');
+      const installDir = newTmp('auto-game');
+      const exePath = writeSaveFile(installDir, 'AutoGame.exe', 'exe');
+      writeSaveFile(path.join(installDir, 'AutoGame_Data'), 'app.info', 'AutoStudio\nAuto Game\n');
+      const realSaveDir = path.join(localLow, 'AutoStudio', 'Auto Game');
+      writeSaveFile(realSaveDir, 'save0.sav', 'progress-1');
+
+      const game = createGame({ title: 'Auto Game', exe_name: 'AutoGame.exe', exe_path: exePath });
+
+      // 1. First session end: auto-discovers path & creates auto_session backup
+      const first = await autoBackupAfterSession(game.id, {
+        vaultRoot,
+        documentsDir: docs,
+        roamingDir: newTmp('roaming'),
+        localDir: newTmp('local'),
+        localLowDir: localLow,
+        savedGamesDir: newTmp('savedgames'),
+        enableWebLookup: false,
+        durationMinutes: 25,
+        maxRetention: 2,
+      });
+      assert.equal(first.status, 'backed_up');
+      assert.equal(first.autoRegisteredPaths.length, 1);
+      assert.equal(getSavePaths(game.id).length, 1);
+
+      // Keep a manual backup to verify pruning never deletes non-auto backups
+      backupSavesNow(game.id, 'Manual milestone', { vaultRoot, documentsDir: docs, trigger: 'manual' });
+
+      // 2. Second session end with identical save files: skipped as unchanged
+      const unchanged = await autoBackupAfterSession(game.id, {
+        vaultRoot,
+        documentsDir: docs,
+        enableWebLookup: false,
+        maxRetention: 2,
+      });
+      assert.equal(unchanged.status, 'unchanged');
+
+      // 3. Two more sessions with modified save files -> prunes oldest auto_session slot beyond maxRetention=2
+      writeSaveFile(realSaveDir, 'save0.sav', 'progress-2-updated');
+      const second = await autoBackupAfterSession(game.id, {
+        vaultRoot,
+        documentsDir: docs,
+        enableWebLookup: false,
+        maxRetention: 2,
+      });
+      assert.equal(second.status, 'backed_up');
+
+      writeSaveFile(realSaveDir, 'save0.sav', 'progress-3-updated-longer');
+      const third = await autoBackupAfterSession(game.id, {
+        vaultRoot,
+        documentsDir: docs,
+        enableWebLookup: false,
+        maxRetention: 2,
+      });
+      assert.equal(third.status, 'backed_up');
+      assert.equal(third.prunedCount, 1);
+
+      const allBackups = getSaveBackups(game.id);
+      const autoBackups = allBackups.filter((b) => b.trigger === 'auto_session');
+      const manualBackups = allBackups.filter((b) => b.trigger === 'manual');
+      assert.equal(autoBackups.length, 2, 'only maxRetention auto_session backups kept');
+      assert.equal(manualBackups.length, 1, 'manual backup must never be pruned');
     });
   });
 });

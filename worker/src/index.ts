@@ -9,11 +9,12 @@ import { handleHealth } from './routes/health.ts';
 import { handleGoogleAuth } from './auth.ts';
 import { handleLeaderboard } from './routes/leaderboard.ts';
 import { handleGetReviews, handleSubmitReview, handleDeleteReview } from './routes/reviews.ts';
-import { handleGetUser, handleUpdateHardware } from './routes/users.ts';
+import { handleGetUser, handleUpdateHardware, handleUserHeartbeat, handleAdminGetUsers } from './routes/users.ts';
 import { handleGetCurrentPick, handleVotePick, handleUnvotePick } from './routes/picks.ts';
 import { handleImageUpload, handleImageGet } from './routes/images.ts';
 import { handleGetLibrary, handleSyncLibrary } from './routes/library.ts';
 import { handleSubmitClientLog, handleAdminGetClientLogs } from './routes/logs.ts';
+import { handleAdminServerStatus } from './routes/server-status.ts';
 import {
   handleCreateBugReport,
   handleGetBugReports,
@@ -61,6 +62,7 @@ router.delete('/api/games/:gameKey/reviews', handleDeleteReview);
 // Users & Hardware
 router.get('/api/users/:uid', handleGetUser);
 router.put('/api/users/me/hardware', handleUpdateHardware);
+router.post('/api/users/me/heartbeat', handleUserHeartbeat);
 
 // Community picks & voting
 router.get('/api/picks/current', handleGetCurrentPick);
@@ -94,6 +96,8 @@ router.post('/api/covers/upload', handleUploadCover);
 // Admin Portal & Game Covers Management
 router.get('/api/admin/config', handleAdminConfig);
 router.get('/api/admin/me', handleAdminMe);
+router.get('/api/admin/server-status', handleAdminServerStatus);
+router.get('/api/admin/users', handleAdminGetUsers);
 router.get('/api/admin/covers', handleAdminGetCovers);
 router.post('/api/admin/covers/discover', handleAdminDiscoverGames);
 router.post('/api/admin/covers/igdb-search', handleAdminIgdbSearch);
@@ -121,6 +125,9 @@ async function serveAdminAsset(request: Request, env: Env, url: URL): Promise<Re
   // Redirect /admin -> /admin/ so relative or base paths stay consistent
   if (url.pathname === '/admin') {
     return Response.redirect(`${url.origin}/admin/${url.search}`, 302);
+  }
+  if (url.pathname === '/status' || url.pathname === '/status/') {
+    return Response.redirect(`${url.origin}/admin/?tab=status`, 302);
   }
 
   if (url.pathname.startsWith('/admin/')) {

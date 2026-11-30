@@ -405,6 +405,14 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.removeListener('game:updated', handler);
     };
   },
+  onSaveAutoBackedUp: (callback: (info: { gameId: number; backupId: number; slotTime: string; totalFiles: number }) => void) => {
+    const handler = (_event: any, info: { gameId: number; backupId: number; slotTime: string; totalFiles: number }) =>
+      callback(info);
+    ipcRenderer.on('saves:autoBackedUp', handler);
+    return () => {
+      ipcRenderer.removeListener('saves:autoBackedUp', handler);
+    };
+  },
   onScreenshotSynced: (callback: (info: any) => void) => {
     const handler = (_event: any, info: any) => callback(info);
     ipcRenderer.on('screenshot:synced', handler);

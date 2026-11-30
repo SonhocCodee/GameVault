@@ -7,6 +7,37 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 
 <!-- LATEST_FIRST -->
+## [2026-11-30 14:52] — Máy: CNTT-PM6 — Branch: main
+
+### Tóm tắt công việc
+- **Phát hành `v1.0.20` — Auto-backup Save Game sau phiên chơi, SaveVault cạnh Media, nhận diện Save đa tầng, Top Steam Offline/Online, Skip Tutorial, Multi-machine Hardware Profiles, User Online Presence & Trang Trạng thái Server**:
+  - **Auto-backup Save Game & SaveVault cạnh thư mục Ảnh**: Đổi `DEFAULT_VAULT_ROOT` thành `E:\SaveVault` và tự suy ra `<Parent>\SaveVault` theo `mediaBaseDir`; thêm `autoBackupSaves` (`auto_session`, tối đa 10 bản mới nhất, fingerprint SHA-1 chống backup trùng); nâng cấp `detectSaveLocations` & `save-lookup-web.ts` (Unity `app.info`, Unreal, Steam, PCGamingWiki API, lọc folder rác/cache).
+  - **Top Game Steam Offline / Online & lọc tìm kiếm**: Cập nhật `GET /api/community/steam-top` & `CommunityHub.tsx` chia 2 tab Offline / Online với nút Xem thêm (tối đa 30 game) và Thu gọn.
+  - **Skip Tutorial lần đầu**: Mở khóa nút Bỏ qua ở mọi bước trong `FeatureTourOverlay.tsx`, tự dọn game mẫu `"Tutorial"` và lưu trạng thái hoàn thành.
+  - **Multi-machine Hardware Profiles & User Online Presence**: Thêm migration `0015_user_hardware_profiles.sql` và `0016_user_presence.sql`, sync `machineKey`/`machineName`, heartbeat `POST /api/users/me/heartbeat` khi mở/thoát app, hiển thị trên Admin Web (`UsersPanel.tsx`).
+  - **Trang Trạng thái Server (`/admin/?tab=status` & `/status`)**: Thêm `worker/src/routes/server-status.ts`, `ServerStatusPanel.tsx` và test `tests/worker-server-status.test.js`.
+  - Tăng `version` lên `1.0.20` trong `package.json`, cập nhật `src/shared/changelog.ts` và làm sạch `PENDING_PUSH.md`.
+
+### File chính đã thay đổi
+- `src/main/save-manager.ts`, `src/main/save-lookup-web.ts`, `src/main/settings.ts`, `src/main/main.ts`, `src/main/cloud-db.ts`, `src/main/wishlist.ts`
+- `src/preload/preload.ts`, `src/shared/types.ts`, `src/shared/community.ts`, `src/shared/changelog.ts`
+- `src/renderer/App.tsx`, `src/renderer/components/FeatureTourOverlay.tsx`, `src/renderer/components/FirstRunSetupModal.tsx`, `src/renderer/components/SaveVaultSection.tsx`, `src/renderer/components/SettingsModal.tsx`, `src/renderer/community/CommunityHub.tsx`, `src/renderer/community/PostCard.tsx`, `src/renderer/community/community.css`
+- `worker/schema.sql`, `worker/src/index.ts`, `worker/src/types.ts`, `worker/src/routes/users.ts`, `worker/src/routes/covers.ts`, `worker/src/routes/community.ts`, `worker/src/routes/discovery.ts`, `worker/src/routes/server-status.ts`, `worker/migrations/0015_user_hardware_profiles.sql`, `worker/migrations/0016_user_presence.sql`, `wrangler.toml`
+- `admin-web/src/App.tsx`, `admin-web/src/api.ts`, `admin-web/src/components/UsersPanel.tsx`, `admin-web/src/components/ServerStatusPanel.tsx`
+- `tests/community.test.js`, `tests/save-lookup-web.test.js`, `tests/save-manager.test.js`, `tests/settings.test.js`, `tests/worker-auth.test.js`, `tests/worker-server-status.test.js`
+- `package.json`, `PENDING_PUSH.md`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npx tsc --noEmit -p worker/tsconfig.json`: Pass.
+- `npm run build`: Pass (`dist-electron` 53ms + `vite build` 2.72s).
+- `npm run build:admin`: Pass (2.14s).
+- `npm test`: Pass `584/588` (`0` fail, `4` skipped).
+
+### Bàn giao cho máy kia (Notes / Next)
+- GitHub Actions `.github/workflows/release.yml` sẽ tự build và phát hành bản `v1.0.20`.
+- Worker & migrations (`0015`, `0016`) đã được deploy lên production.
+
 ## [2026-11-30 11:05] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc

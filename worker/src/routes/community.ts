@@ -144,7 +144,7 @@ async function listPosts(request: Request, env: Env, url: URL, id?: string) {
     (
       await env.DB.prepare(
         `SELECT p.*,cp.nickname,COALESCE('/community/profile-presets/avatars/'||cp.avatar_preset||'.svg',u.photo_url) AS avatar_url,
-    rt.score AS review_score,rt.dropped AS review_dropped,rt.playtime_minutes AS review_playtime,
+    rt.score AS review_score,rt.dropped AS review_dropped,cl.playtime_minutes AS current_playtime,
     (SELECT COUNT(*) FROM community_likes l WHERE l.post_id=p.id) AS likes,
     (SELECT COUNT(*) FROM community_comments c WHERE c.post_id=p.id AND c.hidden=0 AND ${visibleTo("c")}) AS comments,
     EXISTS(SELECT 1 FROM community_likes l WHERE l.post_id=p.id AND l.uid=?) AS liked,
@@ -152,6 +152,7 @@ async function listPosts(request: Request, env: Env, url: URL, id?: string) {
     FROM community_posts p
     LEFT JOIN community_profiles cp ON cp.uid=p.uid
     LEFT JOIN users u ON u.uid=p.uid
+    LEFT JOIN community_library cl ON cl.uid=p.uid AND cl.game_key=p.game_key AND cp.share_library=1
     LEFT JOIN ratings rt ON rt.uid=p.uid AND rt.game_key=p.game_key AND p.kind='review'
     WHERE ${where.join(" AND ")}
     ORDER BY p.created_at DESC,p.id DESC LIMIT ? OFFSET ?`,
@@ -191,7 +192,7 @@ async function listPosts(request: Request, env: Env, url: URL, id?: string) {
       saved: !!r.saved,
       ...(r.review_score != null ? { reviewScore: Number(r.review_score) } : {}),
       ...(r.review_dropped != null ? { reviewDropped: !!r.review_dropped } : {}),
-      ...(r.review_playtime != null ? { playtimeMinutes: Number(r.review_playtime) } : {}),
+      ...(r.current_playtime != null ? { playtimeMinutes: Number(r.current_playtime) } : {}),
       images: images
         .filter((i) => i.post_id === r.id)
         .map((i) => `/api/community/images/${i.key}`),

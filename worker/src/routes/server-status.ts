@@ -1,0 +1,464 @@
+import type { D1Database, Env, RouteHandler } from '../types.ts';
+import { authenticate, isAdminUser } from '../auth.ts';
+import { errorResponse, jsonResponse } from '../utils.ts';
+
+export const FREE_TIER_LIMITS = {
+  d1RowsReadDaily: 5_000_000,
+  d1RowsWrittenDaily: 100_000,
+  d1StoragePerDbBytes: 500 * 1024 * 1024, // 500 MB per D1 DB on Free plan
+  d1StorageAccountBytes: 5 * 1024 * 1024 * 1024, // 5 GB account total on Free plan
+  workerRequestsDaily: 100_000,
+  workerCpuMs: 10,
+} as const;
+
+const DEFAULT_CF_ACCOUNT_ID = '56aee61715618184fb5702ec502aa333';
+const DEFAULT_CF_D1_ID = '2f252069-15b0-4957-a6d2-c31be05f7344';
+const DEFAULT_CF_WORKER_NAME = 'game-vault-worker';
+
+export interface CloudflareDailyPoint {
+  date: string;
+  rowsRead: number;
+  rowsWritten: number;
+  readQueries: number;
+  writeQueries: number;
+  requests: number;
+  errors: number;
+  subrequests: number;
+  cpuTimeP50Ms: number;
+  cpuTimeP99Ms: number;
+}
+
+export interface CloudflareMetricsResult {
+  configured: boolean;
+  tokenSource: 'secret' | 'header' | 'none';
+  d1: {
+    name: string;
+    uuid: string;
+    numTables: number;
+    region: string;
+    databaseSizeBytes: number;
+    readQueries24h: number;
+    writeQueries24h: number;
+    rowsRead24h: number;
+    rowsWritten24h: number;
+  } | null;
+  d1Error: string | null;
+  worker: {
+    requests24h: number;
+    errors24h: number;
+    subrequests24h: number;
+    cpuTimeP50Ms: number;
+    cpuTimeP99Ms: number;
+  } | null;
+  workerError: string | null;
+  daily7d: CloudflareDailyPoint[];
+  analyticsError: string | null;
+}
+
+async function fetchJsonSafe(
+  url: string,
+  init: RequestInit,
+  fetchImpl: typeof fetch
+): Promise<{ ok: boolean; status: number; data: any; error?: string }> {
+  try {
+    const res = await fetchImpl(url, init);
+    const data = await res.json().catch(() => null);
+    return { ok: res.ok, status: res.status, data };
+  } catch {
+    return { ok: false, status: 0, data: null, error: 'Network error' };
+  }
+}
+
+function buildEmptyDailyMap(days: number, now: Date): Map<string, CloudflareDailyPoint> {
+  const map = new Map<string, CloudflareDailyPoint>();
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(now.getTime() - i * 86_400_000);
+    const dateStr = d.toISOString().slice(0, 10);
+    map.set(dateStr, {
+      date: dateStr,
+      rowsRead: 0,
+      rowsWritten: 0,
+      readQueries: 0,
+      writeQueries: 0,
+      requests: 0,
+      errors: 0,
+      subrequests: 0,
+      cpuTimeP50Ms: 0,
+      cpuTimeP99Ms: 0,
+    });
+  }
+  return map;
+}
+
+export async function fetchCloudflareMetrics(
+  cfToken: string,
+  tokenSource: 'secret' | 'header' | 'none',
+  accountId: string,
+  d1Id: string,
+  workerName: string,
+  fetchImpl: typeof fetch = fetch,
+  now: Date = new Date()
+): Promise<CloudflareMetricsResult> {
+  if (!cfToken) {
+    return {
+      configured: false,
+      tokenSource: 'none',
+      d1: null,
+      d1Error: null,
+      worker: null,
+      workerError: null,
+      daily7d: [],
+      analyticsError: null,
+    };
+  }
+
+  const headers = {
+    Authorization: `Bearer ${cfToken}`,
+    'Content-Type': 'application/json',
+  };
+
+  const since24h = new Date(now.getTime() - 24 * 3_600_000).toISOString();
+  const since7d = new Date(now.getTime() - 6 * 86_400_000);
+  const startDate7d = since7d.toISOString().slice(0, 10);
+  const endDate7d = now.toISOString().slice(0, 10);
+  const since7dIso = `${startDate7d}T00:00:00Z`;
+  const untilIso = now.toISOString();
+
+  const d1Promise = fetchJsonSafe(
+    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/d1/database/${encodeURIComponent(d1Id)}`,
+    { headers },
+    fetchImpl
+  );
+
+  const gqlQuery = {
+    query: `query($accountTag: string!, $since24h: Time!, $since7d: Time!, $until: Time!, $startDate: Date!, $endDate: Date!, $scriptName: string!, $d1Id: string!) {
+      viewer {
+        accounts(filter: { accountTag: $accountTag }) {
+          worker24h: workersInvocationsAdaptive(
+            limit: 100,
+            filter: { datetime_geq: $since24h, datetime_leq: $until, scriptName: $scriptName }
+          ) {
+            sum { requests errors subrequests }
+            quantiles { cpuTimeP50 cpuTimeP99 }
+          }
+          worker7d: workersInvocationsAdaptive(
+            limit: 100,
+            filter: { datetime_geq: $since7d, datetime_leq: $until, scriptName: $scriptName }
+          ) {
+            dimensions { date }
+            sum { requests errors subrequests }
+            quantiles { cpuTimeP50 cpuTimeP99 }
+          }
+          d17d: d1AnalyticsAdaptiveGroups(
+            limit: 100,
+            filter: { date_geq: $startDate, date_leq: $endDate, databaseId: $d1Id }
+          ) {
+            dimensions { date }
+            sum { readQueries writeQueries rowsRead rowsWritten }
+          }
+        }
+      }
+    }`,
+    variables: {
+      accountTag: accountId,
+      since24h,
+      since7d: since7dIso,
+      until: untilIso,
+      startDate: startDate7d,
+      endDate: endDate7d,
+      scriptName: workerName,
+      d1Id,
+    },
+  };
+
+  const gqlPromise = fetchJsonSafe(
+    'https://api.cloudflare.com/client/v4/graphql',
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(gqlQuery),
+    },
+    fetchImpl
+  );
+
+  const [d1Res, gqlRes] = await Promise.all([d1Promise, gqlPromise]);
+
+  const d1Raw = d1Res.ok && d1Res.data?.success ? d1Res.data.result : null;
+  const d1Error = !d1Raw
+    ? String(d1Res.data?.errors?.[0]?.message || d1Res.error || `HTTP ${d1Res.status}`)
+    : null;
+
+  const accountNode = gqlRes.ok ? gqlRes.data?.data?.viewer?.accounts?.[0] : null;
+  const gqlErrorMsg = Array.isArray(gqlRes.data?.errors) && gqlRes.data.errors.length > 0
+    ? String(gqlRes.data.errors[0]?.message || 'GraphQL error')
+    : (!gqlRes.ok ? (gqlRes.error || `HTTP ${gqlRes.status}`) : null);
+
+  let workerMetrics: CloudflareMetricsResult['worker'] = null;
+  let workerError: string | null = null;
+  if (accountNode?.worker24h) {
+    let requests = 0;
+    let errors = 0;
+    let subrequests = 0;
+    let p50Weighted = 0;
+    let p99Max = 0;
+    let weightSum = 0;
+    for (const r of accountNode.worker24h) {
+      const req = Number(r?.sum?.requests || 0);
+      requests += req;
+      errors += Number(r?.sum?.errors || 0);
+      subrequests += Number(r?.sum?.subrequests || 0);
+      const w = Math.max(1, req);
+      if (r?.quantiles?.cpuTimeP50 != null) {
+        p50Weighted += Number(r.quantiles.cpuTimeP50) * w;
+        weightSum += w;
+      }
+      if (r?.quantiles?.cpuTimeP99 != null) {
+        p99Max = Math.max(p99Max, Number(r.quantiles.cpuTimeP99));
+      }
+    }
+    workerMetrics = {
+      requests24h: requests,
+      errors24h: errors,
+      subrequests24h: subrequests,
+      cpuTimeP50Ms: weightSum > 0 ? Math.round((p50Weighted / weightSum / 1000) * 100) / 100 : 0,
+      cpuTimeP99Ms: p99Max > 0 ? Math.round((p99Max / 1000) * 100) / 100 : 0,
+    };
+  } else {
+    workerError = gqlErrorMsg || 'Không đọc được Worker Analytics';
+  }
+
+  const dailyMap = buildEmptyDailyMap(7, now);
+  if (Array.isArray(accountNode?.worker7d)) {
+    const p50Accum = new Map<string, { sum: number; w: number }>();
+    for (const r of accountNode.worker7d) {
+      const dateStr = String(r?.dimensions?.date || '');
+      const point = dailyMap.get(dateStr);
+      if (!point) continue;
+      const req = Number(r?.sum?.requests || 0);
+      point.requests += req;
+      point.errors += Number(r?.sum?.errors || 0);
+      point.subrequests += Number(r?.sum?.subrequests || 0);
+      if (r?.quantiles?.cpuTimeP50 != null) {
+        const w = Math.max(1, req);
+        const cur = p50Accum.get(dateStr) || { sum: 0, w: 0 };
+        cur.sum += Number(r.quantiles.cpuTimeP50) * w;
+        cur.w += w;
+        p50Accum.set(dateStr, cur);
+      }
+      if (r?.quantiles?.cpuTimeP99 != null) {
+        point.cpuTimeP99Ms = Math.max(
+          point.cpuTimeP99Ms,
+          Math.round((Number(r.quantiles.cpuTimeP99) / 1000) * 100) / 100
+        );
+      }
+    }
+    for (const [dateStr, acc] of p50Accum.entries()) {
+      const point = dailyMap.get(dateStr);
+      if (point && acc.w > 0) {
+        point.cpuTimeP50Ms = Math.round((acc.sum / acc.w / 1000) * 100) / 100;
+      }
+    }
+  }
+
+  if (Array.isArray(accountNode?.d17d)) {
+    for (const r of accountNode.d17d) {
+      const dateStr = String(r?.dimensions?.date || '');
+      const point = dailyMap.get(dateStr);
+      if (!point) continue;
+      point.readQueries += Number(r?.sum?.readQueries || 0);
+      point.writeQueries += Number(r?.sum?.writeQueries || 0);
+      point.rowsRead += Number(r?.sum?.rowsRead || 0);
+      point.rowsWritten += Number(r?.sum?.rowsWritten || 0);
+    }
+  }
+
+  return {
+    configured: true,
+    tokenSource,
+    d1: d1Raw
+      ? {
+          name: String(d1Raw.name || ''),
+          uuid: String(d1Raw.uuid || ''),
+          numTables: Number(d1Raw.num_tables || 0),
+          region: String(d1Raw.running_in_region || 'APAC'),
+          databaseSizeBytes: Number(d1Raw.file_size || 0),
+          readQueries24h: Number(d1Raw.read_queries_24h || 0),
+          writeQueries24h: Number(d1Raw.write_queries_24h || 0),
+          rowsRead24h: Number(d1Raw.rows_read_24h || 0),
+          rowsWritten24h: Number(d1Raw.rows_written_24h || 0),
+        }
+      : null,
+    d1Error,
+    worker: workerMetrics,
+    workerError,
+    daily7d: accountNode ? Array.from(dailyMap.values()) : [],
+    analyticsError: gqlErrorMsg,
+  };
+}
+
+async function queryRowSafe(db: D1Database, sql: string): Promise<{ row: any; rowsRead: number; meta?: any }> {
+  try {
+    const res = await db.prepare(sql).all<any>();
+    const row = res?.results?.[0] || null;
+    const rowsRead = Number(res?.meta?.rows_read || 0);
+    return { row, rowsRead, meta: res?.meta };
+  } catch {
+    return { row: null, rowsRead: 0 };
+  }
+}
+
+export const handleAdminServerStatus: RouteHandler = async (request, env) => {
+  const user = await authenticate(request, env);
+  if (!user) {
+    return errorResponse('Authentication required', 401);
+  }
+  if (!isAdminUser(user, env)) {
+    return errorResponse('Admin access required', 403);
+  }
+
+  const secretToken = (env.CF_API_TOKEN || '').trim();
+  const headerToken = (request.headers.get('X-CF-Token') || '').trim();
+  const cfToken = secretToken || headerToken;
+  const tokenSource: 'secret' | 'header' | 'none' = secretToken
+    ? 'secret'
+    : headerToken
+      ? 'header'
+      : 'none';
+
+  const accountId = (env.CF_ACCOUNT_ID || DEFAULT_CF_ACCOUNT_ID).trim();
+  const d1Id = (env.CF_D1_ID || DEFAULT_CF_D1_ID).trim();
+  const workerName = (env.CF_WORKER_NAME || DEFAULT_CF_WORKER_NAME).trim();
+
+  const pingStart = Date.now();
+  const pingRes = await queryRowSafe(env.DB, 'SELECT 1 AS ok');
+  const pingMs = Date.now() - pingStart;
+
+  const cfPromise = fetchCloudflareMetrics(cfToken, tokenSource, accountId, d1Id, workerName);
+
+  const [
+    usersQ,
+    libraryQ,
+    sessionsQ,
+    coversQ,
+    ratingsQ,
+    postsQ,
+    commentsQ,
+    imageStoreQ,
+    commImagesQ,
+    steamCacheQ,
+    rateLimitsQ,
+    bugsQ,
+    logsQ,
+    cf,
+  ] = await Promise.all([
+    queryRowSafe(
+      env.DB,
+      `SELECT COUNT(*) AS total,
+              SUM(CASE WHEN is_online = 1 AND last_active_at >= datetime('now', '-12 hours') THEN 1 ELSE 0 END) AS onlineNow,
+              SUM(CASE WHEN last_active_at >= datetime('now', '-24 hours') THEN 1 ELSE 0 END) AS active24h
+       FROM users`
+    ),
+    queryRowSafe(
+      env.DB,
+      `SELECT COUNT(*) AS total,
+              SUM(CASE WHEN is_deleted = 0 THEN 1 ELSE 0 END) AS active,
+              SUM(CASE WHEN is_deleted = 0 AND server_updated_at >= datetime('now', '-24 hours') THEN 1 ELSE 0 END) AS updated24h
+       FROM user_library`
+    ),
+    queryRowSafe(
+      env.DB,
+      `SELECT COUNT(*) AS total,
+              SUM(CASE WHEN start_time >= datetime('now', '-24 hours') THEN 1 ELSE 0 END) AS last24h
+       FROM user_sessions`
+    ),
+    queryRowSafe(
+      env.DB,
+      `SELECT COUNT(*) AS total,
+              SUM(CASE WHEN cover_url LIKE '/api/images/%' AND banner_url LIKE '/api/images/%' THEN 1 ELSE 0 END) AS cloudCovers,
+              SUM(CASE WHEN cover_url IS NULL OR cover_url = '' OR banner_url IS NULL OR banner_url = '' THEN 1 ELSE 0 END) AS missingCovers
+       FROM game_covers`
+    ),
+    queryRowSafe(env.DB, 'SELECT COUNT(*) AS total FROM ratings'),
+    queryRowSafe(
+      env.DB,
+      `SELECT COUNT(*) AS total,
+              SUM(CASE WHEN created_at >= datetime('now', '-24 hours') THEN 1 ELSE 0 END) AS last24h
+       FROM community_posts
+       WHERE hidden = 0`
+    ),
+    queryRowSafe(env.DB, 'SELECT COUNT(*) AS total FROM community_comments WHERE hidden = 0'),
+    queryRowSafe(env.DB, 'SELECT COUNT(*) AS total, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM image_store'),
+    queryRowSafe(env.DB, 'SELECT COUNT(*) AS total, COALESCE(SUM(size), 0) AS bytes FROM community_images'),
+    queryRowSafe(env.DB, 'SELECT COUNT(*) AS total FROM community_steam_cache'),
+    queryRowSafe(env.DB, 'SELECT COUNT(*) AS total FROM community_rate_limits'),
+    queryRowSafe(
+      env.DB,
+      `SELECT COUNT(*) AS total,
+              SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS openCount
+       FROM bug_reports`
+    ),
+    queryRowSafe(env.DB, 'SELECT COUNT(*) AS total FROM client_logs'),
+    cfPromise,
+  ]);
+
+  const queryRowsRead =
+    pingRes.rowsRead +
+    usersQ.rowsRead +
+    libraryQ.rowsRead +
+    sessionsQ.rowsRead +
+    coversQ.rowsRead +
+    ratingsQ.rowsRead +
+    postsQ.rowsRead +
+    commentsQ.rowsRead +
+    imageStoreQ.rowsRead +
+    commImagesQ.rowsRead +
+    steamCacheQ.rowsRead +
+    rateLimitsQ.rowsRead +
+    bugsQ.rowsRead +
+    logsQ.rowsRead;
+
+  const sizeAfterBytes = Number(pingRes.meta?.size_after || 0);
+  const databaseSizeBytes = cf.d1?.databaseSizeBytes || sizeAfterBytes;
+
+  return jsonResponse({
+    checkedAt: new Date().toISOString(),
+    environment: env.ENVIRONMENT || 'production',
+    workerName,
+    limits: FREE_TIER_LIMITS,
+    health: {
+      ok: Boolean(pingRes.row?.ok),
+      pingMs,
+      sqlDurationMs: pingRes.meta?.duration != null ? Number(pingRes.meta.duration) : null,
+      servedByRegion: String(pingRes.meta?.served_by_region || cf.d1?.region || 'APAC'),
+      servedByColo: String(pingRes.meta?.served_by_colo || ''),
+      databaseSizeBytes,
+      r2Enabled: Boolean(env.IMAGES_BUCKET),
+      queryRowsRead,
+    },
+    activity24h: {
+      usersTotal: Number(usersQ.row?.total || 0),
+      usersOnlineNow: Number(usersQ.row?.onlineNow || 0),
+      usersActive24h: Number(usersQ.row?.active24h || 0),
+      libraryUpdated24h: Number(libraryQ.row?.updated24h || 0),
+      sessions24h: Number(sessionsQ.row?.last24h || 0),
+      posts24h: Number(postsQ.row?.last24h || 0),
+      openBugs: Number(bugsQ.row?.openCount || 0),
+    },
+    tables: [
+      { name: 'user_library', label: 'Thư viện game (Active)', rows: Number(libraryQ.row?.active || 0), totalRows: Number(libraryQ.row?.total || 0) },
+      { name: 'user_sessions', label: 'Phiên chơi đã sync', rows: Number(sessionsQ.row?.total || 0) },
+      { name: 'game_covers', label: 'Master Covers Catalog', rows: Number(coversQ.row?.total || 0), extra: `${Number(coversQ.row?.cloudCovers || 0)} Cloud · ${Number(coversQ.row?.missingCovers || 0)} thiếu` },
+      { name: 'image_store', label: 'Ảnh bìa lưu trong D1', rows: Number(imageStoreQ.row?.total || 0), bytes: Number(imageStoreQ.row?.bytes || 0) },
+      { name: 'community_images', label: 'Ảnh bài đăng cộng đồng', rows: Number(commImagesQ.row?.total || 0), bytes: Number(commImagesQ.row?.bytes || 0) },
+      { name: 'community_posts', label: 'Bài đăng cộng đồng', rows: Number(postsQ.row?.total || 0) },
+      { name: 'community_comments', label: 'Bình luận cộng đồng', rows: Number(commentsQ.row?.total || 0) },
+      { name: 'ratings', label: 'Đánh giá & Review', rows: Number(ratingsQ.row?.total || 0) },
+      { name: 'community_steam_cache', label: 'Cache Steam API', rows: Number(steamCacheQ.row?.total || 0) },
+      { name: 'community_rate_limits', label: 'Bảng Rate Limit', rows: Number(rateLimitsQ.row?.total || 0) },
+      { name: 'bug_reports', label: 'Báo lỗi (Bug Reports)', rows: Number(bugsQ.row?.total || 0), extra: `${Number(bugsQ.row?.openCount || 0)} đang mở` },
+      { name: 'client_logs', label: 'Client Diagnostic Logs', rows: Number(logsQ.row?.total || 0) },
+      { name: 'users', label: 'Tài khoản người dùng', rows: Number(usersQ.row?.total || 0) },
+    ],
+    cloudflare: cf,
+  });
+};

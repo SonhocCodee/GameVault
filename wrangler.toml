@@ -7,10 +7,14 @@ compatibility_flags = ["nodejs_compat"]
 GOOGLE_CLIENT_ID = "772752742447-aup07ndihefv5vpi9o4nus9aj1vqso1q.apps.googleusercontent.com"
 WEB_GOOGLE_CLIENT_ID = "772752742447-4qhtfeqmelvqd4poeb73kb0teukj7puv.apps.googleusercontent.com"
 ENVIRONMENT = "production"
+CF_ACCOUNT_ID = "56aee61715618184fb5702ec502aa333"
+CF_D1_ID = "2f252069-15b0-4957-a6d2-c31be05f7344"
+CF_WORKER_NAME = "game-vault-worker"
 
 # Secrets (NEVER hardcode secrets in wrangler.toml — manage via `npx wrangler secret put <NAME>`):
 # - SESSION_SECRET: random >=32-byte signing key for Worker session JWTs
 # - TWITCH_CLIENT_ID / TWITCH_CLIENT_SECRET: optional IGDB cover fallback credentials
+# - CF_API_TOKEN: optional read-only Cloudflare API Token (Account Analytics:Read + D1:Read) for quota charts
 # For local `wrangler dev`, place development secrets in `.dev.vars` (gitignored).
 
 # Serve Web Admin Dashboard (/admin) from built static assets

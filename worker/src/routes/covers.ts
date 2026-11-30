@@ -832,7 +832,7 @@ export const handleAdminMe: RouteHandler = async (request, env) => {
 };
 
 async function collectAdminStats(env: Env) {
-  const [coversRow, missingRow, externalRow, cloudRow, libRow, ratingsRow, imagesRow] = await Promise.all([
+  const [coversRow, missingRow, externalRow, cloudRow, libRow, ratingsRow, imagesRow, usersRow, onlineUsersRow] = await Promise.all([
     env.DB.prepare('SELECT count(*) as total FROM game_covers').first<any>(),
     env.DB.prepare(
       "SELECT count(*) as total FROM game_covers WHERE cover_url IS NULL OR cover_url = '' OR banner_url IS NULL OR banner_url = ''"
@@ -846,6 +846,10 @@ async function collectAdminStats(env: Env) {
     env.DB.prepare('SELECT count(*) as total FROM user_library WHERE is_deleted = 0').first<any>(),
     env.DB.prepare('SELECT count(*) as total FROM ratings').first<any>(),
     env.DB.prepare('SELECT count(*) as total FROM image_store').first<any>().catch(() => ({ total: 0 })),
+    env.DB.prepare('SELECT count(*) as total FROM users').first<any>(),
+    env.DB.prepare("SELECT count(*) as total FROM users WHERE is_online = 1 AND last_active_at >= datetime('now', '-12 hours')")
+      .first<any>()
+      .catch(() => ({ total: 0 })),
   ]);
 
   return {
@@ -856,6 +860,8 @@ async function collectAdminStats(env: Env) {
     libraryGamesCount: Number(libRow?.total || 0),
     reviewsCount: Number(ratingsRow?.total || 0),
     storedImagesCount: Number(imagesRow?.total || 0),
+    usersCount: Number(usersRow?.total || 0),
+    onlineUsersCount: Number(onlineUsersRow?.total || 0),
   };
 }
 
