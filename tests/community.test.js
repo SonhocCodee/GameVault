@@ -1254,3 +1254,27 @@ test("feed excludeKind=review hides review posts while keeping social posts, and
   assert.equal(board.items.length, 1);
   assert.equal(board.items[0].gameKey, "108710");
 });
+
+test("PUBG and BUBG searches filter out junk clones and exclude BUBG from rankings", async () => {
+  const f = await fixture();
+  f.d1.sqlite
+    .prepare(
+      "INSERT INTO game_covers(game_key,title,steam_id,cover_url) VALUES ('578080','PUBG: BATTLEGROUNDS',578080,'/api/images/pubg.jpg'),('999001','BUBG',999001,'/api/images/bubg.jpg'),('999002','PUBG: BLINDSPOT',999002,'/api/images/blindspot.jpg')",
+    )
+    .run();
+
+  for (const term of ["pubg", "bubg", "bupg", "bugb"]) {
+    const searchRes = await (await f.call(`/search?q=${encodeURIComponent(term)}`)).json();
+    assert.equal(searchRes.items.length, 1);
+    assert.equal(searchRes.items[0].gameKey, "578080");
+    assert.equal(searchRes.items[0].steamId, 578080);
+    assert.equal(searchRes.items[0].title, "Game Chó Rách");
+  }
+
+  const rankingsAll = await (await f.call("/rankings")).json();
+  assert.ok(!rankingsAll.items.some((item) => item.title === "BUBG"));
+
+  const rankingsBubg = await (await f.call("/rankings?q=bubg")).json();
+  assert.ok(!rankingsBubg.items.some((item) => item.title === "BUBG"));
+  assert.ok(rankingsBubg.items.some((item) => item.gameKey === "578080"));
+});

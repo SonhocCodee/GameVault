@@ -1182,7 +1182,8 @@ export function registerCommunityRoutes(router: Router) {
       throw new CommunityError("Invalid game classification");
     queueMetadataRefresh(env, ctx.executionCtx);
     const query = text(ctx.url.searchParams.get("q"), 80);
-    const search = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
+    const isPubgQuery = /^(pubg|bubg|bupg|bugb)(\s+.*)?$/i.test(query);
+    const search = `%${(isPubgQuery ? "pubg" : query).replace(/[\\%_]/g, "\\$&")}%`;
     if (!["players", "hours", "completed", "score"].includes(sort))
       throw new CommunityError("Invalid ranking sort");
     const order =
@@ -1265,9 +1266,10 @@ export function registerCommunityRoutes(router: Router) {
       COALESCE(l.players,0) AS players,COALESCE(l.completedPlayers,0) AS completedPlayers,COALESCE(l.totalMinutes,0) AS totalMinutes,COALESCE(l.recordedMinutes,0) AS recordedMinutes,r.averageScore,COALESCE(r.reviewCount,0) AS reviewCount
     FROM game_keys k LEFT JOIN catalog c ON c.game_key=k.game_key LEFT JOIN libraries l ON l.game_key=k.game_key LEFT JOIN reviews r ON r.game_key=k.game_key
     LEFT JOIN metadata gm ON gm.game_key=k.game_key
-    WHERE COALESCE(c.title,l.title,r.title) LIKE ? ESCAPE '\\'
+    WHERE ${isPubgQuery ? "(k.game_key='578080' OR COALESCE(c.steamId,l.steamId)=578080 OR COALESCE(c.title,l.title,r.title) LIKE ? ESCAPE '\\')" : "COALESCE(c.title,l.title,r.title) LIKE ? ESCAPE '\\'"}
       AND LOWER(k.game_key) NOT IN ${IDLE_APP_KEYS}
       AND LOWER(TRIM(COALESCE(c.title,l.title,r.title,''))) NOT IN ${IDLE_APP_TITLES}
+      AND LOWER(TRIM(COALESCE(c.title,l.title,r.title,''))) NOT IN ('bubg','bupg','bugb')
       ${sort === "score" ? "AND COALESCE(r.reviewCount,0)>=1" : ""}
       ${classification === "offline" ? "AND COALESCE(gm.classification,'unknown') IN ('offline','hybrid')" : classification !== "all" ? "AND COALESCE(gm.classification,'unknown')=?" : ""}
     ORDER BY ${order},title COLLATE NOCASE,gameKey LIMIT ? OFFSET ?`,

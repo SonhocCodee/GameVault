@@ -7,6 +7,30 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 
 <!-- LATEST_FIRST -->
+## [2026-11-30 17:30] — Máy: CNTT-PM6 — Branch: main
+
+### Tóm tắt công việc
+- **Phát hành `v1.0.23` — Sửa toàn diện UI/UX thả icon (sticker) bình luận & gom thay đổi pending**:
+  - **Hiển thị icon bình luận lớn và rõ hơn**: `.gv-comment-sticker` tăng lên `52×52px` khi kèm chữ và `72×72px` khi bình luận chỉ có icon (`is-sticker-only` trong `CommentBody`), kèm đổ bóng nhẹ và hover scale.
+  - **Không còn hiện mã thô `[sticker:pack/id]` trong ô nhập bình luận**: Tách danh sách icon đã chọn (`selectedStickers`) khỏi `text` trong `PostCard.tsx` và hiển thị dải chip ảnh xem trước (`CommentSelectedStickers`) có nút `×` xóa nhanh; khi gửi mới ghép token bằng `composeCommentPayload`.
+  - **Làm mới UI bảng chọn icon đồng bộ với app & tự thu gọn khi gửi**: Sửa lỗi CSS specificity của `.gv-community label`, `.gv-community input` và `.gv-community button[aria-pressed="true"]` gây lệch ô tìm kiếm, đổi tab bộ game sang `role="tab"`, làm mỏng thanh cuộn, căn đều lưới icon, đặt nút `Icon` ngay cạnh ô nhập và tự động đóng `stickerPickerOpen` sau khi gửi bình luận.
+  - Gom các thay đổi đã hoàn thiện từ `PENDING_PUSH.md` (lọc PUBG/BUBG, quản lý sticker pack admin/worker), tăng `version` lên `1.0.23` trong `package.json`, cập nhật `src/shared/changelog.ts` và làm sạch `PENDING_PUSH.md`.
+
+### File chính đã thay đổi
+- `src/renderer/community/CommentStickerContent.tsx`, `src/renderer/community/PostCard.tsx`, `src/renderer/community/community.css`
+- `src/main/wishlist.ts`, `worker/src/routes/discovery.ts`, `worker/src/routes/community.ts`, `worker/src/routes/comment-stickers.ts`, `worker/src/index.ts`, `admin-web/`
+- `package.json`, `src/shared/changelog.ts`, `PENDING_PUSH.md`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npx tsc --noEmit -p worker/tsconfig.json`: Pass.
+- `npm run build`: Pass.
+- `npm test`: Pass `602/606` (`0` fail, `4` skipped).
+- `npm run deploy:worker`: Đã deploy lên Cloudflare Worker.
+
+### Bàn giao cho máy kia (Notes / Next)
+- GitHub Actions `.github/workflows/release.yml` sẽ tự build và phát hành bản `v1.0.23`.
+
 ## [2026-11-30 16:19] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc

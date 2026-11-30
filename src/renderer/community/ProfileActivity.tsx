@@ -10,6 +10,7 @@ import type {
 } from "../../shared/community.ts";
 import { communityError, formatRelativeTime } from "./client.ts";
 import { PostCard } from "./PostCard.tsx";
+import { CommentBody, useCommentStickerPacks } from "./CommentStickerContent.tsx";
 
 const empty = <T,>(): Page<T> => ({ items: [], hasMore: false, nextOffset: 0 });
 
@@ -28,6 +29,7 @@ export function ProfileActivity({
   onPost: (id: string) => void;
   onToast?: (msg: string) => void;
 }) {
+  const stickerPacks = useCommentStickerPacks(api);
   const [kind, setKind] = useState<"posts" | "reviews" | "comments">("posts");
   const [posts, setPosts] = useState<Page<CommunityPost>>(empty);
   const [reviews, setReviews] = useState<Page<CommunityPost>>(empty);
@@ -201,11 +203,15 @@ export function ProfileActivity({
                   {formatRelativeTime(comment.createdAt)}
                 </span>
               </div>
-              <p className="gv-post-body">
+              <p className="gv-post-body gv-comment-body">
                 {comment.spoiler
                   ? "(Bình luận thuộc bài viết có spoiler) "
                   : ""}
-                {comment.body}
+                <CommentBody
+                  body={comment.body}
+                  api={api}
+                  packs={stickerPacks}
+                />
               </p>
               <div>
                 <button

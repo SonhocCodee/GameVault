@@ -72,25 +72,26 @@ export async function searchWishlistGames(
     // Search only returns metadata/CDN URLs. Cover resolution and cloud publishing
     // remain in addWishlistGame, after the user explicitly confirms the add.
     const isPubgQuery = /^(pubg|bubg|bupg|bugb)(\s+.*)?$/i.test(clean);
-    const effectiveQuery = isPubgQuery ? 'pubg' : clean;
-    const pending = searchSteamApps(effectiveQuery, { ...opts, fetchImpl, limit }).then((results) => {
-      const mapped = results.map((r) => ({
-        appId: r.appid,
-        name:
-          r.appid === 578080 || /\bpubg\b/i.test(r.name)
-            ? 'Game Chó Rách'
-            : r.name,
-        headerUrl: `${STEAM_HEADER_CDN_BASE}/${r.appid}/header.jpg`,
-      }));
-      if (isPubgQuery && !mapped.some((m) => m.appId === 578080)) {
-        mapped.unshift({
-          appId: 578080,
-          name: 'Game Chó Rách',
-          headerUrl: `${STEAM_HEADER_CDN_BASE}/578080/header.jpg`,
-        });
-      }
-      return mapped;
-    });
+    const pending = isPubgQuery
+      ? Promise.resolve([
+          {
+            appId: 578080,
+            name: 'Game Chó Rách',
+            headerUrl: `${STEAM_HEADER_CDN_BASE}/578080/header.jpg`,
+          },
+        ])
+      : searchSteamApps(clean, { ...opts, fetchImpl, limit }).then((results) =>
+          results
+            .filter((r) => !/\b(bubg|bupg|bugb)\b/i.test(r.name))
+            .map((r) => ({
+              appId: r.appid,
+              name:
+                r.appid === 578080 || /\bpubg\b/i.test(r.name)
+                  ? 'Game Chó Rách'
+                  : r.name,
+              headerUrl: `${STEAM_HEADER_CDN_BASE}/${r.appid}/header.jpg`,
+            }))
+        );
     entry = { expiresAt: now + SEARCH_CACHE_TTL_MS, pending };
     searchCache.set(key, entry);
     while (searchCache.size > SEARCH_CACHE_MAX_ENTRIES) {

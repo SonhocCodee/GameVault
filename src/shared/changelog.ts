@@ -14,6 +14,21 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.23',
+    date: '2026-11-30',
+    summary:
+      'Làm mới toàn bộ giao diện chọn và hiển thị icon (sticker) bình luận, hiển thị ảnh xem trước thay vì mã text và tự thu gọn bảng chọn sau khi gửi.',
+    improvements: [
+      'Tăng kích thước icon bình luận rõ nét hơn (72×72px cho bình luận chỉ có icon, 52×52px khi đi kèm chữ) kèm đổ bóng và bố cục gọn đẹp.',
+      'Hiển thị trực tiếp ảnh icon đã chọn ngay trong khung nhập bình luận kèm nút xóa nhanh thay vì hiện mã thô [sticker:...].',
+      'Thiết kế lại bảng chọn icon đồng bộ giao diện tối của GameVault: thanh tìm kiếm căn thẳng hàng, tab bộ game gọn, lưới icon đều và tự động thu gọn sau khi bấm Gửi.',
+    ],
+    fixes: [
+      'Khắc phục lỗi lệch bố cục ô tìm kiếm bộ icon, viền icon đầu tiên bị cắt và thanh cuộn ngang quá dày trên bảng chọn icon.',
+      'Tích hợp bộ lọc tìm kiếm PUBG/BUBG vào bản phát hành desktop.',
+    ],
+  },
+  {
     version: '1.0.22',
     date: '2026-11-30',
     summary:

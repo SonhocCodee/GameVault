@@ -17,6 +17,7 @@ import {
   Bug,
   Users,
   Server,
+  Smile,
 } from 'lucide-react';
 import {
   type AdminCoverItem,
@@ -42,15 +43,16 @@ import { CoverEditorPanel } from './components/CoverEditorPanel.tsx';
 import { BugReportsPanel } from './components/BugReportsPanel.tsx';
 import { UsersPanel } from './components/UsersPanel.tsx';
 import { ServerStatusPanel } from './components/ServerStatusPanel.tsx';
+import { CommentStickerPacksPanel } from './components/CommentStickerPacksPanel.tsx';
 
-type AdminTab = 'covers' | 'users' | 'bugs' | 'status';
+type AdminTab = 'covers' | 'users' | 'bugs' | 'status' | 'stickers';
 
 function readInitialAdminTab(): AdminTab {
   if (typeof window === 'undefined') return 'covers';
   const searchTab = new URLSearchParams(window.location.search).get('tab');
   const hashTab = new URLSearchParams((window.location.hash || '').replace(/^#/, '')).get('tab');
   const raw = (searchTab || hashTab || '').toLowerCase();
-  if (raw === 'users' || raw === 'bugs' || raw === 'status' || raw === 'covers') {
+  if (raw === 'users' || raw === 'bugs' || raw === 'status' || raw === 'covers' || raw === 'stickers') {
     return raw;
   }
   return 'covers';
@@ -348,6 +350,15 @@ export default function App() {
                 <span>Báo lỗi (Bugs)</span>
               </button>
               <button
+                onClick={() => setAdminTab('stickers')}
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  adminTab === 'stickers' ? 'bg-violet-500 text-white' : 'text-[#8e95a5] hover:text-white'
+                }`}
+              >
+                <Smile className="h-3.5 w-3.5" />
+                <span>Icon bình luận</span>
+              </button>
+              <button
                 onClick={() => setAdminTab('status')}
                 className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
                   adminTab === 'status' ? 'bg-emerald-500 text-black' : 'text-[#8e95a5] hover:text-white'
@@ -388,6 +399,8 @@ export default function App() {
           <BugReportsPanel />
         ) : adminTab === 'users' ? (
           <UsersPanel />
+        ) : adminTab === 'stickers' ? (
+          <CommentStickerPacksPanel />
         ) : adminTab === 'status' ? (
           <ServerStatusPanel />
         ) : (

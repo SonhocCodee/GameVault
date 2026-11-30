@@ -2,6 +2,7 @@ import { Router } from './router.ts';
 import { corsHeaders, errorResponse } from './utils.ts';
 import type { Env, RouteContext } from './types.ts';
 import { registerCommunityRoutes } from './routes/community.ts';
+import { registerCommentStickerRoutes } from './routes/comment-stickers.ts';
 import { registerDiscoveryRoutes } from './routes/discovery.ts';
 
 // Routes
@@ -42,6 +43,7 @@ import {
 
 export const router = new Router();
 registerCommunityRoutes(router);
+registerCommentStickerRoutes(router);
 registerDiscoveryRoutes(router);
 
 // Health checks

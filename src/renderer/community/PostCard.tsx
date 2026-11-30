@@ -35,6 +35,16 @@ import {
   ReportModal,
   scoreTierClass,
 } from "./CommunityWidgets.tsx";
+import {
+  CommentBody,
+  CommentSelectedStickers,
+  CommentStickerPicker,
+  CommentStickerToggle,
+  composeCommentPayload,
+  useCommentStickerPacks,
+  type SelectedCommentSticker,
+} from "./CommentStickerContent.tsx";
+import type { CommentSticker } from "../../shared/comment-stickers.ts";
 
 export function PostCard({
   post,
@@ -59,12 +69,18 @@ export function PostCard({
 }) {
   const [revealed, setRevealed] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(expanded);
+  const stickerPacks = useCommentStickerPacks(api);
   const [comments, setComments] = useState<Page<CommunityComment>>({
     items: [],
     hasMore: false,
     nextOffset: 0,
   });
   const [text, setText] = useState("");
+  const [selectedStickers, setSelectedStickers] = useState<
+    SelectedCommentSticker[]
+  >([]);
+  const [stickerPickerOpen, setStickerPickerOpen] = useState(false);
+  const [stickerLimitError, setStickerLimitError] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -424,8 +440,8 @@ export function PostCard({
                     )}
                   </div>
                 </div>
-                <p className="gv-post-body" style={{ paddingLeft: 34 }}>
-                  {c.body}
+                  <p className="gv-post-body gv-comment-body" style={{ paddingLeft: 34 }}>
+                    <CommentBody body={c.body} api={api} packs={stickerPacks} />
                 </p>
               </div>
             ))
@@ -442,27 +458,91 @@ export function PostCard({
               className="gv-comment-inline-form"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!text.trim()) return;
+                const payload = composeCommentPayload(
+                  text,
+                  selectedStickers,
+                  stickerPacks,
+                );
+                if (!payload.trim()) return;
                 void run(async () => {
                   await api.request(`/posts/${post.id}/comments`, "POST", {
-                    body: text,
+                    body: payload,
                   });
                   setText("");
+                  setSelectedStickers([]);
+                  setStickerLimitError("");
+                  setStickerPickerOpen(false);
                   await loadComments();
                   onChanged();
                 });
               }}
             >
-              <input
-                required
-                maxLength={1500}
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                placeholder="Viết bình luận của bạn..."
+              <CommentSelectedStickers
+                api={api}
+                stickers={selectedStickers}
+                disabled={busy}
+                onRemove={(key) => {
+                  setSelectedStickers((prev) =>
+                    prev.filter((item) => item.key !== key),
+                  );
+                  setStickerLimitError("");
+                }}
               />
-              <button className="gv-primary" disabled={busy || !text.trim()}>
-                Gửi
-              </button>
+              <div className="gv-comment-input-row">
+                <input
+                  maxLength={1500}
+                  value={text}
+                  onChange={(e) => {
+                    setText(e.target.value);
+                    if (stickerLimitError) setStickerLimitError("");
+                  }}
+                  placeholder="Viết bình luận của bạn..."
+                  aria-label="Viết bình luận của bạn"
+                />
+                <CommentStickerToggle
+                  open={stickerPickerOpen}
+                  onToggle={() => setStickerPickerOpen((prev) => !prev)}
+                  disabled={busy}
+                  packCount={stickerPacks.length}
+                />
+                <button
+                  className="gv-primary"
+                  disabled={
+                    busy || (!text.trim() && selectedStickers.length === 0)
+                  }
+                >
+                  Gửi
+                </button>
+              </div>
+              <CommentStickerPicker
+                api={api}
+                packs={stickerPacks}
+                open={stickerPickerOpen}
+                onClose={() => setStickerPickerOpen(false)}
+                limitError={stickerLimitError}
+                disabled={busy}
+                onSelectSticker={(packId: string, sticker: CommentSticker) => {
+                  const candidate: SelectedCommentSticker = {
+                    key: `${packId}/${sticker.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                    packId,
+                    sticker,
+                  };
+                  const nextStickers = [...selectedStickers, candidate];
+                  const nextBody = composeCommentPayload(
+                    text,
+                    nextStickers,
+                    stickerPacks,
+                  );
+                  if (nextBody.length > 1500) {
+                    setStickerLimitError(
+                      "Bình luận đã đạt giới hạn 1.500 ký tự.",
+                    );
+                    return;
+                  }
+                  setSelectedStickers(nextStickers);
+                  setStickerLimitError("");
+                }}
+              />
             </form>
           ) : (
             <div>

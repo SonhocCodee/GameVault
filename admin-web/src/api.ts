@@ -1,3 +1,5 @@
+import type { CommentStickerPack } from '../../src/shared/comment-stickers.ts';
+
 export interface AdminUserInfo {
   uid: string;
   email: string;
@@ -103,6 +105,49 @@ export function qualifyImageUrl(url?: string | null): string {
     return base ? `${base}${url}` : url;
   }
   return url;
+}
+
+export interface AdminStickerUpload {
+  id: string;
+  label: string;
+  width: number;
+  height: number;
+  imageDataUrl: string;
+}
+
+export async function getAdminStickerPacks(): Promise<CommentStickerPack[]> {
+  const result = await apiRequest<{ packs: CommentStickerPack[] }>(
+    '/api/admin/comment-stickers',
+    { method: 'GET' },
+    true,
+  );
+  return Array.isArray(result.packs) ? result.packs : [];
+}
+
+export async function saveAdminStickerPack(pack: {
+  id: string;
+  label: string;
+  aliases: string[];
+  stickers: AdminStickerUpload[];
+}): Promise<{ packs: CommentStickerPack[] }> {
+  return apiRequest('/api/admin/comment-stickers', {
+    method: 'POST',
+    body: JSON.stringify({ pack }),
+  }, true);
+}
+
+export function qualifyAdminStickerUrl(
+  packId: string,
+  stickerId: string,
+  asset?: string | null,
+): string {
+  const path = asset?.startsWith('/api/community/comment-stickers/')
+    ? asset
+    : asset?.startsWith('comment-stickers/')
+      ? `/community/${asset}`
+      : `/api/community/comment-stickers/${encodeURIComponent(packId)}/${encodeURIComponent(stickerId)}`;
+  const base = getApiBase();
+  return base ? `${base}${path}` : path;
 }
 
 async function apiRequest<T>(path: string, init: RequestInit = {}, auth = true): Promise<T> {
