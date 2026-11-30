@@ -5,6 +5,19 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
+## [2026-11-30 20:49] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Phát hành `v1.0.24`**: Tăng `version` lên `1.0.24` trong `package.json` và đẩy tag `v1.0.24` để phát hành bản cập nhật (gồm fix Quét tự động, nút Chọn nhiều để xóa, và tắt tự gợi ý đăng bài kèm ảnh).
+
+### File chính đã thay đổi
+- `package.json`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- Đã kiểm tra `npx tsc --noEmit` & `npm run build` ở commit trước (`c11ebc9`).
+
+### Bàn giao cho máy kia (Notes / Next)
+- GitHub Actions `.github/workflows/release.yml` sẽ tự build và phát hành bản `v1.0.24`.
 ## [2026-11-30 20:47] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc
@@ -28,6 +41,19 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 - Không có.
 
 <!-- LATEST_FIRST -->
+## [2026-11-30 20:49] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Phát hành `v1.0.24`**: Tăng `version` lên `1.0.24` trong `package.json` và đẩy tag `v1.0.24` để phát hành bản cập nhật (gồm fix Quét tự động, nút Chọn nhiều để xóa, và tắt tự gợi ý đăng bài kèm ảnh).
+
+### File chính đã thay đổi
+- `package.json`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- Đã kiểm tra `npx tsc --noEmit` & `npm run build` ở commit trước (`c11ebc9`).
+
+### Bàn giao cho máy kia (Notes / Next)
+- GitHub Actions `.github/workflows/release.yml` sẽ tự build và phát hành bản `v1.0.24`.
 ## [2026-11-30 20:47] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc
@@ -715,6 +741,19 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 ---
 
 <!-- LATEST_FIRST -->
+## [2026-11-30 20:49] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Phát hành `v1.0.24`**: Tăng `version` lên `1.0.24` trong `package.json` và đẩy tag `v1.0.24` để phát hành bản cập nhật (gồm fix Quét tự động, nút Chọn nhiều để xóa, và tắt tự gợi ý đăng bài kèm ảnh).
+
+### File chính đã thay đổi
+- `package.json`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- Đã kiểm tra `npx tsc --noEmit` & `npm run build` ở commit trước (`c11ebc9`).
+
+### Bàn giao cho máy kia (Notes / Next)
+- GitHub Actions `.github/workflows/release.yml` sẽ tự build và phát hành bản `v1.0.24`.
 ## [2026-11-30 20:47] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc
