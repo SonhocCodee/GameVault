@@ -5,6 +5,25 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
+## [2026-11-30 21:15] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Phát hành `v1.0.25` — Sửa lỗi auto-update bị lệch SHA-512 checksum & treo UI ở 100%**:
+  - Sửa `.github/workflows/release.yml` chỉ trigger theo tag `v*` (bỏ trigger song song theo branch `main`) và thêm `concurrency` theo `github.ref` để tránh 2 job build chạy đè nhau gây lệch checksum giữa `GameVault-Setup-*.exe` và `latest.yml`.
+  - Sửa `src/renderer/App.tsx` để `updateBanner` xử lý trạng thái `error` (hiển thị thông báo lỗi + nút **Thử lại**) và `not-available` thay vì treo ở `100%`.
+  - Tăng `version` lên `1.0.25` trong `package.json` và cập nhật `src/shared/changelog.ts`.
+
+### File chính đã thay đổi
+- `.github/workflows/release.yml`, `src/renderer/App.tsx`
+- `package.json`, `src/shared/changelog.ts`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npm run build`: Pass (`dist-electron` + `dist` built).
+
+### Bàn giao cho máy kia (Notes / Next)
+- GitHub Actions `.github/workflows/release.yml` sẽ build 1 job duy nhất cho tag `v1.0.25` (nên không còn lỗi lệch SHA-512 như `v1.0.24`).
+
 ## [2026-11-30 20:49] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc

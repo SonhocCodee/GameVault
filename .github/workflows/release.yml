@@ -2,10 +2,12 @@ name: Release Windows Installer (Prod)
 
 on:
   push:
-    branches:
-      - main
     tags:
       - "v*"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write

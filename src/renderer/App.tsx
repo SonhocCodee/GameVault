@@ -86,23 +86,38 @@ export default function App() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<NodeJS.Timeout | null>(null);
   const [updateBanner, setUpdateBanner] = useState<{
-    state: 'available' | 'downloading' | 'downloaded';
+    state: 'available' | 'downloading' | 'downloaded' | 'error';
     version?: string;
     percent?: number;
+    message?: string;
     dismissed?: boolean;
   } | null>(null);
 
   useEffect(() => {
-    const syncBanner = (st?: { state?: string; latestVersion?: string; percent?: number } | null) => {
+    const syncBanner = (st?: { state?: string; latestVersion?: string; percent?: number; message?: string } | null) => {
       if (!st) return;
       if (st.state === 'available' || st.state === 'downloading' || st.state === 'downloaded') {
         setUpdateBanner((prev) => ({
           state: st.state as 'available' | 'downloading' | 'downloaded',
           version: st.latestVersion ?? prev?.version,
           percent: st.percent ?? prev?.percent,
+          message: undefined,
           // Always re-surface banner once download completes
           dismissed: st.state === 'downloaded' ? false : prev?.dismissed,
         }));
+      } else if (st.state === 'error') {
+        setUpdateBanner((prev) =>
+          prev
+            ? {
+                ...prev,
+                state: 'error',
+                message: st.message || 'Không thể tải bản cập nhật.',
+                dismissed: false,
+              }
+            : null
+        );
+      } else if (st.state === 'not-available') {
+        setUpdateBanner(null);
       }
     };
 
@@ -1566,9 +1581,13 @@ export default function App() {
         onConfirm={confirmAddExternal}
       />
 
-      {/* Discord-style In-app Auto-Update Banner (downloading + ready) */}
+      {/* Discord-style In-app Auto-Update Banner (downloading + ready + error) */}
       {updateBanner && !updateBanner.dismissed && (
-        <div className="fixed bottom-6 left-6 z-50 w-80 rounded-xl border border-emerald-500/40 bg-[#161821] p-3.5 text-xs text-white shadow-2xl">
+        <div
+          className={`fixed bottom-6 left-6 z-50 w-80 rounded-xl border bg-[#161821] p-3.5 text-xs text-white shadow-2xl ${
+            updateBanner.state === 'error' ? 'border-rose-500/40' : 'border-emerald-500/40'
+          }`}
+        >
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
               <p className="font-bold text-white">
@@ -1576,6 +1595,8 @@ export default function App() {
                   ? `Bản cập nhật${
                       updateBanner.version ? ` v${updateBanner.version}` : ''
                     } đã sẵn sàng!`
+                  : updateBanner.state === 'error'
+                  ? `Lỗi cập nhật${updateBanner.version ? ` v${updateBanner.version}` : ''}`
                   : `Đang tải bản cập nhật${
                       updateBanner.version ? ` v${updateBanner.version}` : ''
                     }...`}
@@ -1585,7 +1606,12 @@ export default function App() {
                   Tự cài ngầm khi thoát hẳn, hoặc khởi động lại để dùng ngay.
                 </p>
               )}
-              {updateBanner.state !== 'downloaded' && (
+              {updateBanner.state === 'error' && (
+                <p className="mt-1 text-[11px] text-rose-300">
+                  {updateBanner.message || 'Không thể tải bản cập nhật.'}
+                </p>
+              )}
+              {(updateBanner.state === 'available' || updateBanner.state === 'downloading') && (
                 <div className="mt-2">
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#242838]">
                     <div
@@ -1607,6 +1633,17 @@ export default function App() {
               <X className="h-4 w-4" />
             </button>
           </div>
+          {updateBanner.state === 'error' && (
+            <div className="mt-2.5 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => window.electronAPI?.checkForUpdates?.()}
+                className="flex-1 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-500 transition-colors"
+              >
+                Thử lại
+              </button>
+            </div>
+          )}
           {updateBanner.state === 'downloaded' && (
             <div className="mt-2.5 flex items-center gap-2">
               <button

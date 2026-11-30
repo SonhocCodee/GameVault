@@ -14,6 +14,21 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.25',
+    date: '2026-11-30',
+    summary:
+      'Sửa lỗi lệch checksum khi auto-update lên v1.0.24, bổ sung hiển thị lỗi & nút Thử lại trên banner cập nhật, đồng thời gộp toàn bộ cải tiến quét game và xóa hàng loạt.',
+    improvements: [
+      'Cải thiện Quét tự động: lọc bỏ app hệ thống/media/Office và không tạo bản sao khi game gốc đã có sẵn trong thư viện.',
+      'Thêm chế độ Chọn nhiều để xóa hàng loạt game trên giao diện Thư viện.',
+      'Tắt tính năng tự chụp khoảnh khắc & gợi ý đăng bài kèm ảnh.',
+    ],
+    fixes: [
+      'Sửa workflow phát hành trên GitHub Actions chỉ chạy 1 job theo tag v* (tránh 2 job chạy song song gây lệch sha512 giữa file cài đặt và latest.yml).',
+      'Sửa banner cập nhật bị treo ở 100% khi tải lỗi, chuyển sang hiển thị thông báo lỗi kèm nút Thử lại.',
+    ],
+  },
+  {
     version: '1.0.23',
     date: '2026-11-30',
     summary:
