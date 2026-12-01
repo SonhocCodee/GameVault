@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Star, Clock, Trophy, PlayCircle, PauseCircle, XCircle, BookmarkCheck, Gamepad2, FolderOpen, Trash2, Gauge, Check } from 'lucide-react';
 import type { Game, GameStatus } from '../../shared/types.js';
 import { formatScore } from '../community/CommunityWidgets.tsx';
+import { proxyIgdbImageUrl } from '../community/client.ts';
 
 export interface GameCardProps {
   game: Game;
@@ -79,6 +80,8 @@ export const formatDisplayUrl = (
   options?: { thumb?: boolean; width?: number }
 ): string | undefined => {
   if (!url) return undefined;
+  const proxiedIgdb = proxyIgdbImageUrl(url);
+  if (proxiedIgdb) return proxiedIgdb;
   let finalUrl = url;
   if (
     !url.startsWith('http://') &&

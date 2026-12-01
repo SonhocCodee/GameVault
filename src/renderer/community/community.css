@@ -3272,6 +3272,121 @@
   font-size: 30px;
 }
 
+.gv-profile-avatar-preview-shop {
+  overflow: visible;
+  background: transparent;
+  border-color: transparent;
+}
+
+.gv-profile-name-preview {
+  position: absolute;
+  left: 102px;
+  bottom: 6px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--gv-text);
+}
+
+.gv-profile-shop-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gv-profile-shop-balance {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.12);
+  border: 1px solid rgba(250, 204, 21, 0.35);
+  color: #fde047;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.gv-shop-avatar-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.gv-profile-shop-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 6px;
+  text-align: center;
+  color: var(--gv-text);
+}
+
+.gv-profile-shop-art {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 48px;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+.gv-profile-shop-art .gv-shop-banner {
+  width: 100%;
+  height: 44px;
+  border-radius: 6px;
+}
+
+.gv-profile-shop-name-tile {
+  font-size: 13px;
+  font-weight: 700;
+  padding: 8px 4px;
+}
+
+.gv-profile-shop-tile.is-locked .gv-profile-shop-art {
+  opacity: 0.55;
+  filter: grayscale(0.35);
+}
+
+.gv-profile-lock-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #fbbf24;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.gv-profile-buy-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(250, 204, 21, 0.35);
+}
+
+.gv-profile-buy-info {
+  font-size: 13px;
+  color: var(--gv-text);
+}
+
+.gv-profile-buy-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .gv-profile-preset-grid {
   display: grid;
   gap: 8px;

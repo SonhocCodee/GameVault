@@ -5,6 +5,28 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
+## [2026-12-01 17:38] — Máy: CNTT-PM6 — Branch: main
+
+### Tóm tắt công việc
+- **Phát hành `v1.0.27` — Proxy ảnh IGDB toàn app & đồng bộ Chỉnh sửa hồ sơ với Cửa hàng**:
+  - **Proxy ảnh IGDB qua Cloudflare Worker (`src/renderer/community/client.ts`, `GameHub.tsx`, `GameCard.tsx`, `GameDetail.tsx`, `Navbar.tsx`)**: Thêm `proxyIgdbImageUrl` tự động chuyển các link `https://images.igdb.com/igdb/image/upload/(t_cover_big_2x|t_cover_big|t_1080p|t_720p)/...jpg` sang `/api/community/igdb-image/...`, khắc phục lỗi mất/đen poster (FC Online, Alan Wake 2...) ở cả Thư viện lẫn Cộng đồng/Bảng xếp hạng khi nhà mạng chặn `images.igdb.com`; bổ sung fallback `requirements.coverUrl` / `No Cover` trong `GameHub.tsx`.
+  - **Chỉnh sửa hồ sơ chỉ dùng trang bị Cửa hàng (`src/renderer/community/ProfileEditor.tsx`, `CommunityHub.tsx`, `community.css`)**: Gỡ bỏ 20 icon & 20 nền preset mặc định; thay bằng danh sách trang bị trong Cửa hàng (`Avatar`, `Khung động`, `Nền hồ sơ`, `Tên RGB`) hiển thị trạng thái đã sở hữu hoặc bị khóa kèm giá xu, nhấn vào vật phẩm bị khóa sẽ hiện hộp thoại mua ngay bằng xu (hoặc mở Cửa hàng nếu thiếu xu).
+  - Nâng `version` lên `1.0.27` trong `package.json`.
+
+### File chính đã thay đổi
+- `src/renderer/community/client.ts`, `src/renderer/community/GameHub.tsx`, `src/renderer/community/ProfileEditor.tsx`, `src/renderer/community/CommunityHub.tsx`, `src/renderer/community/community.css`
+- `src/renderer/components/GameCard.tsx`, `src/renderer/components/GameDetail.tsx`, `src/renderer/components/Navbar.tsx`
+- `package.json`, `PUSH_LOG.md`, `PENDING_PUSH.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npm run build`: Pass.
+- `npm test`: Pass (646 pass, 0 fail, 4 skipped).
+- `npm run deploy:worker`: Đang/đã deploy `admin-web`, `community-web` và Worker.
+
+### Bàn giao cho máy kia (Notes / Next)
+- GitHub Actions `.github/workflows/release.yml` sẽ tự động build & phát hành bản cài đặt Windows `v1.0.27` khi push lên `main`.
+
 ## [2026-12-01 17:14] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc

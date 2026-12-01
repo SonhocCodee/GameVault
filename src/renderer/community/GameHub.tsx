@@ -147,6 +147,8 @@ export function GameHub({
 
   const [busy, setBusy] = useState(false);
   const [playersRevision, setPlayersRevision] = useState(0);
+  const [coverFailed, setCoverFailed] = useState(false);
+  const [coverFallbackSrc, setCoverFallbackSrc] = useState<string | null>(null);
   const loadSequence = useRef(0);
   const autoSyncedPerfKeys = useRef<Set<string>>(new Set());
 
@@ -479,6 +481,12 @@ export function GameHub({
   const coverImg = activeGame.coverUrl
     ? qualifyCommunityUrl(api.publicBase, activeGame.coverUrl)
     : "";
+  const effectiveCoverImg = coverFallbackSrc || coverImg;
+
+  useEffect(() => {
+    setCoverFailed(false);
+    setCoverFallbackSrc(null);
+  }, [game.gameKey, coverImg]);
 
   return (
     <section className="gv-stack">
@@ -527,10 +535,10 @@ export function GameHub({
 
       {/* Hero Header */}
       <div className="gv-game-hero">
-        {coverImg ? (
+        {effectiveCoverImg && !coverFailed ? (
           <img
             className="gv-game-hero-cover"
-            src={coverImg}
+            src={effectiveCoverImg}
             alt={`Ảnh bìa ${activeGame.title}`}
             onError={(e) => {
               const img = e.currentTarget;
@@ -541,7 +549,16 @@ export function GameHub({
               ) {
                 img.dataset.fallbackApplied = "1";
                 img.src = `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${activeGame.steamId}/header.jpg`;
+                return;
               }
+              const reqCover = requirements?.coverUrl
+                ? qualifyCommunityUrl(api.publicBase, requirements.coverUrl)
+                : "";
+              if (reqCover && reqCover !== img.src && !coverFallbackSrc) {
+                setCoverFallbackSrc(reqCover);
+                return;
+              }
+              setCoverFailed(true);
             }}
           />
         ) : (

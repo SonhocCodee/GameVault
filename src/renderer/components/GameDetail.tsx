@@ -4,6 +4,7 @@ import { ScreenshotShare } from '../community/ScreenshotShare.tsx';
 import { gameToPublic } from '../community/desktop-adapter.ts';
 import { ConfirmModal } from './ConfirmModal.js';
 import type { PublicGame } from '../../shared/community.ts';
+import { proxyIgdbImageUrl } from '../community/client.ts';
 import {
   ArrowLeft,
   Clock,
@@ -53,6 +54,8 @@ export const formatDisplayUrl = (
   options?: { thumb?: boolean; width?: number }
 ): string | undefined => {
   if (!url) return undefined;
+  const proxiedIgdb = proxyIgdbImageUrl(url);
+  if (proxiedIgdb) return proxiedIgdb;
   let finalUrl = url;
   if (
     !url.startsWith('http://') &&

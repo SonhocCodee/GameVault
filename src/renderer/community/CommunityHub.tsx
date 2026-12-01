@@ -2387,6 +2387,11 @@ export function CommunityHub({
                   <ProfileEditor
                     api={api}
                     me={me}
+                    items={shopCatalog}
+                    onOpenShop={() => {
+                      setEditProfileOpen(false);
+                      switchTab("shop");
+                    }}
                     onBusyChange={setProfileSaving}
                     onCancel={() => setEditProfileOpen(false)}
                     onSaved={async () => {

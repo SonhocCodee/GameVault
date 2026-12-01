@@ -22,6 +22,7 @@ import {
   MessageSquareText,
   HelpCircle,
 } from 'lucide-react';
+import { proxyIgdbImageUrl } from '../community/client.ts';
 import type { AuthStatus, Game, GameStatus, TrackerStatus, WishlistSearchResult } from '../../shared/types.js';
 import { AuthBadge } from './AuthBadge.js';
 import { CommunitySearch } from '../community/CommunitySearch.tsx';
@@ -412,7 +413,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   ) : (
                     <div className="space-y-1">
                       {libraryMatches.map((g) => {
-                        const thumb = g.cover_url
+                        const thumb = (g.cover_url ? proxyIgdbImageUrl(g.cover_url) || g.cover_url : null)
                           || (g.steam_id && g.steam_id > 0
                             ? `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${g.steam_id}/header.jpg`
                             : null);
