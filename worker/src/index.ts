@@ -108,6 +108,24 @@ router.post('/api/admin/covers/discover', handleAdminDiscoverGames);
 router.post('/api/admin/covers/igdb-search', handleAdminIgdbSearch);
 router.get('/api/admin/igdb-image/:size/:imageId', handleProxyIgdbImage);
 router.get('/api/community/igdb-image/:size/:imageId', handleProxyIgdbImage);
+router.get('/api/download/latest', async () => {
+  try {
+    const relRes = await fetch('https://api.github.com/repos/SonhocCodee/GameVault/releases/latest', {
+      headers: { 'User-Agent': 'GameVault-Worker/1.0', Accept: 'application/vnd.github+json' },
+    });
+    if (relRes.ok) {
+      const rel = (await relRes.json()) as { assets?: Array<{ name?: string; browser_download_url?: string }> };
+      const assets = Array.isArray(rel?.assets) ? rel.assets : [];
+      const setupAsset =
+        assets.find((a) => /^GameVault-Setup-.*\.exe$/i.test(String(a?.name || ''))) ||
+        assets.find((a) => /^GameVault-Web-Setup-.*\.exe$/i.test(String(a?.name || '')));
+      if (setupAsset?.browser_download_url) {
+        return Response.redirect(setupAsset.browser_download_url, 302);
+      }
+    }
+  } catch {}
+  return Response.redirect('https://github.com/SonhocCodee/GameVault/releases/latest', 302);
+});
 router.post('/api/admin/covers/health-check', handleAdminHealthCheck);
 router.post('/api/admin/covers/batch-ingest', handleAdminBatchIngest);
 router.post('/api/admin/covers/sync-all', handleAdminSyncAll);

@@ -5,8 +5,7 @@ import timelineImg from "./assets/screenshots/timeline.jpg";
 import communityImg from "./assets/screenshots/community.jpg";
 import leaderboardImg from "./assets/screenshots/leaderboard.jpg";
 
-const DOWNLOAD_URL = "/community/downloads/GameVault-Web-Setup-1.0.0.exe";
-const DOWNLOAD_NAME = "GameVault-Web-Setup-1.0.0.exe";
+const DOWNLOAD_URL = "/api/download/latest";
 
 const SHOT_IMAGES: Record<string, string> = {
   library: libraryImg,
@@ -66,7 +65,6 @@ export function LandingHeader({ lang, onChangeLang }: LandingHeaderProps) {
             </div>
             <a
               href={DOWNLOAD_URL}
-              download={DOWNLOAD_NAME}
               className="gv-btn-primary"
             >
               {t.downloadExe}
@@ -88,7 +86,6 @@ export function LandingHeader({ lang, onChangeLang }: LandingHeaderProps) {
               <div className="gv-hero-cta">
                 <a
                   href={DOWNLOAD_URL}
-                  download={DOWNLOAD_NAME}
                   className="gv-btn-primary"
                 >
                   {t.downloadFull}

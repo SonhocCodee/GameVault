@@ -944,6 +944,26 @@ export default {
       });
     }
 
+    if (url.pathname.startsWith('/downloads/')) {
+      try {
+        const relRes = await fetch('https://api.github.com/repos/SonhocCodee/GameVault/releases/latest', {
+          headers: { 'User-Agent': 'GameVault-Landing/1.0', Accept: 'application/vnd.github+json' },
+          cf: { cacheTtl: 300, cacheEverything: true },
+        });
+        if (relRes.ok) {
+          const rel = await relRes.json();
+          const assets = Array.isArray(rel?.assets) ? rel.assets : [];
+          const setupAsset =
+            assets.find((a) => /^GameVault-Setup-.*\\.exe$/i.test(String(a?.name || ''))) ||
+            assets.find((a) => /^GameVault-Web-Setup-.*\\.exe$/i.test(String(a?.name || '')));
+          if (setupAsset?.browser_download_url) {
+            return Response.redirect(setupAsset.browser_download_url, 302);
+          }
+        }
+      } catch {}
+      return Response.redirect('https://github.com/SonhocCodee/GameVault/releases/latest', 302);
+    }
+
     if (url.pathname === '/privacy' || url.pathname === '/privacy/') {
       return new Response(PRIVACY_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
     }

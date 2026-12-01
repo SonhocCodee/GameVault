@@ -5,6 +5,27 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
+## [2026-12-01 19:58] — Máy: CNTT-PM6 — Branch: main
+
+### Tóm tắt công việc
+- **Fix link tải bộ cài `.exe` trên `https://gametracking.id.vn/` & `community-web`**:
+  - Khắc phục lỗi tải về `GameVault-Web-Setup-1.0.0.exe` bị hỏng (`The file or directory is corrupted and unreadable`) do `/downloads/GameVault-Web-Setup-1.0.0.exe` (trong `status-worker`) và `/community/downloads/GameVault-Web-Setup-1.0.0.exe` (trong `community-web/src/LandingHeader.tsx`) không tồn tại nên Worker trả về HTML trang chủ.
+  - Thêm route `/downloads/*` trong `status-worker/index.js` (`bundle_worker.cjs`) và `/api/download/latest` trong `worker/src/index.ts` tự động lấy `GameVault-Setup-*.exe` mới nhất từ GitHub Releases (`SonhocCodee/GameVault/releases/latest`) và redirect 302.
+  - Đã deploy cả `muddy-paper-5770` (`gametracking.id.vn`) và `game-vault-worker` (`community-web`).
+
+### File chính đã thay đổi
+- `status-worker/index.js`, `status-worker/bundle_worker.cjs`
+- `worker/src/index.ts`, `community-web/src/LandingHeader.tsx`
+- `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit -p worker/tsconfig.json`: Pass.
+- `npx wrangler deploy` (`status-worker`) & `npm run deploy:worker`: Pass.
+- `curl -sI https://gametracking.id.vn/downloads/latest` & `/api/download/latest`: 302 redirect tới `GameVault-Setup-*.exe` trên GitHub Releases.
+
+### Bàn giao cho máy kia (Notes / Next)
+- Không có.
+
 ## [2026-12-01 17:38] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc
