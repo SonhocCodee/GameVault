@@ -31,6 +31,19 @@ export interface CloudflareDailyPoint {
 export interface CloudflareMetricsResult {
   configured: boolean;
   tokenSource: 'secret' | 'header' | 'none';
+  quotaToday: {
+    dateUtc: string;
+    resetsAt: string;
+    d1: {
+      readQueries: number;
+      writeQueries: number;
+      rowsRead: number;
+      rowsWritten: number;
+    } | null;
+    workerRequests: number | null;
+    d1Error: string | null;
+    workerError: string | null;
+  } | null;
   d1: {
     name: string;
     uuid: string;
@@ -61,7 +74,7 @@ async function fetchJsonSafe(
   fetchImpl: typeof fetch
 ): Promise<{ ok: boolean; status: number; data: any; error?: string }> {
   try {
-    const res = await fetchImpl(url, init);
+    const res = await fetchImpl(url, { ...init, signal: init.signal || AbortSignal.timeout(15_000) });
     const data = await res.json().catch(() => null);
     return { ok: res.ok, status: res.status, data };
   } catch {
@@ -90,6 +103,19 @@ function buildEmptyDailyMap(days: number, now: Date): Map<string, CloudflareDail
   return map;
 }
 
+function sumAnalytics(rows: unknown, fields: string[]): Record<string, number> | null {
+  if (!Array.isArray(rows)) return null;
+  const totals: Record<string, number> = Object.fromEntries(fields.map((field) => [field, 0]));
+  for (const row of rows) {
+    for (const field of fields) {
+      const value = row?.sum?.[field];
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
+      totals[field] += value;
+    }
+  }
+  return totals;
+}
+
 export async function fetchCloudflareMetrics(
   cfToken: string,
   tokenSource: 'secret' | 'header' | 'none',
@@ -103,6 +129,7 @@ export async function fetchCloudflareMetrics(
     return {
       configured: false,
       tokenSource: 'none',
+      quotaToday: null,
       d1: null,
       d1Error: null,
       worker: null,
@@ -123,6 +150,8 @@ export async function fetchCloudflareMetrics(
   const endDate7d = now.toISOString().slice(0, 10);
   const since7dIso = `${startDate7d}T00:00:00Z`;
   const untilIso = now.toISOString();
+  const sinceToday = `${endDate7d}T00:00:00Z`;
+  const resetsAt = new Date(new Date(sinceToday).getTime() + 86_400_000).toISOString();
 
   const d1Promise = fetchJsonSafe(
     `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/d1/database/${encodeURIComponent(d1Id)}`,
@@ -131,9 +160,27 @@ export async function fetchCloudflareMetrics(
   );
 
   const gqlQuery = {
-    query: `query($accountTag: string!, $since24h: Time!, $since7d: Time!, $until: Time!, $startDate: Date!, $endDate: Date!, $scriptName: string!, $d1Id: string!) {
+    query: `query($accountTag: string!, $since24h: Time!, $since7d: Time!, $sinceToday: Time!, $until: Time!, $startDate: Date!, $endDate: Date!, $scriptName: string!, $d1Id: string!) {
       viewer {
         accounts(filter: { accountTag: $accountTag }) {
+          d124h: d1AnalyticsAdaptiveGroups(
+            limit: 1,
+            filter: { datetime_geq: $since24h, datetime_leq: $until, databaseId: $d1Id }
+          ) {
+            sum { readQueries writeQueries rowsRead rowsWritten }
+          }
+          d1Today: d1AnalyticsAdaptiveGroups(
+            limit: 1,
+            filter: { datetime_geq: $sinceToday, datetime_leq: $until }
+          ) {
+            sum { readQueries writeQueries rowsRead rowsWritten }
+          }
+          workerToday: workersInvocationsAdaptive(
+            limit: 1,
+            filter: { datetime_geq: $sinceToday, datetime_leq: $until }
+          ) {
+            sum { requests }
+          }
           worker24h: workersInvocationsAdaptive(
             limit: 100,
             filter: { datetime_geq: $since24h, datetime_leq: $until, scriptName: $scriptName }
@@ -163,6 +210,7 @@ export async function fetchCloudflareMetrics(
       accountTag: accountId,
       since24h,
       since7d: since7dIso,
+      sinceToday,
       until: untilIso,
       startDate: startDate7d,
       endDate: endDate7d,
@@ -184,7 +232,7 @@ export async function fetchCloudflareMetrics(
   const [d1Res, gqlRes] = await Promise.all([d1Promise, gqlPromise]);
 
   const d1Raw = d1Res.ok && d1Res.data?.success ? d1Res.data.result : null;
-  const d1Error = !d1Raw
+  const d1MetadataError = !d1Raw
     ? String(d1Res.data?.errors?.[0]?.message || d1Res.error || `HTTP ${d1Res.status}`)
     : null;
 
@@ -192,6 +240,11 @@ export async function fetchCloudflareMetrics(
   const gqlErrorMsg = Array.isArray(gqlRes.data?.errors) && gqlRes.data.errors.length > 0
     ? String(gqlRes.data.errors[0]?.message || 'GraphQL error')
     : (!gqlRes.ok ? (gqlRes.error || `HTTP ${gqlRes.status}`) : null);
+  const d1Fields = ['readQueries', 'writeQueries', 'rowsRead', 'rowsWritten'];
+  const d1Usage24h = sumAnalytics(accountNode?.d124h, d1Fields);
+  const d1UsageToday = sumAnalytics(accountNode?.d1Today, d1Fields);
+  const workerUsageToday = sumAnalytics(accountNode?.workerToday, ['requests']);
+  const d1Error = d1MetadataError || (d1Usage24h ? null : gqlErrorMsg || 'Không đọc được D1 Analytics');
 
   let workerMetrics: CloudflareMetricsResult['worker'] = null;
   let workerError: string | null = null;
@@ -275,17 +328,32 @@ export async function fetchCloudflareMetrics(
   return {
     configured: true,
     tokenSource,
-    d1: d1Raw
+    quotaToday: {
+      dateUtc: endDate7d,
+      resetsAt,
+      d1: d1UsageToday
+        ? {
+            readQueries: d1UsageToday.readQueries,
+            writeQueries: d1UsageToday.writeQueries,
+            rowsRead: d1UsageToday.rowsRead,
+            rowsWritten: d1UsageToday.rowsWritten,
+          }
+        : null,
+      workerRequests: workerUsageToday?.requests ?? null,
+      d1Error: d1UsageToday ? null : gqlErrorMsg || 'Không đọc được hạn mức D1 hôm nay',
+      workerError: workerUsageToday ? null : gqlErrorMsg || 'Không đọc được hạn mức Workers hôm nay',
+    },
+    d1: d1Raw && d1Usage24h
       ? {
           name: String(d1Raw.name || ''),
           uuid: String(d1Raw.uuid || ''),
           numTables: Number(d1Raw.num_tables || 0),
           region: String(d1Raw.running_in_region || 'APAC'),
           databaseSizeBytes: Number(d1Raw.file_size || 0),
-          readQueries24h: Number(d1Raw.read_queries_24h || 0),
-          writeQueries24h: Number(d1Raw.write_queries_24h || 0),
-          rowsRead24h: Number(d1Raw.rows_read_24h || 0),
-          rowsWritten24h: Number(d1Raw.rows_written_24h || 0),
+          readQueries24h: d1Usage24h.readQueries,
+          writeQueries24h: d1Usage24h.writeQueries,
+          rowsRead24h: d1Usage24h.rowsRead,
+          rowsWritten24h: d1Usage24h.rowsWritten,
         }
       : null,
     d1Error,
@@ -318,11 +386,11 @@ export const handleAdminServerStatus: RouteHandler = async (request, env) => {
 
   const secretToken = (env.CF_API_TOKEN || '').trim();
   const headerToken = (request.headers.get('X-CF-Token') || '').trim();
-  const cfToken = secretToken || headerToken;
-  const tokenSource: 'secret' | 'header' | 'none' = secretToken
-    ? 'secret'
-    : headerToken
-      ? 'header'
+  const cfToken = headerToken || secretToken;
+  const tokenSource: 'secret' | 'header' | 'none' = headerToken
+    ? 'header'
+    : secretToken
+      ? 'secret'
       : 'none';
 
   const accountId = (env.CF_ACCOUNT_ID || DEFAULT_CF_ACCOUNT_ID).trim();

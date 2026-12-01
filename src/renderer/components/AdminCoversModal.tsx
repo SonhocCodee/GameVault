@@ -227,9 +227,9 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in duration-200">
-      <div className="flex h-[90vh] w-full max-w-6xl flex-col rounded-2xl border border-[#2a2e3d] bg-[#161821] shadow-2xl overflow-hidden text-[#f1f3f7]">
+      <div className="flex h-[90vh] w-full max-w-6xl flex-col rounded-2xl border border-amd-border bg-amd-card shadow-2xl overflow-hidden text-amd-text">
         {/* Modal Header */}
-        <div className="flex items-center justify-between border-b border-[#2a2e3d] bg-[#1a1d28] px-6 py-4">
+        <div className="flex items-center justify-between border-b border-amd-border bg-[#1a1d28] px-6 py-4">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500/20 to-red-500/20 border border-amber-500/30 text-amber-400">
               <ShieldCheck className="h-6 w-6" />
@@ -241,7 +241,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
                   Admin Master
                 </span>
               </div>
-              <p className="text-xs text-[#8e95a5]">
+              <p className="text-xs text-amd-muted">
                 Cập nhật và sửa ảnh bìa tập trung — Tất cả người dùng sẽ nhận cùng ảnh này từ Cloud.
               </p>
             </div>
@@ -250,7 +250,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
           <div className="flex items-center gap-3">
             <button
               onClick={() => setShowAddNew(true)}
-              className="flex items-center gap-1.5 rounded-lg bg-[#2a2e3d] hover:bg-[#34394c] px-3 py-1.5 text-xs font-semibold text-white transition-all shadow-sm"
+              className="flex items-center gap-1.5 rounded-lg bg-amd-border hover:bg-[#34394c] px-3 py-1.5 text-xs font-semibold text-white transition-all shadow-sm"
               title="Thêm game mới vào Cloud Catalog"
             >
               <Plus className="h-3.5 w-3.5 text-amber-400" />
@@ -259,14 +259,14 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
             <button
               onClick={() => fetchCovers(searchQuery)}
               disabled={loading}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#2a2e3d] bg-[#161821] text-[#8e95a5] hover:text-white transition-colors disabled:opacity-50"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-amd-border bg-amd-card text-amd-muted hover:text-white transition-colors disabled:opacity-50"
               title="Làm mới"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
             <button
               onClick={onClose}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#2a2e3d] bg-[#161821] text-[#8e95a5] hover:bg-red-500/20 hover:text-red-400 transition-colors"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-amd-border bg-amd-card text-amd-muted hover:bg-red-500/20 hover:text-red-400 transition-colors"
             >
               <X className="h-4 w-4" />
             </button>
@@ -300,20 +300,20 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
         {/* Modal Body: Left column (Catalog List), Right column (Cover Editor) */}
         <div className="flex flex-1 overflow-hidden p-6 gap-6 min-h-0">
           {/* Left Column: Game Covers List */}
-          <div className="flex flex-1 flex-col rounded-xl border border-[#2a2e3d] bg-[#11131a] overflow-hidden min-w-0">
+          <div className="flex flex-1 flex-col rounded-xl border border-amd-border bg-[#11131a] overflow-hidden min-w-0">
             {/* Search Header */}
-            <div className="flex items-center gap-2 border-b border-[#2a2e3d] p-3 bg-[#161821]/50">
+            <div className="flex items-center gap-2 border-b border-amd-border p-3 bg-amd-card/50">
               <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8e95a5]" />
+                <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-amd-muted" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => handleSearchChange(e.target.value)}
                   placeholder="Tìm theo tên game hoặc game_key..."
-                  className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] pl-8 pr-3 py-1.5 text-xs text-white placeholder-[#8e95a5] outline-none focus:border-amber-400"
+                  className="w-full rounded-lg border border-amd-border bg-amd-dark pl-8 pr-3 py-1.5 text-xs text-white placeholder-amd-muted outline-none focus:border-amber-400"
                 />
               </div>
-              <span className="text-[11px] text-[#8e95a5] whitespace-nowrap font-medium pr-1">
+              <span className="text-[11px] text-amd-muted whitespace-nowrap font-medium pr-1">
                 Tổng: <strong className="text-white">{total}</strong>
               </span>
             </div>
@@ -321,13 +321,13 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
             {/* List */}
             <div className="flex-1 overflow-y-auto p-3 space-y-2">
               {loading && covers.length === 0 ? (
-                <div className="flex flex-col items-center justify-center h-48 text-[#8e95a5] gap-2">
+                <div className="flex flex-col items-center justify-center h-48 text-amd-muted gap-2">
                   <Loader2 className="h-6 w-6 animate-spin text-amber-400" />
                   <span className="text-xs">Đang tải danh sách bìa từ Cloud...</span>
                 </div>
               ) : covers.length === 0 ? (
-                <div className="flex flex-col items-center justify-center h-48 text-[#8e95a5] gap-2 text-center p-4">
-                  <ImageIcon className="h-8 w-8 text-[#2a2e3d]" />
+                <div className="flex flex-col items-center justify-center h-48 text-amd-muted gap-2 text-center p-4">
+                  <ImageIcon className="h-8 w-8 text-amd-border" />
                   <span className="text-xs font-semibold">Chưa có bìa game nào khớp</span>
                   <p className="text-[11px] text-[#606575]">
                     Thử tìm kiếm với từ khóa khác hoặc bấm "Thêm Game" để đăng ký mới.
@@ -343,11 +343,11 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
                       className={`group relative flex items-center gap-3 rounded-xl border p-2.5 transition-all cursor-pointer ${
                         isSelected
                           ? 'border-amber-400/80 bg-amber-500/10 shadow-md shadow-amber-500/5'
-                          : 'border-[#2a2e3d] bg-[#161821] hover:border-[#3d4358] hover:bg-[#1a1d28]'
+                          : 'border-amd-border bg-amd-card hover:border-[#3d4358] hover:bg-[#1a1d28]'
                       }`}
                     >
                       {/* Mini Poster Preview */}
-                      <div className="relative h-14 w-10 shrink-0 overflow-hidden rounded-md bg-[#0e1015] border border-[#2a2e3d]">
+                      <div className="relative h-14 w-10 shrink-0 overflow-hidden rounded-md bg-amd-dark border border-amd-border">
                         {item.cover_url ? (
                           <img
                             src={item.cover_url}
@@ -376,8 +376,8 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-2 text-[11px] text-[#8e95a5] mt-0.5">
-                          <code className="text-[#a0a5b5] bg-[#0e1015] px-1 py-0.5 rounded text-[10px]">
+                        <div className="flex items-center gap-2 text-[11px] text-amd-muted mt-0.5">
+                          <code className="text-[#a0a5b5] bg-amd-dark px-1 py-0.5 rounded text-[10px]">
                             {item.game_key}
                           </code>
                           <span>•</span>
@@ -395,7 +395,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
                             e.stopPropagation();
                             handleSelectForEdit(item);
                           }}
-                          className="rounded p-1.5 text-[#8e95a5] hover:bg-[#2a2e3d] hover:text-white"
+                          className="rounded p-1.5 text-amd-muted hover:bg-amd-border hover:text-white"
                           title="Chỉnh sửa bìa"
                         >
                           <Edit3 className="h-3.5 w-3.5" />
@@ -405,7 +405,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
                             e.stopPropagation();
                             handleDeleteCover(item.game_key);
                           }}
-                          className="rounded p-1.5 text-[#8e95a5] hover:bg-red-500/20 hover:text-red-400"
+                          className="rounded p-1.5 text-amd-muted hover:bg-red-500/20 hover:text-red-400"
                           title="Xóa khỏi Cloud"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -419,18 +419,18 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
           </div>
 
           {/* Right Column: Cover Editor */}
-          <div className="w-[480px] shrink-0 rounded-xl border border-[#2a2e3d] bg-[#11131a] flex flex-col overflow-hidden">
+          <div className="w-[480px] shrink-0 rounded-xl border border-amd-border bg-[#11131a] flex flex-col overflow-hidden">
             {selectedCover ? (
               <div className="flex flex-col h-full overflow-y-auto">
                 {/* Editor Header */}
-                <div className="border-b border-[#2a2e3d] bg-[#161821] p-4">
+                <div className="border-b border-amd-border bg-amd-card p-4">
                   <div className="flex items-center justify-between">
                     <div>
                       <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
                         <Edit3 className="h-4 w-4 text-amber-400" />
                         <span>Chỉnh sửa Bìa Game</span>
                       </h3>
-                      <p className="text-[11px] text-[#8e95a5] mt-0.5">
+                      <p className="text-[11px] text-amd-muted mt-0.5">
                         Khóa game: <code className="text-white font-mono">{selectedCover.game_key}</code>
                       </p>
                     </div>
@@ -454,33 +454,33 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
                   {/* Title & Steam ID */}
                   <div className="grid grid-cols-3 gap-3">
                     <div className="col-span-2">
-                      <label className="block text-[11px] font-semibold text-[#8e95a5] mb-1">
+                      <label className="block text-[11px] font-semibold text-amd-muted mb-1">
                         Tên Game:
                       </label>
                       <input
                         type="text"
                         value={editTitle}
                         onChange={(e) => setEditTitle(e.target.value)}
-                        className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-1.5 text-xs text-white outline-none focus:border-amber-400"
+                        className="w-full rounded-lg border border-amd-border bg-amd-dark px-3 py-1.5 text-xs text-white outline-none focus:border-amber-400"
                         placeholder="VD: Black Myth: Wukong"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-[#8e95a5] mb-1">
+                      <label className="block text-[11px] font-semibold text-amd-muted mb-1">
                         Steam ID:
                       </label>
                       <input
                         type="number"
                         value={editSteamId}
                         onChange={(e) => setEditSteamId(e.target.value)}
-                        className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-1.5 text-xs text-white outline-none focus:border-amber-400"
+                        className="w-full rounded-lg border border-amd-border bg-amd-dark px-3 py-1.5 text-xs text-white outline-none focus:border-amber-400"
                         placeholder="2358720"
                       />
                     </div>
                   </div>
 
                   {/* Poster (2:3) Section */}
-                  <div className="rounded-xl border border-[#2a2e3d] bg-[#161821] p-3.5 space-y-3">
+                  <div className="rounded-xl border border-amd-border bg-amd-card p-3.5 space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-white flex items-center gap-1.5">
                         <ImageIcon className="h-3.5 w-3.5 text-amber-400" />
@@ -490,7 +490,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
                         type="button"
                         onClick={() => handleUploadFile('poster')}
                         disabled={uploadingPoster}
-                        className="flex items-center gap-1 rounded bg-[#2a2e3d] hover:bg-[#3d4358] px-2 py-1 text-[11px] font-semibold text-white transition disabled:opacity-50"
+                        className="flex items-center gap-1 rounded bg-amd-border hover:bg-[#3d4358] px-2 py-1 text-[11px] font-semibold text-white transition disabled:opacity-50"
                       >
                         {uploadingPoster ? (
                           <Loader2 className="h-3 w-3 animate-spin text-amber-400" />
@@ -503,7 +503,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
 
                     <div className="flex gap-3">
                       {/* Preview Box */}
-                      <div className="h-28 w-20 shrink-0 overflow-hidden rounded-lg bg-[#0e1015] border border-[#2a2e3d] flex items-center justify-center">
+                      <div className="h-28 w-20 shrink-0 overflow-hidden rounded-lg bg-amd-dark border border-amd-border flex items-center justify-center">
                         {editPosterUrl ? (
                           <img
                             src={editPosterUrl}
@@ -521,7 +521,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
                       {/* URL input */}
                       <div className="flex-1 flex flex-col justify-between">
                         <div>
-                          <label className="block text-[10px] text-[#8e95a5] mb-1">
+                          <label className="block text-[10px] text-amd-muted mb-1">
                             URL ảnh (Hệ thống tự lưu về Cloud):
                           </label>
                           <textarea
@@ -529,7 +529,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
                             value={editPosterUrl}
                             onChange={(e) => setEditPosterUrl(e.target.value)}
                             placeholder="Dán link ảnh https://... hoặc /api/images/..."
-                            className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] p-2 text-[11px] text-white outline-none focus:border-amber-400 resize-none font-mono"
+                            className="w-full rounded-lg border border-amd-border bg-amd-dark p-2 text-[11px] text-white outline-none focus:border-amber-400 resize-none font-mono"
                           />
                         </div>
                         {editPosterUrl && (
@@ -546,7 +546,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
                   </div>
 
                   {/* Banner (16:9) Section */}
-                  <div className="rounded-xl border border-[#2a2e3d] bg-[#161821] p-3.5 space-y-3">
+                  <div className="rounded-xl border border-amd-border bg-amd-card p-3.5 space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-white flex items-center gap-1.5">
                         <ImageIcon className="h-3.5 w-3.5 text-sky-400" />
@@ -556,7 +556,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
                         type="button"
                         onClick={() => handleUploadFile('banner')}
                         disabled={uploadingBanner}
-                        className="flex items-center gap-1 rounded bg-[#2a2e3d] hover:bg-[#3d4358] px-2 py-1 text-[11px] font-semibold text-white transition disabled:opacity-50"
+                        className="flex items-center gap-1 rounded bg-amd-border hover:bg-[#3d4358] px-2 py-1 text-[11px] font-semibold text-white transition disabled:opacity-50"
                       >
                         {uploadingBanner ? (
                           <Loader2 className="h-3 w-3 animate-spin text-sky-400" />
@@ -569,7 +569,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
 
                     <div className="space-y-2">
                       {/* Banner Preview Box */}
-                      <div className="h-24 w-full overflow-hidden rounded-lg bg-[#0e1015] border border-[#2a2e3d] flex items-center justify-center">
+                      <div className="h-24 w-full overflow-hidden rounded-lg bg-amd-dark border border-amd-border flex items-center justify-center">
                         {editBannerUrl ? (
                           <img
                             src={editBannerUrl}
@@ -586,7 +586,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
 
                       {/* URL input */}
                       <div>
-                        <label className="block text-[10px] text-[#8e95a5] mb-1">
+                        <label className="block text-[10px] text-amd-muted mb-1">
                           URL Banner (Hệ thống tự lưu về Cloud):
                         </label>
                         <input
@@ -594,7 +594,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
                           value={editBannerUrl}
                           onChange={(e) => setEditBannerUrl(e.target.value)}
                           placeholder="Dán link banner https://... hoặc /api/images/..."
-                          className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-2.5 py-1.5 text-[11px] text-white outline-none focus:border-sky-400 font-mono"
+                          className="w-full rounded-lg border border-amd-border bg-amd-dark px-2.5 py-1.5 text-[11px] text-white outline-none focus:border-sky-400 font-mono"
                         />
                       </div>
                     </div>
@@ -602,12 +602,12 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
                 </div>
 
                 {/* Footer Controls */}
-                <div className="border-t border-[#2a2e3d] bg-[#161821] p-4 flex items-center justify-between">
+                <div className="border-t border-amd-border bg-amd-card p-4 flex items-center justify-between">
                   <button
                     type="button"
                     onClick={() => handleSelectForEdit(selectedCover)}
                     disabled={saving}
-                    className="text-xs text-[#8e95a5] hover:text-white"
+                    className="text-xs text-amd-muted hover:text-white"
                   >
                     Khôi phục
                   </button>
@@ -628,8 +628,8 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="flex flex-col items-center justify-center h-full p-8 text-center text-[#8e95a5] gap-3">
-                <Edit3 className="h-10 w-10 text-[#2a2e3d]" />
+              <div className="flex flex-col items-center justify-center h-full p-8 text-center text-amd-muted gap-3">
+                <Edit3 className="h-10 w-10 text-amd-border" />
                 <h4 className="text-sm font-bold text-white">Chọn một game để chỉnh sửa</h4>
                 <p className="text-xs text-[#606575] max-w-xs">
                   Chọn bất kỳ game nào từ danh sách bên trái để cập nhật Poster 2:3 hoặc Banner 16:9.
@@ -642,7 +642,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
         {/* Add New Game Dialog Modal */}
         {showAddNew && (
           <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-            <div className="w-full max-w-md rounded-2xl border border-[#2a2e3d] bg-[#161821] p-6 shadow-2xl space-y-4">
+            <div className="w-full max-w-md rounded-2xl border border-amd-border bg-amd-card p-6 shadow-2xl space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-base font-bold text-white flex items-center gap-2">
                   <Plus className="h-5 w-5 text-amber-400" />
@@ -650,7 +650,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
                 </h3>
                 <button
                   onClick={() => setShowAddNew(false)}
-                  className="text-[#8e95a5] hover:text-white"
+                  className="text-amd-muted hover:text-white"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -658,7 +658,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
 
               <form onSubmit={handleCreateNewGame} className="space-y-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#8e95a5] mb-1">
+                  <label className="block text-xs font-semibold text-amd-muted mb-1">
                     Game Key (Khóa định danh): <span className="text-red-400">*</span>
                   </label>
                   <input
@@ -667,7 +667,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
                     value={newGameKey}
                     onChange={(e) => setNewGameKey(e.target.value)}
                     placeholder="VD: 2358720 (nếu là Steam) hoặc t_black_myth_wukong"
-                    className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-2 text-xs text-white outline-none focus:border-amber-400 font-mono"
+                    className="w-full rounded-lg border border-amd-border bg-amd-dark px-3 py-2 text-xs text-white outline-none focus:border-amber-400 font-mono"
                   />
                   <span className="text-[10px] text-[#606575] mt-0.5 block">
                     Ghi chú: Nếu là game Steam, nên điền chính xác Steam App ID (VD: 1086940).
@@ -675,7 +675,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#8e95a5] mb-1">
+                  <label className="block text-xs font-semibold text-amd-muted mb-1">
                     Tên Game:
                   </label>
                   <input
@@ -683,12 +683,12 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
                     value={newGameTitle}
                     onChange={(e) => setNewGameTitle(e.target.value)}
                     placeholder="VD: Baldur's Gate 3"
-                    className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+                    className="w-full rounded-lg border border-amd-border bg-amd-dark px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#8e95a5] mb-1">
+                  <label className="block text-xs font-semibold text-amd-muted mb-1">
                     Steam App ID (nếu có):
                   </label>
                   <input
@@ -696,7 +696,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
                     value={newSteamId}
                     onChange={(e) => setNewSteamId(e.target.value)}
                     placeholder="1086940"
-                    className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+                    className="w-full rounded-lg border border-amd-border bg-amd-dark px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
                   />
                 </div>
 
@@ -704,7 +704,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowAddNew(false)}
-                    className="rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-4 py-2 text-xs font-semibold text-[#8e95a5] hover:text-white"
+                    className="rounded-lg border border-amd-border bg-amd-dark px-4 py-2 text-xs font-semibold text-amd-muted hover:text-white"
                   >
                     Hủy
                   </button>

@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 import type { PostKind } from "../../shared/community.ts";
 import { localProfilePresetUrl } from "./profile-presets.ts";
+import { shopItem, type ShopLook } from "../../shared/shop.ts";
+import { ShopAvatarArt, ShopAvatarFrame } from "./ShopVisuals.tsx";
 import { minutesLabel } from "./client.ts";
 
 export function playtimeBreakdown(
@@ -77,17 +79,20 @@ export function Avatar({
   name,
   url,
   size = 36,
+  look,
 }: {
   name?: string | null;
   url?: string | null;
   size?: number;
+  look?: ShopLook;
 }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [url]);
   const label = (name || "P").trim();
   const initial = (label[0] || "P").toUpperCase();
-  if (url && !failed) {
-    return (
+  const custom = shopItem(look?.avatar, 'avatar');
+  const frame = shopItem(look?.frame, 'frame');
+  const portrait = custom ? <ShopAvatarArt item={custom} size={size} /> : url && !failed ? (
       <img
         className="gv-avatar"
         src={localProfilePresetUrl(url) || url}
@@ -98,9 +103,7 @@ export function Avatar({
         style={{ width: size, height: size }}
         onError={() => setFailed(true)}
       />
-    );
-  }
-  return (
+    ) : (
     <span
       className="gv-avatar gv-avatar-fallback"
       style={{ width: size, height: size, fontSize: Math.max(12, Math.round(size * 0.42)) }}
@@ -109,6 +112,7 @@ export function Avatar({
       {initial}
     </span>
   );
+  return frame ? <ShopAvatarFrame item={frame}>{portrait}</ShopAvatarFrame> : portrait;
 }
 
 const KIND_META: Record<

@@ -3,11 +3,14 @@ const fs = require('fs');
 // Execute update_pages first
 require('./update_pages.cjs');
 
-const HOME_HTML = fs.readFileSync('public-web/index.html', 'utf8');
+const HOME_HTML = fs.readFileSync('public-web/index.html', 'utf8')
+  .replace(/\r?\n?<!-- GV_REBUILD_START -->[\s\S]*?<!-- GV_REBUILD_END -->\r?\n?/g, '\n');
 const PRIVACY_HTML = fs.readFileSync('public-web/privacy.html', 'utf8');
 const TERMS_HTML = fs.readFileSync('public-web/terms.html', 'utf8');
 
-const workerScript = `const HOME_HTML = ${JSON.stringify(HOME_HTML)};
+const workerScript = `import LANDING_REBUILD from './landing-rebuild.html';
+
+const HOME_HTML = ${JSON.stringify(HOME_HTML)};
 const PRIVACY_HTML = ${JSON.stringify(PRIVACY_HTML)};
 const TERMS_HTML = ${JSON.stringify(TERMS_HTML)};
 
@@ -952,7 +955,10 @@ export default {
         headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
       });
     }
-    return new Response(HOME_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    const home = url.pathname === '/'
+      ? HOME_HTML.replace('</body>', () => LANDING_REBUILD + '</body>')
+      : HOME_HTML;
+    return new Response(home, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
   },
 };
 `;

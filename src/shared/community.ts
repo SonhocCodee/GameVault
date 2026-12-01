@@ -1,3 +1,5 @@
+import type { ShopLook } from './shop.ts';
+
 export interface CommunitySearchRequest {
   scope: "posts" | "players";
   query: string;
@@ -11,6 +13,7 @@ export interface PublicGame {
 }
 export interface PublicProfile {
   uid: string;
+  shopLook?: ShopLook;
   nickname: string;
   bio: string;
   avatarUrl?: string | null;
@@ -81,6 +84,7 @@ export type PostKind =
 export interface CommunityPost extends PublicGame {
   id: string;
   uid: string;
+  shopLook?: ShopLook;
   nickname: string;
   avatarUrl?: string | null;
   kind: PostKind;
@@ -99,6 +103,7 @@ export interface CommunityPost extends PublicGame {
   playtimeMinutes?: number | null;
 }
 export interface CommunityComment {
+  shopLook?: ShopLook;
   id: string;
   postId: string;
   uid: string;
@@ -118,6 +123,7 @@ export interface CommentHistory {
 export interface CommunityReview {
   id: string;
   uid: string;
+  shopLook?: ShopLook;
   nickname: string;
   avatarUrl?: string | null;
   bannerUrl?: string | null;

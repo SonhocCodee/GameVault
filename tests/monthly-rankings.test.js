@@ -111,6 +111,14 @@ test("library refresh stores non-Steam aliases under one canonical shared key", 
   assert.deepEqual(rows.map(row => [row.game_key, row.title, row.recorded_playtime_minutes]), [
     ["t_leagueoflegends", "League of Legends", 120],
   ]);
+  f.user("other-owner");
+  f.library("other-owner", "unrelated");
+  f.db.prepare("UPDATE user_library SET is_deleted=1 WHERE uid='alias-owner' AND game_key='t_linminhhuynthoi'").run();
+  await refreshSharedLibrary(f.env, "alias-owner");
+  assert.equal(f.db.prepare("SELECT recorded_playtime_minutes FROM community_library WHERE uid='alias-owner'").get().recorded_playtime_minutes, 90);
+  f.db.prepare("UPDATE community_profiles SET suspended=1 WHERE uid='alias-owner'").run();
+  await refreshSharedLibrary(f.env, "alias-owner");
+  assert.deepEqual(f.db.prepare("SELECT uid FROM community_library").all().map(row => row.uid), ["other-owner"]);
 });
 
 test("cross-month sessions split at GMT+7 and overlapping sources and aliases count once", async () => {

@@ -1,6 +1,7 @@
-import { app, BrowserWindow, ipcMain, shell, dialog, Tray, Menu } from 'electron';
+import { app, BrowserWindow, ipcMain, shell, dialog, Tray, Menu, powerMonitor } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
+import { getRendererEntryUrl, isRendererDocument, trustedRendererIpc } from './renderer-security.ts';
 import {
   closeDb,
   getGames,
@@ -51,6 +52,7 @@ import { getHardwareInfo } from './hardware.js';
 import {
   registerMediaProtocolScheme,
   registerMediaProtocolHandler,
+  resolveAllowedMediaPath,
 } from './protocol.js';
 import {
   openMediaFolder,
@@ -121,6 +123,7 @@ import {
   adminDeleteCloudCover,
   adminUploadCloudCover,
 } from './cloud-db.js';
+import { persistShopPlay, recordShopPlay, shopPlayPending, synchronizeShopPlay } from './shop-play.js';
 import {
   getSavesList,
   detectSaveLocations,
@@ -174,6 +177,9 @@ import type { GameFilter, Game, Session, AddWishlistPayload, AppSettings } from 
 registerMediaProtocolScheme();
 
 let mainWindow: BrowserWindow | null = null;
+const rendererEntryUrl = getRendererEntryUrl(
+  path.join(__dirname, '../dist/index.html'), app.isPackaged, process.env.VITE_DEV_SERVER_URL
+);
 let changingAccount = false;
 
 function stopAccountServices(): void {
@@ -362,7 +368,7 @@ function createWindow(startHidden: boolean = false): BrowserWindow {
       preload: preloadPath,
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   });
 
@@ -377,17 +383,11 @@ function createWindow(startHidden: boolean = false): BrowserWindow {
     return { action: 'deny' };
   });
 
-  mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
-    const devServerUrl = process.env.VITE_DEV_SERVER_URL;
-    const allowedOrigin = devServerUrl ? new URL(devServerUrl).origin : null;
-    try {
-      const parsed = new URL(targetUrl);
-      if (parsed.protocol === 'file:' || (allowedOrigin && parsed.origin === allowedOrigin)) {
-        return;
-      }
-    } catch {}
-    event.preventDefault();
-  });
+  const guardNavigation = (event: { url: string; isMainFrame: boolean; preventDefault(): void }) => {
+    if (!event.isMainFrame || !isRendererDocument(event.url, rendererEntryUrl)) event.preventDefault();
+  };
+  mainWindow.webContents.on('will-frame-navigate', guardNavigation);
+  mainWindow.webContents.on('will-redirect', guardNavigation);
 
   // In development, keep F12 / Ctrl+Shift+I for DevTools, F5 / Ctrl+R for reload,
   // and tag the window title with [DEV] so it's easy to tell apart from Prod.
@@ -426,13 +426,7 @@ function createWindow(startHidden: boolean = false): BrowserWindow {
     console.error('[main] Renderer process gone:', details.reason, 'exitCode=', details.exitCode);
   });
 
-  const devServerUrl = process.env.VITE_DEV_SERVER_URL;
-  if (devServerUrl) {
-    mainWindow.loadURL(devServerUrl);
-  } else {
-    const indexPath = path.join(__dirname, '../dist/index.html');
-    mainWindow.loadFile(indexPath);
-  }
+  mainWindow.loadURL(rendererEntryUrl);
 
   // Close = hide to tray (configurable). A real quit only happens through the
   // tray menu or app.quit(), which sets forceQuit first.
@@ -472,14 +466,18 @@ function resolvePostImagesDefaultDir(gameTitle?: string): string | undefined {
 }
 
 // Register all IPC handlers
-function registerIpcHandlers(): void {
+function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   ipcMain.handle('community:request', (_event, path, method, body) => communityRequest(path, method, body));
+  ipcMain.handle('shop:pending-play', () => shopPlayPending());
   ipcMain.handle('community:uploadImage', (_event, bytes, mime) => communityUploadImage(bytes, mime));
   ipcMain.handle('community:baseUrl', () => getWorkerBaseUrl(getCloudConfig()));
   ipcMain.handle('community:consumeHighlightPrompt', () => consumeLatestHighlightPrompt());
-  ipcMain.handle('community:readHighlightImages', (_event, imagePaths: string[]) =>
-    readHighlightImagesAsBase64(Array.isArray(imagePaths) ? imagePaths : []),
-  );
+  ipcMain.handle('community:readHighlightImages', async (_event, imagePaths: string[]) => {
+    const roots = [resolveMediaRoot(), path.join(app.getPath('userData'), 'highlight-captures')];
+    const candidates = Array.isArray(imagePaths) ? imagePaths.slice(0, 3) : [];
+    const paths = await Promise.all(candidates.map(file => resolveAllowedMediaPath(file, roots)));
+    return readHighlightImagesAsBase64(paths.filter((file): file is string => file !== null));
+  });
   ipcMain.handle('community:pickPostImages', async (_event, gameTitle?: string, maxCount = 3) => {
     const limit = Math.max(1, Math.min(3, Number(maxCount) || 3));
     const defaultPath = resolvePostImagesDefaultDir(gameTitle);
@@ -1142,8 +1140,11 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('admin:uploadCover', async (_event, gameKey: string, type: 'poster' | 'banner', filePath?: string, meta?: { title?: string; steamId?: number }) => {
-    let targetPath = filePath;
-    if (!targetPath) {
+    let targetPath = filePath ? await resolveAllowedMediaPath(filePath, [
+      resolveMediaRoot(), path.join(app.getPath('userData'), 'covers'),
+    ]) : null;
+    if (filePath && !targetPath) throw new Error('Invalid image path');
+    if (!filePath) {
       const res = await dialog.showOpenDialog(mainWindow!, {
         title: `Chọn ảnh ${type === 'poster' ? 'Poster (2:3)' : 'Banner (16:9)'}`,
         properties: ['openFile'],
@@ -1152,6 +1153,7 @@ function registerIpcHandlers(): void {
       if (res.canceled || res.filePaths.length === 0) return null;
       targetPath = res.filePaths[0];
     }
+    if (!targetPath) return null;
     const ext = path.extname(targetPath).toLowerCase();
     const mimeMap: Record<string, string> = {
       '.jpg': 'image/jpeg',
@@ -1160,8 +1162,11 @@ function registerIpcHandlers(): void {
       '.webp': 'image/webp',
       '.gif': 'image/gif',
     };
-    const mimeType = mimeMap[ext] || 'image/jpeg';
-    const buf = fs.readFileSync(targetPath);
+    const mimeType = mimeMap[ext];
+    if (!mimeType) throw new Error('Unsupported image type');
+    const stat = await fs.promises.stat(targetPath);
+    if (!stat.isFile() || stat.size === 0 || stat.size > 10 * 1024 * 1024) throw new Error('Invalid image size');
+    const buf = await fs.promises.readFile(targetPath);
     const uploadRes = await adminUploadCloudCover(gameKey, type, buf, mimeType, meta);
     syncAdminCoverToLocalGames(
       gameKey,
@@ -1279,7 +1284,7 @@ app.on('child-process-gone', (_event, details) => {
 app.whenReady().then(() => {
   initLogger();
   // Register custom game-media:// streaming protocol handler
-  registerMediaProtocolHandler();
+  registerMediaProtocolHandler(() => [resolveMediaRoot(), path.join(app.getPath('userData'), 'covers')]);
 
   // Initialize Database
   openAccountLibrary(getAuthStatus().profile?.uid || null, app.getPath('userData'));
@@ -1310,7 +1315,7 @@ app.whenReady().then(() => {
   // Adopt an existing Save Vault (fresh install after app reinstall).
   // Lazy: the real init runs on the first saves:* IPC call, so startup
   // never stats the (often HDD-hosted) vault root
-  registerIpcHandlers();
+  registerIpcHandlers(trustedRendererIpc(ipcMain, () => mainWindow?.webContents, rendererEntryUrl));
 
   // Settings must be known before the window exists: auto-start launches
   // with --hidden and the window then opens straight into the tray
@@ -1388,6 +1393,18 @@ app.whenReady().then(() => {
   // Start Zero-Impact Playtime Tracker
   const tracker = getTracker();
   tracker.autoDetectNewGames = appSettings.autoDetectGames;
+  tracker.onConfirmedPlay = (start, end) => {
+    if (!changingAccount) recordShopPlay(start, end);
+  };
+  powerMonitor.on('suspend', () => {
+    tracker.resetConfirmedPlay();
+    try { persistShopPlay(); } catch (error) { console.warn('[shop] Play queue:', error); }
+  });
+  powerMonitor.on('resume', () => tracker.resetConfirmedPlay());
+  setInterval(() => {
+    if (!changingAccount) void synchronizeShopPlay();
+  }, 180_000).unref();
+  void synchronizeShopPlay();
   tracker.onCoversUpdated = (game) => {
     mainWindow?.webContents.send('game:updated', game);
   };
@@ -1426,6 +1443,8 @@ app.whenReady().then(() => {
     beginHighlightSession(info);
   };
   tracker.onSessionClosed = (result) => {
+    try { persistShopPlay(); } catch (error) { console.warn('[shop] Play queue:', error); }
+    if (!changingAccount) void synchronizeShopPlay();
     finishHighlightSession(result);
     void (async () => {
       try {
@@ -1525,6 +1544,7 @@ let didSendOfflinePresence = false;
 app.on('before-quit', (event) => {
   // Allow the close-to-tray interceptor to let the window die for real
   forceQuit = true;
+  try { persistShopPlay(); } catch (error) { console.warn('[shop] Play queue:', error); }
   if (!didSendOfflinePresence && getAuthStatus().loggedIn) {
     didSendOfflinePresence = true;
     event.preventDefault();

@@ -5,6 +5,30 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
+## [2026-12-01 17:14] — Máy: CNTT-PM6 — Branch: main
+
+### Tóm tắt công việc
+- **Phát hành `v1.0.26` — Ra mắt Cửa hàng GameVault, Nhiệm vụ hằng ngày & Bộ tân thủ Arcade miễn phí**:
+  - Thêm bộ trang bị tân thủ miễn phí (`arcade`: `avatar-arcade`, `frame-arcade`, `banner-arcade`, `name-arcade` với `price: 0` trong `src/shared/shop.ts`, tự động có trong tủ đồ và trang bị được ngay với `0 xu` trong `worker/src/routes/shop.ts`).
+  - Nâng `version` lên `1.0.26` trong `package.json` và cập nhật `src/shared/changelog.ts` giới thiệu Cửa hàng GameVault, Nhiệm vụ hằng ngày kiếm xu và bộ trang bị Arcade miễn phí.
+  - Gộp và đẩy toàn bộ thay đổi tồn đọng từ `PENDING_PUSH.md`: GameVault Shop + daily coin rewards (`0021_gamevault_shop.sql`), live feed (`CommunityLive` Durable Object), tối ưu D1 index (`0019`, `0020`), Admin quota/CF token feedback, Delta Sync cover fallback, xóa đồng nghĩa `game_key`, và multi-cursor swarm rebuild trên landing page.
+  - Đã apply migration D1 (`0019`, `0020`, `0021`) lên `game-vault-d1`, deploy Worker (`c9c24989-ccbb-40b0-940b-daf8c5cec9a7`), và bật `shop_config.enabled = 1` trên production.
+
+### File chính đã thay đổi
+- `src/shared/shop.ts`, `src/shared/changelog.ts`, `package.json`
+- `worker/src/routes/shop.ts`, `worker/migrations/0021_gamevault_shop.sql`, `worker/src/community-live.ts`
+- `src/renderer/community/ShopView.tsx`, `src/renderer/community/CommunityHub.tsx`, `tests/shop.test.js`
+- `PUSH_LOG.md`, `PENDING_PUSH.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit` & `npx tsc --noEmit -p worker/tsconfig.json`: Pass.
+- `npm run build`: Pass.
+- `npm test`: Pass (646 pass, 0 fail, 4 skipped).
+- `npm run deploy:worker` + `GET /api/community/shop/catalog`: Pass (`enabled: true`).
+
+### Bàn giao cho máy kia (Notes / Next)
+- GitHub Actions `.github/workflows/release.yml` sẽ build và phát hành bản cài đặt Windows `v1.0.26` theo tag `v1.0.26`.
+
 ## [2026-11-30 21:15] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc

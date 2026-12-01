@@ -133,19 +133,19 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
     value: string,
     field: 'media' | 'screenshots' | 'vault'
   ) => (
-    <div className="rounded-xl border border-[#2a2e3d] bg-[#161822] p-4 space-y-2">
+    <div className="rounded-xl border border-amd-border bg-[#161822] p-4 space-y-2">
       <div className="flex items-center justify-between gap-3">
         <div>
           <label className="text-xs font-bold text-white flex items-center gap-1.5">
             {icon}
             <span>{label}</span>
           </label>
-          <p className="text-[11px] text-[#8e95a5]">{hint}</p>
+          <p className="text-[11px] text-amd-muted">{hint}</p>
         </div>
         <button
           type="button"
           onClick={() => onBrowseFolder(field)}
-          className="shrink-0 flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#202433] px-3 py-1.5 text-xs font-semibold text-white hover:border-[#ff2a44] hover:bg-[#ff2a44]/10 hover:text-[#ff2a44]"
+          className="shrink-0 flex items-center gap-1.5 rounded-lg border border-amd-border bg-[#202433] px-3 py-1.5 text-xs font-semibold text-white hover:border-amd-red hover:bg-amd-red/10 hover:text-amd-red"
         >
           <FolderOpen className="h-3.5 w-3.5" />
           <span>Chọn thư mục...</span>
@@ -156,32 +156,32 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
         value={value}
         onChange={(e) => onFieldChange(field, e.target.value)}
         placeholder="Chọn hoặc nhập đường dẫn thư mục..."
-        className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-2 font-mono text-xs text-white outline-none focus:border-[#ff2a44]"
+        className="w-full rounded-lg border border-amd-border bg-amd-dark px-3 py-2 font-mono text-xs text-white outline-none focus:border-amd-red"
       />
     </div>
   );
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="w-full max-w-2xl rounded-2xl border border-[#2a2e3d] bg-[#0e1015] p-6 shadow-2xl shadow-black/60 my-auto">
+      <div className="w-full max-w-2xl rounded-2xl border border-amd-border bg-amd-dark p-6 shadow-2xl shadow-black/60 my-auto">
         {/* Step Indicator */}
         <div className="mb-5 flex items-center gap-2 text-xs font-bold">
           <div
             className={`flex items-center gap-1.5 rounded-full px-3 py-1 border ${
               loggedIn
                 ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                : 'border-[#ff2a44]/50 bg-[#ff2a44]/15 text-white'
+                : 'border-amd-red/50 bg-amd-red/15 text-white'
             }`}
           >
             {loggedIn ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> : <span>1.</span>}
             <span>Đăng nhập Google</span>
           </div>
-          <div className="h-px w-6 bg-[#2a2e3d]" />
+          <div className="h-px w-6 bg-amd-border" />
           <div
             className={`flex items-center gap-1.5 rounded-full px-3 py-1 border ${
               loggedIn
-                ? 'border-[#ff2a44]/50 bg-[#ff2a44]/15 text-white'
-                : 'border-[#2a2e3d] bg-[#161822] text-[#6d7487]'
+                ? 'border-amd-red/50 bg-amd-red/15 text-white'
+                : 'border-amd-border bg-[#161822] text-[#6d7487]'
             }`}
           >
             <span>2.</span>
@@ -193,20 +193,20 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
           /* STEP 1: Mandatory Google Login */
           <div className="space-y-5">
             <div className="flex items-center gap-3">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#ff2a44]/40 bg-[#ff2a44]/10">
-                <ShieldCheck className="h-6 w-6 text-[#ff2a44]" />
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-amd-red/40 bg-amd-red/10">
+                <ShieldCheck className="h-6 w-6 text-amd-red" />
               </div>
               <div>
                 <h2 className="text-lg font-black text-white">Chào mừng đến với GameVault!</h2>
-                <p className="text-xs text-[#8e95a5]">
+                <p className="text-xs text-amd-muted">
                   Đăng nhập Google để kích hoạt theo dõi giờ chơi, lưu ảnh/save lên Cloud và đồng bộ thư viện theo tài khoản.
                 </p>
               </div>
             </div>
 
-            <div className="rounded-xl border border-[#2a2e3d] bg-[#161822] p-4 space-y-2 text-xs text-[#b5bccb]">
+            <div className="rounded-xl border border-amd-border bg-[#161822] p-4 space-y-2 text-xs text-[#b5bccb]">
               <p className="font-semibold text-white">Tại sao cần đăng nhập trước khi sử dụng?</p>
-              <ul className="list-disc pl-4 space-y-1 text-[#8e95a5]">
+              <ul className="list-disc pl-4 space-y-1 text-amd-muted">
                 <li>Cô lập thư viện game &amp; giờ chơi riêng cho từng tài khoản trên máy dùng chung.</li>
                 <li>Tự động bật bộ đếm giờ chơi, nhận diện game và đồng bộ dữ liệu Cloud.</li>
                 <li>Hỗ trợ sao lưu ảnh chụp màn hình &amp; save game lên Google Drive cá nhân.</li>
@@ -214,17 +214,17 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
             </div>
 
             {error && (
-              <div className="rounded-lg border border-[#ff2a44]/40 bg-[#ff2a44]/10 px-3 py-2 text-xs font-semibold text-[#ff6b7d]">
+              <div className="rounded-lg border border-amd-red/40 bg-amd-red/10 px-3 py-2 text-xs font-semibold text-[#ff6b7d]">
                 {error}
               </div>
             )}
 
-            <div className="flex items-center justify-end pt-2 border-t border-[#2a2e3d]/60">
+            <div className="flex items-center justify-end pt-2 border-t border-amd-border/60">
               <button
                 type="button"
                 onClick={handleLoginClick}
                 disabled={loggingIn}
-                className="flex items-center gap-2 rounded-xl bg-[#ff2a44] px-6 py-2.5 text-sm font-black text-white shadow-lg shadow-[#ff2a44]/30 transition hover:bg-[#ff2a44]/90 disabled:opacity-60"
+                className="flex items-center gap-2 rounded-xl bg-amd-red px-6 py-2.5 text-sm font-black text-white shadow-lg shadow-amd-red/30 transition hover:bg-amd-red/90 disabled:opacity-60"
               >
                 <LogIn className="h-4 w-4" />
                 <span>{loggingIn ? 'Đang mở trình duyệt đăng nhập...' : 'Đăng nhập bằng Google'}</span>
@@ -235,12 +235,12 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
           /* STEP 2: Storage & Screenshot Setup */
           <>
             <div className="mb-2 flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#ff2a44]/40 bg-[#ff2a44]/10">
-                <HardDrive className="h-5 w-5 text-[#ff2a44]" />
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-amd-red/40 bg-amd-red/10">
+                <HardDrive className="h-5 w-5 text-amd-red" />
               </div>
               <div>
                 <h2 className="text-lg font-black text-white">Thiết lập ổ lưu trữ &amp; Chụp màn hình</h2>
-                <p className="text-xs text-[#8e95a5]">
+                <p className="text-xs text-amd-muted">
                   {userEmail ? `Tài khoản: ${userEmail} — ` : ''}Chọn nơi lưu ảnh/video, Save Vault và phím tắt chụp ảnh trước khi bắt đầu.
                 </p>
               </div>
@@ -279,7 +279,7 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
             )}
 
             {/* HDD Mode Toggle Card */}
-            <div className="mt-4 rounded-xl border border-[#2a2e3d] bg-[#161822] p-4 space-y-3">
+            <div className="mt-4 rounded-xl border border-amd-border bg-[#161822] p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <div
@@ -304,7 +304,7 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
                         {hddMode ? 'Đang BẬT (HDD)' : 'Đang TẮT (SSD)'}
                       </span>
                     </div>
-                    <p className="text-[11px] text-[#8e95a5]">
+                    <p className="text-[11px] text-amd-muted">
                       {hddMode
                         ? 'Ảnh chụp lưu tạm vào ổ nhanh (SSD) rồi mới chuyển sang ổ HDD.'
                         : 'Ảnh chụp lưu thẳng vào thư mục game trong ổ đích (tối ưu cho SSD).'}
@@ -315,7 +315,7 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
                   type="button"
                   onClick={() => onHddModeChange(!hddMode)}
                   className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                    hddMode ? 'bg-[#ff2a44]' : 'bg-zinc-700'
+                    hddMode ? 'bg-amd-red' : 'bg-zinc-700'
                   }`}
                 >
                   <span
@@ -345,7 +345,7 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
             {/* Storage Paths */}
             <div className="mt-3.5 space-y-3">
               {fieldCard(
-                <Gamepad2 className="h-4 w-4 text-[#ff2a44]" />,
+                <Gamepad2 className="h-4 w-4 text-amd-red" />,
                 'Ổ / Thư mục lưu ảnh & video game:',
                 'Ảnh chụp & video sẽ tự phân loại theo từng folder game ở đây.',
                 mediaBaseDir,
@@ -370,17 +370,17 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
 
             {/* Screenshot Hotkey & Startup Quick Setup */}
             <div className="mt-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="rounded-xl border border-[#2a2e3d] bg-[#161822] p-3.5 space-y-2">
+              <div className="rounded-xl border border-amd-border bg-[#161822] p-3.5 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5 text-xs font-bold text-white">
-                    <Keyboard className="h-4 w-4 text-[#ff2a44]" />
+                    <Keyboard className="h-4 w-4 text-amd-red" />
                     <span>Chụp ảnh bằng phím tắt</span>
                   </span>
                   <button
                     type="button"
                     onClick={() => onScreenshotEnabledChange(!screenshotEnabled)}
                     className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
-                      screenshotEnabled ? 'bg-emerald-500' : 'bg-[#2a2e3d]'
+                      screenshotEnabled ? 'bg-emerald-500' : 'bg-amd-border'
                     }`}
                   >
                     <span
@@ -391,12 +391,12 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
                   </button>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-[#8e95a5]">Phím chụp nhanh:</span>
+                  <span className="text-[11px] text-amd-muted">Phím chụp nhanh:</span>
                   <select
                     value={screenshotHotkey}
                     disabled={!screenshotEnabled}
                     onChange={(e) => onScreenshotHotkeyChange(e.target.value)}
-                    className="rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-2.5 py-1 text-xs font-semibold text-white outline-none focus:border-[#ff2a44] disabled:opacity-50"
+                    className="rounded-lg border border-amd-border bg-amd-dark px-2.5 py-1 text-xs font-semibold text-white outline-none focus:border-amd-red disabled:opacity-50"
                   >
                     {HOTKEY_CHOICES.map((k) => (
                       <option key={k} value={k}>
@@ -407,13 +407,13 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[#2a2e3d] bg-[#161822] p-3.5 flex items-center justify-between gap-2">
+              <div className="rounded-xl border border-amd-border bg-[#161822] p-3.5 flex items-center justify-between gap-2">
                 <div>
                   <span className="flex items-center gap-1.5 text-xs font-bold text-white">
                     <Power className="h-4 w-4 text-emerald-400" />
                     <span>Chạy cùng Windows</span>
                   </span>
-                  <p className="mt-1 text-[11px] text-[#8e95a5]">
+                  <p className="mt-1 text-[11px] text-amd-muted">
                     Tự chạy ngầm trong khay để không sót phút chơi nào.
                   </p>
                 </div>
@@ -421,7 +421,7 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
                   type="button"
                   onClick={() => onAppStartupChange(!appStartupEnabled)}
                   className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                    appStartupEnabled ? 'bg-emerald-500' : 'bg-[#2a2e3d]'
+                    appStartupEnabled ? 'bg-emerald-500' : 'bg-amd-border'
                   }`}
                 >
                   <span
@@ -433,13 +433,13 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
               </div>
             </div>
 
-            <div className="mt-3.5 rounded-xl border border-[#2a2e3d] bg-[#161822] p-3.5 space-y-3">
+            <div className="mt-3.5 rounded-xl border border-amd-border bg-[#161822] p-3.5 space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-start gap-2.5">
                   <Gauge className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
                   <div>
                     <span className="text-xs font-bold text-white">Tự động đo FPS</span>
-                    <p className="mt-1 text-[11px] text-[#8e95a5]">
+                    <p className="mt-1 text-[11px] text-amd-muted">
                       Ghi FPS trung bình, 1% low và cấu hình máy theo từng phiên chơi.
                     </p>
                   </div>
@@ -451,7 +451,7 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
                   aria-label="Tự động đo FPS"
                   onClick={() => onFpsAutoCaptureChange(!fpsAutoCaptureEnabled)}
                   className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 ${
-                    fpsAutoCaptureEnabled ? 'bg-emerald-500' : 'bg-[#2a2e3d]'
+                    fpsAutoCaptureEnabled ? 'bg-emerald-500' : 'bg-amd-border'
                   }`}
                 >
                   <span
@@ -462,10 +462,10 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
                 </button>
               </div>
 
-              <div className="flex items-center justify-between gap-3 border-t border-[#2a2e3d]/70 pt-3">
+              <div className="flex items-center justify-between gap-3 border-t border-amd-border/70 pt-3">
                 <div className="pl-6">
                   <span className="text-xs font-bold text-white">Tự chia sẻ kết quả lên Cộng đồng</span>
-                  <p className="mt-1 text-[11px] text-[#8e95a5]">
+                  <p className="mt-1 text-[11px] text-amd-muted">
                     Công khai tên hồ sơ, FPS, CPU/GPU/RAM và thiết lập game sau phiên đo hợp lệ.
                   </p>
                 </div>
@@ -477,7 +477,7 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
                   disabled={!fpsAutoCaptureEnabled}
                   onClick={() => onFpsAutoShareChange(!fpsAutoShareEnabled)}
                   className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 disabled:cursor-not-allowed disabled:opacity-40 ${
-                    fpsAutoShareEnabled ? 'bg-emerald-500' : 'bg-[#2a2e3d]'
+                    fpsAutoShareEnabled ? 'bg-emerald-500' : 'bg-amd-border'
                   }`}
                 >
                   <span
@@ -495,12 +495,12 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
               )}
             </div>
 
-            <div className="mt-3.5 rounded-xl border border-[#2a2e3d] bg-[#161822] p-3.5 flex items-center justify-between gap-3">
+            <div className="mt-3.5 rounded-xl border border-amd-border bg-[#161822] p-3.5 flex items-center justify-between gap-3">
               <div className="flex items-start gap-2.5">
-                <Gamepad2 className="mt-0.5 h-4 w-4 shrink-0 text-[#ff2a44]" />
+                <Gamepad2 className="mt-0.5 h-4 w-4 shrink-0 text-amd-red" />
                 <div>
                   <span className="text-xs font-bold text-white">Tự động quét game có sẵn trên máy</span>
-                  <p className="mt-1 text-[11px] text-[#8e95a5]">
+                  <p className="mt-1 text-[11px] text-amd-muted">
                     Cố gắng quét nhanh game từ Steam, Epic, GOG, Riot, Xbox &amp; Windows/GPU (kèm giờ chơi cá nhân nếu có; giờ tính top vẫn chỉ tính khi app theo dõi). Game ngoài Steam &amp; Epic có thể không quét được sẵn nhưng sẽ tự động phát hiện khi bạn mở game (như Discord).
                   </p>
                 </div>
@@ -512,7 +512,7 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
                 aria-label="Tự động quét game có sẵn trên máy"
                 onClick={() => onAutoScanGamesChange(!autoScanGames)}
                 className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                  autoScanGames ? 'bg-emerald-500' : 'bg-[#2a2e3d]'
+                  autoScanGames ? 'bg-emerald-500' : 'bg-amd-border'
                 }`}
               >
                 <span
@@ -523,18 +523,18 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
               </button>
             </div>
 
-            {error && <p className="mt-3 text-xs font-semibold text-[#ff2a44]">{error}</p>}
+            {error && <p className="mt-3 text-xs font-semibold text-amd-red">{error}</p>}
 
             {/* Footer */}
-            <div className="mt-5 flex items-center justify-between pt-3 border-t border-[#2a2e3d]/60">
-              <p className="text-[11px] text-[#8e95a5]">
+            <div className="mt-5 flex items-center justify-between pt-3 border-t border-amd-border/60">
+              <p className="text-[11px] text-amd-muted">
                 Có thể đổi lại các tùy chọn này trong Cài đặt.
               </p>
               <button
                 type="button"
                 onClick={handleStart}
                 disabled={saving}
-                className="flex items-center gap-2 rounded-xl bg-[#ff2a44] px-6 py-2.5 text-sm font-black text-white shadow-lg shadow-[#ff2a44]/30 transition hover:bg-[#ff2a44]/90 disabled:opacity-60"
+                className="flex items-center gap-2 rounded-xl bg-amd-red px-6 py-2.5 text-sm font-black text-white shadow-lg shadow-amd-red/30 transition hover:bg-amd-red/90 disabled:opacity-60"
               >
                 {saving ? 'Đang hoàn tất...' : 'Hoàn tất & Bắt đầu'}
               </button>

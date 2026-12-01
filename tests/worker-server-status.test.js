@@ -85,6 +85,7 @@ describe('Worker Admin Server Status Test Suite', () => {
     assert.equal(libTable?.rows, 1);
     assert.equal(data.cloudflare.configured, false);
     assert.equal(data.cloudflare.tokenSource, 'none');
+    assert.equal(data.cloudflare.quotaToday, null);
   });
 
   test('Redirects /status to /admin/?tab=status', async () => {
@@ -96,11 +97,39 @@ describe('Worker Admin Server Status Test Suite', () => {
     assert.equal(res.headers.get('Location'), 'https://example.com/admin/?tab=status');
   });
 
-  test('fetchCloudflareMetrics aggregates D1 REST, Worker 24h, and 7-day daily series without leaking token', async () => {
+  test('An explicit admin token is validated instead of being masked by the server secret', async (t) => {
+    env.CF_API_TOKEN = 'existing-server-token';
+    const authorizations = [];
+    t.mock.method(globalThis, 'fetch', async (url, init) => {
+      authorizations.push(new Headers(init.headers).get('Authorization'));
+      return Response.json(String(url).includes('/d1/database/')
+        ? { success: true, result: { name: 'db' } }
+        : { data: { viewer: { accounts: [{ d124h: [], d1Today: [], workerToday: [], worker24h: [] }] } } });
+    });
+    const session = await createTestSessionToken(
+      { uid: 'admin_1', email: 'admin@gamevault.test', displayName: 'Admin' }, env.SESSION_SECRET);
+    for (const [candidate, expectedSource, expectedToken] of [
+      ['candidate-read-only-token', 'header', 'candidate-read-only-token'],
+      ['', 'secret', 'existing-server-token'],
+    ]) {
+      authorizations.length = 0;
+      const res = await worker.fetch(new Request('http://localhost/api/admin/server-status', {
+        headers: { ...authHeader(session), 'X-CF-Token': candidate },
+      }), env);
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.cloudflare.tokenSource, expectedSource);
+      assert.deepEqual(authorizations, [`Bearer ${expectedToken}`, `Bearer ${expectedToken}`]);
+      assert.equal(JSON.stringify(data).includes(expectedToken), false);
+    }
+  });
+
+  test('fetchCloudflareMetrics uses Analytics for D1 and account-wide UTC daily quotas without leaking token', async () => {
     const fixedNow = new Date('2026-11-30T12:00:00Z');
     const secretToken = 'cf_super_secret_token_do_not_leak';
 
-    const mockFetch = async (url) => {
+    let analyticsRequest;
+    const mockFetch = async (url, init) => {
       if (String(url).includes('/d1/database/')) {
         return new Response(
           JSON.stringify({
@@ -111,22 +140,27 @@ describe('Worker Admin Server Status Test Suite', () => {
               num_tables: 30,
               running_in_region: 'APAC',
               file_size: 35_000_000,
-              read_queries_24h: 3500,
-              write_queries_24h: 600,
-              rows_read_24h: 850_000,
-              rows_written_24h: 1500,
             },
           }),
           { status: 200 }
         );
       }
 
+      analyticsRequest = JSON.parse(init.body);
       return new Response(
         JSON.stringify({
           data: {
             viewer: {
               accounts: [
                 {
+                  d124h: [
+                    { sum: { readQueries: 3500, writeQueries: 600, rowsRead: 850_000, rowsWritten: 1500 } },
+                  ],
+                  d1Today: [
+                    { sum: { readQueries: 4000, writeQueries: 700, rowsRead: 900_000, rowsWritten: 2000 } },
+                    { sum: { readQueries: 1000, writeQueries: 100, rowsRead: 100_000, rowsWritten: 500 } },
+                  ],
+                  workerToday: [{ sum: { requests: 2000 } }],
                   worker24h: [
                     { sum: { requests: 1200, errors: 3, subrequests: 40 }, quantiles: { cpuTimeP50: 1500, cpuTimeP99: 4200 } },
                   ],
@@ -162,6 +196,21 @@ describe('Worker Admin Server Status Test Suite', () => {
     assert.equal(metrics.d1?.rowsRead24h, 850_000);
     assert.equal(metrics.d1?.rowsWritten24h, 1500);
     assert.equal(metrics.d1?.databaseSizeBytes, 35_000_000);
+    assert.deepEqual(metrics.quotaToday, {
+      dateUtc: '2026-11-30',
+      resetsAt: '2026-12-01T00:00:00.000Z',
+      d1: { readQueries: 5000, writeQueries: 800, rowsRead: 1_000_000, rowsWritten: 2500 },
+      workerRequests: 2000,
+      d1Error: null,
+      workerError: null,
+    });
+    assert.equal(analyticsRequest.variables.sinceToday, '2026-11-30T00:00:00Z');
+    assert.equal(analyticsRequest.variables.since24h, '2026-11-29T12:00:00.000Z');
+    for (const alias of ['d1Today', 'workerToday']) {
+      const queryPart = analyticsRequest.query.split(`${alias}:`)[1].split('sum {')[0];
+      assert.match(queryPart, /datetime_geq: \$sinceToday/);
+      assert.doesNotMatch(queryPart, /databaseId|scriptName/);
+    }
     assert.equal(metrics.worker?.requests24h, 1200);
     assert.equal(metrics.worker?.errors24h, 3);
     assert.equal(metrics.worker?.cpuTimeP50Ms, 1.5);
@@ -172,5 +221,48 @@ describe('Worker Admin Server Status Test Suite', () => {
     assert.equal(metrics.daily7d[6].date, '2026-11-30');
     assert.equal(metrics.daily7d[6].requests, 1200);
     assert.equal(JSON.stringify(metrics).includes(secretToken), false);
+  });
+
+  test('Empty Analytics arrays mean zero usage, while missing datasets remain unavailable', async () => {
+    for (const [account, expectedD1, expectedRequests] of [
+      [{ d1Today: [], workerToday: [] }, { readQueries: 0, writeQueries: 0, rowsRead: 0, rowsWritten: 0 }, 0],
+      [{}, null, null],
+      [{ d1Today: [{ sum: { rowsRead: null } }], workerToday: [{ sum: {} }] }, null, null],
+    ]) {
+      const metrics = await fetchCloudflareMetrics('test-token', 'header', 'acc', 'db', 'worker', async (url) =>
+        new Response(JSON.stringify(String(url).includes('/d1/database/')
+          ? { success: true, result: { name: 'db' } }
+          : { data: { viewer: { accounts: [account] } } }), { status: 200 }),
+        new Date('2026-12-01T00:00:01Z'));
+      assert.deepEqual(metrics.quotaToday.d1, expectedD1);
+      assert.equal(metrics.quotaToday.workerRequests, expectedRequests);
+      assert.equal(Boolean(metrics.quotaToday.d1Error), expectedD1 === null);
+      assert.equal(Boolean(metrics.quotaToday.workerError), expectedRequests === null);
+      assert.equal(metrics.d1, null);
+    }
+  });
+
+  test('Rejected Cloudflare credentials report an error instead of zero usage', async () => {
+    const metrics = await fetchCloudflareMetrics('invalid-token', 'header', 'acc', 'db', 'worker', async () =>
+      new Response(JSON.stringify({ success: false, errors: [{ code: 10000, message: 'Authentication error' }] }), { status: 401 }));
+    assert.equal(metrics.d1, null);
+    assert.equal(metrics.worker, null);
+    assert.equal(metrics.quotaToday.d1, null);
+    assert.equal(metrics.quotaToday.workerRequests, null);
+    assert.match(metrics.d1Error, /Authentication error/);
+    assert.match(metrics.quotaToday.d1Error, /Authentication error/);
+    assert.equal(JSON.stringify(metrics).includes('invalid-token'), false);
+  });
+
+  test('Partial Analytics results preserve available quota counts and show the other error', async () => {
+    const metrics = await fetchCloudflareMetrics('test-token', 'header', 'acc', 'db', 'worker', async (url) =>
+      new Response(JSON.stringify(String(url).includes('/d1/database/')
+        ? { success: false, errors: [{ message: 'D1 metadata unavailable' }] }
+        : { data: { viewer: { accounts: [{ workerToday: [{ sum: { requests: 123 } }] }] } }, errors: [{ message: 'D1 Analytics denied' }] }), { status: 200 }));
+    assert.equal(metrics.d1, null);
+    assert.equal(metrics.quotaToday.d1, null);
+    assert.equal(metrics.quotaToday.workerRequests, 123);
+    assert.equal(metrics.quotaToday.workerError, null);
+    assert.match(metrics.quotaToday.d1Error, /D1 Analytics denied/);
   });
 });

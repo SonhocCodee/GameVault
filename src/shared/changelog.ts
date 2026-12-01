@@ -14,6 +14,25 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.26',
+    date: '2026-12-01',
+    summary:
+      'Ra mắt Cửa hàng GameVault & Nhiệm vụ hằng ngày kiếm xu: tặng miễn phí trọn bộ trang bị Arcade cho người mới, mở khóa avatar, khung động, nền hồ sơ, tên RGB và theme ứng dụng.',
+    features: [
+      'Cửa hàng GameVault (trong Cộng đồng → Cửa hàng): sưu tầm 45 món trang bị gồm Avatar, Khung động, Nền hồ sơ, Tên RGB và Theme app riêng tư.',
+      'Nhiệm vụ hằng ngày: tự động nhận xu khi chơi game (tối đa 120 phút/ngày), đăng bài, bình luận và thả/nhận tim.',
+      'Quà tân thủ miễn phí: tặng sẵn trọn bộ Arcade (Avatar Mèo máy pixel, Khung Điểm sáng chạy viền, Nền Lưới arcade, Tên RGB Arcade) trong Tủ đồ cho mọi tài khoản.',
+    ],
+    improvements: [
+      'Hiển thị nền hồ sơ động khi rê chuột hoặc focus vào tác giả bình luận và đánh giá game.',
+      'Cập nhật bảng tin cộng đồng theo thời gian thực (live feed) và tối ưu tốc độ tải bảng xếp hạng.',
+    ],
+    fixes: [
+      'Sửa lỗi Delta Sync không pull ảnh bìa mới từ game_covers và bổ sung fallback khi poster/banner lỗi.',
+      'Sửa lỗi lệch game_key khi đồng bộ xóa game giữa máy và cloud.',
+    ],
+  },
+  {
     version: '1.0.25',
     date: '2026-11-30',
     summary:

@@ -545,28 +545,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in duration-150">
-      <div className="relative flex h-[620px] w-full max-w-4xl flex-col rounded-2xl border border-[#2a2e3d] bg-[#12141c] shadow-2xl overflow-hidden text-[#f1f3f7]">
+      <div className="relative flex h-[620px] w-full max-w-4xl flex-col rounded-2xl border border-amd-border bg-[#12141c] shadow-2xl overflow-hidden text-amd-text">
         {/* Modal Header */}
-        <div className="flex items-center justify-between border-b border-[#2a2e3d] bg-[#161822] px-6 py-4">
+        <div className="flex items-center justify-between border-b border-amd-border bg-[#161822] px-6 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#ff2a44] to-[#990018] shadow-md shadow-[#ff2a44]/25">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-amd-red to-[#990018] shadow-md shadow-amd-red/25">
               <Settings className="h-5 w-5 text-white animate-spin-slow" />
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold text-white tracking-wide">CÀI ĐẶT &amp; TÙY CHỈNH HỆ THỐNG</h2>
-                <span className="rounded bg-[#ff2a44]/20 px-2 py-0.5 text-[10px] font-bold text-[#ff2a44] border border-[#ff2a44]/30">
+                <span className="rounded bg-amd-red/20 px-2 py-0.5 text-[10px] font-bold text-amd-red border border-amd-red/30">
                   GameVault Pro
                 </span>
               </div>
-              <p className="text-xs text-[#8e95a5]">
+              <p className="text-xs text-amd-muted">
                 Tùy biến phím tắt chụp màn hình, thư mục lưu trữ, bộ theo dõi và ảnh bìa
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="rounded-lg p-1.5 text-[#8e95a5] hover:bg-[#202433] hover:text-white transition-colors"
+            className="rounded-lg p-1.5 text-amd-muted hover:bg-[#202433] hover:text-white transition-colors"
             title="Đóng cửa sổ cài đặt"
           >
             <X className="h-5 w-5" />
@@ -576,13 +576,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Modal Body: Left Sidebar Tabs + Right Content */}
         <div className="flex flex-1 overflow-hidden">
           {/* Tabs Sidebar */}
-          <div className="w-56 border-r border-[#2a2e3d] bg-[#0e1015]/70 p-3 space-y-1.5 shrink-0">
+          <div className="w-56 border-r border-amd-border bg-amd-dark/70 p-3 space-y-1.5 shrink-0">
             <button
               onClick={() => setActiveTab('hotkey')}
               className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-semibold transition-all ${
                 activeTab === 'hotkey'
-                  ? 'bg-[#ff2a44] text-white shadow-md shadow-[#ff2a44]/20'
-                  : 'text-[#8e95a5] hover:bg-[#1a1d28] hover:text-white'
+                  ? 'bg-amd-red text-white shadow-md shadow-amd-red/20'
+                  : 'text-amd-muted hover:bg-[#1a1d28] hover:text-white'
               }`}
             >
               <Camera className="h-4 w-4" />
@@ -593,8 +593,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onClick={() => setActiveTab('paths')}
               className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-semibold transition-all ${
                 activeTab === 'paths'
-                  ? 'bg-[#ff2a44] text-white shadow-md shadow-[#ff2a44]/20'
-                  : 'text-[#8e95a5] hover:bg-[#1a1d28] hover:text-white'
+                  ? 'bg-amd-red text-white shadow-md shadow-amd-red/20'
+                  : 'text-amd-muted hover:bg-[#1a1d28] hover:text-white'
               }`}
             >
               <FolderOpen className="h-4 w-4" />
@@ -605,8 +605,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onClick={() => setActiveTab('tracker')}
               className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-semibold transition-all ${
                 activeTab === 'tracker'
-                  ? 'bg-[#ff2a44] text-white shadow-md shadow-[#ff2a44]/20'
-                  : 'text-[#8e95a5] hover:bg-[#1a1d28] hover:text-white'
+                  ? 'bg-amd-red text-white shadow-md shadow-amd-red/20'
+                  : 'text-amd-muted hover:bg-[#1a1d28] hover:text-white'
               }`}
             >
               <Clock className="h-4 w-4" />
@@ -617,8 +617,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onClick={() => setActiveTab('covers')}
               className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-semibold transition-all ${
                 activeTab === 'covers'
-                  ? 'bg-[#ff2a44] text-white shadow-md shadow-[#ff2a44]/20'
-                  : 'text-[#8e95a5] hover:bg-[#1a1d28] hover:text-white'
+                  ? 'bg-amd-red text-white shadow-md shadow-amd-red/20'
+                  : 'text-amd-muted hover:bg-[#1a1d28] hover:text-white'
               }`}
             >
               <Sparkles className="h-4 w-4" />
@@ -629,8 +629,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onClick={() => setActiveTab('performance')}
               className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-semibold transition-all ${
                 activeTab === 'performance'
-                  ? 'bg-[#ff2a44] text-white shadow-md shadow-[#ff2a44]/20'
-                  : 'text-[#8e95a5] hover:bg-[#1a1d28] hover:text-white'
+                  ? 'bg-amd-red text-white shadow-md shadow-amd-red/20'
+                  : 'text-amd-muted hover:bg-[#1a1d28] hover:text-white'
               }`}
             >
               <Activity className="h-4 w-4" />
@@ -641,8 +641,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onClick={() => setActiveTab('storage')}
               className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-semibold transition-all ${
                 activeTab === 'storage'
-                  ? 'bg-[#ff2a44] text-white shadow-md shadow-[#ff2a44]/20'
-                  : 'text-[#8e95a5] hover:bg-[#1a1d28] hover:text-white'
+                  ? 'bg-amd-red text-white shadow-md shadow-amd-red/20'
+                  : 'text-amd-muted hover:bg-[#1a1d28] hover:text-white'
               }`}
             >
               <Cloud className="h-4 w-4" />
@@ -654,7 +654,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="flex-1 overflow-y-auto p-6 space-y-6">
             {loading ? (
               <div className="flex h-full items-center justify-center">
-                <Loader2 className="h-8 w-8 animate-spin text-[#ff2a44]" />
+                <Loader2 className="h-8 w-8 animate-spin text-amd-red" />
               </div>
             ) : (
               <>
@@ -680,7 +680,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {activeTab === 'hotkey' && (
                   <div className="space-y-6">
                     {/* Toggle Switch: Enable / Disable Hotkey Capture */}
-                    <div className="flex items-center justify-between rounded-xl border border-[#2a2e3d] bg-[#161822] p-4">
+                    <div className="flex items-center justify-between rounded-xl border border-amd-border bg-[#161822] p-4">
                       <div>
                         <div className="flex items-center gap-2">
                           <span className="font-bold text-sm text-white">Chức năng chụp màn hình bằng phím nóng</span>
@@ -694,7 +694,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             {screenshotEnabled ? 'ĐANG BẬT' : 'ĐÃ TẮT'}
                           </span>
                         </div>
-                        <p className="mt-1 text-xs text-[#8e95a5]">
+                        <p className="mt-1 text-xs text-amd-muted">
                           Tự động nhận diện game đang chơi khi bấm phím nóng và di chuyển ảnh vào thư mục game tương ứng.
                         </p>
                       </div>
@@ -702,7 +702,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <button
                         onClick={() => setScreenshotEnabled(!screenshotEnabled)}
                         className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors focus:outline-none ${
-                          screenshotEnabled ? 'bg-emerald-500' : 'bg-[#2a2e3d]'
+                          screenshotEnabled ? 'bg-emerald-500' : 'bg-amd-border'
                         }`}
                         title={screenshotEnabled ? 'Click để TẮT' : 'Click để BẬT'}
                       >
@@ -717,21 +717,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {/* Hotkey Selector & Key Recorder + Storage Destination (Tour target) */}
                     <div data-tour="settings-hotkey-area" className="space-y-4">
                     {/* Hotkey Selector & Key Recorder */}
-                    <div className="rounded-xl border border-[#2a2e3d] bg-[#161822] p-4 space-y-3">
+                    <div className="rounded-xl border border-amd-border bg-[#161822] p-4 space-y-3">
                       <div className="flex items-center justify-between">
                         <div>
                           <label className="text-xs font-bold text-white flex items-center gap-1.5">
-                            <Keyboard className="h-4 w-4 text-[#ff2a44]" />
+                            <Keyboard className="h-4 w-4 text-amd-red" />
                             <span>Phím chụp màn hình hiện tại:</span>
                           </label>
-                          <p className="text-[11px] text-[#8e95a5]">
+                          <p className="text-[11px] text-amd-muted">
                             Mặc định là <code className="text-amber-400 font-mono">F6</code>. Bạn có thể tự đổi sang phím bất kỳ (F1-F12, PrtScn...)
                           </p>
                         </div>
 
                         {/* Current Hotkey Visual Pill */}
                         <div className="flex items-center gap-3">
-                          <div className="flex items-center justify-center min-w-[70px] h-10 px-3 rounded-lg border-2 border-[#ff2a44] bg-[#0e1015] shadow-inner font-mono text-base font-black text-white tracking-wider">
+                          <div className="flex items-center justify-center min-w-[70px] h-10 px-3 rounded-lg border-2 border-amd-red bg-amd-dark shadow-inner font-mono text-base font-black text-white tracking-wider">
                             {screenshotHotkey}
                           </div>
 
@@ -741,7 +741,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-all ${
                               isListeningKey
                                 ? 'bg-amber-500 text-black animate-pulse shadow-lg shadow-amber-500/30'
-                                : 'border border-[#2a2e3d] bg-[#202433] text-white hover:border-[#ff2a44] hover:bg-[#ff2a44]/15 hover:text-[#ff2a44]'
+                                : 'border border-amd-border bg-[#202433] text-white hover:border-amd-red hover:bg-amd-red/15 hover:text-amd-red'
                             }`}
                           >
                             <Sliders className="h-3.5 w-3.5" />
@@ -751,8 +751,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </div>
 
                       {/* Quick Presets */}
-                      <div className="pt-2 border-t border-[#2a2e3d]/60">
-                        <span className="text-[11px] font-semibold text-[#8e95a5] block mb-2">
+                      <div className="pt-2 border-t border-amd-border/60">
+                        <span className="text-[11px] font-semibold text-amd-muted block mb-2">
                           Hoặc chọn nhanh phím thông dụng:
                         </span>
                         <div className="flex flex-wrap gap-2">
@@ -768,8 +768,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 }}
                                 className={`rounded-md px-2.5 py-1 text-xs font-mono font-bold transition-all ${
                                   isSelected
-                                    ? 'bg-[#ff2a44] text-white shadow-sm shadow-[#ff2a44]/30'
-                                    : 'border border-[#2a2e3d] bg-[#0e1015] text-[#8e95a5] hover:border-[#ff2a44] hover:text-white'
+                                    ? 'bg-amd-red text-white shadow-sm shadow-amd-red/30'
+                                    : 'border border-amd-border bg-amd-dark text-amd-muted hover:border-amd-red hover:text-white'
                                 }`}
                               >
                                 {item.label}
@@ -781,7 +781,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
 
                     {/* Nơi lưu ảnh chụp (F6 Storage Destination & Direct Google Drive) */}
-                    <div className="rounded-xl border border-[#2a2e3d] bg-[#161822] p-4 space-y-3">
+                    <div className="rounded-xl border border-amd-border bg-[#161822] p-4 space-y-3">
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-start gap-2.5">
                           <div
@@ -807,7 +807,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 </span>
                               )}
                             </div>
-                            <p className="text-[11px] text-[#8e95a5] mt-1 leading-relaxed">
+                            <p className="text-[11px] text-amd-muted mt-1 leading-relaxed">
                               {gdriveStatus?.isCurrentlyUsed ? (
                                 <>
                                   Mỗi khi bấm <code className="text-emerald-400 font-mono font-bold">{screenshotHotkey}</code>, ảnh sẽ bay thẳng vào thư mục game trên ổ <strong>Google Drive ({gdriveStatus.mountedDrive || 'G:'})</strong> và tự động đồng bộ lên cloud ngay lập tức mà không chiếm dung lượng ổ cứng máy tính!
@@ -826,25 +826,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           onClick={loadGdriveStatus}
                           disabled={checkingGdrive}
                           title="Quét lại ổ đĩa Google Drive"
-                          className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#202433] px-2.5 py-1.5 text-xs text-[#8e95a5] hover:text-white hover:border-[#3d445a] transition-colors shrink-0"
+                          className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-[#202433] px-2.5 py-1.5 text-xs text-amd-muted hover:text-white hover:border-[#3d445a] transition-colors shrink-0"
                         >
-                          <RefreshCw className={`h-3.5 w-3.5 ${checkingGdrive ? 'animate-spin text-[#ff2a44]' : ''}`} />
+                          <RefreshCw className={`h-3.5 w-3.5 ${checkingGdrive ? 'animate-spin text-amd-red' : ''}`} />
                           <span className="text-[11px]">Quét Drive</span>
                         </button>
                       </div>
 
                       {/* Drive Action Card */}
-                      <div className="rounded-lg border border-[#2a2e3d] bg-[#0e1015] p-3">
+                      <div className="rounded-lg border border-amd-border bg-amd-dark p-3">
                         {gdriveStatus?.mountedDrive || gdriveStatus?.myDrivePath ? (
                           <div className="space-y-2.5">
                             <div className="flex flex-wrap items-center justify-between text-xs gap-1">
-                              <span className="text-[#8e95a5]">Ổ Google Drive phát hiện:</span>
+                              <span className="text-amd-muted">Ổ Google Drive phát hiện:</span>
                               <span className="font-mono font-semibold text-emerald-400">
                                 {gdriveStatus.myDrivePath || `${gdriveStatus.mountedDrive}\\`}
                               </span>
                             </div>
                             <div className="flex flex-wrap items-center justify-between text-xs gap-1">
-                              <span className="text-[#8e95a5]">Thư mục ảnh trên Drive:</span>
+                              <span className="text-amd-muted">Thư mục ảnh trên Drive:</span>
                               <span className="font-mono text-zinc-300">
                                 {gdriveStatus.suggestedMediaDir || `${gdriveStatus.mountedDrive}\\GameVault`}
                               </span>
@@ -860,14 +860,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   type="button"
                                   onClick={() => handleApplyGdrive('E:\\Game')}
                                   disabled={applyingGdrive}
-                                  className="text-[11px] text-[#8e95a5] hover:text-white border border-[#2a2e3d] bg-[#1a1d28] hover:bg-[#202433] px-2.5 py-1 rounded transition-colors"
+                                  className="text-[11px] text-amd-muted hover:text-white border border-amd-border bg-[#1a1d28] hover:bg-[#202433] px-2.5 py-1 rounded transition-colors"
                                 >
                                   Chuyển về lưu ổ E:\Game
                                 </button>
                               </div>
                             ) : (
                               <div className="mt-2 pt-2 border-t border-[#1e2230] flex flex-wrap items-center justify-between gap-3">
-                                <p className="text-[11px] text-[#8e95a5]">
+                                <p className="text-[11px] text-amd-muted">
                                   Bấm để lưu ảnh chụp thẳng vào Google Drive ({gdriveStatus.mountedDrive || 'G:'}):
                                 </p>
                                 <button
@@ -890,14 +890,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
                             <div className="space-y-0.5">
                               <div className="font-semibold text-zinc-300">Chưa tìm thấy ổ Google Drive trong máy</div>
-                              <p className="text-[11px] text-[#8e95a5]">
+                              <p className="text-[11px] text-amd-muted">
                                 Cài đặt <strong>Google Drive for Desktop</strong> để biến Drive thành ổ G: trong PC và lưu ảnh trực tiếp.
                               </p>
                             </div>
                             <button
                               type="button"
                               onClick={handleOpenGdriveDownload}
-                              className="flex items-center gap-1 rounded-lg border border-[#2a2e3d] bg-[#1a1d28] px-2.5 py-1.5 text-xs text-[#8e95a5] hover:text-white hover:border-[#ff2a44] transition-colors"
+                              className="flex items-center gap-1 rounded-lg border border-amd-border bg-[#1a1d28] px-2.5 py-1.5 text-xs text-amd-muted hover:text-white hover:border-amd-red transition-colors"
                             >
                               <ExternalLink className="h-3 w-3" />
                               <span>Tải Google Drive PC</span>
@@ -941,7 +941,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {activeTab === 'paths' && (
                   <div className="space-y-4">
                     {/* HDD Mode Toggle Card & Notice */}
-                    <div className="rounded-xl border border-[#2a2e3d] bg-[#161822] p-4 space-y-3">
+                    <div className="rounded-xl border border-amd-border bg-[#161822] p-4 space-y-3">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2.5">
                           <div
@@ -966,7 +966,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 {hddMode ? 'Đang BẬT (Dành cho HDD)' : 'Đang TẮT (Tối ưu cho SSD)'}
                               </span>
                             </div>
-                            <p className="text-[11px] text-[#8e95a5]">
+                            <p className="text-[11px] text-amd-muted">
                               {hddMode
                                 ? 'Ảnh chụp lưu tạm vào ổ nhanh (SSD) rồi mới chuyển sang ổ HDD để HDD không bị quay liên tục khi chơi game.'
                                 : 'Ảnh chụp lưu thẳng vào thư mục game trong ổ đích, không qua bước lưu tạm để bảo vệ tuổi thọ SSD.'}
@@ -978,7 +978,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           type="button"
                           onClick={() => setHddMode(!hddMode)}
                           className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                            hddMode ? 'bg-[#ff2a44]' : 'bg-zinc-700'
+                            hddMode ? 'bg-amd-red' : 'bg-zinc-700'
                           }`}
                         >
                           <span
@@ -1018,7 +1018,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
 
                     {/* Google Drive for Desktop Direct Mount Card */}
-                    <div className="rounded-xl border border-[#2a2e3d] bg-[#161822] p-4 space-y-3">
+                    <div className="rounded-xl border border-amd-border bg-[#161822] p-4 space-y-3">
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-start gap-2.5">
                           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
@@ -1042,7 +1042,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 </span>
                               )}
                             </div>
-                            <p className="text-[11px] text-[#8e95a5] mt-1 leading-relaxed">
+                            <p className="text-[11px] text-amd-muted mt-1 leading-relaxed">
                               Biến Google Drive thành 1 ổ đĩa trong PC (thường là ổ G:). Ảnh chụp màn hình sẽ lưu thẳng vào ổ này và Google Drive tự động đồng bộ ngầm lên mây ngay lập tức mà không phải đọc ghi qua lại trung gian, không cần token API.
                             </p>
                           </div>
@@ -1053,25 +1053,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           onClick={loadGdriveStatus}
                           disabled={checkingGdrive}
                           title="Quét lại ổ đĩa Google Drive"
-                          className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#202433] px-2.5 py-1.5 text-xs text-[#8e95a5] hover:text-white hover:border-[#3d445a] transition-colors shrink-0"
+                          className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-[#202433] px-2.5 py-1.5 text-xs text-amd-muted hover:text-white hover:border-[#3d445a] transition-colors shrink-0"
                         >
-                          <RefreshCw className={`h-3.5 w-3.5 ${checkingGdrive ? 'animate-spin text-[#ff2a44]' : ''}`} />
+                          <RefreshCw className={`h-3.5 w-3.5 ${checkingGdrive ? 'animate-spin text-amd-red' : ''}`} />
                           <span className="text-[11px]">Quét lại</span>
                         </button>
                       </div>
 
                       {/* Status Details & Quick Action */}
                       {gdriveStatus?.mountedDrive || gdriveStatus?.myDrivePath ? (
-                        <div className="rounded-lg border border-[#2a2e3d] bg-[#0e1015] p-3 space-y-2">
+                        <div className="rounded-lg border border-amd-border bg-amd-dark p-3 space-y-2">
                           <div className="flex flex-wrap items-center justify-between text-xs gap-1">
-                            <span className="text-[#8e95a5]">Ổ đĩa Google Drive:</span>
+                            <span className="text-amd-muted">Ổ đĩa Google Drive:</span>
                             <span className="font-mono font-semibold text-emerald-400">
                               {gdriveStatus.myDrivePath || `${gdriveStatus.mountedDrive}\\`}
                             </span>
                           </div>
 
                           <div className="flex flex-wrap items-center justify-between text-xs gap-1">
-                            <span className="text-[#8e95a5]">Thư mục lưu đề xuất:</span>
+                            <span className="text-amd-muted">Thư mục lưu đề xuất:</span>
                             <span className="font-mono text-zinc-300">
                               {gdriveStatus.suggestedMediaDir || `${gdriveStatus.mountedDrive}\\GameVault`}
                             </span>
@@ -1093,7 +1093,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             </div>
                           ) : (
                             <div className="mt-3 flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#1e2230]">
-                              <p className="text-[11px] text-[#8e95a5]">
+                              <p className="text-[11px] text-amd-muted">
                                 Bấm nút bên cạnh để trỏ Thư mục Media vào Google Drive và tự động bật chế độ lưu trực tiếp:
                               </p>
                               <button
@@ -1113,8 +1113,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           )}
                         </div>
                       ) : (
-                        <div className="rounded-lg border border-dashed border-[#2a2e3d] bg-[#0e1015]/60 p-3 space-y-3">
-                          <div className="flex items-start gap-2.5 text-xs text-[#8e95a5]">
+                        <div className="rounded-lg border border-dashed border-amd-border bg-amd-dark/60 p-3 space-y-3">
+                          <div className="flex items-start gap-2.5 text-xs text-amd-muted">
                             <Info className="h-4 w-4 shrink-0 mt-0.5 text-blue-400" />
                             <div className="space-y-1">
                               <p className="font-semibold text-zinc-200">
@@ -1135,7 +1135,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <button
                               type="button"
                               onClick={handleOpenGdriveDownload}
-                              className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#202433] px-3 py-1.5 text-xs font-semibold text-white hover:border-[#ff2a44] hover:bg-[#ff2a44]/10 hover:text-[#ff2a44] transition-colors"
+                              className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-[#202433] px-3 py-1.5 text-xs font-semibold text-white hover:border-amd-red hover:bg-amd-red/10 hover:text-amd-red transition-colors"
                             >
                               <ExternalLink className="h-3.5 w-3.5" />
                               <span>Tải Google Drive cho máy tính (Chính chủ Google)</span>
@@ -1146,20 +1146,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
 
                     {/* Media Directory */}
-                    <div className="rounded-xl border border-[#2a2e3d] bg-[#161822] p-4 space-y-2">
+                    <div className="rounded-xl border border-amd-border bg-[#161822] p-4 space-y-2">
                       <div className="flex items-center justify-between">
                         <div>
                           <label className="text-xs font-bold text-white flex items-center gap-1.5">
-                            <FolderOpen className="h-4 w-4 text-[#ff2a44]" />
+                            <FolderOpen className="h-4 w-4 text-amd-red" />
                             <span>Thư mục Media Game (Chứa Screenshot &amp; Video):</span>
                           </label>
-                          <p className="text-[11px] text-[#8e95a5]">
+                          <p className="text-[11px] text-amd-muted">
                             Mặc định là <code className="text-white">E:\Game</code>. Nơi tự động phân loại ảnh/video theo từng folder game.
                           </p>
                         </div>
                         <button
                           onClick={() => handleBrowseFolder('media')}
-                          className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#202433] px-3 py-1.5 text-xs font-semibold text-white hover:border-[#ff2a44] hover:bg-[#ff2a44]/10 hover:text-[#ff2a44]"
+                          className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-[#202433] px-3 py-1.5 text-xs font-semibold text-white hover:border-amd-red hover:bg-amd-red/10 hover:text-amd-red"
                         >
                           <FolderOpen className="h-3.5 w-3.5" />
                           <span>Duyệt thư mục...</span>
@@ -1169,26 +1169,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         type="text"
                         value={mediaBaseDir}
                         onChange={(e) => setMediaBaseDir(e.target.value)}
-                        className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-2 font-mono text-xs text-white outline-none focus:border-[#ff2a44]"
+                        className="w-full rounded-lg border border-amd-border bg-amd-dark px-3 py-2 font-mono text-xs text-white outline-none focus:border-amd-red"
                       />
                     </div>
 
                     {/* Screenshots Directory (Source - Only visible when HDD Mode is ON) */}
                     {hddMode && (
-                      <div className="rounded-xl border border-[#2a2e3d] bg-[#161822] p-4 space-y-2">
+                      <div className="rounded-xl border border-amd-border bg-[#161822] p-4 space-y-2">
                         <div className="flex items-center justify-between">
                           <div>
                             <label className="text-xs font-bold text-white flex items-center gap-1.5">
                               <Camera className="h-4 w-4 text-amber-400" />
                               <span>Thư mục Chụp màn hình nguồn (lưu tạm):</span>
                             </label>
-                            <p className="text-[11px] text-[#8e95a5]">
+                            <p className="text-[11px] text-amd-muted">
                               Mặc định là <code className="text-white">Pictures\Screenshots</code>. Nơi sinh ra file chụp tạm trước khi chuyển vào HDD.
                             </p>
                           </div>
                           <button
                             onClick={() => handleBrowseFolder('screenshots')}
-                            className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#202433] px-3 py-1.5 text-xs font-semibold text-white hover:border-[#ff2a44] hover:bg-[#ff2a44]/10 hover:text-[#ff2a44]"
+                            className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-[#202433] px-3 py-1.5 text-xs font-semibold text-white hover:border-amd-red hover:bg-amd-red/10 hover:text-amd-red"
                           >
                             <FolderOpen className="h-3.5 w-3.5" />
                             <span>Duyệt thư mục...</span>
@@ -1198,20 +1198,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           type="text"
                           value={screenshotsDir}
                           onChange={(e) => setScreenshotsDir(e.target.value)}
-                          className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-2 font-mono text-xs text-white outline-none focus:border-[#ff2a44]"
+                          className="w-full rounded-lg border border-amd-border bg-amd-dark px-3 py-2 font-mono text-xs text-white outline-none focus:border-amd-red"
                         />
                       </div>
                     )}
 
                     {/* Save Vault Root */}
-                    <div className="rounded-xl border border-[#2a2e3d] bg-[#161822] p-4 space-y-2">
+                    <div className="rounded-xl border border-amd-border bg-[#161822] p-4 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <label className="text-xs font-bold text-white flex items-center gap-1.5">
                             <Layers className="h-4 w-4 text-emerald-400" />
                             <span>Thư mục Save Vault Root (Sao lưu Save Game):</span>
                           </label>
-                          <p className="text-[11px] text-[#8e95a5]">
+                          <p className="text-[11px] text-amd-muted">
                             Mặc định nằm cạnh thư mục Media (vd: <code className="text-white">{deriveSiblingSaveVaultPath(mediaBaseDir || 'E:\\Game')}</code>). Mỗi game có 1 folder save riêng bên trong.
                           </p>
                         </div>
@@ -1219,14 +1219,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setVaultRoot(deriveSiblingSaveVaultPath(mediaBaseDir || 'E:\\Game'))}
-                            className="rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-2.5 py-1.5 text-[11px] font-semibold text-emerald-400 hover:border-emerald-500/50 hover:bg-emerald-500/10"
+                            className="rounded-lg border border-amd-border bg-amd-dark px-2.5 py-1.5 text-[11px] font-semibold text-emerald-400 hover:border-emerald-500/50 hover:bg-emerald-500/10"
                             title="Đặt Save Vault nằm cùng cấp với thư mục Media Game"
                           >
                             Đặt cạnh thư mục Media
                           </button>
                           <button
                             onClick={() => handleBrowseFolder('vault')}
-                            className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#202433] px-3 py-1.5 text-xs font-semibold text-white hover:border-[#ff2a44] hover:bg-[#ff2a44]/10 hover:text-[#ff2a44]"
+                            className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-[#202433] px-3 py-1.5 text-xs font-semibold text-white hover:border-amd-red hover:bg-amd-red/10 hover:text-amd-red"
                           >
                             <FolderOpen className="h-3.5 w-3.5" />
                             <span>Duyệt thư mục...</span>
@@ -1237,15 +1237,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         type="text"
                         value={vaultRoot}
                         onChange={(e) => setVaultRoot(e.target.value)}
-                        className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-2 font-mono text-xs text-white outline-none focus:border-[#ff2a44]"
+                        className="w-full rounded-lg border border-amd-border bg-amd-dark px-3 py-2 font-mono text-xs text-white outline-none focus:border-amd-red"
                       />
                     </div>
 
                     {/* Auto-backup save after each play session */}
-                    <div className="flex items-center justify-between gap-4 rounded-xl border border-[#2a2e3d] bg-[#161822] p-4">
+                    <div className="flex items-center justify-between gap-4 rounded-xl border border-amd-border bg-[#161822] p-4">
                       <div>
                         <span className="font-bold text-xs text-white">Tự động backup Save Game sau mỗi phiên chơi</span>
-                        <p className="mt-1 text-[11px] text-[#8e95a5]">
+                        <p className="mt-1 text-[11px] text-amd-muted">
                           Khi tắt game, GameVault tự quét tìm thư mục save (nếu chưa khai báo), kiểm tra file có thay đổi mới sao lưu vào Save Vault và giữ tối đa 10 bản tự động gần nhất.
                         </p>
                       </div>
@@ -1253,7 +1253,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         type="button"
                         onClick={() => setAutoBackupSaves(!autoBackupSaves)}
                         className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-                          autoBackupSaves ? 'bg-emerald-500' : 'bg-[#2a2e3d]'
+                          autoBackupSaves ? 'bg-emerald-500' : 'bg-amd-border'
                         }`}
                       >
                         <span
@@ -1270,17 +1270,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {activeTab === 'tracker' && (
                   <div className="space-y-4">
                     {/* Close to tray */}
-                    <div className="flex items-center justify-between gap-4 rounded-xl border border-[#2a2e3d] bg-[#161822] p-4">
+                    <div className="flex items-center justify-between gap-4 rounded-xl border border-amd-border bg-[#161822] p-4">
                       <div>
                         <span className="font-bold text-xs text-white">Đóng cửa sổ = Ẩn xuống khay hệ thống</span>
-                        <p className="mt-1 text-[11px] text-[#8e95a5]">
+                        <p className="mt-1 text-[11px] text-amd-muted">
                           Nhấn X chỉ ẩn app xuống khay (nút ^ gần đồng hồ), GameVault vẫn chạy ngầm đếm giờ chơi. Thoát hẳn qua chuột phải icon khay → "Thoát hoàn toàn".
                         </p>
                       </div>
                       <button
                         onClick={() => setCloseToTray(!closeToTray)}
                         className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-                          closeToTray ? 'bg-emerald-500' : 'bg-[#2a2e3d]'
+                          closeToTray ? 'bg-emerald-500' : 'bg-amd-border'
                         }`}
                       >
                         <span
@@ -1292,17 +1292,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
 
                     {/* Auto-start with Windows */}
-                    <div className="flex items-center justify-between rounded-xl border border-[#2a2e3d] bg-[#161822] p-4">
+                    <div className="flex items-center justify-between rounded-xl border border-amd-border bg-[#161822] p-4">
                       <div>
                         <span className="font-bold text-xs text-white">Khởi động cùng Windows (chạy ngầm trong khay)</span>
-                        <p className="mt-1 text-[11px] text-[#8e95a5]">
+                        <p className="mt-1 text-[11px] text-amd-muted">
                           Bật máy là GameVault tự chạy ngầm trong khay (không hiện cửa sổ) để không bỏ sót phút chơi nào.
                         </p>
                       </div>
                       <button
                         onClick={() => setAppStartupEnabled(!appStartupEnabled)}
                         className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-                          appStartupEnabled ? 'bg-emerald-500' : 'bg-[#2a2e3d]'
+                          appStartupEnabled ? 'bg-emerald-500' : 'bg-amd-border'
                         }`}
                       >
                         <span
@@ -1314,17 +1314,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
 
                     {/* Playtime watchdog (independent background counter) */}
-                    <div className="flex items-center justify-between gap-4 rounded-xl border border-[#2a2e3d] bg-[#161822] p-4">
+                    <div className="flex items-center justify-between gap-4 rounded-xl border border-amd-border bg-[#161822] p-4">
                       <div>
                         <span className="font-bold text-xs text-white">Watchdog giờ chơi (chạy ngầm kể cả khi app tắt)</span>
-                        <p className="mt-1 text-[11px] text-[#8e95a5]">
+                        <p className="mt-1 text-[11px] text-amd-muted">
                           Script độc lập đếm giờ từ lúc đăng nhập Windows — GameVault tắt vẫn ghi đủ phút chơi, mở app lên tự cộng vào tổng.
                         </p>
                       </div>
                       <button
                         onClick={() => setPlaytimeWatchEnabled(!playtimeWatchEnabled)}
                         className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-                          playtimeWatchEnabled ? 'bg-emerald-500' : 'bg-[#2a2e3d]'
+                          playtimeWatchEnabled ? 'bg-emerald-500' : 'bg-amd-border'
                         }`}
                       >
                         <span
@@ -1336,10 +1336,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
 
                     {/* Community background notifications */}
-                    <div className="flex items-center justify-between gap-4 rounded-xl border border-[#2a2e3d] bg-[#161822] p-4">
+                    <div className="flex items-center justify-between gap-4 rounded-xl border border-amd-border bg-[#161822] p-4">
                       <div>
                         <span className="font-bold text-xs text-white">Thông báo cộng đồng khi chạy ngầm</span>
-                        <p className="mt-1 text-[11px] text-[#8e95a5]">
+                        <p className="mt-1 text-[11px] text-amd-muted">
                           App ẩn ở khay vẫn kiểm tra định kỳ: ai đó đăng bài mới trong cộng đồng, thả tim hoặc bình luận bài của bạn → hiện thông báo Windows, bấm vào mở ngay tab Thông báo.
                         </p>
                       </div>
@@ -1348,7 +1348,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           value={communityNotifyIntervalMinutes}
                           onChange={(e) => setCommunityNotifyIntervalMinutes(parseInt(e.target.value, 10))}
                           disabled={!communityNotifyEnabled}
-                          className="rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-1.5 text-xs text-white outline-none focus:border-[#ff2a44] disabled:opacity-40"
+                          className="rounded-lg border border-amd-border bg-amd-dark px-3 py-1.5 text-xs text-white outline-none focus:border-amd-red disabled:opacity-40"
                         >
                           <option value={5}>5 phút</option>
                           <option value={10}>10 phút (Khuyên dùng)</option>
@@ -1359,7 +1359,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <button
                           onClick={() => setCommunityNotifyEnabled(!communityNotifyEnabled)}
                           className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-                            communityNotifyEnabled ? 'bg-emerald-500' : 'bg-[#2a2e3d]'
+                            communityNotifyEnabled ? 'bg-emerald-500' : 'bg-amd-border'
                           }`}
                         >
                           <span
@@ -1372,7 +1372,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
 
                     {/* App Version & Auto-Update */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#2a2e3d] bg-[#161822] p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amd-border bg-[#161822] p-4">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <span className="font-bold text-xs text-white">Cập nhật ứng dụng (In-app)</span>
@@ -1380,7 +1380,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             v{updateStatus?.currentVersion || '1.0.0'}
                           </span>
                         </div>
-                        <p className="mt-1 text-[11px] text-[#8e95a5]">
+                        <p className="mt-1 text-[11px] text-amd-muted">
                           {updateStatus?.message || 'Tự động kiểm tra và tải bản cập nhật mới từ GitHub Releases.'}
                         </p>
                         {updateStatus?.state === 'downloading' && typeof updateStatus.percent === 'number' && (
@@ -1411,17 +1411,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
 
                     {/* Auto-detect running games */}
-                    <div className="flex items-center justify-between rounded-xl border border-[#2a2e3d] bg-[#161822] p-4">
+                    <div className="flex items-center justify-between rounded-xl border border-amd-border bg-[#161822] p-4">
                       <div>
                         <span className="font-bold text-xs text-white">Tự động phát hiện game mới khi khởi chạy</span>
-                        <p className="mt-1 text-[11px] text-[#8e95a5]">
+                        <p className="mt-1 text-[11px] text-amd-muted">
                           Khi bạn mở bất kỳ game mới nào chưa có trong thư viện, GameVault sẽ tự động nhận diện và tính giờ chơi.
                         </p>
                       </div>
                       <button
                         onClick={() => setAutoDetectGames(!autoDetectGames)}
                         className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-                          autoDetectGames ? 'bg-emerald-500' : 'bg-[#2a2e3d]'
+                          autoDetectGames ? 'bg-emerald-500' : 'bg-amd-border'
                         }`}
                       >
                         <span
@@ -1433,17 +1433,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
 
                     {/* AMD Watcher toggle */}
-                    <div className="flex items-center justify-between rounded-xl border border-[#2a2e3d] bg-[#161822] p-4">
+                    <div className="flex items-center justify-between rounded-xl border border-amd-border bg-[#161822] p-4">
                       <div>
                         <span className="font-bold text-xs text-white">Tự động đồng bộ AMD Adrenalin (Live Watcher)</span>
-                        <p className="mt-1 text-[11px] text-[#8e95a5]">
+                        <p className="mt-1 text-[11px] text-amd-muted">
                           Theo dõi file dữ liệu RGStats.db của card AMD để cập nhật danh sách game mới ngay lập tức.
                         </p>
                       </div>
                       <button
                         onClick={() => setAmdWatcherEnabled(!amdWatcherEnabled)}
                         className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-                          amdWatcherEnabled ? 'bg-emerald-500' : 'bg-[#2a2e3d]'
+                          amdWatcherEnabled ? 'bg-emerald-500' : 'bg-amd-border'
                         }`}
                       >
                         <span
@@ -1455,10 +1455,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
 
                     {/* Polling Interval */}
-                    <div className="flex items-center justify-between rounded-xl border border-[#2a2e3d] bg-[#161822] p-4">
+                    <div className="flex items-center justify-between rounded-xl border border-amd-border bg-[#161822] p-4">
                       <div>
                         <span className="font-bold text-xs text-white">Chu kỳ quét tiến trình (Zero-Impact Polling)</span>
-                        <p className="mt-1 text-[11px] text-[#8e95a5]">
+                        <p className="mt-1 text-[11px] text-amd-muted">
                           Thời gian giữa mỗi lần kiểm tra tiến trình game. 5 giây là mức tối ưu với 0% CPU.
                         </p>
                       </div>
@@ -1466,7 +1466,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <select
                         value={pollIntervalSeconds}
                         onChange={(e) => setPollIntervalSeconds(parseInt(e.target.value, 10))}
-                        className="rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-1.5 text-xs text-white outline-none focus:border-[#ff2a44]"
+                        className="rounded-lg border border-amd-border bg-amd-dark px-3 py-1.5 text-xs text-white outline-none focus:border-amd-red"
                       >
                         <option value={2}>2 giây (Phản hồi tức thì)</option>
                         <option value={3}>3 giây</option>
@@ -1481,10 +1481,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {activeTab === 'covers' && (
                   <div className="space-y-4">
                     {/* Steam Auto Enrichment */}
-                    <div className="flex items-center justify-between gap-4 rounded-xl border border-[#2a2e3d] bg-[#161822] p-4">
+                    <div className="flex items-center justify-between gap-4 rounded-xl border border-amd-border bg-[#161822] p-4">
                       <div>
                         <span className="font-bold text-xs text-white">Tự động làm giàu ảnh bìa từ Steam CDN</span>
-                        <p className="mt-1 text-[11px] text-[#8e95a5]">
+                        <p className="mt-1 text-[11px] text-amd-muted">
                           Tự động tải poster và banner chất lượng cao từ Steam Fastly CDN cho toàn bộ game trong thư viện.
                         </p>
                       </div>
@@ -1492,7 +1492,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <button
                         onClick={() => setAutoEnrichCovers(!autoEnrichCovers)}
                         className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-                          autoEnrichCovers ? 'bg-emerald-500' : 'bg-[#2a2e3d]'
+                          autoEnrichCovers ? 'bg-emerald-500' : 'bg-amd-border'
                         }`}
                       >
                         <span
@@ -1504,10 +1504,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
 
                     {/* Rescan covers button */}
-                    <div className="flex items-center justify-between rounded-xl border border-[#2a2e3d] bg-[#161822] p-4">
+                    <div className="flex items-center justify-between rounded-xl border border-amd-border bg-[#161822] p-4">
                       <div>
                         <span className="font-bold text-xs text-white">Quét và cập nhật lại toàn bộ ảnh bìa</span>
-                        <p className="mt-1 text-[11px] text-[#8e95a5]">
+                        <p className="mt-1 text-[11px] text-amd-muted">
                           Khắc phục các game bị thiếu ảnh bìa hoặc cập nhật poster mới nhất từ Steam.
                         </p>
                       </div>
@@ -1515,7 +1515,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <button
                         onClick={handleManualEnrich}
                         disabled={enrichingCovers}
-                        className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#202433] px-3.5 py-2 text-xs font-bold text-white hover:border-[#ff2a44] hover:bg-[#ff2a44]/15 hover:text-[#ff2a44] disabled:opacity-50"
+                        className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-[#202433] px-3.5 py-2 text-xs font-bold text-white hover:border-amd-red hover:bg-amd-red/15 hover:text-amd-red disabled:opacity-50"
                       >
                         {enrichingCovers ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1527,20 +1527,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
 
                     {/* Google Custom Search Engine Config */}
-                    <div className="rounded-xl border border-[#2a2e3d] bg-[#161822] p-4 space-y-3">
+                    <div className="rounded-xl border border-amd-border bg-[#161822] p-4 space-y-3">
                       <div>
                         <span className="text-xs font-bold text-white flex items-center gap-1.5">
                           <Search className="h-4 w-4 text-sky-400" />
                           <span>Google Custom Search API (Tùy chọn tìm ảnh bìa Google)</span>
                         </span>
-                        <p className="text-[11px] text-[#8e95a5] mt-1">
+                        <p className="text-[11px] text-amd-muted mt-1">
                           Cung cấp API Key và Search Engine ID nếu bạn muốn tìm kiếm ảnh poster/banner trực tiếp từ Google Images.
                         </p>
                       </div>
 
                       <div className="space-y-2 pt-2">
                         <div>
-                          <label className="text-[11px] font-semibold text-[#8e95a5] block mb-1">
+                          <label className="text-[11px] font-semibold text-amd-muted block mb-1">
                             Google API Key:
                           </label>
                           <input
@@ -1548,12 +1548,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             value={googleApiKey}
                             onChange={(e) => setGoogleApiKey(e.target.value)}
                             placeholder="AIzaSy..."
-                            className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-[#ff2a44]"
+                            className="w-full rounded-lg border border-amd-border bg-amd-dark px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-amd-red"
                           />
                         </div>
 
                         <div>
-                          <label className="text-[11px] font-semibold text-[#8e95a5] block mb-1">
+                          <label className="text-[11px] font-semibold text-amd-muted block mb-1">
                             Search Engine ID (CX):
                           </label>
                           <input
@@ -1561,7 +1561,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             value={googleCseId}
                             onChange={(e) => setGoogleCseId(e.target.value)}
                             placeholder="ví dụ: 0123456789abcdef:..."
-                            className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-[#ff2a44]"
+                            className="w-full rounded-lg border border-amd-border bg-amd-dark px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-amd-red"
                           />
                         </div>
                       </div>
@@ -1573,7 +1573,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {activeTab === 'performance' && (
                   <div className="space-y-4">
                     {/* FPS Monitor status + one-time elevation setup */}
-                    <div className="rounded-xl border border-[#2a2e3d] bg-[#161822] p-4 space-y-3">
+                    <div className="rounded-xl border border-amd-border bg-[#161822] p-4 space-y-3">
                       <div className="flex items-center justify-between gap-4">
                         <div>
                           <span className="text-xs font-bold text-white flex items-center gap-1.5">
@@ -1593,9 +1593,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   : 'CHƯA BẬT'}
                             </span>
                           </span>
-                          <p className="mt-1.5 text-[11px] text-[#8e95a5] leading-relaxed">
-                            Mỗi phiên được lưu FPS trung bình, 1% low và cấu hình nhận diện được. PresentMon tìm thấy: <span className="font-mono text-[#f1f3f7]">{fpsStatus?.presentMonFound ? '✓' : '✗'}</span>
-                            {' · '}Scheduled Task: <span className="font-mono text-[#f1f3f7]">{fpsStatus?.taskInstalled ? '✓' : '✗'}</span>
+                          <p className="mt-1.5 text-[11px] text-amd-muted leading-relaxed">
+                            Mỗi phiên được lưu FPS trung bình, 1% low và cấu hình nhận diện được. PresentMon tìm thấy: <span className="font-mono text-amd-text">{fpsStatus?.presentMonFound ? '✓' : '✗'}</span>
+                            {' · '}Scheduled Task: <span className="font-mono text-amd-text">{fpsStatus?.taskInstalled ? '✓' : '✗'}</span>
                           </p>
                           {!fpsStatus?.ready && (
                             <p className="mt-1 text-[11px] text-amber-400/90">
@@ -1620,7 +1620,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </div>
                     </div>
 
-                    <div className="rounded-xl border border-[#2a2e3d] bg-[#161822] p-4 space-y-3">
+                    <div className="rounded-xl border border-amd-border bg-[#161822] p-4 space-y-3">
                       <label className="flex items-start gap-3 text-xs">
                         <input
                           type="checkbox"
@@ -1633,12 +1633,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         />
                         <span>
                           <strong className="text-white">Tự động ghi FPS và cấu hình khi chơi</strong>
-                          <span className="mt-1 block text-[11px] text-[#8e95a5]">
+                          <span className="mt-1 block text-[11px] text-amd-muted">
                             Lưu số đo theo phiên trên máy này. Nếu chưa sẵn sàng, bấm “Bật đo FPS” phía trên.
                           </span>
                         </span>
                       </label>
-                      <label className="flex items-start gap-3 border-t border-[#2a2e3d]/70 pt-3 text-xs">
+                      <label className="flex items-start gap-3 border-t border-amd-border/70 pt-3 text-xs">
                         <input
                           type="checkbox"
                           checked={fpsAutoShareEnabled}
@@ -1648,7 +1648,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         />
                         <span>
                           <strong className="text-white">Tự chia sẻ báo cáo lên Cộng đồng</strong>
-                          <span className="mt-1 block text-[11px] text-[#8e95a5]">
+                          <span className="mt-1 block text-[11px] text-amd-muted">
                             Công khai tên hồ sơ, FPS, CPU/GPU/RAM và cấu hình đồ họa nhận diện được sau phiên đo hợp lệ.
                           </span>
                         </span>
@@ -1656,15 +1656,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
 
                     {/* Hardware snapshot */}
-                    <div className="rounded-xl border border-[#2a2e3d] bg-[#161822] p-4 space-y-3">
+                    <div className="rounded-xl border border-amd-border bg-[#161822] p-4 space-y-3">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                          <Layers className="h-4 w-4 text-[#ff2a44]" />
+                          <Layers className="h-4 w-4 text-amd-red" />
                           <span>Thông tin phần cứng máy</span>
                         </span>
                         <button
                           onClick={handleRefreshHardware}
-                          className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#202433] px-3 py-1.5 text-[11px] font-bold text-[#8e95a5] hover:text-white hover:border-[#ff2a44] transition-all"
+                          className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-[#202433] px-3 py-1.5 text-[11px] font-bold text-amd-muted hover:text-white hover:border-amd-red transition-all"
                           title="Thu thập lại thông tin phần cứng"
                         >
                           <RefreshCw className="h-3.5 w-3.5" />
@@ -1674,42 +1674,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                       {hardwareInfo ? (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                          <div className="rounded-lg border border-[#2a2e3d]/70 bg-[#0e1015] px-3 py-2">
-                            <div className="text-[10px] uppercase font-bold text-[#8e95a5]">CPU</div>
-                            <div className="text-xs font-semibold text-[#f1f3f7] truncate" title={hardwareInfo.cpu_name}>
+                          <div className="rounded-lg border border-amd-border/70 bg-amd-dark px-3 py-2">
+                            <div className="text-[10px] uppercase font-bold text-amd-muted">CPU</div>
+                            <div className="text-xs font-semibold text-amd-text truncate" title={hardwareInfo.cpu_name}>
                               {hardwareInfo.cpu_name || '—'}
                             </div>
-                            <div className="text-[10px] text-[#8e95a5]">{hardwareInfo.cpu_cores} nhân / {hardwareInfo.cpu_threads} luồng</div>
+                            <div className="text-[10px] text-amd-muted">{hardwareInfo.cpu_cores} nhân / {hardwareInfo.cpu_threads} luồng</div>
                           </div>
-                          <div className="rounded-lg border border-[#2a2e3d]/70 bg-[#0e1015] px-3 py-2">
-                            <div className="text-[10px] uppercase font-bold text-[#8e95a5]">GPU</div>
+                          <div className="rounded-lg border border-amd-border/70 bg-amd-dark px-3 py-2">
+                            <div className="text-[10px] uppercase font-bold text-amd-muted">GPU</div>
                             {hardwareInfo.gpus.length > 0 ? (
                               hardwareInfo.gpus.map((g, i) => (
-                                <div key={i} className="text-xs font-semibold text-[#f1f3f7] truncate" title={g.name}>
+                                <div key={i} className="text-xs font-semibold text-amd-text truncate" title={g.name}>
                                   {g.name} {g.vram_mb > 0 ? `· ${(g.vram_mb / 1024).toFixed(1)} GB` : ''}
                                 </div>
                               ))
                             ) : (
-                              <div className="text-xs text-[#8e95a5]">—</div>
+                              <div className="text-xs text-amd-muted">—</div>
                             )}
                           </div>
-                          <div className="rounded-lg border border-[#2a2e3d]/70 bg-[#0e1015] px-3 py-2">
-                            <div className="text-[10px] uppercase font-bold text-[#8e95a5]">RAM &amp; Màn hình</div>
-                            <div className="text-xs font-semibold text-[#f1f3f7]">
+                          <div className="rounded-lg border border-amd-border/70 bg-amd-dark px-3 py-2">
+                            <div className="text-[10px] uppercase font-bold text-amd-muted">RAM &amp; Màn hình</div>
+                            <div className="text-xs font-semibold text-amd-text">
                               {hardwareInfo.ram_gb ? `${hardwareInfo.ram_gb} GB RAM` : '—'}
                               {hardwareInfo.display?.width
                                 ? ` · ${hardwareInfo.display.width}×${hardwareInfo.display.height} @ ${hardwareInfo.display.refresh_hz}Hz`
                                 : ''}
                             </div>
                           </div>
-                          <div className="rounded-lg border border-[#2a2e3d]/70 bg-[#0e1015] px-3 py-2">
-                            <div className="text-[10px] uppercase font-bold text-[#8e95a5]">Hệ điều hành</div>
-                            <div className="text-xs font-semibold text-[#f1f3f7] truncate">{hardwareInfo.os_name || '—'}</div>
-                            <div className="text-[10px] text-[#8e95a5]">Build {hardwareInfo.os_build || '—'} · Gom lúc {new Date(hardwareInfo.collected_at).toLocaleString('vi-VN')}</div>
+                          <div className="rounded-lg border border-amd-border/70 bg-amd-dark px-3 py-2">
+                            <div className="text-[10px] uppercase font-bold text-amd-muted">Hệ điều hành</div>
+                            <div className="text-xs font-semibold text-amd-text truncate">{hardwareInfo.os_name || '—'}</div>
+                            <div className="text-[10px] text-amd-muted">Build {hardwareInfo.os_build || '—'} · Gom lúc {new Date(hardwareInfo.collected_at).toLocaleString('vi-VN')}</div>
                           </div>
                         </div>
                       ) : (
-                        <div className="flex items-center gap-2 text-[11px] text-[#8e95a5] pt-1">
+                        <div className="flex items-center gap-2 text-[11px] text-amd-muted pt-1">
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
                           <span>Đang thu thập thông tin phần cứng...</span>
                         </div>
@@ -1722,13 +1722,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {activeTab === 'storage' && (
                   <div className="space-y-6">
                     {/* Google Drive Storage Overview Card */}
-                    <div className="rounded-xl border border-[#2a2e3d] bg-[#161822] p-4 space-y-4">
+                    <div className="rounded-xl border border-amd-border bg-[#161822] p-4 space-y-4">
                       <div>
                         <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                          <Cloud className="h-4 w-4 text-[#ff2a44]" />
+                          <Cloud className="h-4 w-4 text-amd-red" />
                           <span>Lưu trữ Screenshots &amp; Save Game (Google Drive)</span>
                         </span>
-                        <p className="text-[11px] text-[#8e95a5] mt-1">
+                        <p className="text-[11px] text-amd-muted mt-1">
                           Screenshots và bản sao lưu save game cá nhân được lưu trực tiếp lên Google Drive theo tài khoản của bạn.
                           (Còn <strong>Cloudflare D1 Database</strong> chỉ dùng để đồng bộ danh sách game, giờ chơi, ảnh bìa chung và Cộng đồng).
                         </p>
@@ -1749,7 +1749,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 </span>
                               )}
                             </div>
-                            <p className="text-[11px] text-[#8e95a5] mt-0.5 leading-relaxed">
+                            <p className="text-[11px] text-amd-muted mt-0.5 leading-relaxed">
                               Bạn muốn ảnh chụp game lưu thẳng vào Google Drive và tự động đồng bộ ngầm mà không cần gọi API hay xác thực phức tạp? Chỉ cần dùng <strong>Google Drive for Desktop</strong> (biến Drive thành ổ đĩa trong PC) và trỏ thư mục lưu ảnh vào đó.
                             </p>
                           </div>
@@ -1764,7 +1764,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </div>
 
                       {/* Active Google Drive Account & Dynamic Quota Card */}
-                      <div className="rounded-xl border border-[#ff2a44]/60 bg-[#ff2a44]/5 p-4 space-y-3">
+                      <div className="rounded-xl border border-amd-red/60 bg-amd-red/5 p-4 space-y-3">
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div className="flex items-center gap-2.5">
                             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/20 text-emerald-400">
@@ -1774,12 +1774,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               <div className="text-xs font-bold text-white flex items-center gap-2">
                                 <span>Google Drive cá nhân</span>
                                 {driveAccountEmail && (
-                                  <span className="text-[10px] font-normal text-[#8e95a5]">({driveAccountEmail})</span>
+                                  <span className="text-[10px] font-normal text-amd-muted">({driveAccountEmail})</span>
                                 )}
                               </div>
                               <div className="text-[11px] text-emerald-400 font-semibold">
                                 {loadingDriveQuota ? (
-                                  <span className="inline-flex items-center gap-1 text-[#8e95a5]">
+                                  <span className="inline-flex items-center gap-1 text-amd-muted">
                                     <Loader2 className="h-3 w-3 animate-spin" />
                                     Đang kiểm tra dung lượng theo tài khoản...
                                   </span>
@@ -1798,7 +1798,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             type="button"
                             onClick={loadDriveQuota}
                             disabled={loadingDriveQuota}
-                            className="flex items-center gap-1 rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-2.5 py-1 text-[11px] font-semibold text-[#8e95a5] hover:text-white hover:border-emerald-400/50 transition-colors disabled:opacity-50"
+                            className="flex items-center gap-1 rounded-lg border border-amd-border bg-amd-dark px-2.5 py-1 text-[11px] font-semibold text-amd-muted hover:text-white hover:border-emerald-400/50 transition-colors disabled:opacity-50"
                             title="Làm mới dung lượng Google Drive"
                           >
                             <RefreshCw className={`h-3 w-3 ${loadingDriveQuota ? 'animate-spin' : ''}`} />
@@ -1809,7 +1809,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         {driveQuota && (
                           <div className="space-y-1.5 pt-1">
                             <div className="flex items-center justify-between text-[11px]">
-                              <span className="text-[#8e95a5]">Dung lượng đã dùng trên Drive</span>
+                              <span className="text-amd-muted">Dung lượng đã dùng trên Drive</span>
                               <span className="font-mono font-bold text-emerald-400">
                                 {driveQuota.formattedUsage} / {driveQuota.formattedLimit} ({driveQuota.percentUsed}%)
                               </span>
@@ -1829,21 +1829,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           </div>
                         )}
 
-                        <p className="text-[11px] text-[#8e95a5] leading-relaxed">
+                        <p className="text-[11px] text-amd-muted leading-relaxed">
                           Lưu trữ ảnh bìa, screenshots và save game vào thư mục <code className="text-white">Drive của tôi / GameVault</code>. Giữ 100% chất lượng gốc và cấu trúc thư mục game, dễ dàng kéo về máy mới.
                         </p>
                       </div>
                     </div>
 
                     {/* Google Drive Actions */}
-                    <div className="rounded-xl border border-[#2a2e3d] bg-[#161822] p-4 space-y-4">
+                    <div className="rounded-xl border border-amd-border bg-[#161822] p-4 space-y-4">
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <span className="text-xs font-bold text-white flex items-center gap-1.5">
                             <HardDrive className="h-4 w-4 text-emerald-400" />
                             <span>Cấu hình &amp; Thao tác Google Drive</span>
                           </span>
-                          <p className="text-[11px] text-[#8e95a5] mt-0.5">
+                          <p className="text-[11px] text-amd-muted mt-0.5">
                             Ảnh và save game được lưu trữ vào thư mục <code className="text-white">Drive của tôi / GameVault</code> trên Google Drive của bạn.
                           </p>
                         </div>
@@ -1852,7 +1852,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           type="button"
                           onClick={handleTestStorage}
                           disabled={testingStorage}
-                          className="shrink-0 flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-1.5 text-xs font-semibold text-[#f1f3f7] hover:border-emerald-400 hover:text-white transition-all disabled:opacity-50"
+                          className="shrink-0 flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-dark px-3 py-1.5 text-xs font-semibold text-amd-text hover:border-emerald-400 hover:text-white transition-all disabled:opacity-50"
                         >
                           {testingStorage ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />}
                           <span>Kiểm tra quyền Drive</span>
@@ -1872,8 +1872,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       )}
 
                       {/* Quick 1-click sync actions right inside Settings */}
-                      <div className="pt-2 border-t border-[#2a2e3d]/80 space-y-2">
-                        <div className="text-[11px] font-bold uppercase tracking-wider text-[#8e95a5]">
+                      <div className="pt-2 border-t border-amd-border/80 space-y-2">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-amd-muted">
                           Thao tác đồng bộ tức thì:
                         </div>
 
@@ -1934,8 +1934,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Modal Footer: Save & Close */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#2a2e3d] bg-[#161822] px-6 py-3.5">
-          <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#8e95a5]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amd-border bg-[#161822] px-6 py-3.5">
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-amd-muted">
             <button
               type="button"
               disabled={sendingLog}
@@ -1956,7 +1956,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   setSendingLog(false);
                 }
               }}
-              className="flex items-center gap-1 rounded-md border border-[#2a2e3d] bg-[#1a1d28] px-2.5 py-1 text-[11px] font-semibold text-[#c4c9d4] hover:border-sky-500/50 hover:text-white disabled:opacity-50"
+              className="flex items-center gap-1 rounded-md border border-amd-border bg-[#1a1d28] px-2.5 py-1 text-[11px] font-semibold text-[#c4c9d4] hover:border-sky-500/50 hover:text-white disabled:opacity-50"
               title="Gửi file log chẩn đoán lên server để kiểm tra lỗi"
             >
               {sendingLog ? <Loader2 className="h-3 w-3 animate-spin" /> : <UploadCloud className="h-3 w-3 text-sky-400" />}
@@ -1965,7 +1965,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <button
               type="button"
               onClick={() => window.electronAPI?.openLogFolder?.()}
-              className="rounded-md border border-[#2a2e3d] bg-[#1a1d28] px-2 py-1 text-[11px] text-[#8e95a5] hover:text-white"
+              className="rounded-md border border-amd-border bg-[#1a1d28] px-2 py-1 text-[11px] text-amd-muted hover:text-white"
               title="Mở thư mục chứa file gamevault.log"
             >
               Mở log
@@ -1980,7 +1980,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="flex items-center gap-3">
             <button
               onClick={onClose}
-              className="rounded-lg border border-[#2a2e3d] bg-[#1a1d28] px-4 py-2 text-xs font-semibold text-[#8e95a5] hover:text-white transition-colors"
+              className="rounded-lg border border-amd-border bg-[#1a1d28] px-4 py-2 text-xs font-semibold text-amd-muted hover:text-white transition-colors"
             >
               Đóng
             </button>
@@ -1988,7 +1988,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <button
               onClick={handleSave}
               disabled={saving}
-              className="flex items-center gap-1.5 rounded-lg bg-[#ff2a44] px-5 py-2 text-xs font-bold text-white shadow-lg shadow-[#ff2a44]/30 hover:brightness-110 active:scale-95 transition-all disabled:opacity-50"
+              className="flex items-center gap-1.5 rounded-lg bg-amd-red px-5 py-2 text-xs font-bold text-white shadow-lg shadow-amd-red/30 hover:brightness-110 active:scale-95 transition-all disabled:opacity-50"
             >
               {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
               <span>{saving ? 'Đang lưu...' : 'Lưu cài đặt'}</span>

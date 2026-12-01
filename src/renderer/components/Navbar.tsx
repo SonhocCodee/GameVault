@@ -25,7 +25,7 @@ import {
 import type { AuthStatus, Game, GameStatus, TrackerStatus, WishlistSearchResult } from '../../shared/types.js';
 import { AuthBadge } from './AuthBadge.js';
 import { CommunitySearch } from '../community/CommunitySearch.tsx';
-import { gameToPublic } from '../community/DesktopCommunity.tsx';
+import { gameToPublic } from '../community/desktop-adapter.ts';
 import type { CommunitySearchRequest, PublicGame } from '../../shared/community.ts';
 
 const STATUS_LABELS: Record<string, string> = {
@@ -283,7 +283,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   }, [isLibrary, searchQuery]);
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[#2a2e3d] bg-[#0e1015]/95 backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b border-amd-border bg-amd-dark/95 backdrop-blur-md">
       {/* Top Main Navigation Row */}
         <div className="mx-auto flex max-w-7xl flex-nowrap items-center justify-between gap-3 px-6 py-3">
         {/* Left: Brand Logo + Primary View Switcher (Thư viện vs Cộng đồng) */}
@@ -293,30 +293,30 @@ export const Navbar: React.FC<NavbarProps> = ({
             className="flex items-center gap-3 text-left group cursor-pointer"
             title="Về trang Thư viện Game"
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#ff2a44] to-[#990018] shadow-md shadow-[#ff2a44]/30 transition-transform group-hover:scale-105">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-amd-red to-[#990018] shadow-md shadow-amd-red/30 transition-transform group-hover:scale-105">
               <Gamepad2 className="h-5 w-5 text-white" />
             </div>
               <div className="hidden xl:block">
               <div className="flex items-center gap-1.5">
-                <span className="text-lg font-black tracking-wider text-white">GAMEVAULT</span>
-                <span className="rounded bg-[#ff2a44]/20 px-1.5 py-0.2 text-[9px] font-bold uppercase tracking-wider text-[#ff2a44] border border-[#ff2a44]/30">
+                <span className="text-lg font-black tracking-wider text-amd-text">GAMEVAULT</span>
+                <span className="rounded bg-amd-red/20 px-1.5 py-0.2 text-[9px] font-bold uppercase tracking-wider text-amd-red border border-amd-red/30">
                   PRO
                 </span>
               </div>
-              <p className="text-[10px] font-medium text-[#8e95a5]">
+              <p className="text-[10px] font-medium text-amd-muted">
                 Permanent Playtime &amp; Media
               </p>
             </div>
           </button>
 
           {/* Primary View Switcher Tabs: Thư viện vs Cộng đồng */}
-            <nav className="flex items-center whitespace-nowrap rounded-lg border border-[#2a2e3d] bg-[#161821] p-1">
+            <nav className="flex items-center whitespace-nowrap rounded-lg border border-amd-border bg-amd-card p-1">
             <button
               onClick={onBackToLibrary}
               className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all ${
                 isLibrary
-                  ? 'bg-[#ff2a44] text-white shadow-sm shadow-[#ff2a44]/30'
-                  : 'text-[#8e95a5] hover:bg-[#202433] hover:text-[#f1f3f7]'
+                  ? 'bg-amd-red text-white shadow-sm shadow-amd-red/30'
+                  : 'text-amd-muted hover:bg-[#202433] hover:text-amd-text'
               }`}
             >
               <Library className="h-3.5 w-3.5" />
@@ -328,8 +328,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={onOpenCommunity}
                 className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all ${
                   isCommunity
-                    ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/30'
-                    : 'text-[#8e95a5] hover:bg-[#202433] hover:text-[#f1f3f7]'
+                    ? 'gv-community-tab-active bg-sky-500 text-white shadow-sm shadow-sky-500/30'
+                    : 'text-amd-muted hover:bg-[#202433] hover:text-amd-text'
                 }`}
               >
                 <Users className="h-3.5 w-3.5" />
@@ -342,9 +342,9 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Center: Search Bar OR Detail/Community Breadcrumb */}
         {isDetail ? (
           selectedGameTitle ? (
-            <div className="hidden lg:flex min-w-0 flex-1 items-center gap-2 text-xs text-[#8e95a5]">
+            <div className="hidden lg:flex min-w-0 flex-1 items-center gap-2 text-xs text-amd-muted">
               <span className="text-[#4b5563]">/</span>
-              <span className="truncate font-semibold text-white" title={selectedGameTitle}>
+              <span className="truncate font-semibold text-amd-text" title={selectedGameTitle}>
                 {selectedGameTitle}
               </span>
             </div>
@@ -357,7 +357,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         ) : (
           <div className="relative min-w-0 flex-1 max-w-md" ref={searchContainerRef} data-tour="navbar-search">
-            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#8e95a5]">
+            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-amd-muted">
               <Search className="h-4 w-4" />
             </div>
             <input
@@ -378,7 +378,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 }
               }}
               placeholder="Tìm game..."
-              className="w-full rounded-lg border border-[#2a2e3d] bg-[#161821] py-2 pl-10 pr-9 text-xs text-[#f1f3f7] placeholder-[#8e95a5] outline-none transition-all focus:border-[#ff2a44] focus:ring-1 focus:ring-[#ff2a44]"
+              className="w-full rounded-lg border border-amd-border bg-amd-card py-2 pl-10 pr-9 text-xs text-amd-text placeholder-amd-muted outline-none transition-all focus:border-amd-red focus:ring-1 focus:ring-amd-red"
             />
             {searchQuery && (
               <button
@@ -386,7 +386,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   onSearchChange('');
                   setSearchOpen(false);
                 }}
-                className="absolute inset-y-0 right-0 flex items-center pr-3 text-[#8e95a5] hover:text-white"
+                className="absolute inset-y-0 right-0 flex items-center pr-3 text-amd-muted hover:text-white"
                 title="Xóa tìm kiếm"
               >
                 <X className="h-3.5 w-3.5" />
@@ -394,11 +394,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
 
             {searchOpen && searchQuery.trim().length > 0 && (
-              <div data-tour="navbar-search-dropdown" className="absolute left-0 top-full z-50 mt-2 w-[min(480px,calc(100vw-2rem))] max-h-[75vh] overflow-y-auto rounded-xl border border-[#2a2e3d] bg-[#13151d] p-2.5 shadow-2xl shadow-black/70">
+              <div data-tour="navbar-search-dropdown" className="absolute left-0 top-full z-50 mt-2 w-[min(480px,calc(100vw-2rem))] max-h-[75vh] overflow-y-auto rounded-xl border border-amd-border bg-[#13151d] p-2.5 shadow-2xl shadow-black/70">
                 {/* Mục 1: Game của bạn */}
                 <div className="mb-2">
                   <div className="flex items-center justify-between px-2 py-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#8e95a5]">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-amd-muted">
                       Game của bạn
                     </span>
                     <span className="text-[10px] text-[#6b7280]">
@@ -430,19 +430,19 @@ export const Navbar: React.FC<NavbarProps> = ({
                               <img
                                 src={thumb}
                                 alt={g.title}
-                                className="h-10 w-[72px] shrink-0 rounded border border-[#2a2e3d] object-cover bg-[#0e1015]"
+                                className="h-10 w-[72px] shrink-0 rounded border border-amd-border object-cover bg-amd-dark"
                                 loading="lazy"
                               />
                             ) : (
-                              <div className="flex h-10 w-[72px] shrink-0 items-center justify-center rounded border border-[#2a2e3d] bg-[#0e1015] text-[#6b7280]">
+                              <div className="flex h-10 w-[72px] shrink-0 items-center justify-center rounded border border-amd-border bg-amd-dark text-[#6b7280]">
                                 <Gamepad2 className="h-4 w-4" />
                               </div>
                             )}
                             <div className="min-w-0 flex-1 overflow-hidden">
-                              <div className="truncate text-xs font-bold text-white group-hover:text-[#ff2a44]">
+                              <div className="truncate text-xs font-bold text-white group-hover:text-amd-red">
                                 {g.title}
                               </div>
-                              <div className="truncate text-[11px] text-[#8e95a5]">
+                              <div className="truncate text-[11px] text-amd-muted">
                                 {STATUS_LABELS[g.status] || g.status} · {formatShortPlaytime(g.playtime_minutes)}
                               </div>
                             </div>
@@ -468,7 +468,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   )}
                 </div>
 
-                <div className="my-2 h-px bg-[#2a2e3d]" />
+                <div className="my-2 h-px bg-amd-border" />
 
                 {/* Mục 2: Kết quả tìm kiếm */}
                 <div>
@@ -484,7 +484,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       Nhập ít nhất 2 ký tự để tìm game...
                     </div>
                   ) : steamSearching && steamMatches.length === 0 ? (
-                    <div className="flex items-center gap-2 px-2.5 py-2 text-xs text-[#8e95a5]">
+                    <div className="flex items-center gap-2 px-2.5 py-2 text-xs text-amd-muted">
                       <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
                       <span>Đang tìm kiếm...</span>
                     </div>
@@ -512,7 +512,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                           <img
                             src={r.headerUrl}
                             alt={r.name}
-                            className="h-10 w-[72px] shrink-0 rounded border border-[#2a2e3d] object-cover bg-[#0e1015]"
+                            className="h-10 w-[72px] shrink-0 rounded border border-amd-border object-cover bg-amd-dark"
                             loading="lazy"
                             onError={(e) => {
                               (e.currentTarget as HTMLImageElement).style.display = 'none';
@@ -563,15 +563,15 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={() => setToolsOpen(!toolsOpen)}
               className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-all shrink-0 whitespace-nowrap ${
                 toolsOpen
-                  ? 'border-[#ff2a44] bg-[#202433] text-white ring-1 ring-[#ff2a44]/40'
-                  : 'border-[#2a2e3d] bg-[#161821] text-[#f1f3f7] hover:border-[#ff2a44] hover:bg-[#1f2230] hover:text-[#ff2a44]'
+                  ? 'border-amd-red bg-[#202433] text-white ring-1 ring-amd-red/40'
+                  : 'border-amd-border bg-amd-card text-amd-text hover:border-amd-red hover:bg-amd-card-hover hover:text-amd-red'
               }`}
               title="Công cụ đồng bộ ảnh F6 và tìm game Steam"
             >
               <Zap className="h-3.5 w-3.5 text-amber-400" />
               <span>Công cụ</span>
               <ChevronDown
-                className={`h-3 w-3 text-[#8e95a5] transition-transform duration-150 ${
+                className={`h-3 w-3 text-amd-muted transition-transform duration-150 ${
                   toolsOpen ? 'rotate-180 text-white' : ''
                 }`}
               />
@@ -579,8 +579,8 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             {/* Dropdown Menu */}
             {toolsOpen && (
-              <div className="absolute right-0 mt-2 w-64 rounded-xl border border-[#2a2e3d] bg-[#161822] p-1.5 shadow-2xl backdrop-blur-md z-50 animate-in fade-in slide-in-from-top-2 duration-150">
-                <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#8e95a5] border-b border-[#2a2e3d]/60 mb-1">
+              <div className="absolute right-0 mt-2 w-64 rounded-xl border border-amd-border bg-[#161822] p-1.5 shadow-2xl backdrop-blur-md z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+                <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-amd-muted border-b border-amd-border/60 mb-1">
                   Đồng bộ &amp; Tiện ích
                 </div>
 
@@ -596,7 +596,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </div>
                   <div>
                     <div className="font-semibold text-white group-hover:text-sky-400">Trung tâm Đồng bộ</div>
-                    <div className="text-[10px] text-[#8e95a5]">Đồng bộ Thư viện Cloud, Drive Media &amp; F6</div>
+                    <div className="text-[10px] text-amd-muted">Đồng bộ Thư viện Cloud, Drive Media &amp; F6</div>
                   </div>
                 </button>
 
@@ -612,7 +612,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </div>
                   <div>
                     <div className="font-semibold text-white group-hover:text-amber-400">Gom ảnh (C: ➔ E: &amp; G:)</div>
-                    <div className="text-[10px] text-[#8e95a5]">Cut ảnh sang HDD E &amp; đẩy lên Google Drive</div>
+                    <div className="text-[10px] text-amd-muted">Cut ảnh sang HDD E &amp; đẩy lên Google Drive</div>
                   </div>
                 </button>
 
@@ -625,7 +625,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     }}
                     className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors hover:bg-[#202433] disabled:opacity-50 group"
                   >
-                    <div className="flex h-7 w-7 items-center justify-center rounded-md bg-rose-500/10 text-[#ff2a44] group-hover:bg-[#ff2a44] group-hover:text-white transition-colors">
+                    <div className="flex h-7 w-7 items-center justify-center rounded-md bg-rose-500/10 text-amd-red group-hover:bg-amd-red group-hover:text-white transition-colors">
                       {scanningLocalGames ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
@@ -633,10 +633,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                       )}
                     </div>
                     <div>
-                      <div className="font-semibold text-white group-hover:text-[#ff2a44]">
+                      <div className="font-semibold text-white group-hover:text-amd-red">
                         {scanningLocalGames ? 'Đang quét game trên máy...' : 'Quét game trên máy'}
                       </div>
-                      <div className="text-[10px] text-[#8e95a5]">Steam, Epic... (game ngoài tự bắt khi mở)</div>
+                      <div className="text-[10px] text-amd-muted">Steam, Epic... (game ngoài tự bắt khi mở)</div>
                     </div>
                   </button>
                 )}
@@ -654,7 +654,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </div>
                     <div>
                       <div className="font-semibold text-white group-hover:text-amber-400">Tìm nạp ảnh bìa (Enrich)</div>
-                      <div className="text-[10px] text-[#8e95a5]">Tự động tải ảnh game còn thiếu</div>
+                      <div className="text-[10px] text-amd-muted">Tự động tải ảnh game còn thiếu</div>
                     </div>
                   </button>
                 )}
@@ -672,7 +672,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </div>
                     <div>
                       <div className="font-semibold text-white group-hover:text-purple-400">Thêm game từ Steam</div>
-                      <div className="text-[10px] text-[#8e95a5]">Thêm game chờ chơi hoặc đã phá đảo</div>
+                      <div className="text-[10px] text-amd-muted">Thêm game chờ chơi hoặc đã phá đảo</div>
                     </div>
                   </button>
                 )}
@@ -690,7 +690,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </div>
                     <div>
                       <div className="font-semibold text-white group-hover:text-emerald-400">Cập nhật &amp; Đã fix gì</div>
-                      <div className="text-[10px] text-[#8e95a5]">Xem nhật ký bản mới &amp; kiểm tra update</div>
+                      <div className="text-[10px] text-amd-muted">Xem nhật ký bản mới &amp; kiểm tra update</div>
                     </div>
                   </button>
                 )}
@@ -703,13 +703,13 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               data-tour="bug-report-btn"
               onClick={() => onOpenBugAndUpdateModal('bugs')}
-              className="relative flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#161821] px-2.5 py-2 text-xs font-semibold text-[#f1f3f7] transition-all hover:border-[#ff2a44] hover:bg-[#1f2230] hover:text-[#ff2a44] shrink-0 whitespace-nowrap"
+              className="relative flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-2.5 py-2 text-xs font-semibold text-amd-text transition-all hover:border-amd-red hover:bg-amd-card-hover hover:text-amd-red shrink-0 whitespace-nowrap"
               title="Báo lỗi (Bug) & Xem nhật ký cập nhật"
             >
-              <Bug className="h-3.5 w-3.5 text-[#ff2a44]" />
+              <Bug className="h-3.5 w-3.5 text-amd-red" />
               <span className="hidden md:inline">Báo lỗi</span>
               {hasUpdateBadge && (
-                <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-[#0e1015]" />
+                <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-amd-dark" />
               )}
             </button>
           )}
@@ -718,7 +718,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             data-tour="add-game-btn"
             onClick={onOpenAddGameModal}
-            className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#ff2a44] to-[#e02424] px-3.5 py-2 text-xs font-bold text-white shadow-md shadow-[#ff2a44]/25 transition-all hover:brightness-110 active:scale-95 shrink-0 whitespace-nowrap"
+            className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-amd-red to-[#e02424] px-3.5 py-2 text-xs font-bold text-white shadow-md shadow-amd-red/25 transition-all hover:brightness-110 active:scale-95 shrink-0 whitespace-nowrap"
             title="Thêm trò chơi mới thủ công"
           >
             <Plus className="h-4 w-4" />
@@ -731,7 +731,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={onOpenFeatureTour}
-              className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#161821] px-2.5 py-2 text-xs font-semibold text-[#8e95a5] transition-all hover:border-[#ff2a44] hover:bg-[#1f2230] hover:text-white shrink-0 whitespace-nowrap"
+              className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-2.5 py-2 text-xs font-semibold text-amd-muted transition-all hover:border-amd-red hover:bg-amd-card-hover hover:text-white shrink-0 whitespace-nowrap"
               title="Xem lại hướng dẫn sử dụng các tính năng chính"
             >
               <HelpCircle className="h-3.5 w-3.5 text-amber-400" />
@@ -748,7 +748,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Secondary Bar: Filter Tabs, Sorter & Statistics - ONLY IN LIBRARY VIEW */}
       {isLibrary && (
-        <div className="border-t border-[#2a2e3d]/60 bg-[#0e1015]/40 backdrop-blur-sm">
+        <div className="border-t border-amd-border/60 bg-amd-dark/40 backdrop-blur-sm">
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-2 overflow-x-auto no-scrollbar animate-in fade-in duration-150 min-w-0">
             {/* Status Filter Tabs */}
             <div className="flex items-center gap-1 shrink-0">
@@ -760,8 +760,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={() => onStatusFilterChange(tab.id)}
                     className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-semibold transition-all ${
                       isActive
-                        ? 'bg-[#ff2a44] text-white shadow-sm shadow-[#ff2a44]/30'
-                        : 'text-[#8e95a5] hover:bg-[#161821] hover:text-[#f1f3f7]'
+                        ? 'bg-amd-red text-white shadow-sm shadow-amd-red/30'
+                        : 'text-amd-muted hover:bg-amd-card hover:text-amd-text'
                     }`}
                   >
                     {tab.label}
@@ -771,11 +771,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
 
             {/* Right Section: Sort dropdown & Live Stats */}
-            <div className="flex items-center gap-2.5 text-xs text-[#8e95a5] shrink-0">
+            <div className="flex items-center gap-2.5 text-xs text-amd-muted shrink-0">
               {/* Active Process / Tracker Status */}
               {trackerStatus?.activeGameTitle && (
                 <div
-                  className="hidden xl:flex items-center gap-1.5 border-r border-[#2a2e3d] pr-3 shrink-0 whitespace-nowrap font-medium text-emerald-400"
+                  className="hidden xl:flex items-center gap-1.5 border-r border-amd-border pr-3 shrink-0 whitespace-nowrap font-medium text-emerald-400"
                   title={`Đang chơi: ${trackerStatus.activeGameTitle}`}
                 >
                   <span className="relative flex h-2 w-2 shrink-0">
@@ -793,14 +793,14 @@ export const Navbar: React.FC<NavbarProps> = ({
 
               {/* View Mode Switcher: Grid vs Timeline Tree */}
               {onLibraryLayoutChange && (
-                <div className="flex items-center rounded-lg border border-[#2a2e3d] bg-[#161821] p-0.5 shrink-0">
+                <div className="flex items-center rounded-lg border border-amd-border bg-amd-card p-0.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => onLibraryLayoutChange('grid')}
                     className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-all shrink-0 whitespace-nowrap ${
                       libraryLayout === 'grid'
-                        ? 'bg-[#ff2a44] text-white shadow-sm shadow-[#ff2a44]/30'
-                        : 'text-[#8e95a5] hover:bg-[#202433] hover:text-[#f1f3f7]'
+                        ? 'bg-amd-red text-white shadow-sm shadow-amd-red/30'
+                        : 'text-amd-muted hover:bg-[#202433] hover:text-amd-text'
                     }`}
                     title="Chế độ xem dạng thẻ / danh mục"
                   >
@@ -813,8 +813,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={() => onLibraryLayoutChange('timeline')}
                     className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-all shrink-0 whitespace-nowrap ${
                       libraryLayout === 'timeline'
-                        ? 'bg-[#ff2a44] text-white shadow-sm shadow-[#ff2a44]/30'
-                        : 'text-[#8e95a5] hover:bg-[#202433] hover:text-[#f1f3f7]'
+                        ? 'bg-amd-red text-white shadow-sm shadow-amd-red/30'
+                        : 'text-amd-muted hover:bg-[#202433] hover:text-amd-text'
                     }`}
                     title="Chế độ xem dòng thời gian theo từng tháng/năm"
                   >
@@ -826,42 +826,42 @@ export const Navbar: React.FC<NavbarProps> = ({
 
               {/* Sorter */}
               <div className="flex items-center gap-2 shrink-0">
-                <SlidersHorizontal className="h-3.5 w-3.5 text-[#8e95a5] shrink-0" />
+                <SlidersHorizontal className="h-3.5 w-3.5 text-amd-muted shrink-0" />
                 <div className="relative shrink-0">
                   <select
                     value={sortBy}
                     onChange={(e) => onSortChange(e.target.value)}
-                    className="cursor-pointer appearance-none rounded-md border border-[#2a2e3d] bg-[#161821] py-1 pl-2.5 pr-7 text-xs text-[#f1f3f7] outline-none transition-colors hover:border-[#ff2a44] focus:border-[#ff2a44] shrink-0 whitespace-nowrap"
+                    className="cursor-pointer appearance-none rounded-md border border-amd-border bg-amd-card py-1 pl-2.5 pr-7 text-xs text-amd-text outline-none transition-colors hover:border-amd-red focus:border-amd-red shrink-0 whitespace-nowrap"
                   >
                     {SORT_OPTIONS.map((opt) => (
-                      <option key={opt.id} value={opt.id} className="bg-[#161821] text-[#f1f3f7]">
+                      <option key={opt.id} value={opt.id} className="bg-amd-card text-amd-text">
                         {opt.label}
                       </option>
                     ))}
                   </select>
                   <ChevronDown
-                    className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-[#8e95a5]"
+                    className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-amd-muted"
                   />
                 </div>
               </div>
 
               {/* Library Stats */}
-              <div className="hidden lg:flex items-center gap-3 pl-2.5 font-medium shrink-0 whitespace-nowrap border-l border-[#2a2e3d]/60">
+              <div className="hidden lg:flex items-center gap-3 pl-2.5 font-medium shrink-0 whitespace-nowrap border-l border-amd-border/60">
                 <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap" title={`Tổng số trò chơi: ${totalGames} game`}>
-                  <Library className="h-3.5 w-3.5 text-[#8e95a5] shrink-0" />
-                  <span className="text-[#f1f3f7] font-bold">{totalGames}</span>
-                  <span className="hidden xl:inline text-[#8e95a5]">game</span>
+                  <Library className="h-3.5 w-3.5 text-amd-muted shrink-0" />
+                  <span className="text-amd-text font-bold">{totalGames}</span>
+                  <span className="hidden xl:inline text-amd-muted">game</span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap" title={`Tổng thời gian chơi tích lũy: ${totalHours} giờ`}>
-                  <Clock className="h-3.5 w-3.5 text-[#ff2a44] shrink-0" />
-                  <span className="text-[#f1f3f7] font-bold">{totalHours}</span>
-                  <span className="hidden xl:inline text-[#8e95a5]">giờ</span>
-                  <span className="xl:hidden text-[#8e95a5]">h</span>
+                  <Clock className="h-3.5 w-3.5 text-amd-red shrink-0" />
+                  <span className="text-amd-text font-bold">{totalHours}</span>
+                  <span className="hidden xl:inline text-amd-muted">giờ</span>
+                  <span className="xl:hidden text-amd-muted">h</span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap" title={`Số game đã phá đảo: ${completedGamesCount} game`}>
                   <Trophy className="h-3.5 w-3.5 text-amber-400 shrink-0" />
-                  <span className="text-[#f1f3f7] font-bold">{completedGamesCount}</span>
-                  <span className="hidden xl:inline text-[#8e95a5]">phá đảo</span>
+                  <span className="text-amd-text font-bold">{completedGamesCount}</span>
+                  <span className="hidden xl:inline text-amd-muted">phá đảo</span>
                 </div>
               </div>
             </div>

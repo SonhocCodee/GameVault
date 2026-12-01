@@ -133,7 +133,7 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({ onChanged, onOpenAdminModa
   return (
     <>
       {!status ? (
-        <div className="h-8 w-8 animate-pulse rounded-full bg-[#2a2e3d]" />
+        <div className="h-8 w-8 animate-pulse rounded-full bg-amd-border" />
       ) : (
         <div className="relative" ref={menuRef}>
           <button
@@ -141,30 +141,30 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({ onChanged, onOpenAdminModa
             onClick={() => setMenuOpen((v) => !v)}
             aria-label="Menu tài khoản"
             aria-expanded={menuOpen}
-            className="flex items-center gap-2 rounded-lg border border-[#2a2e3d] bg-[#161821] py-1 pl-1 pr-2 transition hover:border-sky-400"
+            className="flex items-center gap-2 rounded-lg border border-amd-border bg-amd-card py-1 pl-1 pr-2 transition hover:border-sky-400"
           >
             {profile?.photoUrl ? (
               <img src={profile.photoUrl} alt="" className="h-6 w-6 rounded-full object-cover" referrerPolicy="no-referrer" />
             ) : (
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#2a2e3d]">
-                <User className="h-3.5 w-3.5 text-[#8e95a5]" />
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-amd-border">
+                <User className="h-3.5 w-3.5 text-amd-muted" />
               </span>
             )}
-            <span className="max-w-28 truncate text-xs font-semibold text-white">{profile?.displayName || 'Tài khoản'}</span>
-            <ChevronDown className="h-3 w-3 text-[#8e95a5]" />
+            <span className="max-w-28 truncate text-xs font-semibold text-amd-text">{profile?.displayName || 'Tài khoản'}</span>
+            <ChevronDown className="h-3 w-3 text-amd-muted" />
           </button>
           {menuOpen && (
-            <div className="absolute right-0 top-full z-50 mt-1 w-52 rounded-xl border border-[#2a2e3d] bg-[#161821] p-1.5 shadow-2xl">
-              <div className="px-2.5 py-1.5 text-[10px] text-[#8e95a5] border-b border-[#2a2e3d]/60 mb-1">
-                <div className="font-semibold text-white truncate">{profile?.displayName || 'Khách'}</div>
+            <div className="absolute right-0 top-full z-50 mt-1 w-52 rounded-xl border border-amd-border bg-amd-card p-1.5 shadow-2xl">
+              <div className="px-2.5 py-1.5 text-[10px] text-amd-muted border-b border-amd-border/60 mb-1">
+                <div className="font-semibold text-amd-text truncate">{profile?.displayName || 'Khách'}</div>
                 <div className="truncate">{profile?.email}</div>
               </div>
               {onOpenSettingsModal && <button onClick={() => { setMenuOpen(false); onOpenSettingsModal(); }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-[#f1f3f7] hover:bg-[#0e1015]">
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-amd-text hover:bg-amd-dark">
                 <Settings className="h-3.5 w-3.5" /> Cài đặt
               </button>}
               {!profile && <button data-navbar-sign-in onClick={handleLogin} disabled={busy}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-[#f1f3f7] hover:bg-[#0e1015] disabled:opacity-50">
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-amd-text hover:bg-amd-dark disabled:opacity-50">
                 <LogIn className="h-3.5 w-3.5" /> {busy ? 'Đang đăng nhập…' : 'Đăng nhập Google'}
               </button>}
               {profile && <>
@@ -174,7 +174,7 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({ onChanged, onOpenAdminModa
                     setMenuOpen(false);
                     onOpenProfile();
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-[#f1f3f7] transition hover:bg-[#0e1015] hover:text-white"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-amd-text transition hover:bg-amd-dark hover:text-white"
                 >
                   <User className="h-3.5 w-3.5" />
                   Trang cá nhân
@@ -206,7 +206,7 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({ onChanged, onOpenAdminModa
               )}
               <button
                 onClick={openHwModal}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-[#8e95a5] transition hover:bg-[#0e1015] hover:text-white"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-amd-muted transition hover:bg-amd-dark hover:text-white"
               >
                 <Cpu className="h-3.5 w-3.5" />
                 Cấu hình máy của tôi
@@ -214,7 +214,7 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({ onChanged, onOpenAdminModa
               <button
                 onClick={handleLogout}
                 disabled={busy}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-[#8e95a5] transition hover:bg-red-500/10 hover:text-red-400 disabled:opacity-50"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-amd-muted transition hover:bg-red-500/10 hover:text-red-400 disabled:opacity-50"
               >
                 {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogOut className="h-3.5 w-3.5" />}
                 Đăng xuất
@@ -228,7 +228,7 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({ onChanged, onOpenAdminModa
       {/* Hardware profile modal */}
         {hwModalOpen && createPortal(
           <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-md animate-in fade-in duration-150">
-          <div className="max-h-[calc(100vh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-[#2a2e3d] bg-[#161821] p-6 shadow-2xl space-y-4">
+          <div className="max-h-[calc(100vh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-amd-border bg-amd-card p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-base font-bold text-white flex items-center gap-2">
                 <Cpu className="h-5 w-5 text-sky-400" />
@@ -245,11 +245,11 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({ onChanged, onOpenAdminModa
                 {detectingHw ? 'Đang quét…' : 'Tự nhận diện'}
               </button>
             </div>
-            <p className="text-xs text-[#8e95a5]">
+            <p className="text-xs text-amd-muted">
               Tự động nhận diện chính xác theo phần cứng máy đang đăng nhập (không cho chỉnh sửa thủ công) để gắn vào review & kết quả đo FPS.
             </p>
-            <div className="rounded-xl border border-[#2a2e3d] bg-[#0e1015]/80 p-3.5 space-y-2.5 text-xs">
-              <div className="flex items-center justify-between text-[#8e95a5] font-semibold">
+            <div className="rounded-xl border border-amd-border bg-amd-dark/80 p-3.5 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between text-amd-muted font-semibold">
                 <span className="flex items-center gap-1.5 text-sky-300">
                   <Monitor className="h-3.5 w-3.5" />
                   Phần cứng máy hiện tại
@@ -259,14 +259,14 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({ onChanged, onOpenAdminModa
                 )}
               </div>
               {detectingHw && !detectedHw ? (
-                <div className="flex items-center gap-2 py-2 text-[#8e95a5]">
+                <div className="flex items-center gap-2 py-2 text-amd-muted">
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
                   Đang đọc CPU, GPU, RAM, màn hình…
                 </div>
               ) : detectedHw ? (
                 <div className="space-y-2 text-[#e5e7eb]">
                   <div>
-                    <div className="text-[10px] uppercase tracking-wider text-[#8e95a5]">Card đồ họa (GPU)</div>
+                    <div className="text-[10px] uppercase tracking-wider text-amd-muted">Card đồ họa (GPU)</div>
                     <div className="font-semibold text-white">
                       {detectedHw.gpus.length > 0
                         ? detectedHw.gpus.map((g) => `${g.name}${g.vram_mb ? ` (${formatVram(g.vram_mb)})` : ''}`).join(' + ')
@@ -274,19 +274,19 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({ onChanged, onOpenAdminModa
                     </div>
                   </div>
                   <div>
-                    <div className="text-[10px] uppercase tracking-wider text-[#8e95a5]">CPU</div>
+                    <div className="text-[10px] uppercase tracking-wider text-amd-muted">CPU</div>
                     <div className="font-semibold text-white">
                       {detectedHw.cpu_name || 'Không rõ'}
-                      {detectedHw.cpu_cores ? <span className="font-normal text-[#8e95a5]"> ({detectedHw.cpu_cores} nhân / {detectedHw.cpu_threads} luồng)</span> : null}
+                      {detectedHw.cpu_cores ? <span className="font-normal text-amd-muted"> ({detectedHw.cpu_cores} nhân / {detectedHw.cpu_threads} luồng)</span> : null}
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <div className="text-[10px] uppercase tracking-wider text-[#8e95a5]">RAM</div>
+                      <div className="text-[10px] uppercase tracking-wider text-amd-muted">RAM</div>
                       <div className="font-mono font-semibold text-white">{detectedHw.ram_gb ? `${detectedHw.ram_gb} GB` : '—'}</div>
                     </div>
                     <div>
-                      <div className="text-[10px] uppercase tracking-wider text-[#8e95a5]">Màn hình</div>
+                      <div className="text-[10px] uppercase tracking-wider text-amd-muted">Màn hình</div>
                       <div className="font-mono font-semibold text-white">
                         {detectedHw.display?.width
                           ? `${detectedHw.display.width}×${detectedHw.display.height}${detectedHw.display.refresh_hz ? ` @ ${detectedHw.display.refresh_hz}Hz` : ''}`
@@ -296,20 +296,20 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({ onChanged, onOpenAdminModa
                   </div>
                   {detectedHw.os_name && (
                     <div>
-                      <div className="text-[10px] uppercase tracking-wider text-[#8e95a5]">Hệ điều hành</div>
+                      <div className="text-[10px] uppercase tracking-wider text-amd-muted">Hệ điều hành</div>
                       <div className="text-[11px] text-[#9ca3af]">{detectedHw.os_name}</div>
                     </div>
                   )}
                 </div>
               ) : (
-                <div className="text-[#8e95a5]">Không đọc được thông tin phần cứng.</div>
+                <div className="text-amd-muted">Không đọc được thông tin phần cứng.</div>
               )}
             </div>
             {error && <p className="text-xs text-red-400">{error}</p>}
             <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 onClick={() => setHwModalOpen(false)}
-                className="rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-4 py-1.5 text-xs font-semibold text-white hover:border-sky-400"
+                className="rounded-lg border border-amd-border bg-amd-dark px-4 py-1.5 text-xs font-semibold text-white hover:border-sky-400"
               >
                 Đóng
               </button>

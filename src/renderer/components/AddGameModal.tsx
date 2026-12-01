@@ -335,17 +335,17 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 animate-in fade-in duration-150">
-      <div className="w-full max-w-lg rounded-2xl border border-[#2a2e3d] bg-[#161821] p-6 shadow-2xl">
-        <div className="mb-4 flex items-center justify-between border-b border-[#2a2e3d] pb-3">
+      <div className="w-full max-w-lg rounded-2xl border border-amd-border bg-amd-card p-6 shadow-2xl">
+        <div className="mb-4 flex items-center justify-between border-b border-amd-border pb-3">
           <h3 className="flex items-center gap-2 text-base font-bold text-white">
-            <Plus className="h-5 w-5 text-[#ff2a44]" />
+            <Plus className="h-5 w-5 text-amd-red" />
             <span>Thêm trò chơi mới</span>
           </h3>
           <button
             type="button"
             onClick={onClose}
             disabled={submitting}
-            className="rounded-lg p-1 text-[#8e95a5] hover:text-white disabled:opacity-50"
+            className="rounded-lg p-1 text-amd-muted hover:text-white disabled:opacity-50"
           >
             <X className="h-4 w-4" />
           </button>
@@ -362,7 +362,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
           <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs">
             <div className="min-w-0">
               <p className="font-bold text-emerald-300">Có game đã cài sẵn trên máy?</p>
-              <p className="text-[11px] text-[#8e95a5]">
+              <p className="text-[11px] text-amd-muted">
                 Cố gắng quét từ Steam, Epic, GOG, Riot, Xbox &amp; Windows/GPU. Game ngoài Steam &amp; Epic có thể không quét được sẵn — app sẽ tự động phát hiện khi bạn mở game (như Discord).
               </p>
             </div>
@@ -388,7 +388,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
         <form onSubmit={handleSubmit} noValidate className="space-y-4 text-xs">
           {/* File .exe picker (auto-detects game name & Steam AppID) */}
           <div>
-            <label className="mb-1 block font-semibold text-[#8e95a5]">
+            <label className="mb-1 block font-semibold text-amd-muted">
               File thực thi .exe (chọn để tự nhận diện game & theo dõi giờ chơi):
             </label>
             <div className="flex items-center gap-2">
@@ -401,18 +401,18 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
                   setExeDetectedNote(null);
                 }}
                 placeholder="Ví dụ: Cyberpunk2077.exe, eldenring.exe"
-                className="min-w-0 flex-1 rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-2 font-mono text-white outline-none focus:border-[#ff2a44]"
+                className="min-w-0 flex-1 rounded-lg border border-amd-border bg-amd-dark px-3 py-2 font-mono text-white outline-none focus:border-amd-red"
               />
               <button
                 type="button"
                 onClick={handleBrowseExe}
                 disabled={browsingExe || submitting}
-                className="flex shrink-0 items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#1e2230] px-3 py-2 font-semibold text-white transition-colors hover:border-[#ff2a44] hover:bg-[#262b3d] disabled:opacity-50"
+                className="flex shrink-0 items-center gap-1.5 rounded-lg border border-amd-border bg-[#1e2230] px-3 py-2 font-semibold text-white transition-colors hover:border-amd-red hover:bg-[#262b3d] disabled:opacity-50"
               >
                 {browsingExe ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  <FolderOpen className="h-3.5 w-3.5 text-[#ff2a44]" />
+                  <FolderOpen className="h-3.5 w-3.5 text-amd-red" />
                 )}
                 <span>Chọn file .exe</span>
               </button>
@@ -426,7 +426,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
           {selectedSteam ? (
             <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3">
               <div className="flex items-center gap-3">
-                <div className="h-12 w-24 shrink-0 overflow-hidden rounded-lg border border-[#2a2e3d] bg-[#0e1015]">
+                <div className="h-12 w-24 shrink-0 overflow-hidden rounded-lg border border-amd-border bg-amd-dark">
                   <img
                     src={selectedSteam.headerUrl}
                     alt={selectedSteam.name}
@@ -445,7 +445,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
                   type="button"
                   onClick={handleClearSteam}
                   disabled={submitting}
-                  className="rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-2.5 py-1 text-[11px] font-semibold text-[#8e95a5] hover:text-white"
+                  className="rounded-lg border border-amd-border bg-amd-dark px-2.5 py-1 text-[11px] font-semibold text-amd-muted hover:text-white"
                 >
                   Đổi
                 </button>
@@ -453,17 +453,17 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
             </div>
           ) : (
             <div>
-              <label className="mb-1 flex items-center justify-between font-semibold text-[#8e95a5]">
+              <label className="mb-1 flex items-center justify-between font-semibold text-amd-muted">
                 <span>Tìm trên Steam hoặc nhập tên game (*):</span>
                 {searching && (
-                  <span className="flex items-center gap-1 text-[11px] text-[#ff2a44]">
+                  <span className="flex items-center gap-1 text-[11px] text-amd-red">
                     <Loader2 className="h-3 w-3 animate-spin" />
                     <span>Đang tìm Steam...</span>
                   </span>
                 )}
               </label>
               <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#8e95a5]" />
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-amd-muted" />
                 <input
                   ref={titleInputRef}
                   type="text"
@@ -473,13 +473,13 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
                     if (error) setError(null);
                   }}
                   placeholder="Gõ tên game để tìm từ Steam (vd: Cyberpunk 2077, Elden Ring)..."
-                  className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] py-2 pl-9 pr-3 text-white outline-none focus:border-[#ff2a44]"
+                  className="w-full rounded-lg border border-amd-border bg-amd-dark py-2 pl-9 pr-3 text-white outline-none focus:border-amd-red"
                 />
               </div>
 
               {/* Steam Search Results Dropdown */}
               {steamResults.length > 0 && (
-                <div className="mt-2 max-h-52 space-y-1 overflow-y-auto rounded-xl border border-[#2a2e3d] bg-[#0e1015] p-1.5">
+                <div className="mt-2 max-h-52 space-y-1 overflow-y-auto rounded-xl border border-amd-border bg-amd-dark p-1.5">
                   {steamResults.map((item) => {
                     const dup = findDuplicateGame(item.name, item.appId);
                     return (
@@ -489,10 +489,10 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
                         disabled={Boolean(dup)}
                         onClick={() => handlePickSteam(item)}
                         className={`flex w-full items-center gap-3 rounded-lg p-1.5 text-left transition-colors ${
-                          dup ? 'opacity-65 cursor-not-allowed bg-[#161821]/60' : 'hover:bg-[#1e2230]'
+                          dup ? 'opacity-65 cursor-not-allowed bg-amd-card/60' : 'hover:bg-[#1e2230]'
                         }`}
                       >
-                        <div className="h-9 w-16 shrink-0 overflow-hidden rounded border border-[#2a2e3d] bg-[#161821]">
+                        <div className="h-9 w-16 shrink-0 overflow-hidden rounded border border-amd-border bg-amd-card">
                           <img
                             src={item.headerUrl}
                             alt={item.name}
@@ -502,14 +502,14 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
                         </div>
                         <div className="min-w-0 flex-1">
                           <p className="truncate font-semibold text-white">{item.name}</p>
-                          <p className="text-[10px] text-[#8e95a5]">Steam AppID: {item.appId}</p>
+                          <p className="text-[10px] text-amd-muted">Steam AppID: {item.appId}</p>
                         </div>
                         {dup ? (
                           <span className="shrink-0 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
                             Đã có ({STATUS_DISPLAY[dup.status] || dup.status})
                           </span>
                         ) : (
-                          <span className="shrink-0 rounded-md bg-[#ff2a44]/15 px-2 py-0.5 text-[10px] font-bold text-[#ff2a44]">
+                          <span className="shrink-0 rounded-md bg-amd-red/15 px-2 py-0.5 text-[10px] font-bold text-amd-red">
                             Chọn
                           </span>
                         )}
@@ -520,7 +520,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
               )}
 
               {searched && !searching && steamResults.length === 0 && title.trim().length >= 2 && (
-                <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[#8e95a5]">
+                <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-amd-muted">
                   <Sparkles className="h-3.5 w-3.5 text-amber-400" />
                   <span>Không thấy trên Steam — bạn vẫn có thể bấm "Thêm vào Thư viện" để thêm thủ công.</span>
                 </p>
@@ -529,7 +529,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
           )}
 
           <div>
-            <label className="mb-1.5 block font-semibold text-[#8e95a5]">Trạng thái ban đầu:</label>
+            <label className="mb-1.5 block font-semibold text-amd-muted">Trạng thái ban đầu:</label>
             <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
               {[
                 {
@@ -574,7 +574,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
                     className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-left text-[11px] font-semibold transition-colors ${
                       active
                         ? opt.activeClass
-                        : 'border-[#2a2e3d] bg-[#0e1015] text-[#8e95a5] hover:border-[#3b4156] hover:text-white'
+                        : 'border-amd-border bg-amd-dark text-amd-muted hover:border-[#3b4156] hover:text-white'
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -593,14 +593,14 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
                   <span>Điểm đánh giá (tuỳ chọn):</span>
                 </span>
                 <div className="flex items-center gap-2">
-                  <span className={`text-sm font-black ${userRating && userRating > 0 ? 'text-amber-400' : 'text-[#8e95a5]'}`}>
+                  <span className={`text-sm font-black ${userRating && userRating > 0 ? 'text-amber-400' : 'text-amd-muted'}`}>
                     {userRating && userRating > 0 ? `${userRating} / 10` : 'Chưa chấm'}
                   </span>
                   {userRating && userRating > 0 && (
                     <button
                       type="button"
                       onClick={() => setUserRating(null)}
-                      className="text-[10px] text-[#8e95a5] underline hover:text-[#ff2a44]"
+                      className="text-[10px] text-amd-muted underline hover:text-amd-red"
                     >
                       (Xóa)
                     </button>
@@ -623,7 +623,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
                       className={`h-5 w-5 ${
                         userRating !== null && userRating >= star
                           ? 'fill-amber-400 text-amber-400'
-                          : 'text-[#2a2e3d] hover:text-amber-300'
+                          : 'text-amd-border hover:text-amber-300'
                       }`}
                     />
                   </button>
@@ -640,9 +640,9 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
                   disabled={submitting}
                   value={userRating && userRating > 0 ? userRating : 7.5}
                   onChange={(e) => setUserRating(parseFloat(e.target.value))}
-                  className="h-1.5 flex-1 cursor-pointer appearance-none rounded bg-[#0e1015] accent-amber-400 outline-none"
+                  className="h-1.5 flex-1 cursor-pointer appearance-none rounded bg-amd-dark accent-amber-400 outline-none"
                 />
-                <span className="shrink-0 text-[10px] font-medium italic text-[#8e95a5]">
+                <span className="shrink-0 text-[10px] font-medium italic text-amd-muted">
                   {getRatingDescriptor(userRating)}
                 </span>
               </div>
@@ -652,7 +652,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Ghi chú / cảm nhận về game (không bắt buộc)..."
-                className="w-full resize-none rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-2.5 py-1.5 text-white outline-none focus:border-amber-400"
+                className="w-full resize-none rounded-lg border border-amd-border bg-amd-dark px-2.5 py-1.5 text-white outline-none focus:border-amber-400"
               />
             </div>
           )}
@@ -666,19 +666,19 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2 border-t border-[#2a2e3d] pt-3">
+          <div className="flex items-center justify-end gap-2 border-t border-amd-border pt-3">
             <button
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-1.5 font-semibold text-[#8e95a5] hover:text-white disabled:opacity-50"
+              className="rounded-lg border border-amd-border bg-amd-dark px-3 py-1.5 font-semibold text-amd-muted hover:text-white disabled:opacity-50"
             >
               Hủy
             </button>
             <button
               type="submit"
               disabled={submitting || Boolean(duplicateMatch)}
-              className="flex items-center gap-1.5 rounded-lg bg-[#ff2a44] px-4 py-1.5 font-bold text-white shadow hover:brightness-110 disabled:opacity-50"
+              className="flex items-center gap-1.5 rounded-lg bg-amd-red px-4 py-1.5 font-bold text-white shadow hover:brightness-110 disabled:opacity-50"
             >
               {submitting ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />

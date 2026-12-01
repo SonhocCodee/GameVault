@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import os from 'node:os';
+import path from 'node:path';
 import crypto from 'node:crypto';
 import {
   getGameById,
@@ -11,6 +11,7 @@ import {
   getDb,
   getSetting,
   setSetting,
+  getDefaultDbPath,
   recalculatePlaytime,
 } from './db.ts';
 import { normalizeForMatch } from './media.ts';
@@ -24,6 +25,7 @@ import { buildAutoCommunityPerformanceReport } from './performance-context.ts';
 import { discoverGameConfigsAsync } from './game-settings.ts';
 import { loadAppSettings } from './settings.ts';
 import { getHardwareInfo } from './hardware.ts';
+import { getStableMachineIdentity } from './machine-identity.ts';
 import type {
   CloudReview,
   CloudSessionItem,
@@ -128,6 +130,9 @@ export async function communityRequest<T>(path: string, method = 'GET', body?: u
   if (!/^\/api\/community\//.test(path) || path.includes('..') || path.length > 1000 || !['GET','POST','PUT','DELETE'].includes(method)) {
     throw new Error('Invalid community request');
   }
+  if (/^\/api\/community\/shop\/play(?:[/?#]|$)/i.test(decodeURIComponent(path))) {
+    throw new Error('Playtime rewards are synchronized by the tracker');
+  }
   const response = await apiFetch(path, { method, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) }, method !== 'GET');
   const result = await response.json();
   if (method !== 'GET') {
@@ -148,6 +153,14 @@ export async function communityRequest<T>(path: string, method = 'GET', body?: u
     }
   }
   return result as T;
+}
+
+export async function uploadShopPlay(windows: import('../shared/shop.ts').ShopWindow[]): Promise<string[] | null> {
+  const response = await apiFetch('/api/community/shop/play', { method: 'POST', body: JSON.stringify({ windows }) }, true);
+  if (response.status === 403 || response.status === 404) return null;
+  if (!response.ok) throw new Error(`GameVault Shop play sync failed (${response.status})`);
+  const result = await response.json() as { fullDays?: string[] };
+  return result.fullDays ?? [];
 }
 export async function communityUploadImage(bytes: ArrayBuffer, mime: string): Promise<{ key: string }> {
   if (!(bytes instanceof ArrayBuffer) || bytes.byteLength > 1024 * 1024 || !['image/jpeg','image/png','image/webp'].includes(mime)) throw new Error('Invalid community image');
@@ -658,25 +671,10 @@ export async function unvotePick(): Promise<CommunityPick> {
   return resp.json();
 }
 
-const MACHINE_SYNC_ID_KEY = 'machine_sync_id';
 const LAST_HW_SYNC_SIG_KEY = 'last_hw_sync_signature';
 
 function getMachineIdentity(): { machineKey: string; machineName: string } {
-  const machineName = String(os.hostname() || 'PC').trim().slice(0, 64) || 'PC';
-  let machineKey = '';
-  try {
-    const existing = String(getSetting(MACHINE_SYNC_ID_KEY) || '').trim();
-    if (existing && /^[a-zA-Z0-9_-]{8,64}$/.test(existing)) {
-      machineKey = existing;
-    }
-  } catch {}
-  if (!machineKey) {
-    machineKey = `pc-${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
-    try {
-      setSetting(MACHINE_SYNC_ID_KEY, machineKey);
-    } catch {}
-  }
-  return { machineKey, machineName };
+  return getStableMachineIdentity(cloudOverrides.userDataDir || path.dirname(getDefaultDbPath()));
 }
 
 export async function setMyHardwareProfile(
@@ -979,18 +977,20 @@ async function runSyncLibraryWithCloud(options?: LibrarySyncOptions): Promise<Li
       const titleKey = `t_${normalizeForMatch(d.title)}`;
       deletedKeys.add(titleKey);
 
+      const deletedIso = toUtcIso(d.deleted_at) || new Date().toISOString();
       items.push({
         gameKey: titleKey,
         title: d.title,
         status: 'backlog',
         playtimeMinutes: 0,
         isDeleted: true,
-        clientUpdatedAt: d.deleted_at || new Date().toISOString(),
+        clientUpdatedAt: deletedIso,
       });
     }
 
     if (d.steam_id && d.steam_id > 0) {
       const steamKey = String(d.steam_id);
+      const deletedIso = toUtcIso(d.deleted_at) || new Date().toISOString();
       deletedSteamIds.add(d.steam_id);
       deletedKeys.add(steamKey);
       deletedKeys.add(`s_${d.steam_id}`);
@@ -1001,19 +1001,21 @@ async function runSyncLibraryWithCloud(options?: LibrarySyncOptions): Promise<Li
         status: 'backlog',
         playtimeMinutes: 0,
         isDeleted: true,
-        clientUpdatedAt: d.deleted_at || new Date().toISOString(),
+        clientUpdatedAt: deletedIso,
       });
     }
 
     if (d.game_key && !deletedKeys.has(d.game_key)) {
+      const deletedIso = toUtcIso(d.deleted_at) || new Date().toISOString();
       deletedKeys.add(d.game_key);
       items.push({
         gameKey: d.game_key,
         title: d.title,
+        steamId: d.steam_id && d.steam_id > 0 ? d.steam_id : null,
         status: 'backlog',
         playtimeMinutes: 0,
         isDeleted: true,
-        clientUpdatedAt: d.deleted_at || new Date().toISOString(),
+        clientUpdatedAt: deletedIso,
       });
     }
   }

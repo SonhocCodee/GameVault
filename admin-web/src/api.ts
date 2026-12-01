@@ -488,6 +488,19 @@ export interface ServerStatusResponse {
   cloudflare: {
     configured: boolean;
     tokenSource: 'secret' | 'header' | 'none';
+    quotaToday: {
+      dateUtc: string;
+      resetsAt: string;
+      d1: {
+        readQueries: number;
+        writeQueries: number;
+        rowsRead: number;
+        rowsWritten: number;
+      } | null;
+      workerRequests: number | null;
+      d1Error: string | null;
+      workerError: string | null;
+    } | null;
     d1: {
       name: string;
       uuid: string;
@@ -513,11 +526,10 @@ export interface ServerStatusResponse {
   };
 }
 
-export async function fetchAdminServerStatus(): Promise<ServerStatusResponse> {
-  const cfToken = getStoredCfToken();
+export async function fetchAdminServerStatus(cfToken = getStoredCfToken()): Promise<ServerStatusResponse> {
   const headers: Record<string, string> = {};
   if (cfToken) {
     headers['X-CF-Token'] = cfToken;
   }
-  return apiRequest('/api/admin/server-status', { method: 'GET', headers }, true);
+  return apiRequest('/api/admin/server-status', { method: 'GET', headers, signal: AbortSignal.timeout(20_000) }, true);
 }

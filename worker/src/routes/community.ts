@@ -12,7 +12,9 @@ import { authenticate, isAdminUser } from "../auth.ts";
 import { jsonResponse } from "../utils.ts";
 import type { Router } from "../router.ts";
 import { handleSubmitReview } from "./reviews.ts";
+import { broadcastCommunityPost, handleCommunityLive } from "../community-live.ts";
 import { followStats, registerFollowRoutes } from "./follows.ts";
+import { insertShopComment, shopLooks } from "./shop.ts";
 import {
   boundedBody,
   communityFailure,
@@ -119,6 +121,15 @@ async function listPosts(request: Request, env: Env, url: URL, id?: string) {
     }
   }
   const excludeKind = url.searchParams.get("excludeKind");
+  const beforeAt = url.searchParams.get("beforeAt");
+  const beforeId = url.searchParams.get("beforeId");
+  if (!id && (beforeAt !== null || beforeId !== null)) {
+    if (!beforeAt || !beforeId || !/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?$/.test(beforeAt)) {
+      throw new CommunityError("Invalid feed cursor");
+    }
+    where.push("(p.created_at,p.id) < (?,?)");
+    binds.push(beforeAt, text(beforeId, 100, true));
+  }
   const query = text(url.searchParams.get("q"), 100);
   if (query) {
     where.push("p.game_title LIKE ? ESCAPE '\\'");
@@ -170,6 +181,7 @@ async function listPosts(request: Request, env: Env, url: URL, id?: string) {
           .all<any>()
       ).results || []
     : [];
+  const looks = await shopLooks(env, rows.map((r) => r.uid));
   const items = rows.map((r) => {
     const avatar = communityAvatar(request, r.avatar_url);
     return {
@@ -177,6 +189,7 @@ async function listPosts(request: Request, env: Env, url: URL, id?: string) {
       uid: r.uid,
       nickname: safeName(r.nickname),
       ...(avatar ? { avatarUrl: avatar } : {}),
+      ...(looks.has(r.uid) ? { shopLook: looks.get(r.uid) } : {}),
       gameKey: r.game_key,
       title: r.game_title,
       steamId: r.steam_id,
@@ -256,6 +269,7 @@ export function registerCommunityRoutes(router: Router) {
       uid: user.uid,
       nickname: safeName(p.nickname),
       bio: p.bio,
+      shopLook: (await shopLooks(env, [user.uid], true)).get(user.uid),
       avatarUrl: communityAvatar(request, p.avatar_url || user.photoUrl),
       bannerUrl: profilePresetPath("banners", p.banner_preset) || publicUrl(topBanner?.banner_url),
       avatarPreset: p.avatar_preset || null,
@@ -432,6 +446,7 @@ export function registerCommunityRoutes(router: Router) {
       uid,
       nickname: safeName(p.nickname),
       bio: p.bio,
+      shopLook: (await shopLooks(env, [uid], true)).get(uid),
       avatarUrl: communityAvatar(request, p.avatar_url),
       bannerUrl: profilePresetPath("banners", p.banner_preset) || publicUrl(heroBanner?.resolved_banner || heroBanner?.resolved_cover),
       avatarPreset: p.avatar_preset || null,
@@ -640,7 +655,8 @@ export function registerCommunityRoutes(router: Router) {
   add("GET", "/posts/:id", async (r, e, c) =>
     listPosts(r, e, c.url, text(c.params?.id, 100, true)),
   );
-  add("POST", "/posts", async (request, env) => {
+  add("GET", "/live", handleCommunityLive);
+  add("POST", "/posts", async (request, env, ctx) => {
     const user = await requireUser(request, env);
     await rateLimit(env, user.uid, "post", 5, 300);
     await ensureProfile(env, user);
@@ -701,33 +717,27 @@ export function registerCommunityRoutes(router: Router) {
         ).bind(id, imageKey, user.uid, id),
       );
     }
+    stmts.push(env.DB.prepare(
+      `INSERT INTO community_notifications(id,uid,actor_uid,post_id,kind)
+       SELECT lower(hex(randomblob(16))),u.uid,p.uid,p.id,'new_post'
+       FROM community_posts p JOIN users u ON u.uid!=p.uid
+       LEFT JOIN community_profiles cp ON cp.uid=u.uid
+       WHERE p.id=? AND COALESCE(cp.suspended,0)=0
+         AND NOT EXISTS(SELECT 1 FROM community_blocks b WHERE
+           (b.uid=u.uid AND b.blocked_uid=p.uid) OR (b.uid=p.uid AND b.blocked_uid=u.uid))
+       LIMIT 500`,
+    ).bind(id));
     const result = await env.DB.batch(stmts);
     if (result[0].meta?.changes !== 1)
       throw new CommunityError(
         "Selected uploads changed. Please retry the post.",
         409,
       );
-    const recipients =
-      (
-        await env.DB.prepare(
-          `SELECT u.uid FROM users u
-      LEFT JOIN community_profiles cp ON cp.uid=u.uid
-      WHERE u.uid!=? AND COALESCE(cp.suspended,0)=0
-      AND NOT EXISTS(SELECT 1 FROM community_blocks b WHERE
-        (b.uid=u.uid AND b.blocked_uid=?) OR (b.blocked_uid=u.uid AND b.uid=?))
-      LIMIT 500`,
-        )
-          .bind(user.uid, user.uid, user.uid)
-          .all<any>()
-      ).results || [];
-    if (recipients.length)
-      await env.DB.batch(
-        recipients.map((r) =>
-          env.DB.prepare(
-            "INSERT INTO community_notifications(id,uid,actor_uid,post_id,kind) VALUES (?,?,?,?,'new_post')",
-          ).bind(crypto.randomUUID(), r.uid, user.uid, id),
-        ),
-      );
+    if (env.COMMUNITY_LIVE) {
+      const announce = broadcastCommunityPost(env, id);
+      if (ctx.executionCtx) ctx.executionCtx.waitUntil(announce);
+      else await announce;
+    }
     return jsonResponse(
       {
         id,
@@ -823,6 +833,7 @@ export function registerCommunityRoutes(router: Router) {
           .bind(id, uid, uid, limit + 1, offset)
           .all<any>()
       ).results || [];
+    const looks = await shopLooks(env, rows.map((row) => row.uid), true);
     return jsonResponse(
       page(
         rows.map((c) => ({
@@ -831,6 +842,7 @@ export function registerCommunityRoutes(router: Router) {
           uid: c.uid,
           nickname: safeName(c.nickname),
           avatarUrl: communityAvatar(request, c.avatar_url),
+          ...(looks.has(c.uid) ? { shopLook: looks.get(c.uid) } : {}),
           body: c.body,
           createdAt: c.created_at,
         })),
@@ -846,11 +858,11 @@ export function registerCommunityRoutes(router: Router) {
     const p = await postFor(env, text(ctx.params?.id, 100, true), user.uid);
     const b = await jsonBody(request),
       id = crypto.randomUUID();
-    await env.DB.prepare(
+    const body = text(b.body, 1500, true);
+    const insert = env.DB.prepare(
       "INSERT INTO community_comments(id,uid,post_id,body) VALUES (?,?,?,?)",
-    )
-      .bind(id, user.uid, p.id, text(b.body, 1500, true))
-      .run();
+    ).bind(id, user.uid, p.id, body);
+    await insertShopComment(env, insert, { id, uid: user.uid, postId: p.id, postAuthor: p.uid, body });
     await notify(env, p.uid, user.uid, p.id, "comment");
     return jsonResponse(
       {
@@ -1046,6 +1058,7 @@ export function registerCommunityRoutes(router: Router) {
           .bind(gameKey, uid, uid, limit + 1, offset)
           .all<any>()
       ).results || [];
+    const looks = await shopLooks(env, rows.map((row) => row.uid), true);
     return jsonResponse(
       page(
         rows.map((r) => {
@@ -1055,6 +1068,7 @@ export function registerCommunityRoutes(router: Router) {
             uid: r.uid,
             nickname: safeName(r.nickname),
             avatarUrl: communityAvatar(request, r.avatar_url),
+            ...(looks.has(r.uid) ? { shopLook: looks.get(r.uid) } : {}),
             bannerUrl: banner ? new URL(banner, request.url).href : null,
             avatarPreset: r.avatar_preset || null,
             bannerPreset: r.banner_preset || null,
@@ -1381,7 +1395,7 @@ export function registerCommunityRoutes(router: Router) {
   add("PUT", "/notifications/read", async (request, env) => {
     const user = await requireUser(request, env, true);
     await env.DB.prepare(
-      "UPDATE community_notifications SET is_read=1 WHERE uid=?",
+      "UPDATE community_notifications SET is_read=1 WHERE uid=? AND is_read=0",
     )
       .bind(user.uid)
       .run();

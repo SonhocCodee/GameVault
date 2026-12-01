@@ -21,6 +21,7 @@ import {
   calculateHttp206Range,
   getMimeType,
   parseMediaUrlToFilePath,
+  resolveAllowedMediaPath,
 } from '../src/main/protocol.ts';
 import {
   buildSteamCdnUrls,
@@ -166,6 +167,24 @@ describe('Media Management & HTTP 206 Streaming Suite (R5 & R6)', () => {
       assert.ok(vidItem);
       assert.ok(vidItem.url.startsWith('game-media://local/'));
       assert.equal(vidItem.name, 'Boss_Fight.mp4');
+      assert.equal(await resolveAllowedMediaPath(parseMediaUrlToFilePath(imgItem.url), [mediaRoot]), fs.realpathSync(file1));
+      assert.equal(await resolveAllowedMediaPath(parseMediaUrlToFilePath(vidItem.url), [mediaRoot]), fs.realpathSync(file2));
+    });
+
+    it('serves only media within the configured roots, including after resolving directory links', async () => {
+      const outside = path.join(tempDir, 'GameMedia-old');
+      fs.mkdirSync(outside);
+      const photo = path.join(outside, 'cover.jpg');
+      fs.writeFileSync(photo, 'fixture');
+      const textFile = path.join(mediaRoot, 'notes.txt');
+      fs.writeFileSync(textFile, 'fixture');
+      fs.symlinkSync(outside, path.join(mediaRoot, 'linked'), 'junction');
+
+      assert.equal(await resolveAllowedMediaPath(photo, [mediaRoot]), null);
+      assert.equal(await resolveAllowedMediaPath(textFile, [mediaRoot]), null);
+      assert.equal(await resolveAllowedMediaPath(path.join(mediaRoot, 'linked', 'cover.jpg'), [mediaRoot]), null);
+      assert.equal(await resolveAllowedMediaPath(photo, [mediaRoot, outside]), fs.realpathSync(photo));
+      assert.equal(parseMediaUrlToFilePath('https://example.org/cover.jpg'), '');
     });
 
     it('R5-7: findGameFolder resolves folders via multi-tier heuristics (alias, normalized, fuzzy)', () => {

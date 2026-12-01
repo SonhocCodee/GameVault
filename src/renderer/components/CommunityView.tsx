@@ -248,14 +248,14 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
       <div className="mx-auto max-w-3xl px-6 py-16">
         <button
           onClick={onBack}
-          className="mb-6 flex items-center gap-2 text-xs font-semibold text-[#8e95a5] hover:text-white"
+          className="mb-6 flex items-center gap-2 text-xs font-semibold text-amd-muted hover:text-white"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> Quay lại Thư viện
         </button>
-        <div className="rounded-2xl border border-[#2a2e3d] bg-[#161821] p-10 text-center space-y-4">
+        <div className="rounded-2xl border border-amd-border bg-amd-card p-10 text-center space-y-4">
           <Users className="mx-auto h-10 w-10 text-sky-400" />
           <h2 className="text-lg font-bold text-white">Cộng đồng GameVault</h2>
-          <p className="text-xs leading-relaxed text-[#8e95a5]">
+          <p className="text-xs leading-relaxed text-amd-muted">
             Đăng nhập bằng Google để thấy bảng xếp hạng game do cộng đồng chấm, review thật của người chơi thật
             (kèm cấu hình máy + FPS), và bình chọn "Game tháng này".
           </p>
@@ -302,7 +302,7 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
             className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
               sortByGu
                 ? 'border-sky-400/50 bg-sky-500/10 text-sky-300'
-                : 'border-[#2a2e3d] bg-[#161821] text-[#8e95a5] hover:text-white'
+                : 'border-amd-border bg-amd-card text-amd-muted hover:text-white'
             } disabled:opacity-40`}
             title="Xếp theo điểm từ người có gu giống bạn nhất (cần bạn đã chấm ≥3 game trùng)"
           >
@@ -312,7 +312,7 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
           <button
             onClick={handleRefresh}
             disabled={busy !== null}
-            className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#161821] px-3 py-1.5 text-xs font-semibold text-[#8e95a5] transition hover:border-sky-400 hover:text-white disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-3 py-1.5 text-xs font-semibold text-amd-muted transition hover:border-sky-400 hover:text-white disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${busy === 'refresh' ? 'animate-spin' : ''}`} />
             Làm mới
@@ -328,26 +328,26 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
       )}
 
       {loading ? (
-        <div className="flex items-center gap-2 py-16 justify-center text-sm text-[#8e95a5]">
+        <div className="flex items-center gap-2 py-16 justify-center text-sm text-amd-muted">
           <Loader2 className="h-5 w-5 animate-spin" /> Đang tải bảng xếp hạng...
         </div>
       ) : (
         <div className="space-y-5">
           {/* Game tháng này */}
-          <div className="rounded-2xl border border-[#2a2e3d] bg-[#161821] p-4">
+          <div className="rounded-2xl border border-amd-border bg-amd-card p-4">
             <div className="mb-2 flex items-center justify-between">
               <h3 className="flex items-center gap-2 text-sm font-bold text-white">
                 <CalendarDays className="h-4 w-4 text-amber-400" />
                 Game tháng này
               </h3>
               {pick && (
-                <span className="rounded bg-[#2a2e3d] px-2 py-0.5 text-[10px] font-mono text-[#8e95a5]">
+                <span className="rounded bg-amd-border px-2 py-0.5 text-[10px] font-mono text-amd-muted">
                   {pick.month} · {pickTally?.total || 0} vote
                 </span>
               )}
             </div>
             {!pick || pickTally?.total === 0 ? (
-              <p className="text-xs text-[#8e95a5]/70">
+              <p className="text-xs text-amd-muted/70">
                 Chưa ai bình chọn tháng này. Hãy là người đầu tiên chọn một game từ thư viện để cả nhóm cùng chơi!
               </p>
             ) : (
@@ -358,7 +358,7 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
                   return (
                     <div
                       key={gameKey}
-                      className="flex items-center justify-between gap-3 rounded-lg bg-[#0e1015] px-3 py-2 border border-[#2a2e3d]/50"
+                      className="flex items-center justify-between gap-3 rounded-lg bg-amd-dark px-3 py-2 border border-amd-border/50"
                     >
                       <div className="flex min-w-0 items-center gap-2">
                         {idx === 0 && <Trophy className="h-4 w-4 shrink-0 text-amber-400" />}
@@ -370,7 +370,7 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
                         {entry && (
                           <span className="font-mono text-[10px] text-amber-300">★ {formatScore(entry.avgScore)}</span>
                         )}
-                        <span className="rounded bg-[#2a2e3d] px-2 py-0.5 text-[10px] text-[#8e95a5]">{count} vote</span>
+                        <span className="rounded bg-amd-border px-2 py-0.5 text-[10px] text-amd-muted">{count} vote</span>
                       </div>
                     </div>
                   );
@@ -382,7 +382,7 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
                 <button
                   onClick={handleUnvote}
                   disabled={busy !== null}
-                  className="rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-1.5 text-[11px] font-semibold text-[#8e95a5] hover:text-white disabled:opacity-50"
+                  className="rounded-lg border border-amd-border bg-amd-dark px-3 py-1.5 text-[11px] font-semibold text-amd-muted hover:text-white disabled:opacity-50"
                 >
                   Bỏ bình chọn của tôi
                 </button>
@@ -397,7 +397,7 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
               </button>
             </div>
             {pickerOpen && (
-              <div className="mt-3 max-h-48 space-y-1 overflow-y-auto rounded-xl border border-[#2a2e3d] bg-[#0e1015] p-2">
+              <div className="mt-3 max-h-48 space-y-1 overflow-y-auto rounded-xl border border-amd-border bg-amd-dark p-2">
                 {games
                   .filter((g) => g.status !== 'backlog')
                   .slice(0, 50)
@@ -406,7 +406,7 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
                       key={g.id}
                       onClick={() => handleVote(g)}
                       disabled={busy !== null}
-                      className="flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left text-xs text-[#8e95a5] transition hover:bg-[#161821] hover:text-white disabled:opacity-50"
+                      className="flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left text-xs text-amd-muted transition hover:bg-amd-card hover:text-white disabled:opacity-50"
                     >
                       <span className="truncate">{g.title}</span>
                       {busy === 'vote' && <Loader2 className="h-3 w-3 animate-spin" />}
@@ -417,13 +417,13 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
           </div>
 
           {/* Leaderboard */}
-          <div className="rounded-2xl border border-[#2a2e3d] bg-[#161821] p-4">
+          <div className="rounded-2xl border border-amd-border bg-amd-card p-4">
             <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-white">
               <Trophy className="h-4 w-4 text-amber-400" />
               Bảng xếp hạng cộng đồng ({entries.length} game được review)
             </h3>
             {entries.length === 0 ? (
-              <p className="py-3 text-xs text-[#8e95a5]/70">
+              <p className="py-3 text-xs text-amd-muted/70">
                 Chưa có review nào trên cloud. Hãy là người đầu tiên — vào một game trong thư viện và đăng review nhé!
               </p>
             ) : (
@@ -436,8 +436,8 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
                         onClick={() => handleSelectGame(entry)}
                         className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 border transition ${
                           isSelected
-                            ? 'border-sky-400/50 bg-[#0e1015]'
-                            : 'border-[#2a2e3d]/50 bg-[#0e1015] hover:border-[#2a2e3d]'
+                            ? 'border-sky-400/50 bg-amd-dark'
+                            : 'border-amd-border/50 bg-amd-dark hover:border-amd-border'
                         }`}
                       >
                         <div className="flex min-w-0 items-center gap-3">
@@ -450,13 +450,13 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
                               onError={(e) => ((e.target as HTMLImageElement).style.display = 'none')}
                             />
                           ) : (
-                            <span className="flex h-10 w-7 shrink-0 items-center justify-center rounded bg-[#2a2e3d]">
-                              <Star className="h-3 w-3 text-[#8e95a5]" />
+                            <span className="flex h-10 w-7 shrink-0 items-center justify-center rounded bg-amd-border">
+                              <Star className="h-3 w-3 text-amd-muted" />
                             </span>
                           )}
                           <div className="min-w-0 text-left">
                             <div className="truncate text-xs font-bold text-white">{entry.gameTitle}</div>
-                            <div className="flex items-center gap-2 text-[10px] text-[#8e95a5]">
+                            <div className="flex items-center gap-2 text-[10px] text-amd-muted">
                               <span>{entry.reviewCount} review</span>
                               {entry.dropRate > 0 && (
                                 <span className="flex items-center gap-0.5 text-amber-400/80">
@@ -478,24 +478,24 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
                             </span>
                           )}
                           {entry.myScore != null && (
-                            <span className="rounded bg-[#2a2e3d] px-1.5 py-0.5 text-[10px] text-[#8e95a5]">
+                            <span className="rounded bg-amd-border px-1.5 py-0.5 text-[10px] text-amd-muted">
                               bạn: {entry.myScore}
                             </span>
                           )}
                           <span className="font-mono text-sm font-bold text-amber-300">★ {formatScore(entry.avgScore)}</span>
                           {isSelected ? (
-                            <ChevronUp className="h-3.5 w-3.5 text-[#8e95a5]" />
+                            <ChevronUp className="h-3.5 w-3.5 text-amd-muted" />
                           ) : (
-                            <ChevronDown className="h-3.5 w-3.5 text-[#8e95a5]" />
+                            <ChevronDown className="h-3.5 w-3.5 text-amd-muted" />
                           )}
                         </div>
                       </button>
 
                       {/* Reviews panel */}
                       {isSelected && (
-                        <div className="mt-1.5 rounded-xl border border-[#2a2e3d] bg-[#0e1015] p-3 space-y-3">
+                        <div className="mt-1.5 rounded-xl border border-amd-border bg-amd-dark p-3 space-y-3">
                           {reviewsLoading ? (
-                            <div className="flex items-center gap-2 py-2 text-xs text-[#8e95a5]">
+                            <div className="flex items-center gap-2 py-2 text-xs text-amd-muted">
                               <Loader2 className="h-3.5 w-3.5 animate-spin" /> Đang tải review...
                             </div>
                           ) : (
@@ -504,7 +504,7 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
                                 {(reviews || []).map((r, i) => (
                                   <div
                                     key={`${r.uid}-${i}`}
-                                    className="rounded-lg bg-[#161821] px-3 py-2 border border-[#2a2e3d]/50"
+                                    className="rounded-lg bg-amd-card px-3 py-2 border border-amd-border/50"
                                   >
                                     <div className="flex items-center justify-between gap-2">
                                       <div className="flex min-w-0 items-center gap-2">
@@ -516,14 +516,14 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
                                             referrerPolicy="no-referrer"
                                           />
                                         ) : (
-                                          <span className="h-5 w-5 rounded-full bg-[#2a2e3d]" />
+                                          <span className="h-5 w-5 rounded-full bg-amd-border" />
                                         )}
                                         <span className="truncate text-xs font-semibold text-white">
                                           {r.authorName || 'Ẩn danh'}
                                         </span>
                                         {r.authorHw?.gpu && (
                                           <span
-                                            className="flex items-center gap-0.5 rounded bg-[#2a2e3d] px-1.5 py-0.5 text-[9px] text-[#8e95a5]"
+                                            className="flex items-center gap-0.5 rounded bg-amd-border px-1.5 py-0.5 text-[9px] text-amd-muted"
                                             title={`${r.authorHw.cpu || 'CPU?'} · ${r.authorHw.ramGb || '?'}GB RAM`}
                                           >
                                             <Gauge className="h-2.5 w-2.5" />
@@ -546,21 +546,21 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
                                         {r.review}
                                       </p>
                                     )}
-                                    <div className="mt-1 text-right font-mono text-[9px] text-[#8e95a5]/60">
+                                    <div className="mt-1 text-right font-mono text-[9px] text-amd-muted/60">
                                       {formatPlaytimeMinutes(r.playtimeMinutes)} chơi · {r.updatedAt.slice(0, 10)}
                                     </div>
                                   </div>
                                 ))}
                                 {(reviews || []).length === 0 && (
-                                  <p className="py-1 text-xs text-[#8e95a5]/70">Chưa có review nào cho game này.</p>
+                                  <p className="py-1 text-xs text-amd-muted/70">Chưa có review nào cho game này.</p>
                                 )}
                               </div>
 
                               {/* Composer */}
                               {selectedEntry && localGameForKey(selectedEntry.gameKey) ? (
-                                <div className="rounded-lg border border-[#2a2e3d] bg-[#161821] p-3 space-y-2.5">
+                                <div className="rounded-lg border border-amd-border bg-amd-card p-3 space-y-2.5">
                                   <div className="flex items-center gap-3">
-                                    <span className="text-xs font-semibold text-[#8e95a5]">Điểm của bạn:</span>
+                                    <span className="text-xs font-semibold text-amd-muted">Điểm của bạn:</span>
                                     <input
                                       type="range"
                                       min={1}
@@ -576,11 +576,11 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
                                     value={myReview}
                                     onChange={(e) => setMyReview(e.target.value)}
                                     placeholder="Review ngắn gọn: gameplay, tối ưu, đáng tải không... (không spoiler)"
-                                    className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
+                                    className="w-full rounded-lg border border-amd-border bg-amd-dark px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
                                     rows={3}
                                   />
                                   <div className="flex flex-wrap items-center gap-3">
-                                    <label className="flex items-center gap-1.5 text-xs text-[#8e95a5]">
+                                    <label className="flex items-center gap-1.5 text-xs text-amd-muted">
                                       <input
                                         type="checkbox"
                                         checked={myDropped}
@@ -594,11 +594,11 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
                                         value={myDropReason}
                                         onChange={(e) => setMyDropReason(e.target.value)}
                                         placeholder="Lý do (vd: tối ưu tệ)"
-                                        className="flex-1 rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-2.5 py-1.5 text-xs text-white outline-none focus:border-amber-400"
+                                        className="flex-1 rounded-lg border border-amd-border bg-amd-dark px-2.5 py-1.5 text-xs text-white outline-none focus:border-amber-400"
                                       />
                                     )}
                                     <div
-                                      className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-2.5 py-1.5 text-xs text-[#8e95a5]"
+                                      className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-dark px-2.5 py-1.5 text-xs text-amd-muted"
                                       title="FPS trung bình đo tự động trên máy này (không chỉnh sửa thủ công)"
                                     >
                                       <Gauge className="h-3.5 w-3.5 text-sky-400" />
@@ -606,10 +606,10 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
                                         const measuredFps = localGameForKey(selectedEntry.gameKey)?.fps_avg;
                                         return measuredFps && measuredFps > 0 ? (
                                           <span className="font-mono text-white">
-                                            {Math.round(measuredFps)} FPS <span className="text-[10px] text-[#8e95a5]">(đo từ máy)</span>
+                                            {Math.round(measuredFps)} FPS <span className="text-[10px] text-amd-muted">(đo từ máy)</span>
                                           </span>
                                         ) : (
-                                          <span className="text-[11px] text-[#8e95a5]">Chưa đo FPS trên máy này</span>
+                                          <span className="text-[11px] text-amd-muted">Chưa đo FPS trên máy này</span>
                                         );
                                       })()}
                                     </div>
@@ -618,7 +618,7 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
                                     <button
                                       onClick={handleDeleteMyReview}
                                       disabled={busy !== null}
-                                      className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-1.5 text-[11px] font-semibold text-[#8e95a5] transition hover:border-red-500/50 hover:text-red-400 disabled:opacity-50"
+                                      className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-dark px-3 py-1.5 text-[11px] font-semibold text-amd-muted transition hover:border-red-500/50 hover:text-red-400 disabled:opacity-50"
                                       title="Xóa review của tôi về game này khỏi cloud"
                                     >
                                       <Trash2 className="h-3 w-3" />
@@ -639,7 +639,7 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
                                   </div>
                                 </div>
                               ) : (
-                                <p className="text-[11px] text-[#8e95a5]/70">
+                                <p className="text-[11px] text-amd-muted/70">
                                   Game này chưa có trong thư viện của bạn — thêm vào thư viện để đăng review.
                                 </p>
                               )}

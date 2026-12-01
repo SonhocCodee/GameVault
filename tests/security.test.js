@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import worker from '../worker/src/index.ts';
 import { createSessionToken, verifySessionToken, isValidSessionSecret } from '../worker/src/auth.ts';
@@ -30,6 +31,33 @@ const PNG_1X1 = Buffer.from([
   0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49,
   0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ]);
+
+test('desktop builds restrict scripts and frames while preserving media and development HMR', async () => {
+  const { resolveConfig } = await import('vite');
+  const options = { configFile: fileURLToPath(new URL('../vite.config.ts', import.meta.url)) };
+  const build = await resolveConfig(options, 'build');
+  const policyPlugin = build.plugins.find(plugin => plugin.name === 'desktop-content-security-policy');
+  assert.ok(policyPlugin);
+  const tags = await policyPlugin.transformIndexHtml.handler('', {});
+  const policyTag = tags.find(tag => tag.attrs?.['http-equiv'] === 'Content-Security-Policy');
+  assert.equal(policyTag?.injectTo, 'head-prepend');
+  const directives = Object.fromEntries(policyTag.attrs.content.split(';').map(directive => {
+    const [name, ...sources] = directive.trim().split(/\s+/);
+    return [name, sources];
+  }));
+  assert.deepEqual(directives['script-src'], ["'self'"]);
+  for (const name of ['default-src', 'object-src', 'base-uri', 'frame-src', 'form-action']) {
+    assert.deepEqual(directives[name], ["'none'"]);
+  }
+  for (const name of ['img-src', 'media-src', 'connect-src']) {
+    assert.ok(directives[name].includes('game-media:'));
+  }
+  assert.ok(directives['style-src'].includes("'unsafe-inline'"));
+  assert.ok(directives['connect-src'].includes('wss:'));
+  assert.ok(!policyTag.attrs.content.includes("'unsafe-eval'"));
+  const dev = await resolveConfig(options, 'serve');
+  assert.equal(dev.plugins.some(plugin => plugin.name === policyPlugin.name), false);
+});
 
 function createMockSafeStorage() {
   return {

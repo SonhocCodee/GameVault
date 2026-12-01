@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from "react";
+import { ShopName } from "./ShopVisuals.tsx";
+import { CommentAuthor } from "./ProfileHover.tsx";
 import {
   Bookmark,
   Clock,
@@ -155,15 +157,15 @@ export function PostCard({
     <article className="gv-post-card">
       <header className="gv-post-header">
         <div className="gv-post-author">
-          <Avatar name={post.nickname} url={post.avatarUrl} size={38} />
+          <Avatar name={post.nickname} url={post.avatarUrl} look={post.shopLook} size={38} />
           <div className="gv-post-identity">
             <div className="gv-post-identity-row">
               <button
                 className="gv-link"
-                style={{ padding: 0, fontWeight: 700, color: "#f1f3f7" }}
+                style={{ padding: 0, fontWeight: 700, color: "var(--gv-text)" }}
                 onClick={() => onProfile(post.uid)}
               >
-                {post.nickname}
+                <ShopName itemId={post.shopLook?.name}>{post.nickname}</ShopName>
               </button>
               <button
                 type="button"
@@ -397,10 +399,7 @@ export function PostCard({
               <div className="gv-comment" key={c.id}>
                 <div className="gv-top">
                   <div className="gv-actions" style={{ gap: 8 }}>
-                    <Avatar name={c.nickname} url={c.avatarUrl} size={26} />
-                    <button className="gv-link" onClick={() => onProfile(c.uid)}>
-                      {c.nickname}
-                    </button>
+                    <CommentAuthor author={c} onOpen={() => onProfile(c.uid)} />
                     <span className="gv-muted" style={{ fontSize: 11 }}>
                       <Clock size={11} style={{ display: "inline", marginRight: 3 }} />
                       {formatRelativeTime(c.createdAt)}

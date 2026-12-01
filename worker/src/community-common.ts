@@ -350,11 +350,10 @@ export async function refreshSharedLibrary(env: Env, uid: string) {
     ELSE ${canonicalNonSteamGameKeySql("l.game_key")} END`;
   const sharedGameTitle = canonicalNonSteamGameTitleSql(sharedGameKey, "l.title");
   await env.DB.batch([
-    env.DB.prepare(`DELETE FROM community_library WHERE uid=? AND NOT EXISTS (
-      SELECT 1 FROM user_library l JOIN community_profiles p ON p.uid=l.uid
-      WHERE l.uid=community_library.uid AND l.is_deleted=0 AND p.share_library=1 AND p.suspended=0
-        AND ${sharedGameKey}=community_library.game_key
-    )`).bind(uid),
+    env.DB.prepare(`DELETE FROM community_library WHERE uid=? AND game_key NOT IN (
+      SELECT ${sharedGameKey} FROM user_library l JOIN community_profiles p ON p.uid=l.uid
+      WHERE l.uid=? AND l.is_deleted=0 AND p.share_library=1 AND p.suspended=0
+    )`).bind(uid, uid),
     env.DB.prepare(
       `INSERT INTO community_library(uid,game_key,title,steam_id,cover_url,status,playtime_minutes,recorded_playtime_minutes)
       SELECT l.uid,${sharedGameKey},

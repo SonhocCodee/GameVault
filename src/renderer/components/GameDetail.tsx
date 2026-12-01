@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { PerformancePanel } from '../community/PerformancePanel.tsx';
 import { ScreenshotShare } from '../community/ScreenshotShare.tsx';
-import { gameToPublic } from '../community/DesktopCommunity.tsx';
+import { gameToPublic } from '../community/desktop-adapter.ts';
 import { ConfirmModal } from './ConfirmModal.js';
 import type { PublicGame } from '../../shared/community.ts';
 import {
@@ -134,6 +134,16 @@ export const GameDetail: React.FC<GameDetailProps> = ({
   const [status, setStatus] = useState<GameStatus>('playing');
   const [rating, setRating] = useState<number | null>(null);
   const [completedDate, setCompletedDate] = useState<string>('');
+  const [posterError, setPosterError] = useState(false);
+  const [bannerError, setBannerError] = useState(false);
+
+  useEffect(() => {
+    setPosterError(false);
+  }, [game?.cover_url]);
+
+  useEffect(() => {
+    setBannerError(false);
+  }, [game?.banner_url]);
 
   // Fetch Game Details & Media
   const loadGameData = useCallback(async () => {
@@ -435,7 +445,7 @@ const filteredMedia = useMemo(() => {
   if (loading || !game) {
     return (
       <div className="flex min-h-[70vh] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-[#ff2a44]" />
+        <Loader2 className="h-8 w-8 animate-spin text-amd-red" />
       </div>
     );
   }
@@ -452,23 +462,33 @@ const filteredMedia = useMemo(() => {
   return (
     <div className="min-h-screen pb-20 select-none animate-in fade-in duration-200">
       {/* 16:9 Cinematic Hero Banner */}
-      <div className="relative aspect-[16/9] max-h-[460px] w-full overflow-hidden bg-[#0e1015]">
-        {formatDisplayUrl(game.banner_url) ? (
-          <img src={formatDisplayUrl(game.banner_url)} alt={game.title} className="h-full w-full object-cover" />
-        ) : formatDisplayUrl(game.cover_url) ? (
-          <img src={formatDisplayUrl(game.cover_url)} alt={game.title} className="h-full w-full object-cover blur-md scale-110 opacity-40" />
+      <div className="relative aspect-[16/9] max-h-[460px] w-full overflow-hidden bg-amd-dark">
+        {formatDisplayUrl(game.banner_url) && !bannerError ? (
+          <img
+            src={formatDisplayUrl(game.banner_url)}
+            alt={game.title}
+            onError={() => setBannerError(true)}
+            className="h-full w-full object-cover"
+          />
+        ) : formatDisplayUrl(game.cover_url) && !posterError ? (
+          <img
+            src={formatDisplayUrl(game.cover_url)}
+            alt={game.title}
+            onError={() => setPosterError(true)}
+            className="h-full w-full object-cover blur-md scale-110 opacity-40"
+          />
         ) : (
-          <div className="h-full w-full bg-gradient-to-br from-[#1f2230] to-[#0e1015]" />
+          <div className="h-full w-full bg-gradient-to-br from-amd-card-hover to-amd-dark" />
         )}
 
         {/* Multi-stop smooth dark gradient fade to blend into background */}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#0e1015] via-[#0e1015]/60 to-black/40" />
+        <div className="absolute inset-0 bg-gradient-to-t from-amd-dark via-amd-dark/60 to-black/40" />
 
         {/* Top Floating Bar: Back Button */}
         <div className="absolute inset-x-0 top-0 flex items-center justify-between p-6">
           <button
             onClick={attemptBack}
-            className="flex items-center gap-2 rounded-xl bg-black/60 px-4 py-2 text-xs font-bold text-white backdrop-blur-md transition-all hover:bg-[#ff2a44] border border-white/10 shadow-lg"
+            className="flex items-center gap-2 rounded-xl bg-black/60 px-4 py-2 text-xs font-bold text-white backdrop-blur-md transition-all hover:bg-amd-red border border-white/10 shadow-lg"
           >
             <ArrowLeft className="h-4 w-4" />
             <span>Quay lại Thư viện (ESC)</span>
@@ -481,13 +501,18 @@ const filteredMedia = useMemo(() => {
         {/* Floating Poster & Header Section */}
         <div className="relative -mt-28 md:-mt-36 flex flex-col md:flex-row items-start gap-8 z-10">
           {/* 2:3 Vertical Floating Poster */}
-          <div className="aspect-[2/3] w-48 sm:w-56 md:w-64 shrink-0 overflow-hidden rounded-2xl border-2 border-[#2a2e3d] bg-[#161821] shadow-2xl shadow-black/80">
-            {formatDisplayUrl(game.cover_url) ? (
-              <img src={formatDisplayUrl(game.cover_url)} alt={game.title} className="h-full w-full object-cover" />
+          <div className="aspect-[2/3] w-48 sm:w-56 md:w-64 shrink-0 overflow-hidden rounded-2xl border-2 border-amd-border bg-amd-card shadow-2xl shadow-black/80">
+            {formatDisplayUrl(game.cover_url) && !posterError ? (
+              <img
+                src={formatDisplayUrl(game.cover_url)}
+                alt={game.title}
+                onError={() => setPosterError(true)}
+                className="h-full w-full object-cover"
+              />
             ) : (
-              <div className="flex h-full flex-col items-center justify-center p-6 text-center text-[#8e95a5]">
-                <ImageIcon className="h-12 w-12 text-[#ff2a44] mb-2" />
-                <span className="text-xs font-bold text-[#f1f3f7]">{game.title}</span>
+              <div className="flex h-full flex-col items-center justify-center p-6 text-center text-amd-muted">
+                <ImageIcon className="h-12 w-12 text-amd-red mb-2" />
+                <span className="text-xs font-bold text-amd-text">{game.title}</span>
               </div>
             )}
           </div>
@@ -508,16 +533,16 @@ const filteredMedia = useMemo(() => {
 
               {/* Thư mục ảnh & File thực thi */}
               <div className="mt-2.5 flex flex-wrap items-center gap-2.5 text-xs">
-                <div className="flex items-center gap-2 rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-1.5 font-mono shadow-inner">
-                  <FolderOpen className="h-4 w-4 text-[#ff2a44] shrink-0" />
-                  <span className="text-[#8e95a5] font-sans font-medium">Thư mục ảnh:</span>
-                  <span className="font-bold text-[#f1f3f7] selection:bg-[#ff2a44] selection:text-white" title={mediaFolderPath || `E:\\Game\\${game.title}`}>
+                <div className="flex items-center gap-2 rounded-lg border border-amd-border bg-amd-dark px-3 py-1.5 font-mono shadow-inner">
+                  <FolderOpen className="h-4 w-4 text-amd-red shrink-0" />
+                  <span className="text-amd-muted font-sans font-medium">Thư mục ảnh:</span>
+                  <span className="font-bold text-amd-text selection:bg-amd-red selection:text-white" title={mediaFolderPath || `E:\\Game\\${game.title}`}>
                     {mediaFolderPath || `E:\\Game\\${game.title}`}
                   </span>
                   <button
                     type="button"
                     onClick={handleOpenFolder}
-                    className="ml-2 flex items-center gap-1 rounded bg-[#ff2a44] px-2.5 py-1 text-[11px] font-bold text-white shadow transition-all hover:brightness-110 active:scale-95"
+                    className="ml-2 flex items-center gap-1 rounded bg-amd-red px-2.5 py-1 text-[11px] font-bold text-white shadow transition-all hover:brightness-110 active:scale-95"
                     title="Mở thư mục ảnh trong Windows Explorer"
                   >
                     <FolderOpen className="h-3 w-3" />
@@ -527,11 +552,11 @@ const filteredMedia = useMemo(() => {
 
                 {game.exe_name && (
                   <div
-                    className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d]/70 bg-[#161821] px-2.5 py-1.5 text-[11px] text-[#8e95a5]"
+                    className="flex items-center gap-1.5 rounded-lg border border-amd-border/70 bg-amd-card px-2.5 py-1.5 text-[11px] text-amd-muted"
                     title={game.exe_path ? `Đường dẫn đầy đủ: ${game.exe_path}` : undefined}
                   >
                     <span>File chạy:</span>
-                    <span className="font-mono text-[#f1f3f7]">{game.exe_name}</span>
+                    <span className="font-mono text-amd-text">{game.exe_name}</span>
                   </div>
                 )}
               </div>
@@ -539,10 +564,10 @@ const filteredMedia = useMemo(() => {
 
             {/* Playtime & Actions */}
             <div className="flex flex-wrap items-center gap-4 pt-2">
-              <div className="flex items-center gap-2 rounded-xl border border-[#2a2e3d] bg-[#161821] px-4 py-2.5">
-                <Clock className="h-5 w-5 text-[#ff2a44]" />
+              <div className="flex items-center gap-2 rounded-xl border border-amd-border bg-amd-card px-4 py-2.5">
+                <Clock className="h-5 w-5 text-amd-red" />
                 <div>
-                  <div className="flex items-center gap-1.5 text-[10px] uppercase font-bold text-[#8e95a5]">
+                  <div className="flex items-center gap-1.5 text-[10px] uppercase font-bold text-amd-muted">
                     <span>Tổng thời gian chơi</span>
                     {manualMinutes > 0 && <button
                       type="button"
@@ -564,7 +589,7 @@ const filteredMedia = useMemo(() => {
                     setEditPlaytimeError('');
                     setEditPlaytimeOpen(true);
                   }}
-                  className="ml-2 p-1 text-[#8e95a5] hover:text-[#ff2a44] transition-colors"
+                  className="ml-2 p-1 text-amd-muted hover:text-amd-red transition-colors"
                   title="Chỉnh sửa giờ chơi thủ công"
                 >
                   <Edit3 className="h-4 w-4" />
@@ -575,10 +600,10 @@ const filteredMedia = useMemo(() => {
               {game.status !== 'backlog' ? (
                 <button
                   onClick={handleOpenFolder}
-                  className="flex items-center gap-2 rounded-xl border border-[#ff2a44]/50 bg-[#ff2a44]/15 px-4 py-3 text-xs font-bold text-white shadow transition-all hover:bg-[#ff2a44] hover:shadow-[0_0_15px_rgba(255,42,68,0.35)]"
+                  className="flex items-center gap-2 rounded-xl border border-amd-red/50 bg-amd-red/15 px-4 py-3 text-xs font-bold text-white shadow transition-all hover:bg-amd-red hover:shadow-[0_0_15px_rgba(255,42,68,0.35)]"
                   title={`Mở thư mục lưu trữ ảnh trong File Explorer: ${mediaFolderPath || `E:\\Game\\${game.title}`}`}
                 >
-                  <FolderOpen className="h-4 w-4 text-[#ff2a44]" />
+                  <FolderOpen className="h-4 w-4 text-amd-red" />
                   <span>Mở thư mục ảnh Explorer</span>
                 </button>
               ) : (
@@ -596,7 +621,7 @@ const filteredMedia = useMemo(() => {
                 <button
                   onClick={handleTriggerSync}
                   disabled={syncingF6}
-                  className="flex items-center gap-2 rounded-xl border border-[#2a2e3d] bg-[#161821] px-4 py-3 text-xs font-bold text-white transition-all hover:border-amber-400 hover:bg-[#1f2230] disabled:opacity-50"
+                  className="flex items-center gap-2 rounded-xl border border-amd-border bg-amd-card px-4 py-3 text-xs font-bold text-white transition-all hover:border-amber-400 hover:bg-amd-card-hover disabled:opacity-50"
                   title="Cut ảnh chụp F6 từ C: sang E:\Game và tự động đẩy lên Google Drive"
                 >
                   {syncingF6 ? (
@@ -640,14 +665,14 @@ const filteredMedia = useMemo(() => {
         </div>
 
         {/* Detail View Tab Bar */}
-        <div className="mt-8 flex items-center gap-2 border-b border-[#2a2e3d] pb-3">
+        <div className="mt-8 flex items-center gap-2 border-b border-amd-border pb-3">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
               activeTab === 'overview'
-                ? 'bg-[#ff2a44] text-white shadow-md shadow-[#ff2a44]/25'
-                : 'border border-[#2a2e3d] bg-[#161821] text-[#8e95a5] hover:border-[#373c4e] hover:text-white'
+                ? 'bg-amd-red text-white shadow-md shadow-amd-red/25'
+                : 'border border-amd-border bg-amd-card text-amd-muted hover:border-[#373c4e] hover:text-white'
             }`}
           >
             <LayoutGrid className="h-4 w-4" />
@@ -659,7 +684,7 @@ const filteredMedia = useMemo(() => {
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
               activeTab === 'saves'
                 ? 'bg-amber-500 text-black shadow-md shadow-amber-500/25'
-                : 'border border-[#2a2e3d] bg-[#161821] text-[#8e95a5] hover:border-amber-500/50 hover:text-white'
+                : 'border border-amd-border bg-amd-card text-amd-muted hover:border-amber-500/50 hover:text-white'
             }`}
           >
             <HardDrive className="h-4 w-4" />
@@ -676,19 +701,19 @@ const filteredMedia = useMemo(() => {
         {/* Status, Score & Impression Hub */}
         <div data-tour="game-detail-review-box" className="mt-8 grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Status & Rating Panel */}
-          <div className="rounded-2xl border border-[#2a2e3d] bg-[#161821] p-6 space-y-5">
-            <h2 className="text-sm font-bold uppercase tracking-wider text-[#8e95a5] flex items-center gap-2">
+          <div className="rounded-2xl border border-amd-border bg-amd-card p-6 space-y-5">
+            <h2 className="text-sm font-bold uppercase tracking-wider text-amd-muted flex items-center gap-2">
               <Trophy className="h-4 w-4 text-amber-400" />
               <span>Trạng thái &amp; Đánh giá</span>
             </h2>
 
             {/* Status Select */}
             <div>
-              <label className="block text-xs font-semibold text-[#8e95a5] mb-1.5">Trạng thái chơi:</label>
+              <label className="block text-xs font-semibold text-amd-muted mb-1.5">Trạng thái chơi:</label>
               <select
                 value={status}
                 onChange={(e) => handleStatusChange(e.target.value as GameStatus)}
-                className="w-full rounded-xl border border-[#2a2e3d] bg-[#0e1015] px-3.5 py-2.5 text-xs font-bold text-white outline-none focus:border-[#ff2a44]"
+                className="w-full rounded-xl border border-amd-border bg-amd-dark px-3.5 py-2.5 text-xs font-bold text-white outline-none focus:border-amd-red"
               >
                 <option value="playing">🎮 Gần đây</option>
                 <option value="completed">🏆 Đã phá đảo</option>
@@ -722,7 +747,7 @@ const filteredMedia = useMemo(() => {
                     type="date"
                     value={completedDate}
                     onChange={(e) => handleCompletedDateChange(e.target.value)}
-                    className="flex-1 rounded-xl border border-[#2a2e3d] bg-[#0e1015] px-3 py-1.5 text-xs text-white outline-none focus:border-amber-400"
+                    className="flex-1 rounded-xl border border-amd-border bg-amd-dark px-3 py-1.5 text-xs text-white outline-none focus:border-amber-400"
                   />
                 </div>
                 {latestMediaDate && latestMediaDate === completedDate ? (
@@ -730,7 +755,7 @@ const filteredMedia = useMemo(() => {
                     Ngày đã chọn trùng với ảnh/clip cuối cùng ({latestMediaDate}).
                   </p>
                 ) : (
-                  <p className="text-[10px] text-[#8e95a5]">
+                  <p className="text-[10px] text-amd-muted">
                     Không nhớ ngày thì để trống. Chỉ lưu ngày khi bạn chọn hoặc bấm lấy ngày ảnh cuối.
                   </p>
                 )}
@@ -738,17 +763,17 @@ const filteredMedia = useMemo(() => {
             )}
 
             {/* 10-Star Interactive Rating & Slider */}
-            <div className="pt-2 border-t border-[#2a2e3d]">
+            <div className="pt-2 border-t border-amd-border">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-[#8e95a5]">Điểm cá nhân:</span>
+                <span className="text-xs font-semibold text-amd-muted">Điểm cá nhân:</span>
                 <div className="flex items-center gap-2">
-                  <span className={`text-base font-black ${rating !== null && rating > 0 ? 'text-amber-400' : 'text-[#8e95a5]'}`}>
+                  <span className={`text-base font-black ${rating !== null && rating > 0 ? 'text-amber-400' : 'text-amd-muted'}`}>
                     {rating !== null && rating > 0 ? `${formatScore(rating)} / 10` : 'Chưa chấm'}
                   </span>
                   {rating !== null && rating > 0 && (
                     <button
                       onClick={() => handleRatingChange(null)}
-                      className="text-[10px] text-[#8e95a5] hover:text-[#ff2a44] underline transition-colors cursor-pointer"
+                      className="text-[10px] text-amd-muted hover:text-amd-red underline transition-colors cursor-pointer"
                       title="Xóa đánh giá (Về trạng thái chưa chấm)"
                     >
                       (Xóa điểm)
@@ -770,7 +795,7 @@ const filteredMedia = useMemo(() => {
                       className={`h-5 w-5 ${
                         rating !== null && rating > 0 && rating >= star
                           ? 'fill-amber-400 text-amber-400'
-                          : 'text-[#2a2e3d] hover:text-amber-300'
+                          : 'text-amd-border hover:text-amber-300'
                       }`}
                     />
                   </button>
@@ -786,11 +811,11 @@ const filteredMedia = useMemo(() => {
                   step="0.5"
                   value={rating && rating > 0 ? rating : 7.5}
                   onChange={(e) => handleRatingChange(parseFloat(e.target.value))}
-                  className="w-full h-1.5 cursor-pointer appearance-none rounded bg-[#0e1015] accent-amber-400 outline-none"
+                  className="w-full h-1.5 cursor-pointer appearance-none rounded bg-amd-dark accent-amber-400 outline-none"
                 />
               </div>
 
-              <div className="mt-2 text-center text-xs font-semibold text-[#8e95a5] italic">
+              <div className="mt-2 text-center text-xs font-semibold text-amd-muted italic">
                 {ratingLabel}
               </div>
 
@@ -808,11 +833,11 @@ const filteredMedia = useMemo(() => {
           </div>
 
           {/* Story Impressions / Review / Notes Editor */}
-          <div className="lg:col-span-2 rounded-2xl border border-[#2a2e3d] bg-[#161821] p-6 flex flex-col justify-between">
+          <div className="lg:col-span-2 rounded-2xl border border-amd-border bg-amd-card p-6 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between mb-3">
-                <h2 className="text-sm font-bold uppercase tracking-wider text-[#8e95a5] flex items-center gap-2">
-                  <FileText className="h-4 w-4 text-[#ff2a44]" />
+                <h2 className="text-sm font-bold uppercase tracking-wider text-amd-muted flex items-center gap-2">
+                  <FileText className="h-4 w-4 text-amd-red" />
                   <span>Cảm nhận cốt truyện &amp; Ghi chú (Review &amp; Notes)</span>
                 </h2>
                 {notesSaved ? (
@@ -831,12 +856,12 @@ const filteredMedia = useMemo(() => {
                 onChange={(e) => setNotesText(e.target.value)}
                 placeholder="Ghi lại cảm nghĩ về cốt truyện, lối chơi, kết thúc ấn tượng, cấu hình đồ họa tối ưu hoặc hướng dẫn phá đảo bí mật..."
                 rows={6}
-                className="w-full rounded-xl border border-[#2a2e3d] bg-[#0e1015] p-3.5 text-xs text-[#f1f3f7] placeholder-[#8e95a5] outline-none focus:border-[#ff2a44] resize-none"
+                className="w-full rounded-xl border border-amd-border bg-amd-dark p-3.5 text-xs text-amd-text placeholder-amd-muted outline-none focus:border-amd-red resize-none"
               />
             </div>
 
-            <div className="flex items-center justify-between pt-3 border-t border-[#2a2e3d] mt-4">
-              <span className="text-[11px] text-[#8e95a5]">
+            <div className="flex items-center justify-between pt-3 border-t border-amd-border mt-4">
+              <span className="text-[11px] text-amd-muted">
                 Điểm và cảm nhận được lưu trên máy và đồng bộ công khai khi đăng nhập. Cần chấm điểm để tham gia Top game.
               </span>
               <button
@@ -844,8 +869,8 @@ const filteredMedia = useMemo(() => {
                 disabled={savingNotes}
                 className={`flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold text-white shadow transition-all ${
                   hasUnsavedChanges
-                    ? 'bg-[#ff2a44] hover:brightness-110 ring-2 ring-[#ff2a44]/40'
-                    : 'bg-[#ff2a44] hover:brightness-110'
+                    ? 'bg-amd-red hover:brightness-110 ring-2 ring-amd-red/40'
+                    : 'bg-amd-red hover:brightness-110'
                 }`}
               >
                 <Save className="h-3.5 w-3.5" />
@@ -858,19 +883,19 @@ const filteredMedia = useMemo(() => {
 
         {/* Media Gallery Section */}
         <div className="mt-10 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#2a2e3d] pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-amd-border pb-3">
             <div className="flex flex-wrap items-center gap-3">
               <h2 className="text-lg font-black text-white flex items-center gap-2">
-                <ImageIcon className="h-5 w-5 text-[#ff2a44]" />
+                <ImageIcon className="h-5 w-5 text-amd-red" />
                 <span>Thư viện Media ({mediaItems.length})</span>
               </h2>
 
               {/* Media Filter Tabs */}
-              <div className="flex rounded-lg bg-[#161821] p-1 border border-[#2a2e3d]">
+              <div className="flex rounded-lg bg-amd-card p-1 border border-amd-border">
                 <button
                   onClick={() => setMediaFilter('all')}
                   className={`rounded-md px-3 py-1 text-xs font-bold transition-all ${
-                    mediaFilter === 'all' ? 'bg-[#ff2a44] text-white' : 'text-[#8e95a5] hover:text-white'
+                    mediaFilter === 'all' ? 'bg-amd-red text-white' : 'text-amd-muted hover:text-white'
                   }`}
                 >
                   Tất cả [{mediaItems.length}]
@@ -878,7 +903,7 @@ const filteredMedia = useMemo(() => {
                 <button
                   onClick={() => setMediaFilter('image')}
                   className={`rounded-md px-3 py-1 text-xs font-bold transition-all ${
-                    mediaFilter === 'image' ? 'bg-[#ff2a44] text-white' : 'text-[#8e95a5] hover:text-white'
+                    mediaFilter === 'image' ? 'bg-amd-red text-white' : 'text-amd-muted hover:text-white'
                   }`}
                 >
                   Ảnh chụp [{imageCount}]
@@ -886,7 +911,7 @@ const filteredMedia = useMemo(() => {
                 <button
                   onClick={() => setMediaFilter('video')}
                   className={`rounded-md px-3 py-1 text-xs font-bold transition-all ${
-                    mediaFilter === 'video' ? 'bg-[#ff2a44] text-white' : 'text-[#8e95a5] hover:text-white'
+                    mediaFilter === 'video' ? 'bg-amd-red text-white' : 'text-amd-muted hover:text-white'
                   }`}
                 >
                   Video Clip [{videoCount}]
@@ -898,16 +923,16 @@ const filteredMedia = useMemo(() => {
               <button
                 type="button"
                 onClick={handleOpenFolder}
-                className="flex items-center gap-1.5 rounded-lg border border-[#ff2a44]/40 bg-[#ff2a44]/15 px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#ff2a44]"
+                className="flex items-center gap-1.5 rounded-lg border border-amd-red/40 bg-amd-red/15 px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-amd-red"
                 title="Mở thư mục ảnh này trong Windows Explorer"
               >
-                <FolderOpen className="h-3.5 w-3.5 text-[#ff2a44]" />
+                <FolderOpen className="h-3.5 w-3.5 text-amd-red" />
                 <span>Mở thư mục ảnh</span>
               </button>
 
               <button
                 onClick={() => loadMedia(game.title)}
-                className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#161821] px-3 py-1.5 text-xs text-[#8e95a5] hover:text-white transition-colors"
+                className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-3 py-1.5 text-xs text-amd-muted hover:text-white transition-colors"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span>Làm mới</span>
@@ -918,23 +943,23 @@ const filteredMedia = useMemo(() => {
           {/* Media Grid */}
           {mediaLoading ? (
             <div className="flex h-48 items-center justify-center">
-              <Loader2 className="h-8 w-8 animate-spin text-[#ff2a44]" />
+              <Loader2 className="h-8 w-8 animate-spin text-amd-red" />
             </div>
           ) : filteredMedia.length === 0 ? (
-            <div className="rounded-2xl border border-[#2a2e3d] bg-[#161821] p-10 text-center text-[#8e95a5]">
-              <ImageIcon className="h-12 w-12 text-[#2a2e3d] mx-auto mb-2" />
+            <div className="rounded-2xl border border-amd-border bg-amd-card p-10 text-center text-amd-muted">
+              <ImageIcon className="h-12 w-12 text-amd-border mx-auto mb-2" />
               <p className="text-sm font-semibold text-white">Chưa có tệp hình ảnh hoặc video trong thư mục</p>
-              <p className="mt-1 font-mono text-xs text-[#8e95a5]">
-                Đường dẫn thư mục: <span className="font-bold text-[#ff2a44]">{mediaFolderPath || `E:\\Game\\${game.title}`}</span>
+              <p className="mt-1 font-mono text-xs text-amd-muted">
+                Đường dẫn thư mục: <span className="font-bold text-amd-red">{mediaFolderPath || `E:\\Game\\${game.title}`}</span>
               </p>
-              <p className="mt-1 text-xs text-[#8e95a5]">
+              <p className="mt-1 text-xs text-amd-muted">
                 Bạn có thể copy ảnh/video trực tiếp vào thư mục này, hoặc nhấn phím F6 trong game rồi dùng nút "Đồng bộ ảnh F6".
               </p>
               <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
                 <button
                   type="button"
                   onClick={handleOpenFolder}
-                  className="flex items-center gap-2 rounded-xl bg-[#ff2a44] px-4 py-2 text-xs font-bold text-white transition-all hover:brightness-110 shadow-lg shadow-[#ff2a44]/25"
+                  className="flex items-center gap-2 rounded-xl bg-amd-red px-4 py-2 text-xs font-bold text-white transition-all hover:brightness-110 shadow-lg shadow-amd-red/25"
                 >
                   <FolderOpen className="h-4 w-4" />
                   <span>Mở thư mục ảnh trong Explorer</span>
@@ -978,13 +1003,13 @@ const filteredMedia = useMemo(() => {
                           setLightboxIndex(imgIdx >= 0 ? imgIdx : 0);
                         }
                       }}
-                      className="group relative aspect-[16/9] cursor-pointer overflow-hidden rounded-xl border border-[#2a2e3d] bg-[#0e1015] transition-all hover:border-[#ff2a44] hover:shadow-[0_4px_20px_rgba(255,42,68,0.25)]"
+                      className="group relative aspect-[16/9] cursor-pointer overflow-hidden rounded-xl border border-amd-border bg-amd-dark transition-all hover:border-amd-red hover:shadow-[0_4px_20px_rgba(255,42,68,0.25)]"
                     >
                       {isVideo ? (
-                        <div className="relative h-full w-full bg-[#161821] flex items-center justify-center">
+                        <div className="relative h-full w-full bg-amd-card flex items-center justify-center">
                           <video src={item.url} className="h-full w-full object-cover opacity-80" preload="none" />
-                          <div className="absolute flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-[#ff2a44] border border-[#ff2a44]/50 backdrop-blur-md group-hover:scale-110 transition-transform">
-                            <Play className="h-5 w-5 fill-[#ff2a44] pl-0.5" />
+                          <div className="absolute flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-amd-red border border-amd-red/50 backdrop-blur-md group-hover:scale-110 transition-transform">
+                            <Play className="h-5 w-5 fill-amd-red pl-0.5" />
                           </div>
                           <span className="absolute bottom-2 right-2 rounded bg-black/80 px-1.5 py-0.5 text-[9px] font-bold text-white">
                             VIDEO
@@ -1013,13 +1038,13 @@ const filteredMedia = useMemo(() => {
                 <div className="flex items-center justify-center gap-3 pt-6">
                   <button
                     onClick={() => setVisibleCount((prev) => prev + 36)}
-                    className="flex items-center gap-2 rounded-xl border border-[#2a2e3d] bg-[#161821] px-6 py-2.5 text-xs font-bold text-white transition-all hover:border-[#ff2a44] hover:bg-[#1f2230]"
+                    className="flex items-center gap-2 rounded-xl border border-amd-border bg-amd-card px-6 py-2.5 text-xs font-bold text-white transition-all hover:border-amd-red hover:bg-amd-card-hover"
                   >
                     <span>Hiển thị thêm ({Math.min(36, filteredMedia.length - visibleCount)} / {filteredMedia.length - visibleCount} còn lại)</span>
                   </button>
                   <button
                     onClick={() => setVisibleCount(filteredMedia.length)}
-                    className="rounded-xl border border-[#2a2e3d] bg-[#0e1015] px-4 py-2.5 text-xs font-bold text-[#8e95a5] hover:text-white transition-colors"
+                    className="rounded-xl border border-amd-border bg-amd-dark px-4 py-2.5 text-xs font-bold text-amd-muted hover:text-white transition-colors"
                   >
                     Tải tất cả ({filteredMedia.length})
                   </button>
@@ -1042,17 +1067,17 @@ const filteredMedia = useMemo(() => {
                 <div className="flex items-center gap-2">
                   <Zap className="h-5 w-5 text-emerald-400" />
                   <div>
-                    <div className="text-[10px] uppercase font-bold text-[#8e95a5]">FPS trung bình (tổng hợp)</div>
+                    <div className="text-[10px] uppercase font-bold text-amd-muted">FPS trung bình (tổng hợp)</div>
                     <div className="font-mono text-lg font-black text-emerald-400">
                       {gameFpsStats.avg.toFixed(1)}
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-4 text-xs text-[#8e95a5]">
-                  <span>1% low: <b className="font-mono text-[#f1f3f7]">{gameFpsStats.low1pct?.toFixed(1) ?? '—'}</b></span>
-                  <span>Cao nhất: <b className="font-mono text-[#f1f3f7]">{gameFpsStats.best.toFixed(0)}</b></span>
-                  <span>Thấp nhất: <b className="font-mono text-[#f1f3f7]">{gameFpsStats.worst.toFixed(0)}</b></span>
-                  <span>Phiên đoán: <b className="font-mono text-[#f1f3f7]">{gameFpsStats.sessions}</b></span>
+                <div className="flex items-center gap-4 text-xs text-amd-muted">
+                  <span>1% low: <b className="font-mono text-amd-text">{gameFpsStats.low1pct?.toFixed(1) ?? '—'}</b></span>
+                  <span>Cao nhất: <b className="font-mono text-amd-text">{gameFpsStats.best.toFixed(0)}</b></span>
+                  <span>Thấp nhất: <b className="font-mono text-amd-text">{gameFpsStats.worst.toFixed(0)}</b></span>
+                  <span>Phiên đoán: <b className="font-mono text-amd-text">{gameFpsStats.sessions}</b></span>
                 </div>
               </div>
             )}
@@ -1061,17 +1086,17 @@ const filteredMedia = useMemo(() => {
               <History className="h-4 w-4 text-amber-400" />
               <span>Lịch sử các phiên chơi ({sessions.length})</span>
             </h2>
-            <div className="max-h-60 overflow-y-auto rounded-2xl border border-[#2a2e3d] bg-[#161821] p-4 space-y-2">
+            <div className="max-h-60 overflow-y-auto rounded-2xl border border-amd-border bg-amd-card p-4 space-y-2">
               {sessions.map((s) => (
                 <div
                   key={s.id}
-                  className="flex items-center justify-between rounded-lg bg-[#0e1015] px-4 py-2 text-xs border border-[#2a2e3d]/50"
+                  className="flex items-center justify-between rounded-lg bg-amd-dark px-4 py-2 text-xs border border-amd-border/50"
                 >
                   <div className="flex items-center gap-3">
-                    <span className="font-mono text-[#8e95a5]">
+                    <span className="font-mono text-amd-muted">
                       {new Date(s.start_time).toLocaleString('vi-VN')}
                     </span>
-                    <span className="rounded bg-[#2a2e3d] px-2 py-0.5 text-[10px] text-[#8e95a5]">
+                    <span className="rounded bg-amd-border px-2 py-0.5 text-[10px] text-amd-muted">
                       {s.source === 'amd_import' ? 'AMD Import' : s.source === 'tracker' ? 'Zero-Impact Tracker' : 'Thủ công'}
                     </span>
                   </div>
@@ -1084,7 +1109,7 @@ const filteredMedia = useMemo(() => {
                         {s.fps_avg.toFixed(0)} FPS
                       </span>
                     )}
-                    <div className="font-mono font-bold text-[#f1f3f7]">
+                    <div className="font-mono font-bold text-amd-text">
                       {s.duration_minutes} phút
                     </div>
                   </div>
@@ -1122,38 +1147,38 @@ const filteredMedia = useMemo(() => {
       {/* Edit Playtime Modal */}
       {editPlaytimeOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150">
-          <div className="w-full max-w-sm rounded-2xl border border-[#2a2e3d] bg-[#161821] p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-sm rounded-2xl border border-amd-border bg-amd-card p-6 shadow-2xl space-y-4">
             <h3 className="text-base font-bold text-white flex items-center gap-2">
-              <Clock className="h-5 w-5 text-[#ff2a44]" />
+              <Clock className="h-5 w-5 text-amd-red" />
               <span>Chỉnh sửa thời gian chơi</span>
             </h3>
-            <p className="text-xs text-[#8e95a5]">
+            <p className="text-xs text-amd-muted">
               Nhập tổng số giờ và phút cho {game.title}. Phần nhập thêm được hiển thị trong thư viện nhưng không tính vào bảng xếp hạng.
             </p>
-            <p className="text-xs text-[#8e95a5]">
+            <p className="text-xs text-amd-muted">
               Giờ được ghi nhận: {formatPlaytime(recordedMinutes)}. Tổng giờ không thể thấp hơn phần này.
             </p>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-[#8e95a5] mb-1">Giờ (Hours):</label>
+                <label className="block text-xs font-semibold text-amd-muted mb-1">Giờ (Hours):</label>
                 <input
                   type="number"
                   min="0"
                   value={editHours}
                   onChange={(e) => setEditHours(Math.max(0, parseInt(e.target.value) || 0))}
-                  className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-2 text-xs font-mono text-white outline-none focus:border-[#ff2a44]"
+                  className="w-full rounded-lg border border-amd-border bg-amd-dark px-3 py-2 text-xs font-mono text-white outline-none focus:border-amd-red"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#8e95a5] mb-1">Phút (Minutes):</label>
+                <label className="block text-xs font-semibold text-amd-muted mb-1">Phút (Minutes):</label>
                 <input
                   type="number"
                   min="0"
                   max="59"
                   value={editMins}
                   onChange={(e) => setEditMins(Math.max(0, Math.min(59, parseInt(e.target.value) || 0)))}
-                  className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-2 text-xs font-mono text-white outline-none focus:border-[#ff2a44]"
+                  className="w-full rounded-lg border border-amd-border bg-amd-dark px-3 py-2 text-xs font-mono text-white outline-none focus:border-amd-red"
                 />
               </div>
             </div>
@@ -1165,13 +1190,13 @@ const filteredMedia = useMemo(() => {
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 onClick={() => setEditPlaytimeOpen(false)}
-                className="rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-1.5 text-xs font-semibold text-[#8e95a5] hover:text-white"
+                className="rounded-lg border border-amd-border bg-amd-dark px-3 py-1.5 text-xs font-semibold text-amd-muted hover:text-white"
               >
                 Hủy
               </button>
               <button
                 onClick={handleSaveManualPlaytime}
-                className="rounded-lg bg-[#ff2a44] px-4 py-1.5 text-xs font-bold text-white shadow hover:brightness-110"
+                className="rounded-lg bg-amd-red px-4 py-1.5 text-xs font-bold text-white shadow hover:brightness-110"
               >
                 Lưu thay đổi
               </button>
@@ -1196,7 +1221,7 @@ const filteredMedia = useMemo(() => {
       {/* Unsaved Changes Prompt on ESC / Back */}
       {unsavedConfirmOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="w-full max-w-md rounded-2xl border border-[#2a2e3d] bg-[#161822] p-6 text-white shadow-2xl space-y-4">
+          <div className="w-full max-w-md rounded-2xl border border-amd-border bg-[#161822] p-6 text-white shadow-2xl space-y-4">
             <h3 className="text-base font-bold text-white">Bạn có thay đổi chưa lưu</h3>
             <p className="text-xs leading-relaxed text-[#b8bfce]">
               Trạng thái chơi, điểm cá nhân hoặc cảm nhận của <strong className="text-white">{game?.title}</strong> đã được chỉnh sửa nhưng chưa bấm lưu. Bạn muốn lưu lại trước khi thoát không?
@@ -1205,7 +1230,7 @@ const filteredMedia = useMemo(() => {
               <button
                 type="button"
                 onClick={() => setUnsavedConfirmOpen(false)}
-                className="rounded-lg border border-[#2a2e3d] bg-[#202433] px-3 py-2 text-xs font-semibold text-[#cbd5e1] hover:text-white transition"
+                className="rounded-lg border border-amd-border bg-[#202433] px-3 py-2 text-xs font-semibold text-[#cbd5e1] hover:text-white transition"
               >
                 Ở lại
               </button>
@@ -1229,7 +1254,7 @@ const filteredMedia = useMemo(() => {
                     onBack();
                   }
                 }}
-                className="flex items-center gap-1.5 rounded-lg bg-[#ff2a44] px-4 py-2 text-xs font-bold text-white shadow hover:brightness-110 transition disabled:opacity-50"
+                className="flex items-center gap-1.5 rounded-lg bg-amd-red px-4 py-2 text-xs font-bold text-white shadow hover:brightness-110 transition disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" />
                 <span>{savingNotes ? 'Đang lưu…' : 'Lưu & Thoát'}</span>
@@ -1242,7 +1267,7 @@ const filteredMedia = useMemo(() => {
       {/* Floating Sticky Corner Back Button - Always visible when scrolling down */}
       <button
         onClick={attemptBack}
-        className="fixed bottom-8 left-8 z-40 flex items-center gap-2.5 rounded-full border border-[#2a2e3d] bg-[#161821]/95 px-4 py-2.5 text-xs font-bold text-white shadow-2xl backdrop-blur-md transition-all hover:scale-105 hover:border-[#ff2a44] hover:bg-[#ff2a44] hover:shadow-[#ff2a44]/30 active:scale-95 group"
+        className="fixed bottom-8 left-8 z-40 flex items-center gap-2.5 rounded-full border border-amd-border bg-amd-card/95 px-4 py-2.5 text-xs font-bold text-white shadow-2xl backdrop-blur-md transition-all hover:scale-105 hover:border-amd-red hover:bg-amd-red hover:shadow-amd-red/30 active:scale-95 group"
         title="Quay lại Thư viện (ESC)"
       >
         <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-1" />

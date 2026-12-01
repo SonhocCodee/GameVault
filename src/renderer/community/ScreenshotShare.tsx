@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Camera, Check, X } from "lucide-react";
 import type { Game, MediaItem } from "../../shared/types.ts";
-import { createDesktopAdapter, gameToPublic } from "./DesktopCommunity.tsx";
+import { createDesktopAdapter, gameToPublic } from "./desktop-adapter.ts";
 import { PostComposer } from "./PostComposer.tsx";
 import { communityError } from "./client.ts";
 import "./community.css";

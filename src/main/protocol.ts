@@ -136,13 +136,16 @@ export function calculateHttp206Range(
 export function parseMediaUrlToFilePath(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'game-media:' || (parsed.host && parsed.host !== 'local') || parsed.username || parsed.password) {
+      return '';
+    }
     let pathname = decodeURIComponent(parsed.pathname);
 
     // If host is 'local', pathname starts with '/E:/...' or similar
     // If no host, pathname might be '/local/E:/...' or '/E:/...'
     if (parsed.host === 'local') {
       // Remove leading slash if followed by drive letter (e.g. /E:/ -> E:/)
-      if (/^\/[a-zA-Z]:/.test(pathname)) {
+      if (/^\/[a-zA-Z]:/.test(pathname) || pathname.startsWith('///')) {
         pathname = pathname.slice(1);
       }
     } else if (pathname.startsWith('/local/')) {
@@ -156,13 +159,28 @@ export function parseMediaUrlToFilePath(rawUrl: string): string {
 
     return path.normalize(pathname);
   } catch {
-    // Fallback: manual regex extraction
-    let clean = rawUrl.split('?')[0].replace(/^game-media:\/\/(local\/)?/i, '');
-    clean = decodeURIComponent(clean);
-    if (/^\/[a-zA-Z]:/.test(clean)) {
-      clean = clean.slice(1);
-    }
-    return path.normalize(clean);
+    return '';
+  }
+}
+
+function isInside(root: string, file: string): boolean {
+  const relative = path.relative(root, file);
+  return !!relative && relative !== '..' && !relative.startsWith('..' + path.sep) &&
+    !path.isAbsolute(relative) && (process.platform !== 'win32' || !relative.includes(':'));
+}
+
+export async function resolveAllowedMediaPath(file: string, roots: readonly string[]): Promise<string | null> {
+  try {
+    if (!path.isAbsolute(file) || getMimeType(file) === 'application/octet-stream') return null;
+    const root = roots.find(candidate => isInside(candidate, file));
+    if (!root) return null;
+
+    // Check before I/O as well as after resolving directory junctions and symlinks.
+    const [realRoot, realFile] = await Promise.all([fs.promises.realpath(root), fs.promises.realpath(file)]);
+    if (!isInside(realRoot, realFile) || getMimeType(realFile) !== getMimeType(file)) return null;
+    return realFile;
+  } catch {
+    return null;
   }
 }
 
@@ -172,13 +190,11 @@ export function parseMediaUrlToFilePath(rawUrl: string): string {
  * without buffering entire files into memory.
  * For images with ?thumb=1, generates & serves hardware-accelerated SSD-cached thumbnails.
  */
-export function registerMediaProtocolHandler(): void {
+export function registerMediaProtocolHandler(getRoots: () => readonly string[]): void {
   protocol.handle('game-media', async (request: Request) => {
     try {
-      const filePath = parseMediaUrlToFilePath(request.url);
-
-      // Verify file existence safely
-      if (!fs.existsSync(filePath)) {
+      const filePath = await resolveAllowedMediaPath(parseMediaUrlToFilePath(request.url), getRoots());
+      if (!filePath) {
         return new Response('File Not Found', {
           status: 404,
           statusText: 'Not Found',
@@ -186,8 +202,8 @@ export function registerMediaProtocolHandler(): void {
         });
       }
 
-      const stat = fs.statSync(filePath);
-      if (stat.isDirectory()) {
+      const stat = await fs.promises.stat(filePath);
+      if (!stat.isFile()) {
         return new Response('Cannot serve directory as media', {
           status: 400,
           statusText: 'Bad Request',
@@ -199,6 +215,10 @@ export function registerMediaProtocolHandler(): void {
       const mimeType = getMimeType(filePath);
       const isVideo = mimeType.startsWith('video/') || mimeType.startsWith('audio/');
       const rangeHeader = request.headers.get('range');
+      const mediaHeaders = {
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+        'X-Content-Type-Options': 'nosniff',
+      };
 
       // Check for thumbnail query parameter (?thumb=1 or ?thumb=true)
       try {
@@ -206,7 +226,8 @@ export function registerMediaProtocolHandler(): void {
         const isThumb = parsedUrl.searchParams.has('thumb');
         if (isThumb && mimeType.startsWith('image/')) {
           const widthParam = parsedUrl.searchParams.get('w');
-          const targetWidth = widthParam ? parseInt(widthParam, 10) : 480;
+          const width = Number(widthParam);
+          const targetWidth = Number.isSafeInteger(width) && width > 0 ? Math.min(width, 1920) : 480;
           const thumbPath = await getOrGenerateThumbnail(filePath, targetWidth);
           if (thumbPath && fs.existsSync(thumbPath)) {
             const thumbStat = fs.statSync(thumbPath);
@@ -217,6 +238,7 @@ export function registerMediaProtocolHandler(): void {
               status: 200,
               statusText: 'OK',
               headers: {
+                ...mediaHeaders,
                 'Accept-Ranges': 'bytes',
                 'Content-Length': String(thumbStat.size),
                 'Content-Type': 'image/jpeg',
@@ -257,6 +279,7 @@ export function registerMediaProtocolHandler(): void {
             status: 206,
             statusText: 'Partial Content',
             headers: {
+              ...mediaHeaders,
               'Content-Range': range.contentRange!,
               'Accept-Ranges': 'bytes',
               'Content-Length': String(range.contentLength),
@@ -275,15 +298,15 @@ export function registerMediaProtocolHandler(): void {
         status: 200,
         statusText: 'OK',
         headers: {
+          ...mediaHeaders,
           'Accept-Ranges': 'bytes',
           'Content-Length': String(totalSize),
           'Content-Type': mimeType,
           'Cache-Control': 'max-age=86400',
         },
       });
-    } catch (err: unknown) {
-      const errorMsg = err instanceof Error ? err.message : String(err);
-      return new Response(`Media Streaming Error: ${errorMsg}`, {
+    } catch {
+      return new Response('Media Streaming Error', {
         status: 500,
         statusText: 'Internal Server Error',
         headers: { 'Content-Type': 'text/plain' },

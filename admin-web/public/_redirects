@@ -1,0 +1,3 @@
+/admin/ /index.html 200
+/community/ /community/index.html 200
+/admin/assets/* /assets/:splat 200

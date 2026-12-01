@@ -159,14 +159,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         >
           {/* Metadata */}
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#ff2a44]/20 border border-[#ff2a44]/40">
-              <Film className="h-5 w-5 text-[#ff2a44]" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amd-red/20 border border-amd-red/40">
+              <Film className="h-5 w-5 text-amd-red" />
             </div>
             <div>
               <h2 className="max-w-xl truncate text-base font-bold text-white" title={item.name}>
                 {item.name}
               </h2>
-              <div className="flex items-center gap-3 text-xs text-[#8e95a5]">
+              <div className="flex items-center gap-3 text-xs text-amd-muted">
                 <span>{gameTitle}</span>
                 <span>•</span>
                 <span className="flex items-center gap-1">
@@ -191,7 +191,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             {onOpenFolder && (
               <button
                 onClick={() => onOpenFolder(gameTitle)}
-                className="flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-md transition-colors hover:bg-[#ff2a44] hover:border-[#ff2a44]"
+                className="flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-md transition-colors hover:bg-amd-red hover:border-amd-red"
                 title="Mở thư mục video trong Explorer"
               >
                 <FolderOpen className="h-3.5 w-3.5" />
@@ -201,7 +201,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
             <button
               onClick={onClose}
-              className="rounded-full bg-white/10 p-2 text-white backdrop-blur-md transition-colors hover:bg-[#ff2a44]"
+              className="rounded-full bg-white/10 p-2 text-white backdrop-blur-md transition-colors hover:bg-amd-red"
               title="Đóng video (ESC)"
             >
               <X className="h-5 w-5" />
@@ -227,8 +227,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
           {/* Center Play/Pause Indicator when paused */}
           {!isPlaying && (
-            <div className="pointer-events-none absolute flex h-20 w-20 items-center justify-center rounded-full bg-black/60 text-[#ff2a44] backdrop-blur-md border border-white/20 shadow-2xl">
-              <Play className="h-10 w-10 fill-[#ff2a44] pl-1" />
+            <div className="pointer-events-none absolute flex h-20 w-20 items-center justify-center rounded-full bg-black/60 text-amd-red backdrop-blur-md border border-white/20 shadow-2xl">
+              <Play className="h-10 w-10 fill-amd-red pl-1" />
             </div>
           )}
         </div>
@@ -248,7 +248,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               step={0.1}
               value={currentTime}
               onChange={(e) => handleSeek(parseFloat(e.target.value))}
-              className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-white/20 accent-[#ff2a44] outline-none transition-all hover:h-2"
+              className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-white/20 accent-amd-red outline-none transition-all hover:h-2"
             />
           </div>
 
@@ -280,15 +280,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   step={0.05}
                   value={isMuted ? 0 : volume}
                   onChange={(e) => handleVolumeChange(parseFloat(e.target.value))}
-                  className="w-16 h-1 cursor-pointer appearance-none rounded bg-white/30 accent-[#ff2a44] outline-none"
+                  className="w-16 h-1 cursor-pointer appearance-none rounded bg-white/30 accent-amd-red outline-none"
                 />
               </div>
 
               {/* Current / Total Time */}
-              <div className="font-mono text-xs text-[#f1f3f7]">
+              <div className="font-mono text-xs text-amd-text">
                 <span>{formatTime(currentTime)}</span>
-                <span className="mx-1 text-[#8e95a5]">/</span>
-                <span className="text-[#8e95a5]">{formatTime(duration)}</span>
+                <span className="mx-1 text-amd-muted">/</span>
+                <span className="text-amd-muted">{formatTime(duration)}</span>
               </div>
             </div>
 
@@ -296,7 +296,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             <div className="flex items-center gap-2">
               <button
                 onClick={() => handleSeek(0)}
-                className="rounded-lg p-2 hover:bg-white/10 transition-colors text-[#8e95a5] hover:text-white"
+                className="rounded-lg p-2 hover:bg-white/10 transition-colors text-amd-muted hover:text-white"
                 title="Phát lại từ đầu"
               >
                 <RotateCcw className="h-4 w-4" />

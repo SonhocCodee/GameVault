@@ -41,7 +41,7 @@ import type {
 const CONFIDENCE_META: Record<string, { label: string; className: string }> = {
   high: { label: 'Khớp cao', className: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' },
   medium: { label: 'Có thể', className: 'bg-amber-500/15 text-amber-400 border-amber-500/30' },
-  low: { label: 'Nghi vấn', className: 'bg-[#2a2e3d] text-[#8e95a5] border-[#2a2e3d]' },
+  low: { label: 'Nghi vấn', className: 'bg-amd-border text-amd-muted border-amd-border' },
 };
 
 const TRIGGER_LABEL: Record<string, string> = {
@@ -53,7 +53,7 @@ const TRIGGER_LABEL: Record<string, string> = {
 };
 
 const TRIGGER_STYLE: Record<string, string> = {
-  manual: 'bg-[#2a2e3d] text-[#8e95a5] border-[#2a2e3d]',
+  manual: 'bg-amd-border text-amd-muted border-amd-border',
   auto_session: 'bg-sky-500/15 text-sky-400 border-sky-500/30',
   pre_restore: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
   host_snapshot: 'bg-indigo-500/15 text-indigo-400 border-indigo-500/30 font-semibold',
@@ -374,22 +374,22 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
   return (
     <div className="space-y-5">
       {/* Top Bar: Title, Vault Location Pill, Cloud & Primary Backup CTA */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#2a2e3d] bg-[#161821] px-5 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amd-border bg-amd-card px-5 py-4">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2.5">
             <HardDrive className="h-5 w-5 text-amber-400 shrink-0" />
             <h2 className="text-base font-bold text-white">Lưu trữ Save</h2>
             {backups.length > 0 && (
-              <span className="rounded-full bg-[#2a2e3d] px-2.5 py-0.5 text-[11px] font-mono font-semibold text-[#f1f3f7]">
+              <span className="rounded-full bg-amd-border px-2.5 py-0.5 text-[11px] font-mono font-semibold text-amd-text">
                 {backups.length} bản backup
               </span>
             )}
           </div>
           {vault && (
-            <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#8e95a5]">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-amd-muted">
               <span>Nơi lưu Vault:</span>
               <span
-                className="truncate max-w-xs sm:max-w-md font-mono text-[#f1f3f7]"
+                className="truncate max-w-xs sm:max-w-md font-mono text-amd-text"
                 title={`${vault.root}\nMẹo: trỏ vault vào folder Google Drive / OneDrive để tự động đồng bộ cloud.`}
               >
                 {vault.root}
@@ -406,7 +406,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
               <button
                 onClick={handleChangeVaultRoot}
                 disabled={busy !== null}
-                className="inline-flex items-center gap-1 rounded-md border border-[#2a2e3d] bg-[#0e1015] px-2 py-0.5 text-[10px] font-semibold text-[#8e95a5] transition hover:border-[#ff2a44] hover:text-white disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-md border border-amd-border bg-amd-dark px-2 py-0.5 text-[10px] font-semibold text-amd-muted transition hover:border-amd-red hover:text-white disabled:opacity-50"
                 title="Đổi thư mục lưu trữ Vault (có thể trỏ vào Google Drive / OneDrive)"
               >
                 {busy === 'vaultRoot' ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : <RefreshCw className="h-2.5 w-2.5" />}
@@ -420,7 +420,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
           <button
             onClick={handleFetchCloudBackups}
             disabled={busy !== null}
-            className="flex items-center gap-1.5 rounded-xl border border-[#2a2e3d] bg-[#0e1015] px-3.5 py-2 text-xs font-semibold text-[#8e95a5] transition hover:border-sky-400 hover:text-white disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded-xl border border-amd-border bg-amd-dark px-3.5 py-2 text-xs font-semibold text-amd-muted transition hover:border-sky-400 hover:text-white disabled:opacity-50"
             title="Quét các bản save của bạn đã lưu trên Google Drive"
           >
             {busy === 'cloudBackups' ? (
@@ -434,7 +434,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
           <button
             onClick={handleBackupNow}
             disabled={busy !== null || paths.filter((p) => p.enabled === 1).length === 0}
-            className="flex items-center gap-2 rounded-xl bg-[#ff2a44] px-4 py-2 text-xs font-bold text-white shadow-md shadow-[#ff2a44]/25 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex items-center gap-2 rounded-xl bg-amd-red px-4 py-2 text-xs font-bold text-white shadow-md shadow-amd-red/25 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
             title={
               paths.filter((p) => p.enabled === 1).length === 0
                 ? 'Hãy chọn ít nhất 1 thư mục save bên dưới trước khi backup'
@@ -467,7 +467,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
             <CheckCircle2 className="h-4 w-4" />
             Backup thành công — {lastBackupResult.slotTime.replace('_', ' ')}
           </div>
-          <div className="mt-1 text-[11px] text-[#8e95a5]">
+          <div className="mt-1 text-[11px] text-amd-muted">
             {lastBackupResult.totalFiles} file · {formatBytes(lastBackupResult.totalBytes)} · lưu tại{' '}
             <span className="font-mono">{lastBackupResult.backupDir}</span>
           </div>
@@ -486,13 +486,13 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
       )}
 
       {/* Step 1: Configured Save Folders */}
-      <div className="rounded-2xl border border-[#2a2e3d] bg-[#161821] p-5">
+      <div className="rounded-2xl border border-amd-border bg-amd-card p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-xs font-bold uppercase tracking-wider text-white">
               1. Thư mục Save của game ({paths.length})
             </h3>
-            <p className="mt-0.5 text-[11px] text-[#8e95a5]">
+            <p className="mt-0.5 text-[11px] text-amd-muted">
               Khai báo nơi game lưu file tiến độ. Sau khi thêm, bấm <span className="font-semibold text-white">Backup ngay</span> ở trên.
             </p>
           </div>
@@ -501,7 +501,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
               <button
                 onClick={handleDetect}
                 disabled={busy !== null}
-                className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-2.5 py-1.5 text-[11px] font-semibold text-[#8e95a5] transition hover:border-[#ff2a44] hover:text-white disabled:opacity-50"
+                className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-dark px-2.5 py-1.5 text-[11px] font-semibold text-amd-muted transition hover:border-amd-red hover:text-white disabled:opacity-50"
               >
                 {busy === 'detect' ? <Loader2 className="h-3 w-3 animate-spin" /> : <ScanSearch className="h-3 w-3" />}
                 <span>Quét tự động</span>
@@ -509,7 +509,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
               <button
                 onClick={handleSearchWeb}
                 disabled={busy !== null}
-                className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-2.5 py-1.5 text-[11px] font-semibold text-[#8e95a5] transition hover:border-sky-400 hover:text-white disabled:opacity-50"
+                className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-dark px-2.5 py-1.5 text-[11px] font-semibold text-amd-muted transition hover:border-sky-400 hover:text-white disabled:opacity-50"
               >
                 {busy === 'web' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Globe className="h-3 w-3" />}
                 <span>Tìm trên web</span>
@@ -517,7 +517,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
               <button
                 onClick={handleAddManual}
                 disabled={busy !== null}
-                className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-2.5 py-1.5 text-[11px] font-semibold text-[#8e95a5] transition hover:border-emerald-400 hover:text-white disabled:opacity-50"
+                className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-dark px-2.5 py-1.5 text-[11px] font-semibold text-amd-muted transition hover:border-emerald-400 hover:text-white disabled:opacity-50"
               >
                 {busy === 'addManual' ? <Loader2 className="h-3 w-3 animate-spin" /> : <FolderPlus className="h-3 w-3" />}
                 <span>Thêm thủ công</span>
@@ -527,7 +527,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
         </div>
 
         {loading ? (
-          <div className="flex items-center gap-2 py-4 text-xs text-[#8e95a5]">
+          <div className="flex items-center gap-2 py-4 text-xs text-amd-muted">
             <Loader2 className="h-4 w-4 animate-spin" /> Đang tải...
           </div>
         ) : paths.length === 0 ? (
@@ -535,17 +535,17 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
             <button
               onClick={handleDetect}
               disabled={busy !== null}
-              className="flex flex-col items-start gap-1.5 rounded-xl border border-[#2a2e3d] bg-[#0e1015] p-3.5 text-left transition hover:border-[#ff2a44] hover:bg-[#1a1d28] disabled:opacity-50"
+              className="flex flex-col items-start gap-1.5 rounded-xl border border-amd-border bg-amd-dark p-3.5 text-left transition hover:border-amd-red hover:bg-[#1a1d28] disabled:opacity-50"
             >
               <div className="flex items-center gap-2 text-xs font-bold text-white">
                 {busy === 'detect' ? (
-                  <Loader2 className="h-4 w-4 animate-spin text-[#ff2a44]" />
+                  <Loader2 className="h-4 w-4 animate-spin text-amd-red" />
                 ) : (
-                  <ScanSearch className="h-4 w-4 text-[#ff2a44]" />
+                  <ScanSearch className="h-4 w-4 text-amd-red" />
                 )}
                 <span>Quét tự động trên máy</span>
               </div>
-              <p className="text-[11px] text-[#8e95a5] leading-relaxed">
+              <p className="text-[11px] text-amd-muted leading-relaxed">
                 Tìm nhanh trong Documents, AppData, Saved Games và thư mục cài game.
               </p>
             </button>
@@ -553,7 +553,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
             <button
               onClick={handleSearchWeb}
               disabled={busy !== null}
-              className="flex flex-col items-start gap-1.5 rounded-xl border border-[#2a2e3d] bg-[#0e1015] p-3.5 text-left transition hover:border-sky-400 hover:bg-[#1a1d28] disabled:opacity-50"
+              className="flex flex-col items-start gap-1.5 rounded-xl border border-amd-border bg-amd-dark p-3.5 text-left transition hover:border-sky-400 hover:bg-[#1a1d28] disabled:opacity-50"
             >
               <div className="flex items-center gap-2 text-xs font-bold text-white">
                 {busy === 'web' ? (
@@ -563,7 +563,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                 )}
                 <span>Tìm đường dẫn trên Web</span>
               </div>
-              <p className="text-[11px] text-[#8e95a5] leading-relaxed">
+              <p className="text-[11px] text-amd-muted leading-relaxed">
                 Tra cứu vị trí lưu save mặc định của game này trên internet.
               </p>
             </button>
@@ -571,7 +571,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
             <button
               onClick={handleAddManual}
               disabled={busy !== null}
-              className="flex flex-col items-start gap-1.5 rounded-xl border border-[#2a2e3d] bg-[#0e1015] p-3.5 text-left transition hover:border-emerald-400 hover:bg-[#1a1d28] disabled:opacity-50"
+              className="flex flex-col items-start gap-1.5 rounded-xl border border-amd-border bg-amd-dark p-3.5 text-left transition hover:border-emerald-400 hover:bg-[#1a1d28] disabled:opacity-50"
             >
               <div className="flex items-center gap-2 text-xs font-bold text-white">
                 {busy === 'addManual' ? (
@@ -581,7 +581,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                 )}
                 <span>Chọn thư mục thủ công</span>
               </div>
-              <p className="text-[11px] text-[#8e95a5] leading-relaxed">
+              <p className="text-[11px] text-amd-muted leading-relaxed">
                 Tự mở File Explorer và trỏ trực tiếp vào thư mục chứa file save.
               </p>
             </button>
@@ -591,20 +591,20 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
             {paths.map((p) => (
               <div
                 key={p.id}
-                className="flex items-center justify-between gap-3 rounded-xl bg-[#0e1015] px-3.5 py-2.5 border border-[#2a2e3d]/60"
+                className="flex items-center justify-between gap-3 rounded-xl bg-amd-dark px-3.5 py-2.5 border border-amd-border/60"
               >
                 <div className="flex min-w-0 items-center gap-2.5">
                   <button
                     onClick={() => handleTogglePath(p)}
                     disabled={busy !== null}
                     title={p.enabled === 1 ? 'Đang bật backup — bấm để tạm tắt' : 'Đã tắt — bấm để bật lại'}
-                    className={`h-4 w-8 shrink-0 rounded-full transition ${p.enabled === 1 ? 'bg-[#ff2a44]' : 'bg-[#2a2e3d]'}`}
+                    className={`h-4 w-8 shrink-0 rounded-full transition ${p.enabled === 1 ? 'bg-amd-red' : 'bg-amd-border'}`}
                   >
                     <span
                       className={`block h-3 w-3 translate-y-0.5 rounded-full bg-white transition-transform ${p.enabled === 1 ? 'translate-x-4' : 'translate-x-0.5'}`}
                     />
                   </button>
-                  <span className="truncate font-mono text-[11px] text-[#f1f3f7]" title={p.source_path}>
+                  <span className="truncate font-mono text-[11px] text-amd-text" title={p.source_path}>
                     {p.source_path}
                   </span>
                 </div>
@@ -612,7 +612,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                   <button
                     onClick={() => handleRemovePath(p)}
                     disabled={busy !== null}
-                    className="rounded-lg p-1.5 text-[#8e95a5] transition hover:bg-red-500/10 hover:text-red-400 disabled:opacity-50"
+                    className="rounded-lg p-1.5 text-amd-muted transition hover:bg-red-500/10 hover:text-red-400 disabled:opacity-50"
                     title="Bỏ khai báo folder này"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -625,21 +625,21 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
 
         {/* Detection candidates */}
         {candidates !== null && (
-          <div className="mt-4 rounded-xl border border-[#2a2e3d] bg-[#0e1015] p-3.5">
+          <div className="mt-4 rounded-xl border border-amd-border bg-amd-dark p-3.5">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-semibold text-white">
                 Kết quả quét trên máy ({candidates.length} vị trí)
               </span>
               <button
                 onClick={() => setCandidates(null)}
-                className="rounded p-1 text-[#8e95a5] hover:text-white"
+                className="rounded p-1 text-amd-muted hover:text-white"
                 title="Đóng"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
             {candidates.length === 0 ? (
-              <p className="py-2 text-xs text-[#8e95a5]/80">
+              <p className="py-2 text-xs text-amd-muted/80">
                 Không tìm thấy folder nào khớp với tên game. Hãy thử <span className="font-semibold text-white">Tìm đường dẫn trên Web</span> hoặc <span className="font-semibold text-white">Chọn thư mục thủ công</span>.
               </p>
             ) : (
@@ -651,7 +651,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                     return (
                       <label
                         key={c.path}
-                        className="flex cursor-pointer items-center justify-between gap-2 rounded-lg bg-[#161821] px-3 py-2 border border-[#2a2e3d]/50 hover:border-[#ff2a44]/50"
+                        className="flex cursor-pointer items-center justify-between gap-2 rounded-lg bg-amd-card px-3 py-2 border border-amd-border/50 hover:border-amd-red/50"
                       >
                         <div className="flex min-w-0 items-center gap-2">
                           <input
@@ -663,13 +663,13 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                               else next.add(c.path);
                               setSelectedCandidates(next);
                             }}
-                            className="h-3.5 w-3.5 accent-[#ff2a44]"
+                            className="h-3.5 w-3.5 accent-amd-red"
                           />
                           <div className="min-w-0">
-                            <div className="truncate font-mono text-[11px] text-[#f1f3f7]" title={c.path}>
+                            <div className="truncate font-mono text-[11px] text-amd-text" title={c.path}>
                               {c.path}
                             </div>
-                            <div className="text-[10px] text-[#8e95a5]">
+                            <div className="text-[10px] text-amd-muted">
                               {c.fileCount} file · {formatBytes(c.sizeBytes)}
                             </div>
                           </div>
@@ -685,7 +685,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                   <button
                     onClick={handleAddSelected}
                     disabled={busy !== null || selectedCandidates.size === 0}
-                    className="rounded-lg bg-[#ff2a44] px-4 py-1.5 text-xs font-bold text-white shadow transition hover:brightness-110 disabled:opacity-40"
+                    className="rounded-lg bg-amd-red px-4 py-1.5 text-xs font-bold text-white shadow transition hover:brightness-110 disabled:opacity-40"
                   >
                     {busy === 'addSelected' ? 'Đang thêm...' : `Thêm ${selectedCandidates.size} folder đã chọn`}
                   </button>
@@ -697,7 +697,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
 
         {/* Web search candidates */}
         {webCandidates !== null && (
-          <div className="mt-4 rounded-xl border border-sky-500/30 bg-[#0e1015] p-3.5">
+          <div className="mt-4 rounded-xl border border-sky-500/30 bg-amd-dark p-3.5">
             <div className="mb-2 flex items-center justify-between">
               <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
                 <Globe className="h-3.5 w-3.5 text-sky-400" />
@@ -705,19 +705,19 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
               </span>
               <button
                 onClick={() => setWebCandidates(null)}
-                className="rounded p-1 text-[#8e95a5] hover:text-white"
+                className="rounded p-1 text-amd-muted hover:text-white"
                 title="Đóng"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
             {webQuery && (
-              <p className="mb-2 truncate font-mono text-[10px] text-[#8e95a5]/70" title={webQuery}>
+              <p className="mb-2 truncate font-mono text-[10px] text-amd-muted/70" title={webQuery}>
                 🔎 {webQuery}
               </p>
             )}
             {webCandidates.length === 0 ? (
-              <p className="py-2 text-xs text-[#8e95a5]/80">
+              <p className="py-2 text-xs text-amd-muted/80">
                 Web không chỉ ra path nào cho game này. Thử <span className="font-semibold text-white">Chọn thư mục thủ công</span>.
               </p>
             ) : (
@@ -729,7 +729,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                     return (
                       <label
                         key={`${c.resolvedPath}-${i}`}
-                        className={`flex items-center justify-between gap-2 rounded-lg bg-[#161821] px-3 py-2 border border-[#2a2e3d]/50 ${isHint ? 'opacity-60' : 'cursor-pointer hover:border-sky-400/50'}`}
+                        className={`flex items-center justify-between gap-2 rounded-lg bg-amd-card px-3 py-2 border border-amd-border/50 ${isHint ? 'opacity-60' : 'cursor-pointer hover:border-sky-400/50'}`}
                       >
                         <div className="flex min-w-0 items-center gap-2">
                           <input
@@ -745,11 +745,11 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                             className="h-3.5 w-3.5 accent-sky-400"
                           />
                           <div className="min-w-0">
-                            <div className="truncate font-mono text-[11px] text-[#f1f3f7]" title={c.resolvedPath}>
+                            <div className="truncate font-mono text-[11px] text-amd-text" title={c.resolvedPath}>
                               {c.resolvedPath}
                             </div>
                             {c.rawPath !== c.resolvedPath && (
-                              <div className="truncate text-[10px] text-[#8e95a5]" title={c.rawPath}>
+                              <div className="truncate text-[10px] text-amd-muted" title={c.rawPath}>
                                 ghi trên web: {c.rawPath}
                               </div>
                             )}
@@ -761,11 +761,11 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                               <CheckCircle2 className="h-3 w-3" /> Có trên máy
                             </span>
                           ) : (
-                            <span className="rounded border border-[#2a2e3d] bg-[#2a2e3d] px-1.5 py-0.5 text-[10px] text-[#8e95a5]">
+                            <span className="rounded border border-amd-border bg-amd-border px-1.5 py-0.5 text-[10px] text-amd-muted">
                               Chưa có
                             </span>
                           )}
-                          <span className="max-w-32 truncate rounded bg-[#2a2e3d] px-1.5 py-0.5 text-[10px] text-[#8e95a5]" title={c.url}>
+                          <span className="max-w-32 truncate rounded bg-amd-border px-1.5 py-0.5 text-[10px] text-amd-muted" title={c.url}>
                             {c.source}
                           </span>
                         </div>
@@ -789,20 +789,20 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
       </div>
 
       {/* Step 2: Backup History */}
-      <div className="rounded-2xl border border-[#2a2e3d] bg-[#161821] p-5">
+      <div className="rounded-2xl border border-amd-border bg-amd-card p-5">
         <div className="mb-3 flex items-center justify-between">
           <div>
             <h3 className="text-xs font-bold uppercase tracking-wider text-white">
               2. Lịch sử các bản Backup ({backups.length})
             </h3>
-            <p className="mt-0.5 text-[11px] text-[#8e95a5]">
+            <p className="mt-0.5 text-[11px] text-amd-muted">
               Bấm <span className="font-semibold text-white">Phục hồi</span> để đưa save quay lại trạng thái đã lưu (luôn tự động sao lưu an toàn trước khi ghi đè).
             </p>
           </div>
         </div>
 
         {backups.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-[#2a2e3d] bg-[#0e1015]/60 px-4 py-5 text-center text-xs text-[#8e95a5]">
+          <p className="rounded-xl border border-dashed border-amd-border bg-amd-dark/60 px-4 py-5 text-center text-xs text-amd-muted">
             Chưa có bản backup nào. Sau khi thêm thư mục save ở bước 1, hãy bấm <span className="font-semibold text-white">Backup ngay</span>.
           </p>
         ) : (
@@ -810,15 +810,15 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
             {backups.map((b) => (
               <div
                 key={b.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#0e1015] px-3.5 py-2.5 border border-[#2a2e3d]/60 hover:border-[#373c4e] transition"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amd-dark px-3.5 py-2.5 border border-amd-border/60 hover:border-[#373c4e] transition"
               >
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <span className="shrink-0 font-mono text-xs font-semibold text-[#f1f3f7]">
+                  <span className="shrink-0 font-mono text-xs font-semibold text-amd-text">
                     {b.slot_time.replace('_', ' ')}
                   </span>
                   <span
                     className={`shrink-0 rounded border px-2 py-0.5 text-[10px] ${
-                      TRIGGER_STYLE[b.trigger] || 'border-[#2a2e3d] bg-[#2a2e3d] text-[#8e95a5]'
+                      TRIGGER_STYLE[b.trigger] || 'border-amd-border bg-amd-border text-amd-muted'
                     }`}
                   >
                     {TRIGGER_LABEL[b.trigger] || b.trigger}
@@ -834,14 +834,14 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                     </span>
                   )}
                   {b.note && (
-                    <span className="truncate max-w-xs text-[11px] text-[#8e95a5]" title={b.note}>
+                    <span className="truncate max-w-xs text-[11px] text-amd-muted" title={b.note}>
                       {b.note}
                     </span>
                   )}
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">
-                  <span className="mr-1.5 font-mono text-[11px] text-[#8e95a5]">
+                  <span className="mr-1.5 font-mono text-[11px] text-amd-muted">
                     {b.file_count} file · {formatBytes(b.size_bytes)}
                   </span>
 
@@ -860,7 +860,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                   <button
                     onClick={() => handleUploadToDrive(b)}
                     disabled={busy !== null}
-                    className="rounded-lg p-1.5 text-[#8e95a5] transition hover:bg-sky-500/10 hover:text-sky-400 disabled:opacity-50"
+                    className="rounded-lg p-1.5 text-amd-muted transition hover:bg-sky-500/10 hover:text-sky-400 disabled:opacity-50"
                     title="Upload bản backup này lên Google Drive"
                   >
                     {busy === `drive-${b.id}` ? (
@@ -874,7 +874,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                   <button
                     onClick={() => setTagModalBackup(b)}
                     disabled={busy !== null}
-                    className="rounded-lg p-1.5 text-[#8e95a5] transition hover:bg-[#2a2e3d] hover:text-white disabled:opacity-50"
+                    className="rounded-lg p-1.5 text-amd-muted transition hover:bg-amd-border hover:text-white disabled:opacity-50"
                     title="Đổi nhãn phân loại (Save của tôi / Save chủ máy / Thủ công)"
                   >
                     <Tag className="h-3.5 w-3.5" />
@@ -883,7 +883,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                   {/* Open Folder */}
                   <button
                     onClick={() => window.electronAPI.openSaveBackupFolder(b.id)}
-                    className="rounded-lg p-1.5 text-[#8e95a5] transition hover:bg-[#2a2e3d] hover:text-white"
+                    className="rounded-lg p-1.5 text-amd-muted transition hover:bg-amd-border hover:text-white"
                     title="Mở folder backup trên máy"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
@@ -893,7 +893,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                   <button
                     onClick={() => handleDeleteBackup(b)}
                     disabled={busy !== null}
-                    className="rounded-lg p-1.5 text-[#8e95a5] transition hover:bg-red-500/10 hover:text-red-400 disabled:opacity-50"
+                    className="rounded-lg p-1.5 text-amd-muted transition hover:bg-red-500/10 hover:text-red-400 disabled:opacity-50"
                     title="Xóa bản backup khỏi vault"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -907,7 +907,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
 
       {/* Step 3: Profile Swapper (Host vs Personal Save) */}
       {(paths.length > 0 || backups.length > 0) && (
-        <div className="rounded-2xl border border-indigo-500/25 bg-gradient-to-r from-indigo-950/30 via-[#161821] to-[#161821] p-4">
+        <div className="rounded-2xl border border-indigo-500/25 bg-gradient-to-r from-indigo-950/30 via-amd-card to-amd-card p-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
               <div
@@ -916,14 +916,14 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                     ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
                     : profileInfo?.activeProfile === 'host'
                     ? 'bg-indigo-500/15 border-indigo-500/30 text-indigo-400'
-                    : 'bg-[#2a2e3d] border-[#373c4e] text-[#8e95a5]'
+                    : 'bg-amd-border border-[#373c4e] text-amd-muted'
                 }`}
               >
                 <ArrowLeftRight className="h-5 w-5" />
               </div>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs text-[#8e95a5] font-medium">Chế độ đổi hồ sơ Save (Chơi nhờ máy khác):</span>
+                  <span className="text-xs text-amd-muted font-medium">Chế độ đổi hồ sơ Save (Chơi nhờ máy khác):</span>
                   {profileInfo?.activeProfile === 'my_save' ? (
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                       <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
@@ -935,7 +935,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                       Save gốc của máy này (Chủ máy)
                     </span>
                   ) : (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-[#2a2e3d] text-[#8e95a5]">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-amd-border text-amd-muted">
                       Mặc định
                     </span>
                   )}
@@ -945,7 +945,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                     </span>
                   )}
                 </div>
-                <p className="mt-1 text-[11px] text-[#8e95a5]">
+                <p className="mt-1 text-[11px] text-amd-muted">
                   {profileInfo?.activeProfile === 'my_save'
                     ? 'Bạn đang chơi trên save cá nhân. Khi trả máy, bấm "Hoàn trả Save" để phục hồi nguyên trạng cho chủ máy.'
                     : 'Tạm cất save gốc của máy này và nạp save cá nhân của bạn vào để chơi, sau đó có thể hoàn trả nguyên vẹn.'}
@@ -989,7 +989,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
       {/* Tag Edit Modal */}
       {tagModalBackup && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150">
-          <div className="w-full max-w-sm rounded-2xl border border-[#2a2e3d] bg-[#161821] p-5 shadow-2xl space-y-4">
+          <div className="w-full max-w-sm rounded-2xl border border-amd-border bg-amd-card p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
                 <Tag className="h-4 w-4 text-amber-400" />
@@ -997,12 +997,12 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
               </h3>
               <button
                 onClick={() => setTagModalBackup(null)}
-                className="rounded-lg p-1 text-[#8e95a5] hover:text-white"
+                className="rounded-lg p-1 text-amd-muted hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="text-xs text-[#8e95a5]">
+            <p className="text-xs text-amd-muted">
               Chọn vai trò cho bản backup: <span className="font-mono text-white">{tagModalBackup.slot_time.replace('_', ' ')}</span>
             </p>
             <div className="space-y-2">
@@ -1028,7 +1028,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
               </button>
               <button
                 onClick={() => handleUpdateTag(tagModalBackup.id, 'manual')}
-                className="w-full flex items-center justify-between p-2.5 rounded-xl border border-[#2a2e3d] bg-[#0e1015] text-[#8e95a5] hover:text-white text-xs font-medium transition"
+                className="w-full flex items-center justify-between p-2.5 rounded-xl border border-amd-border bg-amd-dark text-amd-muted hover:text-white text-xs font-medium transition"
               >
                 <span>Sao lưu thủ công thông thường</span>
                 {tagModalBackup.trigger === 'manual' && <Check className="h-4 w-4" />}
@@ -1041,7 +1041,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
       {/* Cloud Drive Backups Modal */}
       {showCloudModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150">
-          <div className="w-full max-w-lg rounded-2xl border border-[#2a2e3d] bg-[#161821] p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-lg rounded-2xl border border-amd-border bg-amd-card p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-white flex items-center gap-2">
                 <CloudDownload className="h-5 w-5 text-sky-400" />
@@ -1049,21 +1049,21 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
               </h3>
               <button
                 onClick={() => setShowCloudModal(false)}
-                className="rounded-lg p-1 text-[#8e95a5] hover:text-white"
+                className="rounded-lg p-1 text-amd-muted hover:text-white"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <p className="text-xs text-[#8e95a5]">
+            <p className="text-xs text-amd-muted">
               Danh sách các bản save đã đồng bộ trên Google Drive cá nhân của bạn. Bấm tải về để nạp vào Vault của máy này:
             </p>
             {cloudBackups === null || busy === 'cloudBackups' ? (
-              <div className="flex items-center justify-center py-8 text-xs text-[#8e95a5] gap-2">
+              <div className="flex items-center justify-center py-8 text-xs text-amd-muted gap-2">
                 <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
                 <span>Đang quét Google Drive...</span>
               </div>
             ) : cloudBackups.length === 0 ? (
-              <div className="rounded-xl border border-[#2a2e3d] bg-[#0e1015] p-6 text-center text-xs text-[#8e95a5]">
+              <div className="rounded-xl border border-amd-border bg-amd-dark p-6 text-center text-xs text-amd-muted">
                 Chưa có bản save nào của game này trên Google Drive. Bạn có thể bấm nút Upload ở các bản backup cục bộ để tải lên Cloud.
               </div>
             ) : (
@@ -1071,13 +1071,13 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                 {cloudBackups.map((cb) => (
                   <div
                     key={cb.id}
-                    className="flex items-center justify-between p-3 rounded-xl border border-[#2a2e3d] bg-[#0e1015]"
+                    className="flex items-center justify-between p-3 rounded-xl border border-amd-border bg-amd-dark"
                   >
                     <div>
                       <div className="font-mono text-xs font-semibold text-white">
                         {cb.slotTime.replace('_', ' ')}
                       </div>
-                      <div className="font-mono text-[10px] text-[#8e95a5] truncate max-w-xs" title={cb.drivePath}>
+                      <div className="font-mono text-[10px] text-amd-muted truncate max-w-xs" title={cb.drivePath}>
                         {cb.drivePath}
                       </div>
                     </div>
@@ -1100,7 +1100,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
             <div className="flex justify-end pt-2">
               <button
                 onClick={() => setShowCloudModal(false)}
-                className="rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-4 py-1.5 text-xs font-semibold text-[#8e95a5] hover:text-white"
+                className="rounded-lg border border-amd-border bg-amd-dark px-4 py-1.5 text-xs font-semibold text-amd-muted hover:text-white"
               >
                 Đóng
               </button>
@@ -1112,7 +1112,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
       {/* Swap Profile Result Modal */}
       {swapResult && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150">
-          <div className="w-full max-w-md rounded-2xl border border-[#2a2e3d] bg-[#161821] p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-md rounded-2xl border border-amd-border bg-amd-card p-6 shadow-2xl space-y-4">
             <h3 className="text-base font-bold text-white flex items-center gap-2">
               <CheckCircle2 className="h-5 w-5 text-emerald-400" />
               <span>
@@ -1123,14 +1123,14 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                   : 'Đã kích hoạt save thành công!'}
               </span>
             </h3>
-            <p className="text-xs text-[#8e95a5] leading-relaxed">
+            <p className="text-xs text-amd-muted leading-relaxed">
               {swapResult.targetProfile === 'my_save'
                 ? 'GameVault đã snapshot an toàn save của máy này và nạp bản save cá nhân của bạn vào game. Bạn có thể mở game lên và tiếp tục hành trình!'
                 : swapResult.targetProfile === 'host'
                 ? 'GameVault đã lưu lại tiến độ bạn vừa chơi và phục hồi lại đúng file save gốc ban đầu của chủ máy. Máy đã sẵn sàng trả lại cho chủ!'
                 : 'Dữ liệu save đã được nạp thành công vào game.'}
             </p>
-            <div className="space-y-1 rounded-xl bg-[#0e1015] p-3 text-xs">
+            <div className="space-y-1 rounded-xl bg-amd-dark p-3 text-xs">
               <div className="font-semibold text-white text-[11px] mb-1">Chi tiết phục hồi:</div>
               {swapResult.restored.map((r, i) => (
                 <div key={i} className="truncate font-mono text-[10px] text-emerald-400" title={r.sourcePath}>
@@ -1138,7 +1138,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                 </div>
               ))}
               {swapResult.safetyBackupId !== null && (
-                <div className="pt-1 text-[10px] text-[#8e95a5]">
+                <div className="pt-1 text-[10px] text-amd-muted">
                   ✓ Đã tạo snapshot an toàn (ID #{swapResult.safetyBackupId})
                 </div>
               )}
@@ -1158,22 +1158,22 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
       {/* Restore confirmation modal */}
       {restoreTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150">
-          <div className="w-full max-w-md rounded-2xl border border-[#2a2e3d] bg-[#161821] p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-md rounded-2xl border border-amd-border bg-amd-card p-6 shadow-2xl space-y-4">
             <h3 className="text-base font-bold text-white flex items-center gap-2">
               <RotateCcw className="h-5 w-5 text-emerald-400" />
               <span>Phục hồi save</span>
             </h3>
-            <p className="text-xs leading-relaxed text-[#8e95a5]">
+            <p className="text-xs leading-relaxed text-amd-muted">
               Copy dữ liệu từ bản backup <span className="font-mono text-white">{restoreTarget.slot_time.replace('_', ' ')}</span> về
               các folder save đã ghi trong manifest. Trước khi ghi đè, GameVault <span className="font-semibold text-white">tự backup an toàn</span> trạng thái save hiện tại — luôn có thể hoàn tác.
             </p>
-            <div className="rounded-xl bg-[#0e1015] px-3 py-2 font-mono text-[10px] text-[#8e95a5] break-all">
+            <div className="rounded-xl bg-amd-dark px-3 py-2 font-mono text-[10px] text-amd-muted break-all">
               {restoreTarget.backup_dir}
             </div>
             <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 onClick={() => setRestoreTarget(null)}
-                className="rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-1.5 text-xs font-semibold text-[#8e95a5] hover:text-white"
+                className="rounded-lg border border-amd-border bg-amd-dark px-3 py-1.5 text-xs font-semibold text-amd-muted hover:text-white"
               >
                 Hủy
               </button>
@@ -1193,7 +1193,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
       {/* Restore result modal */}
       {restoreResult && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150">
-          <div className="w-full max-w-md rounded-2xl border border-[#2a2e3d] bg-[#161821] p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-md rounded-2xl border border-amd-border bg-amd-card p-6 shadow-2xl space-y-4">
             <h3 className="text-base font-bold text-white flex items-center gap-2">
               {restoreResult.errors.length === 0 ? (
                 <CheckCircle2 className="h-5 w-5 text-emerald-400" />
@@ -1202,7 +1202,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
               )}
               <span>{restoreResult.errors.length === 0 ? 'Phục hồi thành công' : 'Phục hồi hoàn tất (có cảnh báo)'}</span>
             </h3>
-            <ul className="space-y-1 text-xs text-[#8e95a5]">
+            <ul className="space-y-1 text-xs text-amd-muted">
               {restoreResult.restored.map((r, i) => (
                 <li key={i} className="truncate font-mono text-[11px] text-emerald-400/90" title={r.sourcePath}>
                   ✓ {r.sourcePath} ({r.files} file)
@@ -1213,14 +1213,14 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
               ))}
             </ul>
             {restoreResult.safetyBackupId !== null && (
-              <p className="text-[10px] text-[#8e95a5]/80">
+              <p className="text-[10px] text-amd-muted/80">
                 Đã tạo backup an toàn của save hiện tại trước khi phục hồi (xem trong lịch sử với nhãn "An toàn tự động").
               </p>
             )}
             <div className="flex justify-end pt-1">
               <button
                 onClick={() => setRestoreResult(null)}
-                className="rounded-lg bg-[#ff2a44] px-4 py-1.5 text-xs font-bold text-white shadow hover:brightness-110"
+                className="rounded-lg bg-amd-red px-4 py-1.5 text-xs font-bold text-white shadow hover:brightness-110"
               >
                 Đóng
               </button>
@@ -1232,23 +1232,23 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
       {/* Generic confirm modal */}
       {confirmState && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150">
-          <div className="w-full max-w-md rounded-2xl border border-[#2a2e3d] bg-[#161821] p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-md rounded-2xl border border-amd-border bg-amd-card p-6 shadow-2xl space-y-4">
             <h3 className="text-base font-bold text-white flex items-center gap-2">
               <AlertCircle className="h-5 w-5 text-amber-400" />
               <span>{confirmState.title}</span>
             </h3>
-            <p className="whitespace-pre-wrap text-xs leading-relaxed text-[#8e95a5]">{confirmState.message}</p>
+            <p className="whitespace-pre-wrap text-xs leading-relaxed text-amd-muted">{confirmState.message}</p>
             <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 onClick={() => setConfirmState(null)}
-                className="rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-1.5 text-xs font-semibold text-[#8e95a5] hover:text-white"
+                className="rounded-lg border border-amd-border bg-amd-dark px-3 py-1.5 text-xs font-semibold text-amd-muted hover:text-white"
               >
                 Hủy
               </button>
               <button
                 onClick={confirmState.onConfirm}
                 disabled={busy !== null}
-                className="flex items-center gap-1.5 rounded-lg bg-[#ff2a44] px-4 py-1.5 text-xs font-bold text-white shadow hover:brightness-110 disabled:opacity-50"
+                className="flex items-center gap-1.5 rounded-lg bg-amd-red px-4 py-1.5 text-xs font-bold text-white shadow hover:brightness-110 disabled:opacity-50"
               >
                 {busy !== null && busy.startsWith('delete') ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
                 {confirmState.confirmLabel}

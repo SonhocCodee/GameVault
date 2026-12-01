@@ -894,5 +894,39 @@ describe('Multi-Device Game Library Sync Suite (Cloudflare D1 + Worker)', () => 
       const getReq = requests.find((r) => r.method === 'GET' && r.path === '/api/library');
       assert.ok(getReq && getReq.search.includes('since='));
     });
+
+    test('delta sync pulls updated game_covers including newer s_<steamId> alias', async () => {
+      const g = createGame({
+        title: 'Test Steam Game',
+        steam_id: 999888,
+        status: 'completed',
+        playtime_minutes: 1400,
+        cover_url: 'https://cdn/old-poster.jpg',
+        banner_url: 'https://cdn/old-banner.jpg',
+      });
+
+      configureCloudDb({
+        workerApiUrl: 'http://localhost',
+        userDataDir,
+        fetchImpl: async (url, init = {}) => worker.fetch(new Request(url, init), env),
+      });
+
+      const first = await syncLibraryWithCloud();
+      assert.equal(first.pushed, 1);
+
+      await d1.prepare(
+        `INSERT INTO game_covers (game_key, title, steam_id, cover_url, banner_url, updated_at)
+         VALUES ('999888', 'Test Steam Game', 999888, '/api/images/old.jpg', '/api/images/oldb.jpg', '2026-01-01 00:00:00'),
+                ('s_999888', 'Test Steam Game', 999888, 'https://images.igdb.com/new.jpg', 'https://cdn2.unrealengine.com/new.jpg', '2099-01-01 00:00:00')`
+      ).run();
+
+      const second = await syncLibraryWithCloud();
+      assert.equal(second.pushed, 0);
+      assert.equal(second.updated, 1);
+
+      const refreshed = getGames().find((x) => x.id === g.id);
+      assert.equal(refreshed.cover_url, 'https://images.igdb.com/new.jpg');
+      assert.equal(refreshed.banner_url, 'https://cdn2.unrealengine.com/new.jpg');
+    });
   });
 });

@@ -78,21 +78,21 @@ export const Lightbox: React.FC<LightboxProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-black/95 text-[#f1f3f7] backdrop-blur-xl select-none animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex flex-col bg-black/95 text-amd-text backdrop-blur-xl select-none animate-in fade-in duration-200">
       {/* Top Header Controls */}
-      <div className="flex items-center justify-between border-b border-[#2a2e3d]/60 bg-[#0e1015]/80 px-6 py-3">
+      <div className="flex items-center justify-between border-b border-amd-border/60 bg-amd-dark/80 px-6 py-3">
         {/* Left: Metadata info */}
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2">
-            <span className="font-mono text-sm font-bold text-[#ff2a44]">
+            <span className="font-mono text-sm font-bold text-amd-red">
               {currentIndex + 1} / {items.length}
             </span>
-            <span className="max-w-md truncate text-sm font-semibold text-[#f1f3f7]" title={currentItem.name}>
+            <span className="max-w-md truncate text-sm font-semibold text-amd-text" title={currentItem.name}>
               {currentItem.name}
             </span>
           </div>
 
-          <div className="hidden sm:flex items-center gap-3 text-xs text-[#8e95a5]">
+          <div className="hidden sm:flex items-center gap-3 text-xs text-amd-muted">
             <span className="flex items-center gap-1">
               <HardDrive className="h-3 w-3" />
               {formatFileSize(currentItem.size)}
@@ -109,10 +109,10 @@ export const Lightbox: React.FC<LightboxProps> = ({
         {/* Right: Actions (Zoom, Close) */}
         <div className="flex items-center gap-3">
           {/* Zoom controls */}
-          <div className="flex items-center gap-1 bg-[#161821] rounded-lg border border-[#2a2e3d] p-0.5">
+          <div className="flex items-center gap-1 bg-amd-card rounded-lg border border-amd-border p-0.5">
             <button
               onClick={() => setZoomLevel((z) => Math.max(z - 0.25, 0.5))}
-              className="p-1.5 text-[#8e95a5] hover:text-white rounded"
+              className="p-1.5 text-amd-muted hover:text-white rounded"
               title="Thu nhỏ (-)"
             >
               <ZoomOut className="h-4 w-4" />
@@ -122,14 +122,14 @@ export const Lightbox: React.FC<LightboxProps> = ({
             </span>
             <button
               onClick={() => setZoomLevel((z) => Math.min(z + 0.25, 3))}
-              className="p-1.5 text-[#8e95a5] hover:text-white rounded"
+              className="p-1.5 text-amd-muted hover:text-white rounded"
               title="Phóng to (+)"
             >
               <ZoomIn className="h-4 w-4" />
             </button>
             <button
               onClick={() => setZoomLevel(1)}
-              className="p-1.5 text-[#8e95a5] hover:text-white rounded"
+              className="p-1.5 text-amd-muted hover:text-white rounded"
               title="Khôi phục 100% (0)"
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -139,7 +139,7 @@ export const Lightbox: React.FC<LightboxProps> = ({
           {/* Close button */}
           <button
             onClick={onClose}
-            className="rounded-lg p-2 text-[#8e95a5] transition-colors hover:bg-[#ff2a44]/20 hover:text-[#ff2a44]"
+            className="rounded-lg p-2 text-amd-muted transition-colors hover:bg-amd-red/20 hover:text-amd-red"
             title="Đóng (ESC)"
           >
             <X className="h-5 w-5" />
@@ -153,7 +153,7 @@ export const Lightbox: React.FC<LightboxProps> = ({
         {currentIndex > 0 && (
           <button
             onClick={handlePrev}
-            className="absolute left-6 z-10 flex h-12 w-12 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-all hover:scale-110 hover:bg-[#ff2a44] border border-white/10"
+            className="absolute left-6 z-10 flex h-12 w-12 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-all hover:scale-110 hover:bg-amd-red border border-white/10"
             title="Ảnh trước (Mũi tên trái)"
           >
             <ChevronLeft className="h-6 w-6" />
@@ -179,7 +179,7 @@ export const Lightbox: React.FC<LightboxProps> = ({
         {currentIndex < items.length - 1 && (
           <button
             onClick={handleNext}
-            className="absolute right-6 z-10 flex h-12 w-12 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-all hover:scale-110 hover:bg-[#ff2a44] border border-white/10"
+            className="absolute right-6 z-10 flex h-12 w-12 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-all hover:scale-110 hover:bg-amd-red border border-white/10"
             title="Ảnh tiếp theo (Mũi tên phải)"
           >
             <ChevronRight className="h-6 w-6" />
@@ -188,7 +188,7 @@ export const Lightbox: React.FC<LightboxProps> = ({
       </div>
 
       {/* Bottom Thumbnail Strip */}
-      <div className="border-t border-[#2a2e3d]/60 bg-[#0e1015]/90 px-6 py-2.5 overflow-x-auto">
+      <div className="border-t border-amd-border/60 bg-amd-dark/90 px-6 py-2.5 overflow-x-auto">
         <div className="flex items-center gap-2 justify-center min-w-max mx-auto">
           {items.slice(Math.max(0, currentIndex - 5), Math.min(items.length, currentIndex + 6)).map((item, idx) => {
             const actualIndex = Math.max(0, currentIndex - 5) + idx;
@@ -202,8 +202,8 @@ export const Lightbox: React.FC<LightboxProps> = ({
                 }}
                 className={`relative h-14 w-20 overflow-hidden rounded-md border transition-all ${
                   isSelected
-                    ? 'border-[#ff2a44] ring-2 ring-[#ff2a44]/50 scale-105'
-                    : 'border-[#2a2e3d] opacity-50 hover:opacity-100'
+                    ? 'border-amd-red ring-2 ring-amd-red/50 scale-105'
+                    : 'border-amd-border opacity-50 hover:opacity-100'
                 }`}
               >
                 <img

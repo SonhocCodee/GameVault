@@ -118,7 +118,10 @@ CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 CREATE INDEX IF NOT EXISTS idx_user_library_uid ON user_library(uid);
 CREATE INDEX IF NOT EXISTS idx_user_library_status ON user_library(uid, status);
 CREATE INDEX IF NOT EXISTS idx_user_library_updated ON user_library(uid, server_updated_at);
-CREATE INDEX IF NOT EXISTS idx_game_covers_key ON game_covers(game_key);
+CREATE INDEX IF NOT EXISTS idx_game_covers_updated ON game_covers(updated_at);
+CREATE INDEX IF NOT EXISTS idx_game_covers_normalized_title_steam
+    ON game_covers(LOWER(TRIM(title)), steam_id)
+    WHERE steam_id > 0 AND steam_id < 2147483647;
 CREATE TABLE IF NOT EXISTS game_metadata (
     game_key TEXT PRIMARY KEY,
     title TEXT NOT NULL,
@@ -131,7 +134,6 @@ CREATE TABLE IF NOT EXISTS game_metadata (
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_game_metadata_classification ON game_metadata(classification);
-CREATE INDEX IF NOT EXISTS idx_image_store_key ON image_store(key);
 
 -- Public community tables (also available as a versioned migration).
 CREATE TABLE IF NOT EXISTS community_profiles (
@@ -165,6 +167,7 @@ CREATE INDEX IF NOT EXISTS idx_community_images_post ON community_images(post_id
 CREATE TABLE IF NOT EXISTS community_likes (
  uid TEXT NOT NULL, post_id TEXT NOT NULL REFERENCES community_posts(id) ON DELETE CASCADE, PRIMARY KEY(uid,post_id)
 );
+CREATE INDEX IF NOT EXISTS idx_community_likes_post ON community_likes(post_id);
 CREATE TABLE IF NOT EXISTS community_saved (
  uid TEXT NOT NULL, post_id TEXT NOT NULL REFERENCES community_posts(id) ON DELETE CASCADE, PRIMARY KEY(uid,post_id)
 );

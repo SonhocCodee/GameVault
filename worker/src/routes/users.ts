@@ -1,7 +1,8 @@
-import type { RouteHandler, UserProfile, HardwareProfile, HardwareMachineProfile } from '../types.ts';
+import type { RouteHandler, HardwareProfile, HardwareMachineProfile } from '../types.ts';
 import { authenticate, isAdminUser } from '../auth.ts';
 import { jsonResponse, errorResponse } from '../utils.ts';
 import { safeName } from '../community-common.ts';
+import { reconcileHardwareProfiles } from '../hardware-profiles.ts';
 
 function sanitizeMachineKey(raw: unknown, cpu: string, gpu: string, ramGb: number): string {
   if (typeof raw === 'string') {
@@ -38,8 +39,7 @@ export const handleGetUser: RouteHandler = async (request, env, ctx) => {
               gpu, cpu, ram_gb AS ramGb, first_seen_at AS firstSeenAt, last_seen_at AS lastSeenAt
        FROM user_hardware_profiles
        WHERE uid = ?
-       ORDER BY last_seen_at DESC
-       LIMIT 20`
+       ORDER BY last_seen_at DESC`
     )
       .bind(uid)
       .all<any>()
@@ -60,20 +60,23 @@ export const handleGetUser: RouteHandler = async (request, env, ctx) => {
     lastSeenAt: h.lastSeenAt || '',
   }));
 
-  const profile: UserProfile = {
+  const canViewDeviceDetails = requestingUser?.uid === uid || isAdminUser(requestingUser, env);
+  const devices = reconcileHardwareProfiles(hardwareProfiles).map(group => group.profile);
+  const visibleDevices = canViewDeviceDetails ? devices : devices
+    .map(({ gpu, cpu, ramGb }) => ({ gpu, cpu, ramGb }))
+    .sort((a, b) => a.gpu.localeCompare(b.gpu) || a.cpu.localeCompare(b.cpu) || a.ramGb - b.ramGb);
+
+  return jsonResponse({
     uid: row.uid,
-    email: requestingUser?.uid === uid ? row.email || '' : '',
+    email: canViewDeviceDetails ? row.email || '' : '',
     displayName: safeName(row.displayName),
     photoUrl: row.photoUrl || '',
     gpu: row.gpu || '',
     cpu: row.cpu || '',
     ramGb: row.ramGb != null ? Number(row.ramGb) : 0,
-    hardwareProfiles,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-
-  return jsonResponse(profile);
+    hardwareProfiles: visibleDevices.slice(0, 20),
+    ...(canViewDeviceDetails ? { createdAt: row.createdAt, updatedAt: row.updatedAt } : {}),
+  }, 200, { 'Cache-Control': 'private, no-store', Vary: 'Authorization' });
 };
 
 export const handleUpdateHardware: RouteHandler = async (request, env) => {
@@ -95,6 +98,50 @@ export const handleUpdateHardware: RouteHandler = async (request, env) => {
   const machineName = typeof body?.machineName === 'string' ? body.machineName.trim().slice(0, 64) : '';
   const machineKey = sanitizeMachineKey(body?.machineKey, cpu, gpu, ramGb);
 
+  const existingRows = await env.DB.prepare(
+    `SELECT machine_key AS machineKey, machine_name AS machineName,
+            gpu, cpu, ram_gb AS ramGb, first_seen_at AS firstSeenAt, last_seen_at AS lastSeenAt
+     FROM user_hardware_profiles WHERE uid = ?`
+  ).bind(user.uid).all<HardwareMachineProfile>();
+  const existing = existingRows.results || [];
+  const previous = existing.find(profile => profile.machineKey === machineKey);
+  const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  const groups = reconcileHardwareProfiles([
+    ...existing.filter(profile => profile.machineKey !== machineKey),
+    {
+      machineKey,
+      machineName: machineName || previous?.machineName || '',
+      gpu,
+      cpu,
+      ramGb,
+      firstSeenAt: previous?.firstSeenAt || now,
+      lastSeenAt: now,
+    },
+  ]);
+  const saved = groups.find(group => group.sourceKeys.includes(machineKey))!.profile;
+  const hardwareStatements = groups.filter(group => group.sourceKeys.length > 1 || group.sourceKeys.includes(machineKey))
+    .flatMap(group => {
+      const profile = group.profile;
+      return [
+        env.DB.prepare(
+          `INSERT INTO user_hardware_profiles (
+             uid, machine_key, machine_name, gpu, cpu, ram_gb, first_seen_at, last_seen_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(uid, machine_key) DO UPDATE SET
+             machine_name = excluded.machine_name,
+             gpu = excluded.gpu,
+             cpu = excluded.cpu,
+             ram_gb = excluded.ram_gb,
+             first_seen_at = MIN(user_hardware_profiles.first_seen_at, excluded.first_seen_at),
+             last_seen_at = MAX(user_hardware_profiles.last_seen_at, excluded.last_seen_at)`
+        ).bind(user.uid, profile.machineKey, profile.machineName, profile.gpu, profile.cpu,
+          profile.ramGb, profile.firstSeenAt, profile.lastSeenAt),
+        ...group.sourceKeys.filter(key => key !== profile.machineKey).map(key => env.DB.prepare(
+          'DELETE FROM user_hardware_profiles WHERE uid = ? AND machine_key = ?'
+        ).bind(user.uid, key)),
+      ];
+    });
+
   await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO users (uid, email, display_name, gpu, cpu, ram_gb, created_at, updated_at)
@@ -108,26 +155,15 @@ export const handleUpdateHardware: RouteHandler = async (request, env) => {
           OR users.cpu IS NOT excluded.cpu
           OR users.ram_gb IS NOT excluded.ram_gb`
     ).bind(user.uid, user.email, user.displayName || user.email, gpu, cpu, ramGb),
-    env.DB.prepare(
-      `INSERT INTO user_hardware_profiles (
-         uid, machine_key, machine_name, gpu, cpu, ram_gb, first_seen_at, last_seen_at
-       )
-       VALUES (?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
-       ON CONFLICT(uid, machine_key) DO UPDATE SET
-         machine_name = CASE WHEN excluded.machine_name != '' THEN excluded.machine_name ELSE user_hardware_profiles.machine_name END,
-         gpu = excluded.gpu,
-         cpu = excluded.cpu,
-         ram_gb = excluded.ram_gb,
-         last_seen_at = datetime('now')`
-    ).bind(user.uid, machineKey, machineName, gpu, cpu, ramGb),
+    ...hardwareStatements,
   ]);
 
   const hardware: HardwareProfile = {
     gpu,
     cpu,
     ramGb,
-    machineKey,
-    machineName,
+    machineKey: saved.machineKey,
+    machineName: saved.machineName,
   };
 
   return jsonResponse(hardware);
@@ -261,7 +297,7 @@ export const handleAdminGetUsers: RouteHandler = async (request, env, ctx) => {
     const gpu = row.gpu || '';
     const cpu = row.cpu || '';
     const ramGb = row.ramGb != null ? Number(row.ramGb) : 0;
-    let hardwareProfiles = hwByUid.get(uid) || [];
+    let hardwareProfiles = reconcileHardwareProfiles(hwByUid.get(uid) || []).map(group => group.profile);
     if (hardwareProfiles.length === 0 && (gpu || cpu || ramGb > 0)) {
       hardwareProfiles = [
         {

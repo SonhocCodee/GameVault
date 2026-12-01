@@ -167,16 +167,16 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({ isOpen, onClose, o
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150">
-      <div className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-2xl border border-[#2a2e3d] bg-[#161821] shadow-2xl">
+      <div className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-2xl border border-amd-border bg-amd-card shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#2a2e3d] px-6 py-4">
+        <div className="flex items-center justify-between border-b border-amd-border px-6 py-4">
           <h3 className="flex items-center gap-2 text-base font-bold text-white">
             <BookmarkPlus className="h-5 w-5 text-purple-400" />
             <span>Thêm game từ Steam</span>
           </h3>
           <button
             onClick={onClose}
-            className="rounded-lg p-1 text-[#8e95a5] hover:text-white"
+            className="rounded-lg p-1 text-amd-muted hover:text-white"
             title="Đóng"
           >
             <X className="h-4 w-4" />
@@ -184,9 +184,9 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({ isOpen, onClose, o
         </div>
 
         {/* Search Bar */}
-        <div className="space-y-3 border-b border-[#2a2e3d] px-6 py-4">
+        <div className="space-y-3 border-b border-amd-border px-6 py-4">
           <div className="relative">
-            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#8e95a5]">
+            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-amd-muted">
               <Search className="h-4 w-4" />
             </div>
             <input
@@ -195,13 +195,13 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({ isOpen, onClose, o
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Tìm game trên Steam... (VD: Elden Ring, Hades II)"
-              className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] py-2.5 pl-10 pr-9 text-sm text-white placeholder-[#8e95a5] outline-none transition-all focus:border-purple-400 focus:ring-1 focus:ring-purple-400"
+              className="w-full rounded-lg border border-amd-border bg-amd-dark py-2.5 pl-10 pr-9 text-sm text-white placeholder-amd-muted outline-none transition-all focus:border-purple-400 focus:ring-1 focus:ring-purple-400"
             />
             {searching && (
               <Loader2 className="absolute inset-y-0 right-3 my-auto h-4 w-4 animate-spin text-purple-400" />
             )}
           </div>
-          <p className="text-[10px] text-[#8e95a5]">
+          <p className="text-[10px] text-amd-muted">
             Thêm game muốn chơi hoặc đã phá đảo trước khi dùng GameVault. Game chưa cài vẫn thêm được vào thư viện.
           </p>
         </div>
@@ -234,22 +234,22 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({ isOpen, onClose, o
                 <BookmarkPlus className="h-7 w-7 text-purple-400" />
               </div>
               <p className="text-sm font-bold text-white">Tìm game chờ chơi hoặc đã phá đảo</p>
-              <p className="mt-1 max-w-sm text-xs text-[#8e95a5]">
+              <p className="mt-1 max-w-sm text-xs text-amd-muted">
                 Nhập ít nhất 2 ký tự — kết quả lấy trực tiếp từ Steam.
               </p>
             </div>
           ) : searching && results.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10">
               <Loader2 className="h-7 w-7 animate-spin text-purple-400" />
-              <p className="mt-2 text-xs text-[#8e95a5]">Đang tìm kiếm trên Steam...</p>
+              <p className="mt-2 text-xs text-amd-muted">Đang tìm kiếm trên Steam...</p>
             </div>
           ) : searched && results.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10 text-center">
-              <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-[#2a2e3d] bg-[#0e1015]">
-                <Gamepad2 className="h-7 w-7 text-[#8e95a5]" />
+              <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-amd-border bg-amd-dark">
+                <Gamepad2 className="h-7 w-7 text-amd-muted" />
               </div>
               <p className="text-sm font-bold text-white">Không tìm thấy game nào</p>
-              <p className="mt-1 text-xs text-[#8e95a5]">Thử từ khóa khác hoặc kiểm tra chính tả.</p>
+              <p className="mt-1 text-xs text-amd-muted">Thử từ khóa khác hoặc kiểm tra chính tả.</p>
             </div>
           ) : (
             <div className="space-y-2">
@@ -264,20 +264,20 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({ isOpen, onClose, o
                 return (
                   <div
                     key={r.appId}
-                    className="flex items-center gap-3 rounded-xl border border-[#2a2e3d] bg-[#0e1015] p-2.5 transition-all hover:border-purple-400/50"
+                    className="flex items-center gap-3 rounded-xl border border-amd-border bg-amd-dark p-2.5 transition-all hover:border-purple-400/50"
                   >
                     <img
                       src={r.headerUrl}
                       alt={r.name}
                       loading="lazy"
-                      className="h-[52px] w-[93px] shrink-0 rounded-md border border-[#2a2e3d] object-cover"
+                      className="h-[52px] w-[93px] shrink-0 rounded-md border border-amd-border object-cover"
                       onError={(e) => handleSteamImgError(e, r.appId)}
                     />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-bold text-white" title={r.name}>
                         {r.name}
                       </p>
-                      <p className="text-[10px] text-[#8e95a5]">Steam AppID: {r.appId}</p>
+                      <p className="text-[10px] text-amd-muted">Steam AppID: {r.appId}</p>
                     </div>
                     {existing ? (
                       <span className="flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-2 text-xs font-bold text-sky-300">
@@ -294,7 +294,7 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({ isOpen, onClose, o
                         <button
                           onClick={() => handlePick(r, 'completed')}
                           disabled={isAdding}
-                          className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#ff2a44] to-[#e02424] px-3 py-2 text-xs font-bold text-white shadow hover:brightness-110 disabled:opacity-60"
+                          className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-amd-red to-[#e02424] px-3 py-2 text-xs font-bold text-white shadow hover:brightness-110 disabled:opacity-60"
                           title="Đã chơi game này (máy khác) — thêm vào thư viện với trạng thái Đã phá đảo"
                         >
                           <Trophy className="h-3.5 w-3.5" />

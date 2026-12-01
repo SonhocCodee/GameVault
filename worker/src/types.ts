@@ -72,6 +72,10 @@ export interface R2Bucket {
 
 export interface Env {
   DB: D1Database;
+  COMMUNITY_LIVE?: {
+    idFromName(name: string): { toString(): string };
+    get(id: { toString(): string }): { fetch(request: Request): Promise<Response> };
+  };
   IMAGES_BUCKET?: R2Bucket;
   ASSETS?: { fetch: (request: Request | string) => Promise<Response> };
   GOOGLE_CLIENT_ID?: string;

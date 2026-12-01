@@ -640,6 +640,7 @@ export function isAdminEmail(email?: string | null): boolean {
 }
 
 export interface ElectronAPI {
+  shopPlayPending?: () => Promise<boolean>;
   communityRequest?<T>(path: string, method?: string, body?: unknown): Promise<T>;
   communityUploadImage?(bytes: ArrayBuffer, mime: string): Promise<{ key: string }>;
   getCommunityBaseUrl?(): Promise<string>;

@@ -1,6 +1,7 @@
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../worker/src/index.ts';
+import { verifyGoogleIdToken } from '../worker/src/auth.ts';
 import {
   createTestWorkerEnv,
   createTestSessionToken,
@@ -160,7 +161,9 @@ describe('Worker Auth & Google OAuth Test Suite', () => {
       );
       assert.equal(res2.status, 200);
 
-      const profileRes = await worker.fetch(new Request('http://localhost/api/users/multi_hw_user'), env);
+      const profileRes = await worker.fetch(new Request('http://localhost/api/users/multi_hw_user', {
+        headers: authHeader(token),
+      }), env);
       assert.equal(profileRes.status, 200);
       const profile = await profileRes.json();
       assert.equal(profile.hardwareProfiles.length, 2);
@@ -225,6 +228,27 @@ describe('Worker Auth & Google OAuth Test Suite', () => {
   // Tier 2 — Boundary & Security Cases
   // ==========================================================================
   describe('Tier 2: Boundary & Security Cases', () => {
+    test('requires an allowed audience, trusted issuer, future expiry and verified email', async () => {
+      const config = { GOOGLE_CLIENT_ID: 'desktop', WEB_GOOGLE_CLIENT_ID: 'web' };
+      const claims = {
+        sub: 'example-user', email: 'user@example.test', email_verified: 'true',
+        iss: 'https://accounts.google.com', aud: 'desktop',
+        exp: String(Math.floor(Date.now() / 1000) + 3600),
+      };
+      const verify = (overrides, clients = config) => verifyGoogleIdToken(
+        'fixture', clients, async () => Response.json({ ...claims, ...overrides })
+      );
+      assert.equal((await verify({})).uid, claims.sub);
+      assert.equal((await verify({ aud: 'web', email_verified: true })).uid, claims.sub);
+      for (const invalid of [
+        { aud: undefined }, { iss: undefined }, { exp: undefined }, { exp: 'invalid' },
+        { email: '' }, { email_verified: undefined }, { email_verified: false },
+      ]) {
+        assert.equal(await verify(invalid), null);
+      }
+      assert.equal(await verify({}, {}), null);
+    });
+
     test('T2-AUTH-01: Reject expired Google ID token with 401 Unauthorized', async () => {
       const { fetch: mockFetch } = createGoogleOAuthMockFetch({ clientId: MOCK_GOOGLE_CLIENT_ID });
       const envWithFetch = {
@@ -361,26 +385,26 @@ describe('Worker Auth & Google OAuth Test Suite', () => {
       assert.equal(res.status, 401);
     });
 
-    test('T2-AUTH-08: Reject expired session token with 401', async () => {
+    test('T2-AUTH-08: Reject expired or invalid session expiration with 401', async () => {
       const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
       const now = Math.floor(Date.now() / 1000);
-      const expiredPayload = Buffer.from(JSON.stringify({ uid: 'expired_user', iat: now - 7200, exp: now - 3600 })).toString('base64url');
-      const data = `${header}.${expiredPayload}`;
-
-      // Sign with correct key
       const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.SESSION_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-      const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(data));
-      const expiredToken = `${data}.${Buffer.from(sig).toString('base64url')}`;
+      for (const exp of [now - 3600, now, undefined, null, 'invalid', String(now + 3600)]) {
+        const payload = Buffer.from(JSON.stringify({ uid: 'expired_user', iat: now - 7200, exp })).toString('base64url');
+        const data = `${header}.${payload}`;
+        const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(data));
+        const token = `${data}.${Buffer.from(sig).toString('base64url')}`;
 
-      const res = await worker.fetch(
-        new Request('http://localhost/api/users/me/hardware', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json', ...authHeader(expiredToken) },
-          body: JSON.stringify({ gpu: 'GTX 1060' }),
-        }),
-        env
-      );
-      assert.equal(res.status, 401);
+        const res = await worker.fetch(
+          new Request('http://localhost/api/users/me/hardware', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', ...authHeader(token) },
+            body: JSON.stringify({ gpu: 'GTX 1060' }),
+          }),
+          env
+        );
+        assert.equal(res.status, 401, `expiration ${exp}`);
+      }
     });
 
     test('T2-AUTH-09: Reject malformed JWT token structure', async () => {

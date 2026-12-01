@@ -1,15 +1,15 @@
 .gv-community {
   box-sizing: border-box;
-  --gv-bg: #0e1015;
-  --gv-surface: #161821;
-  --gv-surface-2: #1c1f2b;
-  --gv-surface-3: #242838;
-  --gv-border: rgba(42, 46, 61, 0.9);
-  --gv-border-strong: rgba(74, 82, 108, 0.8);
-  --gv-text: #f1f3f7;
-  --gv-muted: #9aa2b5;
-  --gv-accent: #ff2a44;
-  --gv-accent-soft: rgba(255, 42, 68, 0.14);
+  --gv-bg: var(--gv-app-base, #0e1015);
+  --gv-surface: var(--gv-app-surface, #161821);
+  --gv-surface-2: var(--gv-app-hover, #1c1f2b);
+  --gv-surface-3: var(--gv-app-hover, #242838);
+  --gv-border: var(--gv-app-border, rgba(42, 46, 61, 0.9));
+  --gv-border-strong: var(--gv-app-border, rgba(74, 82, 108, 0.8));
+  --gv-text: var(--gv-app-ink, #f1f3f7);
+  --gv-muted: var(--gv-app-muted, #9aa2b5);
+  --gv-accent: var(--gv-app-accent, #ff2a44);
+  --gv-accent-soft: color-mix(in srgb, var(--gv-accent) 14%, transparent);
   --gv-cyan: #38bdf8;
   --gv-cyan-soft: rgba(56, 189, 248, 0.14);
   --gv-emerald: #10b981;
@@ -3531,10 +3531,11 @@
   flex: 1;
 }
 
-.gv-review-avatar-frame {
+.gv-community button.gv-review-avatar-frame {
   position: relative;
   flex-shrink: 0;
   padding: 2.5px;
+  min-height: 0;
   border-radius: 999px;
   background: #141720;
   border: 2px solid rgba(90, 100, 130, 0.85);
@@ -3543,8 +3544,9 @@
   transition: transform 0.18s ease, border-color 0.18s ease;
 }
 
-.gv-review-avatar-frame:hover {
+.gv-community button.gv-review-avatar-frame:hover:not(:disabled) {
   transform: scale(1.05);
+  background: #141720;
   border-color: var(--gv-cyan);
 }
 

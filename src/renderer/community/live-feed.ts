@@ -1,0 +1,93 @@
+import {
+  COMMUNITY_LIVE_PATH,
+  COMMUNITY_POST_ID,
+} from "../../shared/community-live.ts";
+import type { CommunityPost } from "../../shared/community.ts";
+
+export function mergeFeedPosts(...lists: CommunityPost[][]): CommunityPost[] {
+  const posts = new Map<string, CommunityPost>();
+  for (const list of lists) for (const post of list) posts.set(post.id, post);
+  return Array.from(posts.values()).sort((a, b) => {
+    if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? 1 : -1;
+    return a.id === b.id ? 0 : a.id < b.id ? 1 : -1;
+  });
+}
+
+export function subscribeToFeed(base: string, onPost: (postId: string) => void): () => void {
+  let url: URL;
+  try {
+    url = new URL(COMMUNITY_LIVE_PATH, base);
+  } catch {
+    return () => {};
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return () => {};
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  let socket: WebSocket | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let sequence: number | undefined;
+  let retryDelay = 1000;
+  let closed = false;
+
+  const connect = () => {
+    if (closed || document.hidden || navigator.onLine === false || socket) return;
+    if (sequence !== undefined) url.searchParams.set("after", String(sequence));
+    let next: WebSocket;
+    try {
+      next = new WebSocket(url);
+    } catch {
+      return;
+    }
+    socket = next;
+    next.onmessage = ({ data }) => {
+      if (socket !== next || typeof data !== "string") return;
+      let event;
+      try {
+        event = JSON.parse(data);
+      } catch {
+        return;
+      }
+      if (!Number.isSafeInteger(event?.sequence) || event.sequence < 0) return;
+      if (event.type === "ready") {
+        sequence = event.sequence;
+        retryDelay = 1000;
+      } else if (event.type === "post-created" && typeof event.postId === "string" &&
+                 COMMUNITY_POST_ID.test(event.postId) &&
+                 (sequence === undefined || event.sequence > sequence)) {
+        sequence = event.sequence;
+        onPost(event.postId);
+      }
+    };
+    next.onclose = () => {
+      if (socket !== next) return;
+      socket = undefined;
+      if (closed || document.hidden || navigator.onLine === false) return;
+      timer = setTimeout(connect, retryDelay);
+      retryDelay = Math.min(30_000, retryDelay * 2);
+    };
+  };
+
+  const disconnect = () => {
+    clearTimeout(timer);
+    const current = socket;
+    socket = undefined;
+    current?.close();
+  };
+  const updateConnection = () => {
+    if (document.hidden || navigator.onLine === false) disconnect();
+    else {
+      clearTimeout(timer);
+      connect();
+    }
+  };
+  document.addEventListener("visibilitychange", updateConnection);
+  window.addEventListener("online", updateConnection);
+  window.addEventListener("offline", updateConnection);
+  connect();
+  return () => {
+    closed = true;
+    disconnect();
+    document.removeEventListener("visibilitychange", updateConnection);
+    window.removeEventListener("online", updateConnection);
+    window.removeEventListener("offline", updateConnection);
+  };
+}

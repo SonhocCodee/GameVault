@@ -111,11 +111,11 @@ export async function verifySessionToken(token: string, secret: string): Promise
     const payload = JSON.parse(payloadJson) as SessionPayload;
 
     const nowSec = Math.floor(Date.now() / 1000);
-    if (payload.exp && payload.exp < nowSec) {
+    if (!Number.isSafeInteger(payload.exp) || payload.exp <= nowSec) {
       return null; // Expired token
     }
 
-    if (!payload.uid) return null;
+    if (typeof payload.uid !== 'string' || !payload.uid.trim()) return null;
 
     return payload;
   } catch {
@@ -187,28 +187,30 @@ export async function verifyGoogleIdToken(
     if (!resp.ok) return null;
 
     const data = (await resp.json()) as Record<string, any>;
-    if (!data || !data.sub) return null;
+    if (!data || typeof data.sub !== 'string' || !data.sub.trim()) return null;
 
     const allowedClientIds = [env.GOOGLE_CLIENT_ID, env.WEB_GOOGLE_CLIENT_ID]
       .filter((v): v is string => Boolean(v && v.trim()))
       .flatMap((v) => v.split(',').map((s) => s.trim()))
       .filter(Boolean);
 
-    if (allowedClientIds.length > 0 && !allowedClientIds.includes(String(data.aud || ''))) {
+    if (!allowedClientIds.includes(data.aud)) {
       return null;
     }
 
     const validIssuers = ['accounts.google.com', 'https://accounts.google.com'];
-    if (data.iss && !validIssuers.includes(data.iss)) {
+    if (!validIssuers.includes(data.iss)) {
       return null;
     }
 
     const nowSec = Math.floor(Date.now() / 1000);
-    if (data.exp && Number(data.exp) < nowSec) {
+    const expiresAt = Number(data.exp);
+    if (!Number.isSafeInteger(expiresAt) || expiresAt <= nowSec) {
       return null;
     }
 
-    if (data.email && data.email_verified !== undefined && String(data.email_verified).toLowerCase() !== 'true') {
+    if (typeof data.email !== 'string' || !data.email.trim() ||
+        (data.email_verified !== true && data.email_verified !== 'true')) {
       return null;
     }
 
@@ -244,26 +246,18 @@ export async function handleGoogleAuth(request: Request, env: Env): Promise<Resp
     return errorResponse('Invalid or expired Google ID token', 401);
   }
 
-  // Upsert user into D1
-  await env.DB.prepare(
+  // Return the stored profile in the same D1 statement that updates the identity.
+  const userRow = await env.DB.prepare(
     `INSERT INTO users (uid, email, display_name, photo_url, created_at, updated_at)
      VALUES (?, ?, ?, ?, datetime('now'), datetime('now'))
      ON CONFLICT(uid) DO UPDATE SET
        email = excluded.email,
        display_name = CASE WHEN excluded.display_name != '' THEN excluded.display_name ELSE users.display_name END,
        photo_url = COALESCE(excluded.photo_url, users.photo_url),
-       updated_at = datetime('now')`
+       updated_at = datetime('now')
+     RETURNING display_name AS displayName, photo_url AS photoUrl, gpu, cpu, ram_gb AS ramGb`
   )
     .bind(googleUser.uid, googleUser.email, googleUser.displayName, googleUser.photoUrl)
-    .run();
-
-  // Retrieve user record with hardware info
-  const userRow = await env.DB.prepare(
-    `SELECT uid, email, display_name AS displayName, photo_url AS photoUrl,
-            gpu, cpu, ram_gb AS ramGb, created_at AS createdAt, updated_at AS updatedAt
-     FROM users WHERE uid = ?`
-  )
-    .bind(googleUser.uid)
     .first<UserProfile>();
 
   const user: UserProfile = {

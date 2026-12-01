@@ -45,9 +45,9 @@ export const AddGameDetailsModal: React.FC<AddGameDetailsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150">
-      <div className="w-full max-w-md rounded-2xl border border-[#2a2e3d] bg-[#161821] p-6 shadow-2xl">
+      <div className="w-full max-w-md rounded-2xl border border-amd-border bg-amd-card p-6 shadow-2xl">
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-[#2a2e3d] pb-3 mb-4">
+        <div className="flex items-start justify-between gap-3 border-b border-amd-border pb-3 mb-4">
           <div className="min-w-0">
             <h3 className="flex items-center gap-2 text-base font-bold text-white">
               {isCompleted ? (
@@ -57,15 +57,15 @@ export const AddGameDetailsModal: React.FC<AddGameDetailsModalProps> = ({
               )}
               <span>{isCompleted ? 'Đánh dấu Đã phá đảo' : 'Thêm vào Chờ chơi'}</span>
             </h3>
-            <p className="mt-1 truncate text-xs font-semibold text-[#f1f3f7]" title={pending.name}>
+            <p className="mt-1 truncate text-xs font-semibold text-amd-text" title={pending.name}>
               {pending.name}
             </p>
-            <p className="text-[10px] text-[#8e95a5]">Steam AppID: {pending.appId}</p>
+            <p className="text-[10px] text-amd-muted">Steam AppID: {pending.appId}</p>
           </div>
           <button
             onClick={onClose}
             disabled={busy}
-            className="rounded-lg p-1 text-[#8e95a5] hover:text-white disabled:opacity-50"
+            className="rounded-lg p-1 text-amd-muted hover:text-white disabled:opacity-50"
             title="Đóng"
           >
             <X className="h-4 w-4" />
@@ -81,11 +81,11 @@ export const AddGameDetailsModal: React.FC<AddGameDetailsModalProps> = ({
 
         <div className="space-y-4 text-xs">
           {isCompleted ? (
-            <p className="text-[#8e95a5]">
+            <p className="text-amd-muted">
               Có thể chấm điểm game đã chơi trước đây mà không cần chạy lại. Ngày phá đảo để trống cho đến khi bạn chọn trong chi tiết game.
             </p>
           ) : (
-            <p className="text-[#8e95a5]">
+            <p className="text-amd-muted">
               Thêm game vào danh sách chờ chơi. Bạn có thể chấm điểm và viết cảm nhận sau khi trải nghiệm game.
             </p>
           )}
@@ -94,7 +94,7 @@ export const AddGameDetailsModal: React.FC<AddGameDetailsModalProps> = ({
           {/* 10-star personal rating */}
           <div>
             <div className="mb-1.5 flex items-center justify-between">
-              <label className="font-semibold text-[#8e95a5]">Điểm cá nhân (1-10):</label>
+              <label className="font-semibold text-amd-muted">Điểm cá nhân (1-10):</label>
               <span className="flex items-center gap-1.5">
                 {rating !== null ? (
                   <span className="flex items-center gap-1 font-black text-amber-400">
@@ -102,12 +102,12 @@ export const AddGameDetailsModal: React.FC<AddGameDetailsModalProps> = ({
                     {rating}/10
                   </span>
                 ) : (
-                  <span className="text-[10px] font-semibold text-[#8e95a5]">Chưa chấm</span>
+                  <span className="text-[10px] font-semibold text-amd-muted">Chưa chấm</span>
                 )}
                 {rating !== null && (
                   <button
                     onClick={() => setRating(null)}
-                    className="text-[10px] text-[#8e95a5] underline transition-colors hover:text-[#ff2a44]"
+                    className="text-[10px] text-amd-muted underline transition-colors hover:text-amd-red"
                     title="Xóa điểm"
                   >
                     (Xóa)
@@ -139,7 +139,7 @@ export const AddGameDetailsModal: React.FC<AddGameDetailsModalProps> = ({
 
           {/* Personal review (optional) */}
           <div>
-            <label className="block font-semibold text-[#8e95a5] mb-1.5">
+            <label className="block font-semibold text-amd-muted mb-1.5">
               Đánh giá của bạn (không bắt buộc):
             </label>
             <textarea
@@ -148,7 +148,7 @@ export const AddGameDetailsModal: React.FC<AddGameDetailsModalProps> = ({
               rows={3}
               disabled={busy}
               placeholder="Cảm nhận về game... (để trống nếu không muốn viết)"
-              className="w-full resize-none rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-2 text-white placeholder-[#5b6273] outline-none focus:border-[#ff2a44] disabled:opacity-50"
+              className="w-full resize-none rounded-lg border border-amd-border bg-amd-dark px-3 py-2 text-white placeholder-[#5b6273] outline-none focus:border-amd-red disabled:opacity-50"
             />
           </div>
           </>}
@@ -159,7 +159,7 @@ export const AddGameDetailsModal: React.FC<AddGameDetailsModalProps> = ({
               type="button"
               onClick={onClose}
               disabled={busy}
-              className="rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-1.5 font-semibold text-[#8e95a5] hover:text-white disabled:opacity-50"
+              className="rounded-lg border border-amd-border bg-amd-dark px-3 py-1.5 font-semibold text-amd-muted hover:text-white disabled:opacity-50"
             >
               Hủy
             </button>
@@ -169,7 +169,7 @@ export const AddGameDetailsModal: React.FC<AddGameDetailsModalProps> = ({
               disabled={busy}
               className={`flex items-center gap-1.5 rounded-lg px-4 py-1.5 font-bold text-white shadow disabled:opacity-50 ${
                 isCompleted
-                  ? 'bg-gradient-to-r from-[#ff2a44] to-[#e02424] hover:brightness-110'
+                  ? 'bg-gradient-to-r from-amd-red to-[#e02424] hover:brightness-110'
                   : 'bg-purple-600 hover:brightness-110'
               }`}
             >

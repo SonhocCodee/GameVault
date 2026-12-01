@@ -1,16 +1,77 @@
 @import "tailwindcss";
 
 @theme {
-  --color-amd-dark: #0e1015;
-  --color-amd-card: #161821;
-  --color-amd-card-hover: #1f2230;
-  --color-amd-red: #ff2a44;
-  --color-amd-red-hover: #e02424;
-  --color-amd-accent: #ff4d61;
-  --color-amd-border: #2a2e3d;
-  --color-amd-muted: #8e95a5;
-  --color-amd-text: #f1f3f7;
+  --color-amd-dark: var(--gv-app-base, #0e1015);
+  --color-amd-card: var(--gv-app-surface, #161821);
+  --color-amd-card-hover: var(--gv-app-hover, #1f2230);
+  --color-amd-red: var(--gv-app-accent, #ff2a44);
+  --color-amd-red-hover: var(--gv-app-accent, #e02424);
+  --color-amd-accent: var(--gv-app-accent, #ff4d61);
+  --color-gv-accent-deep: var(--gv-app-accent, #e0243b);
+  --color-amd-border: var(--gv-app-border, #2a2e3d);
+  --color-amd-muted: var(--gv-app-muted, #8e95a5);
+  --color-amd-text: var(--gv-app-ink, #f1f3f7);
 }
+
+:root[data-gamevault-theme] {
+  color-scheme: dark;
+  --gv-app-on-accent: #16101a;
+}
+
+:root[data-gamevault-theme='theme-retro'] {
+  color-scheme: light;
+  --gv-app-on-accent: #fff8ee;
+}
+
+[data-gamevault-theme] .gv-app-shell {
+  isolation: isolate;
+  background: var(--gv-app-base);
+}
+
+[data-gamevault-theme] .gv-app-shell::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: min(52vh, 500px);
+  background-image: var(--gv-app-wall);
+  background-position: var(--gv-app-wall-position);
+  background-size: 200% 500%;
+  opacity: .26;
+  mask-image: linear-gradient(black 12%, transparent 100%);
+  pointer-events: none;
+}
+
+[data-gamevault-theme] .gv-app-shell :is(.bg-amd-red, .bg-gv-accent-deep, .gv-primary) { color: var(--gv-app-on-accent); }
+[data-gamevault-theme] .gv-app-shell .gv-community :is(.gv-primary, .gv-nav-bar button[aria-pressed='true']) {
+  background: var(--gv-app-accent);
+  border-color: var(--gv-app-accent);
+  box-shadow: none;
+  color: var(--gv-app-on-accent);
+}
+[data-gamevault-theme] .gv-app-shell .gv-community :is(.gv-nav-bar, .gv-card, .gv-post-card, .gv-profile-body) {
+  background-color: var(--gv-app-surface);
+}
+[data-gamevault-theme] .gv-app-shell .gv-community :is(input, textarea, select) {
+  background-color: var(--gv-app-base);
+  color: var(--gv-app-ink);
+}
+[data-gamevault-theme] .gv-app-shell .community-search {
+  background: var(--gv-app-surface);
+  border-color: var(--gv-app-border);
+  color: var(--gv-app-ink);
+}
+[data-gamevault-theme] .gv-app-shell .gv-community-tab-active { background-color: var(--gv-app-accent); color: var(--gv-app-on-accent); }
+[data-gamevault-theme] .gv-app-shell .community-search :is(select, option, input) { color: var(--gv-app-ink); }
+[data-gamevault-theme='theme-retro'] .gv-app-shell :is(.bg-amd-dark, .bg-amd-card, .bg-amd-card-hover).text-white { color: var(--gv-app-ink); }
+[data-gamevault-theme='theme-retro'] .gv-app-shell .gv-community { --gv-cyan: #1d5f83; }
+[data-gamevault-theme='theme-retro'] .gv-community .gv-shop-rgb { filter: brightness(.49); }
+[data-gamevault-theme='theme-retro'] .gv-shop-preview-person .gv-shop-rgb { filter: none; }
+[data-gamevault-theme='theme-retro'] .gv-shop { --shop-gold: #7f4b22; }
+[data-gamevault-theme] ::-webkit-scrollbar-track { background: var(--gv-app-base); }
+[data-gamevault-theme] ::-webkit-scrollbar-thumb { background: var(--gv-app-border); }
+[data-gamevault-theme] ::-webkit-scrollbar-thumb:active { background: var(--gv-app-accent); }
+[data-gamevault-theme] ::selection { background: color-mix(in srgb, var(--gv-app-accent) 30%, transparent); color: var(--gv-app-ink); }
 
 /* Custom AMD Adrenalin Scrollbar */
 ::-webkit-scrollbar {
@@ -52,8 +113,8 @@
 
 /* Base Body Styles */
 body {
-  background-color: #0e1015;
-  color: #f1f3f7;
+  background-color: var(--gv-app-base, #0e1015);
+  color: var(--gv-app-ink, #f1f3f7);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   user-select: none;
   overflow-x: hidden;

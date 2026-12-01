@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  ShoppingBag,
   Share2,
   Shield,
   Sparkles,
@@ -56,12 +57,17 @@ import { GameHub } from "./GameHub.tsx";
 import { PostCard } from "./PostCard.tsx";
 import { PostComposer } from "./PostComposer.tsx";
 import { loadCommunityIdentity } from "./identity.ts";
+import { mergeFeedPosts, subscribeToFeed } from "./live-feed.ts";
+import { createRankingCache } from "./ranking-cache.ts";
 import { PlayerBoard } from "./PlayerBoard.tsx";
 import { ProfileActivity } from "./ProfileActivity.tsx";
 import { ProfileEditor } from "./ProfileEditor.tsx";
 import { CommunitySearch } from "./CommunitySearch.tsx";
 import { FollowButton } from "./FollowButton.tsx";
 import { MonthlyRankings } from "./MonthlyRankings.tsx";
+import { ShopView } from "./ShopView.tsx";
+import { ShopBanner, ShopName } from "./ShopVisuals.tsx";
+import { shopItem, type ShopItem, type ShopStats } from "../../shared/shop.ts";
 import { currentRankingMonth } from "../../shared/monthly.ts";
 import { Avatar, ConfirmModal, formatScore, getMetacriticTier, PlaytimeDisplay, playtimeBreakdown, scoreTierClass } from "./CommunityWidgets.tsx";
 import "./community.css";
@@ -73,6 +79,7 @@ type Tab =
   | "players"
   | "profile"
   | "notifications"
+  | "shop"
   | "moderation"
   | "monthly";
 
@@ -150,6 +157,9 @@ export function CommunityHub({
     initialGame ? { game: initialGame } : embedded ? {} : initialRoute(),
   );
   const [me, setMe] = useState<PublicProfile | null>(null);
+  const [shopCatalog, setShopCatalog] = useState<ShopItem[]>([]);
+  const [shopChanging, setShopChanging] = useState(false);
+  const [shopStats, setShopStats] = useState<ShopStats | null>(null);
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -204,6 +214,7 @@ export function CommunityHub({
     "all" | "offline" | "online"
   >("all");
   const [rankings, setRankings] = useState<Page<GameRanking>>(empty());
+  const rankingCache = useMemo(() => createRankingCache(api), [api, me?.uid]);
   const [monthlyMonth, setMonthlyMonth] = useState(currentRankingMonth);
   const [gameReturnTab, setGameReturnTab] = useState<"discover" | "monthly">("discover");
 
@@ -247,6 +258,20 @@ export function CommunityHub({
   useEffect(() => {
     void loadMe();
   }, [loadMe]);
+
+  const loadShopCatalog = useCallback(async () => {
+    const catalog = await api.request<{ enabled: boolean; items: ShopItem[] }>("/shop/catalog");
+    setShopCatalog(catalog.enabled && Array.isArray(catalog.items) ? catalog.items : []);
+  }, [api]);
+
+  useEffect(() => { void loadShopCatalog().catch(() => {}); }, [loadShopCatalog]);
+
+  const bannerFor = (person: PublicProfile) => {
+    const equipped = shopItem(person.shopLook?.banner, 'banner');
+    if (equipped) return <ShopBanner item={equipped} />;
+    const src = qualifyCommunityUrl(api.publicBase, person.bannerUrl ?? '');
+    return src ? <img src={src} alt="" /> : null;
+  };
 
   useEffect(() => {
     const updated = () => void loadMe();
@@ -337,22 +362,65 @@ export function CommunityHub({
     }
   }, [tab, route.post, loadSteamTop]);
 
+  const feedFilters = useMemo(() => {
+    const params = new URLSearchParams();
+    if (!route.profile && saved) params.set("saved", "true");
+    if (!route.profile && following) params.set("following", "true");
+    if (!route.profile && postQuery) params.set("q", postQuery);
+    if (!route.profile && kind) params.set("kind", kind);
+    if (route.profile) params.set("uid", route.profile);
+    if (!route.post) params.set("excludeKind", "review");
+    return params.toString();
+  }, [route.profile, route.post, saved, following, postQuery, kind]);
+  const feedScope = useMemo(() => ({
+    active: false,
+    received: new Map<string, CommunityPost>(),
+    pending: new Set<string>(),
+  }), [api, feedFilters, route.game, route.post, tab, me?.uid, searchVersion]);
+
+  useEffect(() => {
+    feedScope.active = true;
+    return () => { feedScope.active = false; };
+  }, [feedScope]);
+
+  const addNewFeedPost = useCallback(async (postId: string) => {
+    if (!feedScope.active || !postId || feedScope.received.has(postId) || feedScope.pending.has(postId)) return;
+    feedScope.pending.add(postId);
+    try {
+      const post = await api.request<CommunityPost>(`/posts/${encodeURIComponent(postId)}?${feedFilters}`);
+      if (!feedScope.active || post.id !== postId) return;
+      feedScope.received.set(post.id, post);
+      if (feedScope.received.size > 64) feedScope.received.delete(feedScope.received.keys().next().value!);
+      setFeed((previous) => ({
+        ...previous,
+        items: mergeFeedPosts(previous.items, [post]),
+      }));
+    } catch {
+      // A post can be hidden, blocked, or outside the active feed filters.
+    } finally {
+      feedScope.pending.delete(postId);
+    }
+  }, [api, feedFilters, feedScope]);
+
+  useEffect(() => {
+    if (tab !== "feed" || saved || route.game || route.post || route.profile || !api.publicBase) return;
+    return subscribeToFeed(api.publicBase, (postId) => void addNewFeedPost(postId));
+  }, [api.publicBase, tab, saved, route.game, route.post, route.profile, addNewFeedPost]);
+
   const loadFeed = useCallback(
     async (more = false) => {
       const ticket = ++feedSequence.current;
+      const receivedAtStart = new Set(feedScope.received.keys());
       setLoading(true);
       if (!more) setFeed(empty());
       try {
-        const params = new URLSearchParams({
-          limit: "10",
-          offset: String(more ? feed.nextOffset : 0),
-        });
-        if (!route.profile && saved) params.set("saved", "true");
-        if (!route.profile && following) params.set("following", "true");
-        if (!route.profile && postQuery) params.set("q", postQuery);
-        if (!route.profile && kind) params.set("kind", kind);
-        if (route.profile) params.set("uid", route.profile);
-        if (!route.post) params.set("excludeKind", "review");
+        const params = new URLSearchParams(feedFilters);
+        params.set("limit", "10");
+        const cursor = more ? feed.items.at(-1) : undefined;
+        if (cursor) {
+          params.set("beforeAt", cursor.createdAt);
+          params.set("beforeId", cursor.id);
+        }
         const next = route.post
           ? {
               items: [
@@ -365,23 +433,23 @@ export function CommunityHub({
             }
           : await api.request<Page<CommunityPost>>(`/posts?${params}`);
         if (ticket !== feedSequence.current) return;
-        setFeed(
-          more
-            ? {
-                ...next,
-                items: [...feed.items, ...next.items],
-              }
-            : next,
-        );
+        const newPosts = [...feedScope.received.values()].filter((post) => !receivedAtStart.has(post.id));
+        setFeed((previous) => ({
+          ...next,
+          items: mergeFeedPosts(more ? previous.items : [], next.items, newPosts),
+        }));
       } catch (e) {
         if (ticket !== feedSequence.current) return;
         setError(communityError(e));
-        setFeed(empty());
+        if (!more) {
+          const newPosts = [...feedScope.received.values()].filter((post) => !receivedAtStart.has(post.id));
+          setFeed({ ...empty<CommunityPost>(), items: mergeFeedPosts(newPosts) });
+        }
       } finally {
         if (ticket === feedSequence.current) setLoading(false);
       }
     },
-    [api, saved, following, postQuery, kind, route.post, route.profile, feed.nextOffset, feed.items],
+    [api, route.post, feedFilters, feedScope, feed.items],
   );
 
   useEffect(() => {
@@ -504,14 +572,15 @@ export function CommunityHub({
     }
   };
 
-  const loadRankings = async (more = false) => {
+  const loadRankings = async (more = false, refresh = false) => {
     const ticket = ++rankingSequence.current;
     setLoading(true);
     setError("");
     try {
-      const p = await api.request<Page<GameRanking>>(
-        `/rankings?sort=${sort}&classification=${classification}&q=${encodeURIComponent(gameQuery)}&offset=${more ? rankings.nextOffset : 0}`,
-      );
+      const path = `/rankings?sort=${sort}&classification=${classification}&q=${encodeURIComponent(gameQuery)}&offset=${more ? rankings.nextOffset : 0}`;
+      const p = checking || identityUnavailable
+        ? await api.request<Page<GameRanking>>(path)
+        : await rankingCache.read(path, refresh);
       if (ticket !== rankingSequence.current) return;
       setRankings(
         more
@@ -551,10 +620,9 @@ export function CommunityHub({
         : undefined;
 
     const timer = setTimeout(() => {
+      const path = `/rankings?sort=score&classification=all&q=${encodeURIComponent(q)}&limit=6`;
       void Promise.allSettled([
-        api.request<Page<GameRanking>>(
-          `/rankings?sort=score&classification=all&q=${encodeURIComponent(q)}&limit=6`,
-        ),
+        checking || identityUnavailable ? api.request<Page<GameRanking>>(path) : rankingCache.read(path),
         searchSteam ? searchSteam(q) : Promise.resolve([]),
       ])
         .then(([communityRes, steamRes]) => {
@@ -589,7 +657,7 @@ export function CommunityHub({
         });
     }, 220);
     return () => clearTimeout(timer);
-  }, [api, quickGameQuery]);
+  }, [api, checking, identityUnavailable, rankingCache, quickGameQuery]);
 
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
@@ -969,6 +1037,7 @@ export function CommunityHub({
               ["profile", "Hồ sơ", UserRound],
               ["notifications", "Thông báo", Bell],
               ["monthly", "Game tháng này", CalendarDays],
+              ...(shopCatalog.length ? [["shop", "Cửa hàng", ShoppingBag]] : []),
               ...(me?.isAdmin ? [["moderation", "Quản trị", Shield]] : []),
             ] as const
           ).map(([id, label, Icon]) => (
@@ -1129,7 +1198,7 @@ export function CommunityHub({
                 style={{ padding: "5px 12px", borderRadius: 999 }}
                 onClick={() => switchTab("profile")}
               >
-                <Avatar name={me.nickname} url={me.avatarUrl} size={26} />
+                <Avatar name={me.nickname} url={me.avatarUrl} look={me.shopLook} size={26} />
                 <span style={{ fontWeight: 700, fontSize: 13 }}>{me.nickname}</span>
               </button>
             ) : (
@@ -1166,7 +1235,7 @@ export function CommunityHub({
             onClick={() => {
               setError("");
               if (route.game) navigate(route);
-              else if (tab === "discover") void loadRankings();
+              else if (tab === "discover") void loadRankings(false, true);
               else void loadFeed();
             }}
           >
@@ -1214,13 +1283,7 @@ export function CommunityHub({
           {profile && (
             <div className="gv-profile-hero">
               <div className="gv-profile-banner">
-                {profile.bannerUrl &&
-                  qualifyCommunityUrl(api.publicBase, profile.bannerUrl) && (
-                    <img
-                      src={qualifyCommunityUrl(api.publicBase, profile.bannerUrl)}
-                      alt=""
-                    />
-                  )}
+                {bannerFor(profile)}
                 <div className="gv-profile-banner-fade" />
               </div>
 
@@ -1230,6 +1293,7 @@ export function CommunityHub({
                     <Avatar
                       name={profile.nickname}
                       url={profile.avatarUrl}
+                      look={profile.shopLook}
                       size={84}
                     />
                   </div>
@@ -1265,6 +1329,7 @@ export function CommunityHub({
                               "PUT",
                             )
                             .then(() => {
+                              rankingCache.clear();
                               showToast("Đã chặn tài khoản này.");
                               switchTab("feed");
                             })
@@ -1279,7 +1344,7 @@ export function CommunityHub({
 
                 <div className="gv-stack-sm">
                   <div className="gv-actions" style={{ gap: 10 }}>
-                    <h2 style={{ fontSize: 24 }}>{profile.nickname}</h2>
+                    <h2 style={{ fontSize: 24 }}><ShopName itemId={profile.shopLook?.name}>{profile.nickname}</ShopName></h2>
                   </div>
                   <p style={{ color: "#cbd5e1", fontSize: 14 }}>
                     {profile.bio || "Thành viên cộng đồng GameVault"}
@@ -1695,7 +1760,7 @@ export function CommunityHub({
                   initialKind={composerKind}
                   initialBody={composerInitialBody}
                   tourRequireTutorial={tourComposerArmed}
-                  onPosted={() => {
+                  onPosted={(postId) => {
                     setTourComposerArmed(false);
                     setComposer(false);
                     setComposerGame(undefined);
@@ -1703,7 +1768,7 @@ export function CommunityHub({
                     setComposerInitialBody("");
                     showToast("Đã đăng bài lên bảng tin!");
                     window.dispatchEvent(new CustomEvent("gv-tour-post-published"));
-                    void loadFeed();
+                    void addNewFeedPost(postId);
                   }}
                   onCancel={() => {
                     setComposer(false);
@@ -1963,7 +2028,7 @@ export function CommunityHub({
             <button
               type="button"
               disabled={loading}
-              onClick={() => void loadRankings()}
+              onClick={() => void loadRankings(false, true)}
             >
               <RefreshCw size={15} />
               Làm mới
@@ -2095,19 +2160,18 @@ export function CommunityHub({
             </button>
           )}
         </section>
+      ) : tab === "shop" && shopCatalog.length ? (
+        <ShopView key={me?.uid ?? 'guest'} api={api} user={me} desktop={embedded} items={shopCatalog} onEquip={(look) => {
+          setMe((previous) => previous ? { ...previous, shopLook: look } : previous);
+          setFeed((previous) => ({ ...previous, items: previous.items.map((post) => post.uid === me?.uid ? { ...post, shopLook: look } : post) }));
+        }} />
       ) : tab === "profile" ? (
         /* TAB: HỒ SƠ CÁ NHÂN (Discord / Threads / Facebook Profile Style) */
         me ? (
           <section className="gv-stack">
             <div className="gv-profile-hero">
               <div className="gv-profile-banner">
-                {me.bannerUrl &&
-                  qualifyCommunityUrl(api.publicBase, me.bannerUrl) && (
-                    <img
-                      src={qualifyCommunityUrl(api.publicBase, me.bannerUrl)}
-                      alt=""
-                    />
-                  )}
+                {bannerFor(me)}
                 <div className="gv-profile-banner-fade" />
               </div>
 
@@ -2117,6 +2181,7 @@ export function CommunityHub({
                     <Avatar
                       name={me.nickname}
                       url={me.avatarUrl}
+                      look={me.shopLook}
                       size={88}
                     />
                   </div>
@@ -2160,7 +2225,7 @@ export function CommunityHub({
 
                 <div className="gv-stack-sm">
                   <div className="gv-actions" style={{ gap: 10 }}>
-                    <h2 style={{ fontSize: 24 }}>{me.nickname}</h2>
+                    <h2 style={{ fontSize: 24 }}><ShopName itemId={me.shopLook?.name}>{me.nickname}</ShopName></h2>
                   </div>
                   <p style={{ color: "#cbd5e1", fontSize: 14 }}>
                     {me.bio || "Chưa có giới thiệu. Bấm \"Chỉnh sửa hồ sơ\" để thêm mô tả cá nhân hoặc cấu hình PC của bạn."}
@@ -2353,6 +2418,7 @@ export function CommunityHub({
                                   "DELETE",
                                 )
                                 .then(() => {
+                                  rankingCache.clear();
                                   setBlocked(
                                     blocked.filter((x) => x.uid !== b.uid),
                                   );
@@ -2543,10 +2609,25 @@ export function CommunityHub({
               <h2>Báo cáo cần xử lý</h2>
               <p className="gv-muted">Kiểm duyệt nội dung được cộng đồng báo cáo.</p>
             </div>
+            <button type="button" disabled={shopChanging} onClick={() => {
+              setShopChanging(true);
+              void api.request('/shop/admin/config', 'PUT', { enabled: !shopCatalog.length })
+                .then(loadShopCatalog).catch((e) => setError(communityError(e))).finally(() => setShopChanging(false));
+            }}>{shopCatalog.length ? 'Đóng cửa hàng' : 'Mở cửa hàng'}</button>
+            {shopCatalog.length > 0 && <button type="button" onClick={() => {
+              void api.request<ShopStats>('/shop/admin/stats').then(setShopStats).catch((e) => setError(communityError(e)));
+            }}>Thống kê cửa hàng</button>}
             <button type="button" onClick={() => void loadReports()}>
               <RefreshCw size={14} /> Làm mới
             </button>
           </div>
+
+          {shopStats && <div className="gv-card gv-stack-sm">
+            <strong>Hoạt động cửa hàng</strong>
+            <span>{shopStats.weeklyContributors} người đăng bài hoặc bình luận trong 7 ngày qua</span>
+            <span>Thời gian trung bình đến lần mua đầu trong 14 ngày qua {shopStats.daysToFirstPurchase === null ? '· Chưa có lượt mua' : `· ${shopStats.daysToFirstPurchase} ngày`}</span>
+            <span>{shopStats.publicEquipped}/{shopStats.publicPurchases} món công khai mua trong 14 ngày qua đã được trang bị</span>
+          </div>}
 
           {reports.items.length ? (
             <div className="gv-stack">
@@ -2586,6 +2667,11 @@ export function CommunityHub({
                     >
                       Ẩn nội dung
                     </button>
+                    {(r.targetType === 'post' || r.targetType === 'comment') && <button type="button" onClick={() => {
+                      if (!window.confirm('Thu hồi xu thưởng từ nội dung gian lận này?')) return;
+                      void api.request<{ reversed: number }>('/shop/admin/reverse', 'POST', { kind: r.targetType, targetId: r.targetId })
+                        .then(({ reversed }) => showToast(`Đã đảo ${reversed} giao dịch thưởng.`)).catch((e) => setError(communityError(e)));
+                    }}>Thu hồi xu</button>}
                     <button
                       type="button"
                       className="gv-btn-danger"

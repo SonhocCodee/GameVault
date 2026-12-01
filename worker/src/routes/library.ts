@@ -160,33 +160,55 @@ async function fetchUserLibraryResponse(
   const since = !extra?.authoritativePull ? normalizeSinceTimestamp(extra?.since) : null;
   const isDelta = Boolean(since);
 
+  const coverSelect = `
+    CASE
+      WHEN gc.game_key IS NOT NULL AND (gc_steam.game_key IS NULL OR COALESCE(gc.updated_at, '') >= COALESCE(gc_steam.updated_at, ''))
+        THEN COALESCE(gc.cover_url, gc_steam.cover_url, ul.cover_url)
+      ELSE COALESCE(gc_steam.cover_url, gc.cover_url, ul.cover_url)
+    END AS cover_url,
+    CASE
+      WHEN gc.game_key IS NOT NULL AND (gc_steam.game_key IS NULL OR COALESCE(gc.updated_at, '') >= COALESCE(gc_steam.updated_at, ''))
+        THEN COALESCE(gc.banner_url, gc_steam.banner_url, ul.banner_url)
+      ELSE COALESCE(gc_steam.banner_url, gc.banner_url, ul.banner_url)
+    END AS banner_url,
+    CASE
+      WHEN gc_steam.updated_at IS NOT NULL AND (gc.updated_at IS NULL OR gc_steam.updated_at > gc.updated_at)
+        THEN gc_steam.updated_at
+      ELSE gc.updated_at
+    END AS master_cover_updated_at
+  `;
+
+  const coverJoins = `
+    LEFT JOIN game_covers gc ON gc.game_key = LOWER(ul.game_key)
+    LEFT JOIN game_covers gc_steam
+      ON ul.steam_id > 0 AND ul.steam_id < 2147483647 AND gc_steam.game_key = ('s_' || ul.steam_id)
+  `;
+
   const query = isDelta
     ? `
       SELECT ul.game_key, ul.title, ul.steam_id,
-             COALESCE(gc.cover_url, ul.cover_url) AS cover_url,
-             COALESCE(gc.banner_url, ul.banner_url) AS banner_url,
-             gc.updated_at AS master_cover_updated_at,
+             ${coverSelect},
              ul.status, ul.playtime_minutes, ul.recorded_playtime_minutes, ul.last_played, ul.completed_at, ul.user_score, ul.user_notes,
              ul.is_deleted, ul.client_updated_at, ul.server_updated_at
       FROM user_library ul
-      LEFT JOIN game_covers gc ON gc.game_key = LOWER(ul.game_key)
-      WHERE ul.uid = ? AND ul.server_updated_at >= ?
+      ${coverJoins}
+      WHERE ul.uid = ? AND (ul.server_updated_at >= ? OR gc.updated_at >= ? OR gc_steam.updated_at >= ?)
       ORDER BY ul.server_updated_at DESC
     `
     : `
       SELECT ul.game_key, ul.title, ul.steam_id,
-             COALESCE(gc.cover_url, ul.cover_url) AS cover_url,
-             COALESCE(gc.banner_url, ul.banner_url) AS banner_url,
-             gc.updated_at AS master_cover_updated_at,
+             ${coverSelect},
              ul.status, ul.playtime_minutes, ul.recorded_playtime_minutes, ul.last_played, ul.completed_at, ul.user_score, ul.user_notes,
              ul.is_deleted, ul.client_updated_at, ul.server_updated_at
       FROM user_library ul
-      LEFT JOIN game_covers gc ON gc.game_key = LOWER(ul.game_key)
+      ${coverJoins}
       WHERE ul.uid = ? AND ul.is_deleted = 0
       ORDER BY ul.server_updated_at DESC
     `;
 
-  const stmt = isDelta ? env.DB.prepare(query).bind(uid, since) : env.DB.prepare(query).bind(uid);
+  const stmt = isDelta
+    ? env.DB.prepare(query).bind(uid, since, since, since)
+    : env.DB.prepare(query).bind(uid);
   const { results } = await stmt.all<any>();
   const games = (results || []).map(mapRowToItem);
   const stats = computeStats(games.filter((g) => !g.isDeleted));
@@ -258,14 +280,27 @@ export const handleGetLibrary: RouteHandler = async (request, env) => {
       return jsonResponse(await fetchUserLibraryResponse(env, user.uid, { authoritativePull: true }));
     }
     if (syncState.updatedAt && syncState.updatedAt < since) {
-      return jsonResponse({
-        games: [],
-        sessions: [],
-        syncedAt: new Date().toISOString(),
-        stats: computeStats([]),
-        syncEpoch: syncState.syncEpoch,
-        delta: true,
-      });
+      let hasCoverUpdates = false;
+      try {
+        const coverRow = await env.DB.prepare(
+          'SELECT 1 AS hit FROM game_covers WHERE updated_at >= ? LIMIT 1'
+        )
+          .bind(since)
+          .first<any>();
+        hasCoverUpdates = Boolean(coverRow?.hit);
+      } catch {
+        hasCoverUpdates = false;
+      }
+      if (!hasCoverUpdates) {
+        return jsonResponse({
+          games: [],
+          sessions: [],
+          syncedAt: new Date().toISOString(),
+          stats: computeStats([]),
+          syncEpoch: syncState.syncEpoch,
+          delta: true,
+        });
+      }
     }
   }
 
@@ -429,6 +464,30 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
       AND LOWER(TRIM(title)) = LOWER(TRIM(?))
   `);
 
+  const propagateSteamDeleteStmt = env.DB.prepare(`
+    UPDATE user_library
+    SET is_deleted = 1,
+        server_updated_at = datetime('now')
+    WHERE uid = ?
+      AND is_deleted = 0
+      AND game_key != ?
+      AND (
+        steam_id = ?
+        OR game_key = ?
+        OR game_key = ?
+      )
+  `);
+
+  const propagateTitleDeleteStmt = env.DB.prepare(`
+    UPDATE user_library
+    SET is_deleted = 1,
+        server_updated_at = datetime('now')
+    WHERE uid = ?
+      AND is_deleted = 0
+      AND game_key != ?
+      AND LOWER(TRIM(title)) = LOWER(TRIM(?))
+  `);
+
   const steamIdByLowerTitle = new Map<string, number>();
   const unresolvedTitles = Array.from(
     new Set(
@@ -478,7 +537,7 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
     const steamId = resolvedCatalogSteamId;
     const gameKey =
       rawGameKey.startsWith('t_') && steamId && steamId > 0 && steamId < 2147483647
-        ? `s_${steamId}`
+        ? (existingByKey.has(String(steamId)) ? String(steamId) : `s_${steamId}`)
         : rawGameKey;
     const coverUrl = isValidStoredCoverUrl(item.coverUrl) ? item.coverUrl.trim() : null;
     const bannerUrl = isValidStoredCoverUrl(item.bannerUrl) ? item.bannerUrl.trim() : null;
@@ -613,14 +672,30 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
     if (isDeleted === 0 && steamId && steamId > 0 && title !== 'Unknown Game') {
       libStmts.push(dedupeNonSteamStmt.bind(user.uid, gameKey, title));
     }
+    if (isDeleted === 1) {
+      if (steamId && steamId > 0) {
+        libStmts.push(
+          propagateSteamDeleteStmt.bind(
+            user.uid,
+            gameKey,
+            steamId,
+            String(steamId),
+            `s_${steamId}`
+          )
+        );
+      }
+      if (title && title !== 'Unknown Game') {
+        libStmts.push(propagateTitleDeleteStmt.bind(user.uid, gameKey, title));
+      }
+    }
   }
 
   for (let i = 0; i < libStmts.length; i += 80) {
     await env.DB.batch(libStmts.slice(i, i + 80));
   }
 
-  const profileUpdated = await ensureProfile(env, user);
-  if (syncMode === 'overwrite' || libStmts.length > 0 || profileUpdated) {
+  const profileRefreshed = await ensureProfile(env, user);
+  if (!profileRefreshed && (syncMode === 'overwrite' || libStmts.length > 0)) {
     await refreshSharedLibrary(env, user.uid);
   }
 

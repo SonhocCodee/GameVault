@@ -54,7 +54,7 @@ export function PostComposer({
   initialKind?: PostKind;
   initialBody?: string;
   tourRequireTutorial?: boolean;
-  onPosted: () => void;
+  onPosted: (postId: string) => void;
   onCancel?: () => void;
 }) {
   const [selected, setSelected] = useState<PublicGame | undefined>(game);
@@ -163,7 +163,7 @@ export function PostComposer({
     let keys: string[] = [];
     try {
       keys = await uploadPostImages(api, files);
-      await api.request("/posts", "POST", {
+      const { id } = await api.request<{ id: string }>("/posts", "POST", {
         ...selected,
         kind,
         body,
@@ -178,7 +178,7 @@ export function PostComposer({
       }
       setBody("");
       setFiles([]);
-      onPosted();
+      onPosted(id);
     } catch (err) {
       await Promise.allSettled(
         keys.map((k) => api.request(`/uploads/${k}`, "DELETE")),

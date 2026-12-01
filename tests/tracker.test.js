@@ -509,7 +509,13 @@ describe('Zero-Impact Playtime Tracker Suite (R2)', () => {
       // Even in a generic folder, an Electron app with resources/app.asar and no game SDK must be rejected
       const electronAppDir = path.join(tempDir, 'SomeDesktopTool');
       fs.mkdirSync(path.join(electronAppDir, 'resources'), { recursive: true });
-      fs.writeFileSync(path.join(electronAppDir, 'resources', 'app.asar'), '');
+      const previousNoAsar = process.noAsar;
+      try {
+        process.noAsar = true;
+        fs.writeFileSync(path.join(electronAppDir, 'resources', 'app.asar'), '');
+      } finally {
+        process.noAsar = previousNoAsar;
+      }
       const toolExe = path.join(electronAppDir, 'SomeDesktopTool.exe');
       fs.writeFileSync(toolExe, '');
       assert.equal(isLikelyGame('SomeDesktopTool.exe', toolExe, db), false);

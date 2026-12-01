@@ -406,6 +406,12 @@ export class PlaytimeTracker {
   // FPS capture hooks (wired to FpsMonitor in main.ts)
   public onSessionStarted?: (info: ActiveSessionInfo) => void;
   public onSessionClosed?: (result: CloseSessionResult) => void;
+  public onConfirmedPlay?: (start: number, end: number) => void;
+  private lastConfirmedPlay: { gameId: number; at: number } | null = null;
+
+  public resetConfirmedPlay(): void {
+    this.lastConfirmedPlay = null;
+  }
 
   private verifiedGamePathCache: Set<string> = new Set<string>();
   private nonGamePathCache: Set<string> = new Set<string>();
@@ -1089,6 +1095,7 @@ export class PlaytimeTracker {
   public pollOnce(nowOverride?: Date): void {
     const { exeName, pid, exePath } = getForegroundProcessInfo();
     const now = nowOverride ?? new Date();
+    let foregroundGame: number | undefined;
     this.pollCount++;
 
     // Guard against PC sleep/hibernate: if the gap since the last confirmed poll
@@ -1106,6 +1113,7 @@ export class PlaytimeTracker {
 
     if (exeName && pid > 0) {
       const result = this.handleProcessPoll(exeName, pid, now, exePath);
+      if (result.action !== 'idle') foregroundGame = result.session?.gameId;
       if (result.action === 'idle' && this.activeSession) {
         this.unfocusedPollCount++;
         // If foreground window has been away from game longer than grace window, close session
@@ -1118,6 +1126,13 @@ export class PlaytimeTracker {
       if (this.unfocusedPollCount >= this.maxUnfocusedPollsBeforeClose) {
         this.closeActiveSession(now);
       }
+    }
+
+    const previous = this.lastConfirmedPlay;
+    const at = now.getTime();
+    this.lastConfirmedPlay = foregroundGame === undefined ? null : { gameId: foregroundGame, at };
+    if (previous && foregroundGame === previous.gameId && at > previous.at && at - previous.at < PlaytimeTracker.SLEEP_GAP_MS) {
+      try { this.onConfirmedPlay?.(previous.at, at); } catch {}
     }
 
     // Stamp last_poll while the session is live, so an abnormal exit
@@ -1164,6 +1179,7 @@ export class PlaytimeTracker {
    * Stops background polling and flushes active sessions.
    */
   public stop(): void {
+    this.resetConfirmedPlay();
     if (this.intervalTimer) {
       clearInterval(this.intervalTimer);
       this.intervalTimer = null;

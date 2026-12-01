@@ -306,36 +306,36 @@ export const SyncModal: React.FC<SyncModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150">
-      <div className="relative flex max-h-[88vh] w-full max-w-2xl flex-col rounded-2xl border border-[#2a2e3d] bg-[#161821] shadow-2xl overflow-hidden">
+      <div className="relative flex max-h-[88vh] w-full max-w-2xl flex-col rounded-2xl border border-amd-border bg-amd-card shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#2a2e3d] px-6 py-4 bg-[#0e1015]">
+        <div className="flex items-center justify-between border-b border-amd-border px-6 py-4 bg-amd-dark">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#ff2a44]/20 border border-[#ff2a44]/40">
-              <RefreshCw className="h-5 w-5 text-[#ff2a44]" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amd-red/20 border border-amd-red/40">
+              <RefreshCw className="h-5 w-5 text-amd-red" />
             </div>
             <div>
               <h2 className="text-base font-bold text-white">Trung tâm Đồng bộ (Cloud &amp; Drive)</h2>
-              <p className="text-xs text-[#8e95a5]">
+              <p className="text-xs text-amd-muted">
                 Đồng bộ toàn bộ game (Gần đây, Wishlist, Phá đảo, Bỏ dở...) &amp; sao lưu ảnh/video lên Drive
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="rounded-lg p-1.5 text-[#8e95a5] hover:bg-[#ff2a44]/20 hover:text-[#ff2a44] transition-colors"
+            className="rounded-lg p-1.5 text-amd-muted hover:bg-amd-red/20 hover:text-amd-red transition-colors"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex border-b border-[#2a2e3d] bg-[#12141c] px-6">
+        <div className="flex border-b border-amd-border bg-[#12141c] px-6">
           <button
             onClick={() => setActiveTab('library')}
             className={`flex items-center gap-2 border-b-2 py-3 px-3 text-xs font-bold transition-all ${
               activeTab === 'library'
-                ? 'border-[#ff2a44] text-white'
-                : 'border-transparent text-[#8e95a5] hover:text-[#f1f3f7]'
+                ? 'border-amd-red text-white'
+                : 'border-transparent text-amd-muted hover:text-amd-text'
             }`}
           >
             <Cloud className="h-4 w-4 text-sky-400" />
@@ -347,7 +347,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
             className={`flex items-center gap-2 border-b-2 py-3 px-3 text-xs font-bold transition-all ${
               activeTab === 'drive_media'
                 ? 'border-emerald-500 text-white'
-                : 'border-transparent text-[#8e95a5] hover:text-[#f1f3f7]'
+                : 'border-transparent text-amd-muted hover:text-amd-text'
             }`}
           >
             <HardDrive className="h-4 w-4 text-emerald-400" />
@@ -359,7 +359,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
             className={`flex items-center gap-2 border-b-2 py-3 px-3 text-xs font-bold transition-all ${
               activeTab === 'local_f6'
                 ? 'border-amber-500 text-white'
-                : 'border-transparent text-[#8e95a5] hover:text-[#f1f3f7]'
+                : 'border-transparent text-amd-muted hover:text-amd-text'
             }`}
           >
             <Zap className="h-4 w-4 text-amber-400" />
@@ -380,7 +380,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                   <AlertCircle className="h-5 w-5 shrink-0 text-amber-400" />
                   <div>
                     <div className="font-bold text-white mb-0.5">Bạn chưa đăng nhập Google</div>
-                    <p className="text-[#8e95a5]">
+                    <p className="text-amd-muted">
                       Vui lòng bấm nút <strong>Đăng nhập</strong> ở góc trên bên phải thanh Navbar trước để kết nối tài khoản Cloudflare &amp; Google Drive của bạn.
                     </p>
                   </div>
@@ -393,7 +393,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                       <div className="font-bold text-white">
                         Đang kết nối: {authStatus?.profile?.displayName || authStatus?.profile?.email}
                       </div>
-                      <div className="text-[11px] text-[#8e95a5]">
+                      <div className="text-[11px] text-amd-muted">
                         Sẵn sàng đồng bộ 2 chiều với Cloudflare D1
                       </div>
                     </div>
@@ -402,7 +402,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
               )}
 
               {/* All status badges indicator */}
-              <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#2a2e3d]/70 bg-[#0e1015]/80 px-3.5 py-2.5 text-[11px]">
+              <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-amd-border/70 bg-amd-dark/80 px-3.5 py-2.5 text-[11px]">
                 <span className="font-bold text-white shrink-0">Hỗ trợ đồng bộ 100% các trạng thái:</span>
                 <span className="rounded bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-sky-400 font-semibold">🎮 Gần đây</span>
                 <span className="rounded bg-purple-500/15 border border-purple-500/30 px-2 py-0.5 text-purple-400 font-semibold">🎯 Wishlist (Chờ chơi)</span>
@@ -430,26 +430,26 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                           : 'Đồng bộ thư viện thành công!'}
                       </span>
                     </div>
-                    <span className="text-xs font-mono text-[#8e95a5]">
+                    <span className="text-xs font-mono text-amd-muted">
                       Tổng: {libraryResult.totalCount} game trên Cloud
                     </span>
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-                    <div className="rounded-lg bg-[#0e1015] p-2.5 border border-[#2a2e3d]">
-                      <div className="text-[#8e95a5] text-[10px] uppercase font-bold">Đã đẩy lên Cloud</div>
+                    <div className="rounded-lg bg-amd-dark p-2.5 border border-amd-border">
+                      <div className="text-amd-muted text-[10px] uppercase font-bold">Đã đẩy lên Cloud</div>
                       <div className="text-base font-bold text-sky-400">{libraryResult.pushed}</div>
                     </div>
-                    <div className="rounded-lg bg-[#0e1015] p-2.5 border border-[#2a2e3d]">
-                      <div className="text-[#8e95a5] text-[10px] uppercase font-bold">Kéo mới về máy</div>
+                    <div className="rounded-lg bg-amd-dark p-2.5 border border-amd-border">
+                      <div className="text-amd-muted text-[10px] uppercase font-bold">Kéo mới về máy</div>
                       <div className="text-base font-bold text-emerald-400">{libraryResult.pulled}</div>
                     </div>
-                    <div className="rounded-lg bg-[#0e1015] p-2.5 border border-[#2a2e3d]">
-                      <div className="text-[#8e95a5] text-[10px] uppercase font-bold">Cập nhật giờ / status</div>
+                    <div className="rounded-lg bg-amd-dark p-2.5 border border-amd-border">
+                      <div className="text-amd-muted text-[10px] uppercase font-bold">Cập nhật giờ / status</div>
                       <div className="text-base font-bold text-amber-400">{libraryResult.updated}</div>
                     </div>
-                    <div className="rounded-lg bg-[#0e1015] p-2.5 border border-[#2a2e3d]">
-                      <div className="text-[#8e95a5] text-[10px] uppercase font-bold">Đã phá đảo</div>
+                    <div className="rounded-lg bg-amd-dark p-2.5 border border-amd-border">
+                      <div className="text-amd-muted text-[10px] uppercase font-bold">Đã phá đảo</div>
                       <div className="text-base font-bold text-purple-400 flex items-center justify-center gap-1">
                         <Trophy className="h-3.5 w-3.5" />
                         <span>{libraryResult.completedCount}</span>
@@ -459,8 +459,8 @@ export const SyncModal: React.FC<SyncModalProps> = ({
 
                   {/* Status Breakdown Pills */}
                   {libraryResult.stats && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#0e1015] px-3 py-2 border border-[#2a2e3d] text-[11px]">
-                      <span className="text-[#8e95a5] font-semibold">Phân loại trên Cloud:</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amd-dark px-3 py-2 border border-amd-border text-[11px]">
+                      <span className="text-amd-muted font-semibold">Phân loại trên Cloud:</span>
                       <div className="flex flex-wrap items-center gap-2.5">
                         <span className="text-sky-400 font-medium">🎮 Gần đây: <strong>{libraryResult.stats.playing}</strong></span>
                         <span className="text-purple-400 font-medium">🎯 Wishlist: <strong>{libraryResult.stats.backlog}</strong></span>
@@ -474,9 +474,9 @@ export const SyncModal: React.FC<SyncModalProps> = ({
               )}
 
               {/* Explanatory Info Card */}
-              <div className="rounded-xl border border-[#2a2e3d] bg-[#0e1015] p-4 text-xs text-[#8e95a5] space-y-2.5">
+              <div className="rounded-xl border border-amd-border bg-amd-dark p-4 text-xs text-amd-muted space-y-2.5">
                 <div className="flex items-center gap-2 font-bold text-white">
-                  <Gamepad2 className="h-4 w-4 text-[#ff2a44]" />
+                  <Gamepad2 className="h-4 w-4 text-amd-red" />
                   <span>Quy tắc đồng bộ thư viện giữa các máy tính:</span>
                 </div>
                 <ul className="list-disc pl-5 space-y-1.5 text-[11px]">
@@ -538,7 +538,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                   <AlertCircle className="h-5 w-5 shrink-0 text-amber-400" />
                   <div>
                     <div className="font-bold text-white mb-0.5">Cần đăng nhập Google</div>
-                    <p className="text-[#8e95a5]">
+                    <p className="text-amd-muted">
                       Google Drive dùng tài khoản Google cá nhân của bạn để lưu ảnh &amp; video an toàn trong không gian riêng tư.
                     </p>
                   </div>
@@ -547,14 +547,14 @@ export const SyncModal: React.FC<SyncModalProps> = ({
 
               {/* Drive Storage Quota Card (Dung lượng X GB / Y GB, %) */}
               {isLoggedIn && (
-                <div className="rounded-xl border border-[#2a2e3d] bg-[#0e1015] p-4 space-y-3">
+                <div className="rounded-xl border border-amd-border bg-amd-dark p-4 space-y-3">
                   <div className="flex items-center justify-between text-xs">
                     <div className="flex items-center gap-2">
                       <HardDrive className="h-4 w-4 text-emerald-400" />
                       <span className="font-bold text-white">Dung lượng Google Drive cá nhân</span>
                     </div>
                     {quotaLoading ? (
-                      <span className="text-xs text-[#8e95a5] flex items-center gap-1.5 font-mono">
+                      <span className="text-xs text-amd-muted flex items-center gap-1.5 font-mono">
                         <Loader2 className="h-3 w-3 animate-spin text-emerald-400" />
                         <span>Đang đọc dung lượng...</span>
                       </span>
@@ -592,7 +592,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                     />
                   </div>
 
-                  <div className="flex items-center justify-between text-[11px] text-[#8e95a5]">
+                  <div className="flex items-center justify-between text-[11px] text-amd-muted">
                     <span>Thư mục hiển thị: <strong className="text-emerald-400">Drive của tôi / GameVault</strong> (hoặc ổ ảo <strong className="text-emerald-400">G:\My Drive\GameVault</strong>)</span>
                     <button
                       onClick={fetchQuota}
@@ -623,7 +623,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                   </div>
 
                   {/* Transfer Progress Bar */}
-                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#0e1015] border border-[#2a2e3d]">
+                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-amd-dark border border-amd-border">
                     <div
                       className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-200"
                       style={{ width: `${Math.min(100, Math.max(0, driveProgress?.percent || 0))}%` }}
@@ -649,7 +649,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                             </span>
                           </div>
                         </div>
-                        <div className="flex items-center justify-between text-[10px] text-[#8e95a5] pt-0.5">
+                        <div className="flex items-center justify-between text-[10px] text-amd-muted pt-0.5">
                           <span className="font-mono truncate max-w-[52%]" title={driveProgress.currentFile}>
                             📄 {driveProgress.currentFile}
                           </span>
@@ -663,7 +663,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                         </div>
                       </>
                     ) : (
-                      <div className="text-[11px] text-[#8e95a5] italic flex items-center gap-1.5">
+                      <div className="text-[11px] text-amd-muted italic flex items-center gap-1.5">
                         <Loader2 className="h-3 w-3 animate-spin text-emerald-400" />
                         <span>Đang quét danh sách file và so khớp với Drive (bỏ qua file đã tải)...</span>
                       </div>
@@ -686,7 +686,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                 </div>
               )}
 
-              <div className="rounded-xl border border-[#2a2e3d] bg-[#0e1015] p-4 text-xs text-[#8e95a5] space-y-2">
+              <div className="rounded-xl border border-amd-border bg-amd-dark p-4 text-xs text-amd-muted space-y-2">
                 <div className="flex items-center gap-2 font-bold text-white">
                   <HardDrive className="h-4 w-4 text-emerald-400" />
                   <span>Tại sao Google Drive tốt hơn Google Photos?</span>
@@ -709,7 +709,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                     <UploadCloud className="h-6 w-6 text-emerald-400" />
                   )}
                   <span>Sao lưu ảnh &amp; video lên Google Drive</span>
-                  <span className="text-[10px] font-normal text-[#8e95a5]">
+                  <span className="text-[10px] font-normal text-amd-muted">
                     {driveUploading
                       ? driveProgress
                         ? `Đang đẩy: ${driveProgress.percent}% (${driveProgress.formattedTransferred || `${driveProgress.current}/${driveProgress.total} file`}) • ${driveProgress.formattedSpeed || ''}`
@@ -729,7 +729,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                     <DownloadCloud className="h-6 w-6 text-sky-400" />
                   )}
                   <span>Kéo toàn bộ ảnh &amp; video từ Drive về máy</span>
-                  <span className="text-[10px] font-normal text-[#8e95a5]">
+                  <span className="text-[10px] font-normal text-amd-muted">
                     {driveDownloading
                       ? driveProgress
                         ? `Đang kéo: ${driveProgress.percent}% (${driveProgress.formattedTransferred || `${driveProgress.current}/${driveProgress.total} file`}) • ${driveProgress.formattedSpeed || ''}`
@@ -754,10 +754,10 @@ export const SyncModal: React.FC<SyncModalProps> = ({
               )}
 
               {/* Mode Switcher */}
-              <div className="flex items-center justify-between rounded-xl border border-[#2a2e3d] bg-[#0e1015] p-3 text-xs">
+              <div className="flex items-center justify-between rounded-xl border border-amd-border bg-amd-dark p-3 text-xs">
                 <div className="flex items-center gap-2">
-                  <FolderSync className="h-4 w-4 text-[#ff2a44]" />
-                  <span className="font-semibold text-[#f1f3f7]">Chế độ chạy thử nghiệm (Dry Run):</span>
+                  <FolderSync className="h-4 w-4 text-amd-red" />
+                  <span className="font-semibold text-amd-text">Chế độ chạy thử nghiệm (Dry Run):</span>
                 </div>
                 <label className="relative inline-flex cursor-pointer items-center">
                   <input
@@ -766,7 +766,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                     onChange={(e) => setDryRun(e.target.checked)}
                     className="peer sr-only"
                   />
-                  <div className="h-5 w-9 rounded-full bg-[#2a2e3d] peer-checked:bg-[#ff2a44] peer-focus:outline-none after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:after:translate-x-full"></div>
+                  <div className="h-5 w-9 rounded-full bg-amd-border peer-checked:bg-amd-red peer-focus:outline-none after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:after:translate-x-full"></div>
                 </label>
               </div>
 
@@ -783,28 +783,28 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                   </div>
 
                   {f6Summary.details && f6Summary.details.length > 0 ? (
-                    <div className="max-h-52 overflow-y-auto rounded-xl border border-[#2a2e3d] bg-[#0e1015] p-3 space-y-2">
-                      <div className="text-[11px] font-bold uppercase tracking-wider text-[#8e95a5] px-1">
+                    <div className="max-h-52 overflow-y-auto rounded-xl border border-amd-border bg-amd-dark p-3 space-y-2">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-amd-muted px-1">
                         Danh sách tệp tin được khớp:
                       </div>
                       {f6Summary.details.map((d, index) => (
                         <div
                           key={index}
-                          className="flex items-center justify-between gap-3 rounded-lg bg-[#161821] px-3 py-2 text-xs border border-[#2a2e3d]/60"
+                          className="flex items-center justify-between gap-3 rounded-lg bg-amd-card px-3 py-2 text-xs border border-amd-border/60"
                         >
                           <div className="flex items-center gap-2 truncate">
                             <FileImage className="h-3.5 w-3.5 text-amber-400 shrink-0" />
-                            <span className="font-mono text-[#f1f3f7] truncate">{d.file}</span>
+                            <span className="font-mono text-amd-text truncate">{d.file}</span>
                           </div>
-                          <div className="flex items-center gap-1.5 shrink-0 text-[#8e95a5]">
-                            <ArrowRight className="h-3 w-3 text-[#ff2a44]" />
+                          <div className="flex items-center gap-1.5 shrink-0 text-amd-muted">
+                            <ArrowRight className="h-3 w-3 text-amd-red" />
                             <span className="font-semibold text-white">{d.gameTitle}</span>
                           </div>
                         </div>
                       ))}
                     </div>
                   ) : (
-                    <div className="rounded-xl border border-[#2a2e3d] bg-[#0e1015] p-5 text-center text-xs text-[#8e95a5]">
+                    <div className="rounded-xl border border-amd-border bg-amd-dark p-5 text-center text-xs text-amd-muted">
                       Không có ảnh chụp F6 mới nào trùng khớp với thời gian phiên chơi.
                     </div>
                   )}
@@ -820,7 +820,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                         <select
                           value={selectedTargetGameId ?? ''}
                           onChange={(e) => setSelectedTargetGameId(Number(e.target.value) || null)}
-                          className="flex-1 rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+                          className="flex-1 rounded-lg border border-amd-border bg-amd-dark px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
                         >
                           <option value="">-- Chọn game để gán ảnh --</option>
                           {gamesList.map((g) => (
@@ -851,7 +851,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="rounded-xl border border-[#2a2e3d] bg-[#0e1015] p-4 text-xs text-[#8e95a5] space-y-2">
+                <div className="rounded-xl border border-amd-border bg-amd-dark p-4 text-xs text-amd-muted space-y-2">
                   <div className="flex items-center gap-2 font-bold text-white">
                     <Zap className="h-4 w-4 text-amber-400" />
                     <span>Quy trình Gom ảnh màn hình (C: ➔ E:\Game &amp; Ổ G:):</span>
@@ -868,7 +868,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                 <button
                   onClick={() => handleF6Sync(dryRun)}
                   disabled={f6Loading}
-                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-[#ff2a44] px-5 py-3 text-xs font-bold text-white shadow-lg shadow-amber-500/25 hover:brightness-110 disabled:opacity-50 transition-all"
+                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-amd-red px-5 py-3 text-xs font-bold text-white shadow-lg shadow-amber-500/25 hover:brightness-110 disabled:opacity-50 transition-all"
                 >
                   {f6Loading ? (
                     <>
@@ -890,15 +890,15 @@ export const SyncModal: React.FC<SyncModalProps> = ({
         </div>
 
         {/* Modal Footer */}
-        <div className="flex items-center justify-between border-t border-[#2a2e3d] px-6 py-3.5 bg-[#0e1015]">
-          <div className="text-[11px] text-[#8e95a5]">
+        <div className="flex items-center justify-between border-t border-amd-border px-6 py-3.5 bg-amd-dark">
+          <div className="text-[11px] text-amd-muted">
             {driveUploading || driveDownloading
               ? '⚡ Bạn có thể đóng cửa sổ này, tiến trình đồng bộ vẫn sẽ tiếp tục chạy ngầm trong background.'
               : '💡 Gợi ý: Bật đồng bộ để game trên laptop và PC luôn cập nhật cùng nhau.'}
           </div>
           <button
             onClick={onClose}
-            className="rounded-lg border border-[#2a2e3d] bg-[#161821] px-5 py-2 text-xs font-semibold text-[#f1f3f7] hover:bg-[#1f2230] transition-colors"
+            className="rounded-lg border border-amd-border bg-amd-card px-5 py-2 text-xs font-semibold text-amd-text hover:bg-amd-card-hover transition-colors"
           >
             Đóng
           </button>

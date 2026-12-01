@@ -3,18 +3,15 @@ import type { AuthStatus, Game, HighlightPromptPayload, PostUpdateInfo, TrackerS
 import type { PublicGame, CommunitySearchRequest } from '../shared/community.ts';
 import { Navbar } from './components/Navbar.js';
 import { GameCard } from './components/GameCard.js';
-import { GameDetail } from './components/GameDetail.js';
 import { SyncModal } from './components/SyncModal.js';
 import { WishlistModal } from './components/WishlistModal.js';
 import { SettingsModal } from './components/SettingsModal.js';
 import { AdminCoversModal } from './components/AdminCoversModal.js';
 import { FirstRunSetupModal } from './components/FirstRunSetupModal.js';
 import { setupFpsCapture } from './fps-setup.js';
-import { CommunityView } from './components/CommunityView.js';
 import { AddGameDetailsModal, type PendingAddGame } from './components/AddGameDetailsModal.js';
 import { AddGameModal } from './components/AddGameModal.js';
 import { GameRowSection } from './components/GameRowSection.js';
-import { TimelineView } from './components/TimelineView.js';
 import { ConfirmModal } from './components/ConfirmModal.js';
 import { BugAndUpdateModal } from './components/BugAndUpdateModal.js';
 import { FeatureTourOverlay, FEATURE_TOUR_STORAGE_KEY } from './components/FeatureTourOverlay.js';
@@ -44,6 +41,13 @@ import {
   Trash2,
 } from 'lucide-react';
 
+import { useShopTheme } from './shop-theme.ts';
+
+const GameDetail = React.lazy(() => import('./components/GameDetail.js').then(m => ({ default: m.GameDetail })));
+const CommunityView = React.lazy(() => import('./components/CommunityView.js').then(m => ({ default: m.CommunityView })));
+const TimelineView = React.lazy(() => import('./components/TimelineView.js').then(m => ({ default: m.TimelineView })));
+const titleCollator = new Intl.Collator('vi', { sensitivity: 'base' });
+
 // Normalizes a title for alphanumeric matching (library titles vs Steam results)
 const normTitle = (s: string) => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -69,6 +73,7 @@ const handleSteamImgError = (e: React.SyntheticEvent<HTMLImageElement>, appId: n
 
 export default function App() {
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
+  useShopTheme(authStatus?.profile?.uid);
   const [games, setGames] = useState<Game[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [firstRunOpen, setFirstRunOpen] = useState<boolean>(false);
@@ -618,10 +623,7 @@ export default function App() {
     return games.find((g) => g.id === selectedGameId);
   }, [games, selectedGameId]);
 
-  // Categorize games for Home / Library View
-  const categorizedGames = useMemo(() => {
-    // 1. "Game chơi gần đây" (status 'playing')
-    // Sắp xếp các game chơi gần đây nhất lên đầu (last_played_at DESC, updated_at DESC, playtime DESC)
+  const playingGames = useMemo(() => {
     const recentTimeOf = (g: Game) => {
       if (g.last_played_at) {
         const t = new Date(g.last_played_at).getTime();
@@ -638,7 +640,7 @@ export default function App() {
       return 0;
     };
 
-    const playingGames = games
+    return games
       .filter((g) => g.status === 'playing')
       .sort((a, b) => {
         // Active running game always first
@@ -652,45 +654,6 @@ export default function App() {
         if (timeDiff !== 0) return timeDiff;
         return (b.playtime_minutes || 0) - (a.playtime_minutes || 0);
       });
-
-    // 2. "Đã phá đảo" (status 'completed')
-    // Sắp xếp theo ngày phá đảo (completed_at DESC) hoặc đánh giá / playtime
-    const completedGames = games
-      .filter((g) => g.status === 'completed')
-      .sort((a, b) => {
-        const timeA = a.completed_at ? new Date(a.completed_at).getTime() : 0;
-        const timeB = b.completed_at ? new Date(b.completed_at).getTime() : 0;
-        if (timeA && timeB) return timeB - timeA;
-        if (timeA) return -1;
-        if (timeB) return 1;
-        return (
-          (b.user_rating || 0) - (a.user_rating || 0) ||
-          (b.playtime_minutes || 0) - (a.playtime_minutes || 0)
-        );
-      });
-
-    // 3. "Chờ chơi" (status 'backlog')
-    const backlogGames = games.filter((g) => g.status === 'backlog');
-
-    // 4. "Tạm dừng" (status 'paused')
-    const pausedGames = games.filter((g) => g.status === 'paused');
-
-    // 5. "Bỏ dở" (status 'dropped')
-    const droppedGames = games.filter((g) => g.status === 'dropped');
-
-    // Any other statuses (if any)
-    const otherGames = games.filter(
-      (g) => !['playing', 'completed', 'backlog', 'paused', 'dropped'].includes(g.status)
-    );
-
-    return {
-      playing: playingGames,
-      completed: completedGames,
-      backlog: backlogGames,
-      paused: pausedGames,
-      dropped: droppedGames,
-      other: otherGames,
-    };
   }, [games, trackerStatus?.activeGameTitle]);
 
   // Filtered & sorted list for the bottom "Tất cả game" section in the 'all' tab
@@ -713,12 +676,12 @@ export default function App() {
       return true;
     });
 
-    return [...list].sort((a, b) => {
+    return list.sort((a, b) => {
       switch (allSortBy) {
         case 'title_asc':
-          return (a.title || '').localeCompare(b.title || '', 'vi', { sensitivity: 'base' });
+          return titleCollator.compare(a.title || '', b.title || '');
         case 'title_desc':
-          return (b.title || '').localeCompare(a.title || '', 'vi', { sensitivity: 'base' });
+          return titleCollator.compare(b.title || '', a.title || '');
         case 'recent_played': {
           const diff = recentTimeOf(b) - recentTimeOf(a);
           return diff !== 0 ? diff : (b.playtime_minutes || 0) - (a.playtime_minutes || 0);
@@ -771,7 +734,7 @@ export default function App() {
         return {
           label: 'Bộ lọc trò chơi',
           desc: 'Danh sách trò chơi theo bộ lọc hiện tại',
-          colorClass: 'border-[#2a2e3d] bg-[#161821] text-white',
+          colorClass: 'border-amd-border bg-amd-card text-white',
         };
     }
   };
@@ -925,7 +888,7 @@ export default function App() {
   }, [fetchGames]);
 
   return (
-    <div className="min-h-screen bg-[#0e1015] text-[#f1f3f7]">
+    <div className="gv-app-shell min-h-screen bg-amd-dark text-amd-text">
       {/* Top Navbar */}
       <Navbar
         onCommunitySearch={setCommunitySearch}
@@ -1000,6 +963,7 @@ export default function App() {
 
       {/* Main View Router */}
       <main className="mx-auto max-w-7xl">
+        <React.Suspense fallback={<div role="status" aria-busy="true" className="grid min-h-[50vh] place-items-center"><Loader2 className="h-8 w-8 animate-spin text-amd-red" /></div>}>
         {view === 'community' ? (
           <CommunityView searchRequest={communitySearch} onBack={() => setView('library')} authStatus={authStatus} initialGame={communityGame} profileRequest={profileRequest} notificationRequest={notificationRequest} discoverRequest={discoverRequest} highlightPrompt={highlightPrompt} onLocalGame={(id) => { setSelectedGameId(id); setView('detail'); window.scrollTo({ top: 0 }); }} />
         ) : view === 'detail' && selectedGameId !== null ? (
@@ -1022,17 +986,17 @@ export default function App() {
           <div className="px-6 py-8">
             {loading ? (
               <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3">
-                <Loader2 className="h-8 w-8 animate-spin text-[#ff2a44]" />
-                <p className="text-xs text-[#8e95a5]">Đang nạp thư viện trò chơi...</p>
+                <Loader2 className="h-8 w-8 animate-spin text-amd-red" />
+                <p className="text-xs text-amd-muted">Đang nạp thư viện trò chơi...</p>
               </div>
             ) : games.length === 0 && externalResults.length === 0 ? (
               /* Empty Library State */
-              <div className="flex min-h-[55vh] flex-col items-center justify-center rounded-3xl border border-[#2a2e3d] bg-[#161821]/50 p-12 text-center backdrop-blur-sm">
-                <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#ff2a44]/10 border border-[#ff2a44]/30 shadow-lg shadow-[#ff2a44]/10">
-                  <Gamepad2 className="h-8 w-8 text-[#ff2a44]" />
+              <div className="flex min-h-[55vh] flex-col items-center justify-center rounded-3xl border border-amd-border bg-amd-card/50 p-12 text-center backdrop-blur-sm">
+                <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-amd-red/10 border border-amd-red/30 shadow-lg shadow-amd-red/10">
+                  <Gamepad2 className="h-8 w-8 text-amd-red" />
                 </div>
                 <h3 className="text-lg font-bold text-white">Chưa có trò chơi nào trong thư viện</h3>
-                <p className="mt-1.5 max-w-md text-xs text-[#8e95a5]">
+                <p className="mt-1.5 max-w-md text-xs text-amd-muted">
                   {searchQuery || statusFilter !== 'all'
                     ? 'Không tìm thấy trò chơi phù hợp với bộ lọc hiện tại. Thử xóa tìm kiếm hoặc chuyển tab.'
                     : 'Thêm game mới để bắt đầu theo dõi giờ chơi và ảnh chụp trên mọi GPU.'}
@@ -1054,9 +1018,9 @@ export default function App() {
                   </button>
                   <button
                     onClick={openAddGameModal}
-                    className="flex items-center gap-2 rounded-xl border border-[#2a2e3d] bg-[#161821] px-4 py-2.5 text-xs font-bold text-[#f1f3f7] hover:border-[#ff2a44] hover:bg-[#1f2230] transition-all"
+                    className="flex items-center gap-2 rounded-xl border border-amd-border bg-amd-card px-4 py-2.5 text-xs font-bold text-amd-text hover:border-amd-red hover:bg-amd-card-hover transition-all"
                   >
-                    <Plus className="h-4 w-4 text-[#ff2a44]" />
+                    <Plus className="h-4 w-4 text-amd-red" />
                     <span>Thêm game thủ công</span>
                   </button>
                   <button
@@ -1070,9 +1034,9 @@ export default function App() {
                       setView('community');
                       window.scrollTo({ top: 0 });
                     }}
-                    className="flex items-center gap-2 rounded-xl border border-[#ff2a44]/40 bg-[#ff2a44]/10 px-4 py-2.5 text-xs font-bold text-white hover:border-[#ff2a44] hover:bg-[#ff2a44]/20 transition-all"
+                    className="flex items-center gap-2 rounded-xl border border-amd-red/40 bg-amd-red/10 px-4 py-2.5 text-xs font-bold text-white hover:border-amd-red hover:bg-amd-red/20 transition-all"
                   >
-                    <Compass className="h-4 w-4 text-[#ff2a44]" />
+                    <Compass className="h-4 w-4 text-amd-red" />
                     <span>Gợi ý game (Top game)</span>
                   </button>
                 </div>
@@ -1092,10 +1056,10 @@ export default function App() {
                   /* Single Status Filter Grid View */
                   <div>
                     {/* Filter Banner */}
-                    <div className="mb-6 flex items-center justify-between border-b border-[#2a2e3d] pb-4">
+                    <div className="mb-6 flex items-center justify-between border-b border-amd-border pb-4">
                       <div className="flex items-center gap-3">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#2a2e3d] bg-[#161821] text-white">
-                          <Gamepad2 className="h-5 w-5 text-[#ff2a44]" />
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-amd-border bg-amd-card text-white">
+                          <Gamepad2 className="h-5 w-5 text-amd-red" />
                         </div>
                         <div>
                           <div className="flex items-center gap-2">
@@ -1110,7 +1074,7 @@ export default function App() {
                               {games.length} game
                             </span>
                           </div>
-                          <p className="text-xs text-[#8e95a5]">
+                          <p className="text-xs text-amd-muted">
                             {getStatusTabInfo(statusFilter).desc}
                           </p>
                         </div>
@@ -1118,7 +1082,7 @@ export default function App() {
 
                       <button
                         onClick={() => setStatusFilter('all')}
-                        className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#161821] px-3.5 py-2 text-xs font-semibold text-[#8e95a5] hover:border-[#ff2a44] hover:text-white transition-all"
+                        className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-3.5 py-2 text-xs font-semibold text-amd-muted hover:border-amd-red hover:text-white transition-all"
                       >
                         <ArrowLeft className="h-3.5 w-3.5" />
                         <span>Xem trang chủ (Tất cả)</span>
@@ -1142,7 +1106,7 @@ export default function App() {
                         ))}
                       </div>
                     ) : (
-                      <div className="rounded-2xl border border-dashed border-[#2a2e3d] bg-[#161821]/30 p-8 text-center text-xs text-[#8e95a5]">
+                      <div className="rounded-2xl border border-dashed border-amd-border bg-amd-card/30 p-8 text-center text-xs text-amd-muted">
                         Không có trò chơi nào trong mục này.
                       </div>
                     )}
@@ -1160,21 +1124,21 @@ export default function App() {
                               setSelectedGameIds(new Set());
                               setBulkSelectMode(true);
                             }}
-                            className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#161821] px-3 py-1.5 text-xs font-semibold text-[#8e95a5] transition-colors hover:border-[#ff2a44]/60 hover:text-white"
+                            className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-3 py-1.5 text-xs font-semibold text-amd-muted transition-colors hover:border-amd-red/60 hover:text-white"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                             <span>Chọn nhiều để xóa</span>
                           </button>
                         ) : (
                           <>
-                            <span className="text-xs text-[#8e95a5]">
+                            <span className="text-xs text-amd-muted">
                               Đã chọn <strong className="text-white">{selectedGameIds.size}</strong> game
                             </span>
                             <button
                               type="button"
                               disabled={bulkDeleting || selectedGameIds.size === 0}
                               onClick={() => void handleBulkDeleteGames()}
-                              className="flex items-center gap-1.5 rounded-lg bg-[#ff2a44] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#e0243b] disabled:opacity-50"
+                              className="flex items-center gap-1.5 rounded-lg bg-amd-red px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-gv-accent-deep disabled:opacity-50"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                               <span>{bulkDeleting ? 'Đang xóa...' : `Xóa đã chọn (${selectedGameIds.size})`}</span>
@@ -1186,7 +1150,7 @@ export default function App() {
                                 setBulkSelectMode(false);
                                 setSelectedGameIds(new Set());
                               }}
-                              className="rounded-lg border border-[#2a2e3d] bg-[#161821] px-3 py-1.5 text-xs font-semibold text-[#8e95a5] hover:text-white"
+                              className="rounded-lg border border-amd-border bg-amd-card px-3 py-1.5 text-xs font-semibold text-amd-muted hover:text-white"
                             >
                               Hủy
                             </button>
@@ -1196,15 +1160,15 @@ export default function App() {
                     )}
 
                     {/* Row 1: Game chơi gần đây */}
-                    {categorizedGames.playing.length > 0 ? (
+                    {playingGames.length > 0 ? (
                       <GameRowSection
                         id="section-playing"
                         title="Game chơi gần đây"
                         subtitle="Sắp xếp theo thứ tự chơi gần đây nhất"
-                        icon={<Flame className="h-4 w-4 text-[#ff2a44]" />}
+                        icon={<Flame className="h-4 w-4 text-amd-red" />}
                         badgeLabel="Gần đây"
                         badgeColorClass="border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
-                        games={categorizedGames.playing}
+                        games={playingGames}
                         activeGameTitle={trackerStatus?.activeGameTitle}
                         onSelectGame={handleSelectGame}
                         onDeleteGame={handleDeleteGameCard}
@@ -1215,8 +1179,8 @@ export default function App() {
                       />
                     ) : (
                       !searchQuery && games.length > 0 && (
-                        <div className="mb-6 rounded-xl border border-dashed border-[#2a2e3d] bg-[#161821]/40 p-4 text-center">
-                          <p className="text-xs text-[#8e95a5]">
+                        <div className="mb-6 rounded-xl border border-dashed border-amd-border bg-amd-card/40 p-4 text-center">
+                          <p className="text-xs text-amd-muted">
                             Chưa có game nào trong danh sách Gần đây.
                           </p>
                         </div>
@@ -1225,28 +1189,28 @@ export default function App() {
 
                     {/* Divider separating Recent Games from All Games */}
                     <div className="my-8 flex items-center gap-4">
-                      <div className="h-px flex-1 bg-gradient-to-r from-transparent via-[#2a2e3d] to-[#2a2e3d]" />
-                      <span className="text-[11px] font-bold uppercase tracking-widest text-[#8e95a5]">
+                      <div className="h-px flex-1 bg-gradient-to-r from-transparent via-amd-border to-amd-border" />
+                      <span className="text-[11px] font-bold uppercase tracking-widest text-amd-muted">
                         Toàn bộ thư viện
                       </span>
-                      <div className="h-px flex-1 bg-gradient-to-l from-transparent via-[#2a2e3d] to-[#2a2e3d]" />
+                      <div className="h-px flex-1 bg-gradient-to-l from-transparent via-amd-border to-amd-border" />
                     </div>
 
                     {/* Bottom Section: All Games Grid + Search & Sort (A-Z, etc.) */}
                     <section id="section-all-games">
                       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div className="flex items-center gap-3">
-                          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#2a2e3d] bg-[#161821] text-white">
-                            <Library className="h-5 w-5 text-[#ff2a44]" />
+                          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-amd-border bg-amd-card text-white">
+                            <Library className="h-5 w-5 text-amd-red" />
                           </div>
                           <div>
                             <div className="flex items-center gap-2">
                               <h2 className="text-lg font-bold text-white">Tất cả game</h2>
-                              <span className="rounded-full border border-[#2a2e3d] bg-[#161821] px-2.5 py-0.5 text-xs font-bold text-[#f1f3f7]">
+                              <span className="rounded-full border border-amd-border bg-amd-card px-2.5 py-0.5 text-xs font-bold text-amd-text">
                                 {filteredAllGames.length} game
                               </span>
                             </div>
-                            <p className="text-xs text-[#8e95a5]">
+                            <p className="text-xs text-amd-muted">
                               Hiển thị toàn bộ các tựa game trong thư viện của bạn
                             </p>
                           </div>
@@ -1255,7 +1219,7 @@ export default function App() {
                         {/* Search & Filter Toolbar */}
                         <div className="flex flex-wrap items-center gap-2.5">
                           <div className="relative flex-1 sm:w-64 sm:flex-initial">
-                            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-[#8e95a5]">
+                            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-amd-muted">
                               <Search className="h-3.5 w-3.5" />
                             </div>
                             <input
@@ -1263,13 +1227,13 @@ export default function App() {
                               value={allSearchQuery}
                               onChange={(e) => setAllSearchQuery(e.target.value)}
                               placeholder="Tìm game trong thư viện..."
-                              className="w-full rounded-lg border border-[#2a2e3d] bg-[#161821] py-2 pl-9 pr-8 text-xs text-[#f1f3f7] placeholder-[#8e95a5] outline-none transition-all focus:border-[#ff2a44] focus:ring-1 focus:ring-[#ff2a44]"
+                              className="w-full rounded-lg border border-amd-border bg-amd-card py-2 pl-9 pr-8 text-xs text-amd-text placeholder-amd-muted outline-none transition-all focus:border-amd-red focus:ring-1 focus:ring-amd-red"
                             />
                             {allSearchQuery && (
                               <button
                                 type="button"
                                 onClick={() => setAllSearchQuery('')}
-                                className="absolute inset-y-0 right-0 flex items-center pr-2.5 text-[#8e95a5] hover:text-white"
+                                className="absolute inset-y-0 right-0 flex items-center pr-2.5 text-amd-muted hover:text-white"
                                 title="Xóa tìm kiếm"
                               >
                                 <X className="h-3.5 w-3.5" />
@@ -1280,30 +1244,30 @@ export default function App() {
                           <select
                             value={allStatusSubFilter}
                             onChange={(e) => setAllStatusSubFilter(e.target.value)}
-                            className="cursor-pointer rounded-lg border border-[#2a2e3d] bg-[#161821] px-2.5 py-2 text-xs text-[#f1f3f7] outline-none transition-colors hover:border-[#ff2a44] focus:border-[#ff2a44]"
+                            className="cursor-pointer rounded-lg border border-amd-border bg-amd-card px-2.5 py-2 text-xs text-amd-text outline-none transition-colors hover:border-amd-red focus:border-amd-red"
                             title="Lọc theo trạng thái"
                           >
-                            <option value="all" className="bg-[#161821] text-[#f1f3f7]">Tất cả trạng thái</option>
-                            <option value="playing" className="bg-[#161821] text-[#f1f3f7]">Gần đây</option>
-                            <option value="completed" className="bg-[#161821] text-[#f1f3f7]">Đã phá đảo</option>
-                            <option value="backlog" className="bg-[#161821] text-[#f1f3f7]">Chờ chơi</option>
-                            <option value="paused" className="bg-[#161821] text-[#f1f3f7]">Tạm dừng</option>
-                            <option value="dropped" className="bg-[#161821] text-[#f1f3f7]">Bỏ dở</option>
+                            <option value="all" className="bg-amd-card text-amd-text">Tất cả trạng thái</option>
+                            <option value="playing" className="bg-amd-card text-amd-text">Gần đây</option>
+                            <option value="completed" className="bg-amd-card text-amd-text">Đã phá đảo</option>
+                            <option value="backlog" className="bg-amd-card text-amd-text">Chờ chơi</option>
+                            <option value="paused" className="bg-amd-card text-amd-text">Tạm dừng</option>
+                            <option value="dropped" className="bg-amd-card text-amd-text">Bỏ dở</option>
                           </select>
 
-                          <div className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#161821] px-2.5 py-2">
-                            <SlidersHorizontal className="h-3.5 w-3.5 text-[#8e95a5] shrink-0" />
+                          <div className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-2.5 py-2">
+                            <SlidersHorizontal className="h-3.5 w-3.5 text-amd-muted shrink-0" />
                             <select
                               value={allSortBy}
                               onChange={(e) => setAllSortBy(e.target.value)}
-                              className="cursor-pointer bg-transparent text-xs text-[#f1f3f7] outline-none"
+                              className="cursor-pointer bg-transparent text-xs text-amd-text outline-none"
                               title="Sắp xếp danh sách"
                             >
-                              <option value="title_asc" className="bg-[#161821] text-[#f1f3f7]">Tên (A - Z)</option>
-                              <option value="title_desc" className="bg-[#161821] text-[#f1f3f7]">Tên (Z - A)</option>
-                              <option value="playtime_desc" className="bg-[#161821] text-[#f1f3f7]">Thời gian chơi nhiều nhất</option>
-                              <option value="recent_played" className="bg-[#161821] text-[#f1f3f7]">Mới chơi gần đây</option>
-                              <option value="rating_desc" className="bg-[#161821] text-[#f1f3f7]">Điểm đánh giá cao nhất</option>
+                              <option value="title_asc" className="bg-amd-card text-amd-text">Tên (A - Z)</option>
+                              <option value="title_desc" className="bg-amd-card text-amd-text">Tên (Z - A)</option>
+                              <option value="playtime_desc" className="bg-amd-card text-amd-text">Thời gian chơi nhiều nhất</option>
+                              <option value="recent_played" className="bg-amd-card text-amd-text">Mới chơi gần đây</option>
+                              <option value="rating_desc" className="bg-amd-card text-amd-text">Điểm đánh giá cao nhất</option>
                             </select>
                           </div>
 
@@ -1341,7 +1305,7 @@ export default function App() {
                           ))}
                         </div>
                       ) : (
-                        <div className="rounded-2xl border border-dashed border-[#2a2e3d] bg-[#161821]/30 p-8 text-center text-xs text-[#8e95a5]">
+                        <div className="rounded-2xl border border-dashed border-amd-border bg-amd-card/30 p-8 text-center text-xs text-amd-muted">
                           <p>Không tìm thấy trò chơi nào khớp với bộ lọc hiện tại.</p>
                           {(allSearchQuery || allStatusSubFilter !== 'all') && (
                             <button
@@ -1350,7 +1314,7 @@ export default function App() {
                                 setAllSearchQuery('');
                                 setAllStatusSubFilter('all');
                               }}
-                              className="mt-3 rounded-lg border border-[#2a2e3d] bg-[#161821] px-3 py-1.5 text-xs font-semibold text-white hover:border-[#ff2a44]"
+                              className="mt-3 rounded-lg border border-amd-border bg-amd-card px-3 py-1.5 text-xs font-semibold text-white hover:border-amd-red"
                             >
                               Xóa bộ lọc
                             </button>
@@ -1365,12 +1329,12 @@ export default function App() {
                 {searchQuery.trim().length >= 2 && (
                   <div className="mt-8">
                     <div className="mb-3 flex items-center gap-2">
-                      <Search className="h-4 w-4 text-[#8e95a5]" />
+                      <Search className="h-4 w-4 text-amd-muted" />
                       <h3 className="text-sm font-bold text-white">
                         Không có trong thư viện? Kết quả trên Steam
                       </h3>
                       {externalSearching && (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#8e95a5]" />
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-amd-muted" />
                       )}
                     </div>
 
@@ -1382,7 +1346,7 @@ export default function App() {
                     )}
 
                     {!externalSearching && externalResults.length === 0 && !externalError ? (
-                      <p className="text-xs text-[#8e95a5]">
+                      <p className="text-xs text-amd-muted">
                         Không tìm thấy game nào trùng khớp trên Steam.
                       </p>
                     ) : (
@@ -1392,20 +1356,20 @@ export default function App() {
                           return (
                             <div
                               key={r.appId}
-                              className="flex items-center gap-3 rounded-xl border border-[#2a2e3d] bg-[#161821] p-2.5 transition-all hover:border-[#ff2a44]/50"
+                              className="flex items-center gap-3 rounded-xl border border-amd-border bg-amd-card p-2.5 transition-all hover:border-amd-red/50"
                             >
                               <img
                                 src={r.headerUrl}
                                 alt={r.name}
                                 loading="lazy"
-                                className="h-[52px] w-[93px] shrink-0 rounded-md border border-[#2a2e3d] object-cover"
+                                className="h-[52px] w-[93px] shrink-0 rounded-md border border-amd-border object-cover"
                                 onError={(e) => handleSteamImgError(e, r.appId)}
                               />
                               <div className="min-w-0 flex-1">
                                 <p className="truncate text-sm font-bold text-white" title={r.name}>
                                   {r.name}
                                 </p>
-                                <p className="text-[10px] text-[#8e95a5]">
+                                <p className="text-[10px] text-amd-muted">
                                   Steam AppID: {r.appId} — chơi ở máy khác thì thêm &amp; đánh dấu đã phá đảo
                                 </p>
                               </div>
@@ -1438,7 +1402,7 @@ export default function App() {
                                   </button>
                                   <button
                                     onClick={() => handleAddExternal(r, 'completed')}
-                                    className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#ff2a44] to-[#e02424] px-3 py-2 text-xs font-bold text-white shadow hover:brightness-110"
+                                    className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-amd-red to-[#e02424] px-3 py-2 text-xs font-bold text-white shadow hover:brightness-110"
                                     title="Đã chơi game này (máy khác) — thêm vào thư viện với trạng thái Đã phá đảo"
                                   >
                                     <Trophy className="h-3.5 w-3.5" />
@@ -1465,6 +1429,7 @@ export default function App() {
             )}
           </div>
         )}
+        </React.Suspense>
       </main>
 
       {/* Sync Modal */}
@@ -1584,7 +1549,7 @@ export default function App() {
       {/* Discord-style In-app Auto-Update Banner (downloading + ready + error) */}
       {updateBanner && !updateBanner.dismissed && (
         <div
-          className={`fixed bottom-6 left-6 z-50 w-80 rounded-xl border bg-[#161821] p-3.5 text-xs text-white shadow-2xl ${
+          className={`fixed bottom-6 left-6 z-50 w-80 rounded-xl border bg-amd-card p-3.5 text-xs text-white shadow-2xl ${
             updateBanner.state === 'error' ? 'border-rose-500/40' : 'border-emerald-500/40'
           }`}
         >
@@ -1602,7 +1567,7 @@ export default function App() {
                     }...`}
               </p>
               {updateBanner.state === 'downloaded' && (
-                <p className="mt-1 text-[11px] text-[#8e95a5]">
+                <p className="mt-1 text-[11px] text-amd-muted">
                   Tự cài ngầm khi thoát hẳn, hoặc khởi động lại để dùng ngay.
                 </p>
               )}
@@ -1619,7 +1584,7 @@ export default function App() {
                       style={{ width: `${Math.max(5, updateBanner.percent ?? 0)}%` }}
                     />
                   </div>
-                  <p className="mt-1 text-[11px] text-[#8e95a5]">
+                  <p className="mt-1 text-[11px] text-amd-muted">
                     {typeof updateBanner.percent === 'number' ? `${updateBanner.percent}%` : 'Đang chuẩn bị...'}
                   </p>
                 </div>
@@ -1659,7 +1624,7 @@ export default function App() {
                   setBugModalTab('updates');
                   setBugModalOpen(true);
                 }}
-                className="rounded-lg border border-[#2a2e3d] bg-[#202433] px-2.5 py-1.5 text-xs font-semibold text-[#cbd5e1] hover:text-white transition-colors"
+                className="rounded-lg border border-amd-border bg-[#202433] px-2.5 py-1.5 text-xs font-semibold text-[#cbd5e1] hover:text-white transition-colors"
               >
                 Đã fix gì?
               </button>
@@ -1689,7 +1654,7 @@ export default function App() {
 
       {/* Real-time Floating Toast Notification */}
       {toastMsg && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-xl border border-red-500/40 bg-[#161821]/95 px-4 py-3 text-sm text-white shadow-2xl backdrop-blur-md animate-in slide-in-from-bottom-3 duration-200">
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-xl border border-red-500/40 bg-amd-card/95 px-4 py-3 text-sm text-white shadow-2xl backdrop-blur-md animate-in slide-in-from-bottom-3 duration-200">
           <Sparkles className="h-4 w-4 text-red-400 animate-pulse" />
           <span className="font-medium">{toastMsg}</span>
           <button

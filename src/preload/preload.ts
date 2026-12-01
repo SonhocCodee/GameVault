@@ -58,6 +58,7 @@ import type {
 
 const electronAPI: ElectronAPI = {
   communityRequest: (path, method, body) => ipcRenderer.invoke('community:request', path, method, body),
+  shopPlayPending: () => ipcRenderer.invoke('shop:pending-play') as Promise<boolean>,
   communityUploadImage: (bytes, mime) => ipcRenderer.invoke('community:uploadImage', bytes, mime),
   getCommunityBaseUrl: () => ipcRenderer.invoke('community:baseUrl'),
   getPerformancePreview: (gameId) => ipcRenderer.invoke('performance:preview', gameId),

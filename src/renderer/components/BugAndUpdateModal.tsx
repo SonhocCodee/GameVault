@@ -289,16 +289,16 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
         if (e.target === e.currentTarget) handleClose();
       }}
     >
-      <div className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#2a2e3d] bg-[#0e1015] text-[#f1f3f7] shadow-2xl">
+      <div className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-amd-border bg-amd-dark text-amd-text shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#2a2e3d] bg-[#161821] px-6 py-4">
+        <div className="flex items-center justify-between border-b border-amd-border bg-amd-card px-6 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#ff2a44]/15 border border-[#ff2a44]/30 text-[#ff2a44]">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amd-red/15 border border-amd-red/30 text-amd-red">
               {activeTab === 'bugs' ? <Bug className="h-5 w-5" /> : <Sparkles className="h-5 w-5" />}
             </div>
             <div>
               <h2 className="text-base font-bold text-white">Báo lỗi &amp; Cập nhật phiên bản</h2>
-              <p className="text-[11px] text-[#8e95a5]">
+              <p className="text-[11px] text-amd-muted">
                 Phiên bản hiện tại: <span className="font-mono font-semibold text-white">v{currentVersion}</span>
               </p>
             </div>
@@ -306,14 +306,14 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
 
           <div className="flex items-center gap-2">
             {/* Tab Switcher */}
-            <div className="flex items-center rounded-lg border border-[#2a2e3d] bg-[#0e1015] p-1">
+            <div className="flex items-center rounded-lg border border-amd-border bg-amd-dark p-1">
               <button
                 type="button"
                 onClick={() => setActiveTab('bugs')}
                 className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all ${
                   activeTab === 'bugs'
-                    ? 'bg-[#ff2a44] text-white shadow-sm'
-                    : 'text-[#8e95a5] hover:text-white'
+                    ? 'bg-amd-red text-white shadow-sm'
+                    : 'text-amd-muted hover:text-white'
                 }`}
               >
                 <Bug className="h-3.5 w-3.5" />
@@ -325,7 +325,7 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                 className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all ${
                   activeTab === 'updates'
                     ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'text-[#8e95a5] hover:text-white'
+                    : 'text-amd-muted hover:text-white'
                 }`}
               >
                 <Sparkles className="h-3.5 w-3.5" />
@@ -339,7 +339,7 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
             <button
               type="button"
               onClick={handleClose}
-              className="rounded-lg p-1.5 text-[#8e95a5] hover:bg-[#202433] hover:text-white transition-colors"
+              className="rounded-lg p-1.5 text-amd-muted hover:bg-[#202433] hover:text-white transition-colors"
               title="Đóng"
             >
               <X className="h-5 w-5" />
@@ -353,13 +353,13 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
               {/* Left: Submit Bug Form */}
               <form onSubmit={handleSubmitBug} className="space-y-4 lg:col-span-5">
-                <div className="rounded-xl border border-[#2a2e3d] bg-[#161821] p-4 space-y-3.5">
+                <div className="rounded-xl border border-amd-border bg-amd-card p-4 space-y-3.5">
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-bold text-white">Gửi báo lỗi mới</h3>
                     <button
                       type="button"
                       onClick={() => window.electronAPI?.openLogFolder?.()}
-                      className="flex items-center gap-1 text-[11px] text-[#8e95a5] hover:text-white transition-colors"
+                      className="flex items-center gap-1 text-[11px] text-amd-muted hover:text-white transition-colors"
                       title="Mở thư mục chứa file gamevault.log"
                     >
                       <FolderOpen className="h-3.5 w-3.5" />
@@ -369,7 +369,7 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
 
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-[#c9cfdc]">
-                      Tiêu đề lỗi <span className="text-[#ff2a44]">*</span>
+                      Tiêu đề lỗi <span className="text-amd-red">*</span>
                     </label>
                     <input
                       type="text"
@@ -377,7 +377,7 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                       onChange={(e) => setTitle(e.target.value)}
                       placeholder="VD: Bấm xóa game bị đơ, không hiện ảnh bìa..."
                       maxLength={160}
-                      className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-2 text-xs text-white placeholder-[#6b7280] outline-none focus:border-[#ff2a44]"
+                      className="w-full rounded-lg border border-amd-border bg-amd-dark px-3 py-2 text-xs text-white placeholder-[#6b7280] outline-none focus:border-amd-red"
                     />
                   </div>
 
@@ -387,7 +387,7 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                       <select
                         value={category}
                         onChange={(e) => setCategory(e.target.value as BugCategory)}
-                        className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-2.5 py-2 text-xs text-white outline-none focus:border-[#ff2a44]"
+                        className="w-full rounded-lg border border-amd-border bg-amd-dark px-2.5 py-2 text-xs text-white outline-none focus:border-amd-red"
                       >
                         {Object.entries(CATEGORY_LABELS).map(([k, label]) => (
                           <option key={k} value={k}>
@@ -401,7 +401,7 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                       <select
                         value={severity}
                         onChange={(e) => setSeverity(e.target.value as BugSeverity)}
-                        className="w-full rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-2.5 py-2 text-xs text-white outline-none focus:border-[#ff2a44]"
+                        className="w-full rounded-lg border border-amd-border bg-amd-dark px-2.5 py-2 text-xs text-white outline-none focus:border-amd-red"
                       >
                         <option value="low">Nhẹ</option>
                         <option value="medium">Trung bình</option>
@@ -412,7 +412,7 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
 
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-[#c9cfdc]">
-                      Mô tả chi tiết &amp; cách tái hiện <span className="text-[#ff2a44]">*</span>
+                      Mô tả chi tiết &amp; cách tái hiện <span className="text-amd-red">*</span>
                     </label>
                     <textarea
                       rows={5}
@@ -421,9 +421,9 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                       onPaste={handleDescriptionPaste}
                       placeholder="Mô tả bạn đã thao tác gì trước khi gặp lỗi, lỗi hiển thị ra sao..."
                       maxLength={4000}
-                      className="w-full resize-none rounded-lg border border-[#2a2e3d] bg-[#0e1015] px-3 py-2 text-xs text-white placeholder-[#6b7280] outline-none focus:border-[#ff2a44]"
+                      className="w-full resize-none rounded-lg border border-amd-border bg-amd-dark px-3 py-2 text-xs text-white placeholder-[#6b7280] outline-none focus:border-amd-red"
                     />
-                    <div className="mt-2 flex items-center justify-between gap-2 text-[10px] text-[#8e95a5]">
+                    <div className="mt-2 flex items-center justify-between gap-2 text-[10px] text-amd-muted">
                       <span className="flex items-center gap-1.5">
                         <ImageIcon className="h-3 w-3" />
                         Dán ảnh chụp màn hình bằng Ctrl+V
@@ -433,12 +433,12 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                     {(screenshots.length > 0 || processingScreenshots) && (
                       <div className="mt-2 grid grid-cols-3 gap-2">
                         {screenshots.map((src, index) => (
-                          <div key={`${index}-${src.length}`} className="relative aspect-video overflow-hidden rounded-md border border-[#2a2e3d] bg-[#0e1015]">
+                          <div key={`${index}-${src.length}`} className="relative aspect-video overflow-hidden rounded-md border border-amd-border bg-amd-dark">
                             <img src={src} alt={`Ảnh đính kèm ${index + 1}`} className="h-full w-full object-contain" />
                             <button
                               type="button"
                               onClick={() => setScreenshots((current) => current.filter((_, i) => i !== index))}
-                              className="absolute right-1 top-1 rounded-md bg-black/75 p-1 text-white hover:bg-[#ff2a44]"
+                              className="absolute right-1 top-1 rounded-md bg-black/75 p-1 text-white hover:bg-amd-red"
                               title={`Xóa ảnh ${index + 1}`}
                               aria-label={`Xóa ảnh ${index + 1}`}
                             >
@@ -447,7 +447,7 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                           </div>
                         ))}
                         {processingScreenshots && (
-                          <div className="flex aspect-video items-center justify-center rounded-md border border-dashed border-[#2a2e3d] text-[#8e95a5]">
+                          <div className="flex aspect-video items-center justify-center rounded-md border border-dashed border-amd-border text-amd-muted">
                             <Loader2 className="h-4 w-4 animate-spin" />
                           </div>
                         )}
@@ -456,12 +456,12 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                     {screenshotError && <p className="mt-1 text-[11px] text-red-300">{screenshotError}</p>}
                   </div>
 
-                  <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-[#2a2e3d] bg-[#0e1015]/70 p-2.5 text-[11px] text-[#9aa3b8]">
+                  <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-amd-border bg-amd-dark/70 p-2.5 text-[11px] text-[#9aa3b8]">
                     <input
                       type="checkbox"
                       checked={includeLogs}
                       onChange={(e) => setIncludeLogs(e.target.checked)}
-                      className="mt-0.5 accent-[#ff2a44]"
+                      className="mt-0.5 accent-amd-red"
                     />
                     <span>
                       Tự động đính kèm file log chẩn đoán (<code className="text-white">gamevault.log</code>) và thông tin OS/GPU để dễ tìm &amp; sửa lỗi nhanh hơn.
@@ -485,7 +485,7 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                   <button
                     type="submit"
                     disabled={submitting || processingScreenshots}
-                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#ff2a44] px-4 py-2.5 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50 transition-all"
+                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-amd-red px-4 py-2.5 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50 transition-all"
                   >
                     {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                     <span>{submitting ? 'Đang gửi báo lỗi...' : 'Gửi báo lỗi'}</span>
@@ -498,12 +498,12 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <h3 className="text-sm font-bold text-white">Theo dõi tiến độ sửa lỗi</h3>
-                    <div className="flex rounded-lg border border-[#2a2e3d] bg-[#161821] p-0.5 text-[11px]">
+                    <div className="flex rounded-lg border border-amd-border bg-amd-card p-0.5 text-[11px]">
                       <button
                         type="button"
                         onClick={() => setBugScope('mine')}
                         className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
-                          bugScope === 'mine' ? 'bg-[#2a2e3d] text-white' : 'text-[#8e95a5] hover:text-white'
+                          bugScope === 'mine' ? 'bg-amd-border text-white' : 'text-amd-muted hover:text-white'
                         }`}
                       >
                         Của tôi
@@ -512,7 +512,7 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                         type="button"
                         onClick={() => setBugScope('all')}
                         className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
-                          bugScope === 'all' ? 'bg-[#2a2e3d] text-white' : 'text-[#8e95a5] hover:text-white'
+                          bugScope === 'all' ? 'bg-amd-border text-white' : 'text-amd-muted hover:text-white'
                         }`}
                       >
                         Tất cả
@@ -524,7 +524,7 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                     type="button"
                     onClick={() => loadBugs(bugScope)}
                     disabled={loadingBugs}
-                    className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#161821] px-2.5 py-1.5 text-[11px] font-semibold text-[#c9cfdc] hover:bg-[#202433] disabled:opacity-50"
+                    className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-2.5 py-1.5 text-[11px] font-semibold text-[#c9cfdc] hover:bg-[#202433] disabled:opacity-50"
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${loadingBugs ? 'animate-spin' : ''}`} />
                     <span>Làm mới</span>
@@ -532,15 +532,15 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                 </div>
 
                 {bugsError ? (
-                  <div className="rounded-xl border border-[#2a2e3d] bg-[#161821] p-6 text-center text-xs text-[#9aa3b8]">
+                  <div className="rounded-xl border border-amd-border bg-amd-card p-6 text-center text-xs text-[#9aa3b8]">
                     {bugsError}
                   </div>
                 ) : loadingBugs && bugs.length === 0 ? (
-                  <div className="flex min-h-[240px] items-center justify-center rounded-xl border border-[#2a2e3d] bg-[#161821]">
-                    <Loader2 className="h-6 w-6 animate-spin text-[#ff2a44]" />
+                  <div className="flex min-h-[240px] items-center justify-center rounded-xl border border-amd-border bg-amd-card">
+                    <Loader2 className="h-6 w-6 animate-spin text-amd-red" />
                   </div>
                 ) : bugs.length === 0 ? (
-                  <div className="rounded-xl border border-[#2a2e3d] bg-[#161821] p-8 text-center text-xs text-[#8e95a5]">
+                  <div className="rounded-xl border border-amd-border bg-amd-card p-8 text-center text-xs text-amd-muted">
                     Chưa có báo lỗi nào được ghi nhận.
                   </div>
                 ) : (
@@ -551,12 +551,12 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                       return (
                         <div
                           key={bug.id}
-                          className="rounded-xl border border-[#2a2e3d] bg-[#161821] p-3.5 transition-colors hover:border-[#3a4054]"
+                          className="rounded-xl border border-amd-border bg-amd-card p-3.5 transition-colors hover:border-[#3a4054]"
                         >
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-mono text-[10px] text-[#8e95a5]">#{bug.id}</span>
+                                <span className="font-mono text-[10px] text-amd-muted">#{bug.id}</span>
                                 <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${st.cls}`}>
                                   {st.label}
                                   {bug.status === 'fixed' && bug.fixed_in_version
@@ -570,12 +570,12 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                                   {CATEGORY_LABELS[bug.category] || bug.category}
                                 </span>
                                 {bug.app_version && (
-                                  <span className="font-mono text-[10px] text-[#8e95a5]">v{bug.app_version}</span>
+                                  <span className="font-mono text-[10px] text-amd-muted">v{bug.app_version}</span>
                                 )}
                               </div>
                               <h4 className="mt-1.5 text-xs font-bold text-white">{bug.title}</h4>
                             </div>
-                            <span className="text-[10px] text-[#8e95a5]">
+                            <span className="text-[10px] text-amd-muted">
                               {bug.created_at ? bug.created_at.slice(0, 16).replace('T', ' ') : ''}
                             </span>
                           </div>
@@ -629,7 +629,7 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
               )}
 
               {/* App Update Status Card */}
-              <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#2a2e3d] bg-[#161821] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-amd-border bg-amd-card p-4">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <Download className="h-4 w-4 text-sky-400" />
@@ -692,7 +692,7 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                     <span>Nhật ký thay đổi &amp; Lỗi đã sửa (Changelog)</span>
                   </h3>
                   {loadingReleases && (
-                    <span className="flex items-center gap-1 text-[11px] text-[#8e95a5]">
+                    <span className="flex items-center gap-1 text-[11px] text-amd-muted">
                       <Loader2 className="h-3 w-3 animate-spin" />
                       Đang đồng bộ GitHub Releases...
                     </span>
@@ -707,8 +707,8 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                         key={entry.version}
                         className={`rounded-xl border p-4 ${
                           isCurrent
-                            ? 'border-emerald-500/40 bg-[#161821]'
-                            : 'border-[#2a2e3d] bg-[#161821]/70'
+                            ? 'border-emerald-500/40 bg-amd-card'
+                            : 'border-amd-border bg-amd-card/70'
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -727,7 +727,7 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                               </span>
                             )}
                           </div>
-                          {entry.date && <span className="text-[11px] text-[#8e95a5]">{entry.date}</span>}
+                          {entry.date && <span className="text-[11px] text-amd-muted">{entry.date}</span>}
                         </div>
 
                         <p className="mt-2 text-xs font-semibold text-[#e2e8f0]">{entry.summary}</p>

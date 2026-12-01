@@ -123,19 +123,19 @@ export const GameCard: React.FC<GameCardProps> = ({
           onSelect(game.id);
         }
       }}
-      className={`group relative cursor-pointer overflow-hidden rounded-xl border bg-[#161821] transition-all duration-300 hover:-translate-y-1.5 ${
+      className={`group relative cursor-pointer overflow-hidden rounded-xl border bg-amd-card transition-all duration-300 hover:-translate-y-1.5 ${
         selectionMode && isSelected
-          ? 'border-[#ff2a44] shadow-[0_0_20px_rgba(255,42,68,0.45)] ring-2 ring-[#ff2a44]'
+          ? 'border-amd-red shadow-[0_0_20px_rgba(255,42,68,0.45)] ring-2 ring-amd-red'
           : isActive
             ? 'border-emerald-500 shadow-[0_0_25px_rgba(16,185,129,0.4)] ring-2 ring-emerald-500/70'
-            : 'border-[#2a2e3d] hover:border-[#ff2a44] hover:shadow-[0_10px_30px_rgba(255,42,68,0.25)]'
+            : 'border-amd-border hover:border-amd-red hover:shadow-[0_10px_30px_rgba(255,42,68,0.25)]'
       }`}
     >
       {selectionMode && (
         <div
           className={`absolute right-2.5 top-2.5 z-30 flex h-6 w-6 items-center justify-center rounded-md border transition-colors ${
             isSelected
-              ? 'border-[#ff2a44] bg-[#ff2a44] text-white shadow-md'
+              ? 'border-amd-red bg-amd-red text-white shadow-md'
               : 'border-white/50 bg-black/60 text-transparent hover:border-white'
           }`}
         >
@@ -143,7 +143,7 @@ export const GameCard: React.FC<GameCardProps> = ({
         </div>
       )}
       {/* 2:3 Vertical Poster Container */}
-      <div className="relative aspect-[2/3] w-full overflow-hidden bg-[#0e1015]">
+      <div className="relative aspect-[2/3] w-full overflow-hidden bg-amd-dark">
         {coverSrc && !imageError ? (
           <img
             src={coverSrc}
@@ -155,11 +155,11 @@ export const GameCard: React.FC<GameCardProps> = ({
           />
         ) : (
           /* Stylish Fallback Placeholder */
-          <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#161821] via-[#1a1e2c] to-[#0e1015] p-6 text-center">
-            <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#ff2a44]/10 border border-[#ff2a44]/30 shadow-inner">
-              <Gamepad2 className="h-8 w-8 text-[#ff2a44]" />
+          <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-amd-card via-[#1a1e2c] to-amd-dark p-6 text-center">
+            <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-amd-red/10 border border-amd-red/30 shadow-inner">
+              <Gamepad2 className="h-8 w-8 text-amd-red" />
             </div>
-            <p className="line-clamp-3 text-sm font-bold text-[#f1f3f7]">{game.title}</p>
+            <p className="line-clamp-3 text-sm font-bold text-amd-text">{game.title}</p>
           </div>
         )}
 
@@ -187,7 +187,7 @@ export const GameCard: React.FC<GameCardProps> = ({
 
           {/* Score Badge (only show when actually rated > 0) */}
           {game.user_rating !== null && game.user_rating !== undefined && Number(game.user_rating) > 0 && (
-            <div className="flex items-center gap-0.5 rounded-full border border-amber-400/60 bg-[#0e1015]/95 px-1.5 py-0.5 text-[10px] font-black text-amber-300 shadow-md shadow-black/80 backdrop-blur-md whitespace-nowrap shrink-0">
+            <div className="flex items-center gap-0.5 rounded-full border border-amber-400/60 bg-amd-dark/95 px-1.5 py-0.5 text-[10px] font-black text-amber-300 shadow-md shadow-black/80 backdrop-blur-md whitespace-nowrap shrink-0">
               <Star className="h-2.5 w-2.5 fill-amber-300 text-amber-300 shrink-0" />
               <span className="whitespace-nowrap">{formatScore(Number(game.user_rating))}</span>
             </div>
@@ -195,9 +195,9 @@ export const GameCard: React.FC<GameCardProps> = ({
         </div>
 
         {/* Bottom Gradient Overlay & Info */}
-        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0e1015] via-[#0e1015]/90 via-50% to-transparent p-2.5 pt-10 transition-all">
+        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-amd-dark via-amd-dark/90 via-50% to-transparent p-2.5 pt-10 transition-all">
           <h3
-            className="line-clamp-2 text-xs sm:text-[13px] font-bold leading-tight text-[#f1f3f7] transition-colors group-hover:text-[#ff2a44] min-h-[2rem]"
+            className="line-clamp-2 text-xs sm:text-[13px] font-bold leading-tight text-amd-text transition-colors group-hover:text-amd-red min-h-[2rem]"
             title={game.title}
           >
             {game.title}
@@ -207,10 +207,10 @@ export const GameCard: React.FC<GameCardProps> = ({
             {/* Playtime & FPS */}
             <div className="flex items-center gap-1.5 min-w-0">
               <div
-                className="flex items-center gap-1 font-mono text-[11px] font-semibold text-[#f1f3f7] whitespace-nowrap shrink-0"
+                className="flex items-center gap-1 font-mono text-[11px] font-semibold text-amd-text whitespace-nowrap shrink-0"
                 title={`Tổng giờ chơi: ${formatPlaytime(game.playtime_minutes)}`}
               >
-                <Clock className="h-3 w-3 text-[#ff2a44] shrink-0" />
+                <Clock className="h-3 w-3 text-amd-red shrink-0" />
                 <span className="whitespace-nowrap">{displayPlaytime}</span>
               </div>
               {hasFps && (
@@ -235,7 +235,7 @@ export const GameCard: React.FC<GameCardProps> = ({
                       window.electronAPI.openMediaFolder(game.title);
                     }
                   }}
-                  className="flex h-[22px] w-[22px] items-center justify-center rounded-md bg-[#0e1015]/90 text-[#8e95a5] border border-[#2a2e3d] transition-all hover:border-[#ff2a44] hover:bg-[#ff2a44]/20 hover:text-white"
+                  className="flex h-[22px] w-[22px] items-center justify-center rounded-md bg-amd-dark/90 text-amd-muted border border-amd-border transition-all hover:border-amd-red hover:bg-amd-red/20 hover:text-white"
                   title={`Mở thư mục ảnh: E:\\Game\\${game.title}`}
                 >
                   <FolderOpen className="h-3 w-3" />
@@ -250,7 +250,7 @@ export const GameCard: React.FC<GameCardProps> = ({
                     e.stopPropagation();
                     onDelete(game.id, game.title);
                   }}
-                  className="flex h-[22px] w-[22px] items-center justify-center rounded-md bg-[#0e1015]/90 text-[#8e95a5] border border-[#2a2e3d] transition-all hover:border-rose-500 hover:bg-rose-500/20 hover:text-rose-400"
+                  className="flex h-[22px] w-[22px] items-center justify-center rounded-md bg-amd-dark/90 text-amd-muted border border-amd-border transition-all hover:border-rose-500 hover:bg-rose-500/20 hover:text-rose-400"
                   title={`Xóa game: ${game.title}`}
                 >
                   <Trash2 className="h-3 w-3" />

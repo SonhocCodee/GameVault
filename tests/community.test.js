@@ -44,6 +44,57 @@ const post = {
   spoiler: false,
 };
 
+test("new posts announce only the saved ID and detail honors the active feed filters", async () => {
+  const f = await fixture();
+  const announcements = [];
+  f.env.COMMUNITY_LIVE = {
+    idFromName: (name) => name,
+    get: () => ({
+      async fetch(request) {
+        assert.equal(new URL(request.url).pathname, "/publish");
+        assert.equal(request.method, "POST");
+        announcements.push(await request.text());
+        return new Response(null, { status: 204 });
+      },
+    }),
+  };
+  assert.equal((await f.call("/live")).status, 426);
+  assert.equal((await f.call("/live", "POST", { postId: "not-a-post" })).status, 404);
+  assert.equal((await f.call("/posts", "POST", { ...post, kind: "invalid" }, "alice")).status, 400);
+  const created = await f.call("/posts", "POST", post, "alice");
+  assert.equal(created.status, 201);
+  const { id } = await created.json();
+  assert.deepEqual(announcements, [id]);
+  const fetched = await f.call(`/posts/${id}?kind=thought&q=Sekiro`, "GET", undefined, "bob");
+  assert.equal((await fetched.json()).id, id);
+  assert.equal((await f.call(`/posts/${id}?kind=photo`)).status, 404);
+  assert.equal((await f.call(`/posts/${id}?following=true`, "GET", undefined, "bob")).status, 404);
+  await f.call("/blocks/alice", "PUT", undefined, "bob");
+  assert.equal((await f.call(`/posts/${id}`, "GET", undefined, "bob")).status, 404);
+});
+
+test("feed cursor picks up after the last loaded post when a new post arrives above it", async () => {
+  const f = await fixture();
+  const insert = f.d1.sqlite.prepare(
+    "INSERT INTO community_posts(id,uid,game_key,game_title,kind,body,created_at) VALUES (?,'alice','814380','Sekiro','thought','Post',?)",
+  );
+  const time = "2026-12-01 12:00:00";
+  insert.run("a", time);
+  insert.run("b", time);
+  insert.run("c", time);
+  const first = await (await f.call("/posts?limit=2")).json();
+  assert.deepEqual(first.items.map((p) => p.id), ["c", "b"]);
+  assert.equal(first.hasMore, true);
+
+  insert.run("d", time);
+  const last = first.items.at(-1);
+  const query = new URLSearchParams({ limit: "2", beforeAt: last.createdAt, beforeId: last.id });
+  const more = await (await f.call(`/posts?${query}`)).json();
+  assert.deepEqual(more.items.map((p) => p.id), ["a"]);
+  assert.equal(more.hasMore, false);
+  assert.equal((await f.call("/posts?beforeId=b")).status, 400);
+});
+
 test("follow is authenticated, idempotent, searchable and filters the feed", async () => {
   const f = await fixture();
   for (const uid of ["alice", "bob", "carol"]) {
@@ -543,6 +594,38 @@ test("post ownership, numeric limits and duplicate likes are enforced", async ()
     400,
   );
 });
+test("publishing notifies up to 500 eligible users in one statement and read markers are idempotent", async () => {
+  const f = await fixture();
+  const db = f.d1.sqlite;
+  db.exec(`INSERT INTO community_blocks(uid, blocked_uid) VALUES ('bob','alice'),('alice','carol');
+    INSERT INTO community_profiles(uid, nickname, suspended) VALUES ('admin','admin',1);
+    WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<502)
+    INSERT INTO users(uid) SELECT 'reader_' || i FROM n;`);
+  let notificationInserts = 0;
+  const prepare = f.env.DB.prepare.bind(f.env.DB);
+  f.env.DB.prepare = (sql) => {
+    if (/INSERT INTO community_notifications/i.test(sql)) notificationInserts++;
+    return prepare(sql);
+  };
+
+  const result = await f.call("/posts", "POST", post, "alice");
+  assert.equal(result.status, 201);
+  const { id } = await result.json();
+  const recipients = db.prepare("SELECT id,uid FROM community_notifications WHERE post_id=? AND kind='new_post'").all(id);
+  assert.equal(notificationInserts, 1);
+  assert.equal(recipients.length, 500);
+  assert.equal(new Set(recipients.map(row => row.id)).size, 500);
+  assert.ok(recipients.every(row => row.uid.startsWith("reader_")));
+
+  db.prepare("INSERT INTO community_notifications(id,uid,actor_uid,post_id,kind) VALUES ('existing','bob','alice',?,'like')").run(id);
+  assert.equal((await f.call("/notifications/read", "PUT", undefined, "bob")).status, 200);
+  const changes = () => db.prepare("SELECT total_changes() AS count").get().count;
+  const afterRead = changes();
+  assert.equal(db.prepare("SELECT is_read FROM community_notifications WHERE id='existing'").get().is_read, 1);
+  assert.equal((await f.call("/notifications/read", "PUT", undefined, "bob")).status, 200);
+  assert.equal(changes(), afterRead);
+});
+
 test("comments, notifications and blocking work together", async () => {
   const f = await fixture();
   const { id } = await (await f.call("/posts", "POST", post, "alice")).json();

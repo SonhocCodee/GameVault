@@ -240,7 +240,7 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
       <div className="mb-3 flex items-center justify-between gap-3 flex-wrap">
         {/* Left: Icon, Title, Badge & Subtitle */}
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#2a2e3d] bg-[#161821]">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amd-border bg-amd-card">
             {icon}
           </div>
           <div className="min-w-0">
@@ -254,14 +254,14 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
                 {games.length} game
               </span>
               {badgeLabel && (
-                <span className="hidden sm:inline-block text-[11px] text-[#8e95a5]">
+                <span className="hidden sm:inline-block text-[11px] text-amd-muted">
                   • {badgeLabel}
                 </span>
               )}
 
               {/* Expansion Status Badge */}
               {expansionStage !== 'carousel' && (
-                <span className="rounded-full border border-[#ff2a44]/30 bg-[#ff2a44]/10 px-2 py-0.5 text-[10px] font-semibold text-[#ff4d63]">
+                <span className="rounded-full border border-amd-red/30 bg-amd-red/10 px-2 py-0.5 text-[10px] font-semibold text-[#ff4d63]">
                   {expansionStage === 'all'
                     ? 'Lưới: Tất cả'
                     : `Lưới: ${expansionStage} hàng (${displayedGames.length}/${games.length})`}
@@ -269,7 +269,7 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
               )}
             </div>
             {subtitle && (
-              <p className="text-[11px] text-[#8e95a5] truncate">{subtitle}</p>
+              <p className="text-[11px] text-amd-muted truncate">{subtitle}</p>
             )}
           </div>
         </div>
@@ -280,7 +280,7 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
           {onFilterToThisStatus && (
             <button
               onClick={onFilterToThisStatus}
-              className="hidden md:flex items-center gap-1 rounded-lg border border-[#2a2e3d] bg-[#161821] px-2.5 py-1 text-[11px] font-medium text-[#8e95a5] hover:border-[#ff2a44] hover:text-white transition-colors"
+              className="hidden md:flex items-center gap-1 rounded-lg border border-amd-border bg-amd-card px-2.5 py-1 text-[11px] font-medium text-amd-muted hover:border-amd-red hover:text-white transition-colors"
               title="Lọc chỉ riêng mục này"
             >
               <span>Xem bộ lọc</span>
@@ -290,7 +290,7 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
 
           {/* Quick Stage Pills when expanded */}
           {expansionStage !== 'carousel' && (
-            <div className="hidden sm:flex items-center rounded-lg border border-[#2a2e3d] bg-[#161821] p-0.5">
+            <div className="hidden sm:flex items-center rounded-lg border border-amd-border bg-amd-card p-0.5">
               {([3, 5, 10, 'all'] as const).map((stage) => {
                 const isActive = expansionStage === stage;
                 const label = stage === 'all' ? 'Tất cả' : `${stage}h`;
@@ -302,8 +302,8 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
                     title={titleText}
                     className={`px-2 py-0.5 text-[10px] font-semibold rounded transition-all ${
                       isActive
-                        ? 'bg-[#ff2a44] text-white shadow-sm'
-                        : 'text-[#8e95a5] hover:text-white hover:bg-[#202433]'
+                        ? 'bg-amd-red text-white shadow-sm'
+                        : 'text-amd-muted hover:text-white hover:bg-[#202433]'
                     }`}
                   >
                     {label}
@@ -317,12 +317,12 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
           {expansionStage === 'carousel' ? (
             <button
               onClick={handleExpandNext}
-              className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#161821] px-2.5 py-1 text-[11px] font-medium text-[#8e95a5] hover:border-[#ff2a44] hover:bg-[#ff2a44]/10 hover:text-white transition-all active:scale-95 shadow-sm"
+              className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-2.5 py-1 text-[11px] font-medium text-amd-muted hover:border-amd-red hover:bg-amd-red/10 hover:text-white transition-all active:scale-95 shadow-sm"
               title="Mở rộng danh sách xuống dưới (3 hàng)"
             >
-              <ChevronDown className="h-3.5 w-3.5 text-[#ff2a44]" />
+              <ChevronDown className="h-3.5 w-3.5 text-amd-red" />
               <span>Mở rộng</span>
-              <span className="rounded bg-[#ff2a44]/15 px-1.5 py-0.2 text-[9px] font-bold text-[#ff4d63]">
+              <span className="rounded bg-amd-red/15 px-1.5 py-0.2 text-[9px] font-bold text-[#ff4d63]">
                 3 hàng
               </span>
             </button>
@@ -331,12 +331,12 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
               {hasMoreToExpand && (
                 <button
                   onClick={handleExpandNext}
-                  className="flex items-center gap-1.5 rounded-lg border border-[#ff2a44]/50 bg-[#ff2a44]/15 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#ff2a44]/25 hover:border-[#ff2a44] transition-all active:scale-95 shadow-sm"
+                  className="flex items-center gap-1.5 rounded-lg border border-amd-red/50 bg-amd-red/15 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amd-red/25 hover:border-amd-red transition-all active:scale-95 shadow-sm"
                   title={`Mở thêm ${nextStageLabel}`}
                 >
-                  <ChevronDown className="h-3.5 w-3.5 text-[#ff2a44]" />
+                  <ChevronDown className="h-3.5 w-3.5 text-amd-red" />
                   <span>Mở thêm</span>
-                  <span className="rounded bg-[#ff2a44]/30 px-1.5 py-0.2 text-[9px] font-bold text-white">
+                  <span className="rounded bg-amd-red/30 px-1.5 py-0.2 text-[9px] font-bold text-white">
                     {nextStageLabel}
                   </span>
                 </button>
@@ -345,7 +345,7 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
               {/* Collapse Button */}
               <button
                 onClick={handleCollapse}
-                className="flex items-center gap-1 rounded-lg border border-[#2a2e3d] bg-[#161821] px-2.5 py-1 text-[11px] font-medium text-[#8e95a5] hover:border-[#ff2a44] hover:text-white transition-all active:scale-95 shadow-sm"
+                className="flex items-center gap-1 rounded-lg border border-amd-border bg-amd-card px-2.5 py-1 text-[11px] font-medium text-amd-muted hover:border-amd-red hover:text-white transition-all active:scale-95 shadow-sm"
                 title="Thu gọn về 1 hàng ngang (lướt ngang)"
               >
                 <ChevronUp className="h-3.5 w-3.5" />
@@ -360,7 +360,7 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
               <button
                 onClick={() => handleScroll('left')}
                 disabled={!canScrollLeft}
-                className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#2a2e3d] bg-[#161821] text-[#f1f3f7] transition-all hover:border-[#ff2a44] hover:bg-[#1f2230] disabled:opacity-30 disabled:pointer-events-none active:scale-95"
+                className="flex h-7 w-7 items-center justify-center rounded-lg border border-amd-border bg-amd-card text-amd-text transition-all hover:border-amd-red hover:bg-amd-card-hover disabled:opacity-30 disabled:pointer-events-none active:scale-95"
                 title="Lướt sang trái"
                 aria-label="Lướt sang trái"
               >
@@ -369,7 +369,7 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
               <button
                 onClick={() => handleScroll('right')}
                 disabled={!canScrollRight}
-                className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#2a2e3d] bg-[#161821] text-[#f1f3f7] transition-all hover:border-[#ff2a44] hover:bg-[#1f2230] disabled:opacity-30 disabled:pointer-events-none active:scale-95"
+                className="flex h-7 w-7 items-center justify-center rounded-lg border border-amd-border bg-amd-card text-amd-text transition-all hover:border-amd-red hover:bg-amd-card-hover disabled:opacity-30 disabled:pointer-events-none active:scale-95"
                 title="Lướt sang phải"
                 aria-label="Lướt sang phải"
               >
@@ -403,8 +403,8 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
           </div>
 
           {/* Bottom Expand / Collapse Footer Bar */}
-          <div className="mt-4 flex flex-col sm:flex-row items-center justify-between gap-3 rounded-xl border border-[#2a2e3d]/80 bg-[#161821]/70 px-4 py-2.5 backdrop-blur-sm">
-            <div className="text-[12px] text-[#8e95a5] flex items-center gap-2">
+          <div className="mt-4 flex flex-col sm:flex-row items-center justify-between gap-3 rounded-xl border border-amd-border/80 bg-amd-card/70 px-4 py-2.5 backdrop-blur-sm">
+            <div className="text-[12px] text-amd-muted flex items-center gap-2">
               <span>
                 Đang hiển thị{' '}
                 <strong className="text-white font-semibold">
@@ -413,7 +413,7 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
                 / <strong className="text-white font-semibold">{games.length}</strong> game
               </span>
               {expansionStage !== 'all' && (
-                <span className="text-[11px] text-[#8e95a5]/70">
+                <span className="text-[11px] text-amd-muted/70">
                   • Chế độ {expansionStage} hàng
                 </span>
               )}
@@ -421,7 +421,7 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
 
             <div className="flex items-center gap-2 flex-wrap justify-end">
               {/* Stage selector pills */}
-              <div className="flex items-center rounded-lg border border-[#2a2e3d] bg-[#12141c] p-0.5">
+              <div className="flex items-center rounded-lg border border-amd-border bg-[#12141c] p-0.5">
                 {([3, 5, 10, 'all'] as const).map((stage) => {
                   const isActive = expansionStage === stage;
                   const label = stage === 'all' ? 'Tất cả' : `${stage} hàng`;
@@ -431,8 +431,8 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
                       onClick={() => setExpansionStage(stage)}
                       className={`px-2.5 py-1 text-[11px] font-medium rounded transition-all ${
                         isActive
-                          ? 'bg-[#ff2a44] text-white shadow-sm'
-                          : 'text-[#8e95a5] hover:text-white hover:bg-[#202433]'
+                          ? 'bg-amd-red text-white shadow-sm'
+                          : 'text-amd-muted hover:text-white hover:bg-[#202433]'
                       }`}
                     >
                       {label}
@@ -445,9 +445,9 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
               {hasMoreToExpand ? (
                 <button
                   onClick={handleExpandNext}
-                  className="flex items-center gap-1.5 rounded-lg border border-[#ff2a44] bg-[#ff2a44]/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#ff2a44]/25 hover:border-[#ff4d63] transition-all shadow-sm active:scale-95"
+                  className="flex items-center gap-1.5 rounded-lg border border-amd-red bg-amd-red/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amd-red/25 hover:border-[#ff4d63] transition-all shadow-sm active:scale-95"
                 >
-                  <ChevronDown className="h-4 w-4 text-[#ff2a44]" />
+                  <ChevronDown className="h-4 w-4 text-amd-red" />
                   <span>
                     Mở thêm {nextStageLabel}
                   </span>
@@ -464,7 +464,7 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
               {/* Bottom Collapse Button */}
               <button
                 onClick={handleCollapse}
-                className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#1a1d29] px-3 py-1.5 text-xs font-medium text-[#8e95a5] hover:border-[#ff2a44] hover:text-white transition-all active:scale-95"
+                className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-[#1a1d29] px-3 py-1.5 text-xs font-medium text-amd-muted hover:border-amd-red hover:text-white transition-all active:scale-95"
                 title="Thu gọn về 1 hàng ngang"
               >
                 <ChevronUp className="h-4 w-4" />

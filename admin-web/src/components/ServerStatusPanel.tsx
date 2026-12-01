@@ -93,16 +93,19 @@ export const ServerStatusPanel: React.FC = () => {
   const [cfTokenInput, setCfTokenInput] = useState<string>(() => getStoredCfToken());
   const [hasHeaderToken, setHasHeaderToken] = useState<boolean>(() => Boolean(getStoredCfToken()));
   const [showTokenConfig, setShowTokenConfig] = useState<boolean>(false);
+  const [tokenFeedback, setTokenFeedback] = useState<{ ok: boolean; message: string } | null>(null);
   const [chartMetric, setChartMetric] = useState<ChartMetric>('rowsRead');
 
-  const loadStatus = useCallback(async () => {
+  const loadStatus = useCallback(async (cfToken?: string) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetchAdminServerStatus();
+      const res = await fetchAdminServerStatus(cfToken);
       setData(res);
+      return res;
     } catch (err: any) {
       setError(err?.message || 'Không tải được trạng thái server');
+      return null;
     } finally {
       setLoading(false);
     }
@@ -112,33 +115,62 @@ export const ServerStatusPanel: React.FC = () => {
     void loadStatus();
   }, [loadStatus]);
 
-  const handleSaveCfToken = (e: React.FormEvent) => {
+  const handleSaveCfToken = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = cfTokenInput.trim();
-    if (!cleaned) return;
-    setStoredCfToken(cleaned);
-    setHasHeaderToken(true);
-    setShowTokenConfig(false);
-    void loadStatus();
+    if (!cleaned) {
+      setTokenFeedback({ ok: false, message: 'Hãy nhập Cloudflare API Token trước khi kiểm tra.' });
+      return;
+    }
+    setTokenFeedback(null);
+    const res = await loadStatus(cleaned);
+    if (!res) return;
+    const cf = res.cloudflare;
+    const hasD1 = Boolean(cf.quotaToday?.d1);
+    const hasWorkers = cf.quotaToday?.workerRequests != null;
+    if (!hasD1 && !hasWorkers) {
+      setShowTokenConfig(true);
+      setTokenFeedback({
+        ok: false,
+        message: `Không lấy được số liệu Cloudflare: ${cf.quotaToday?.d1Error || cf.d1Error || cf.workerError || 'Token không được chấp nhận'}. Kiểm tra API Token, tài khoản và quyền D1: Read, Account Analytics: Read.`,
+      });
+      return;
+    }
+    try {
+      setStoredCfToken(cleaned);
+      setCfTokenInput(cleaned);
+      setHasHeaderToken(true);
+      setShowTokenConfig(!hasD1 || !hasWorkers);
+      setTokenFeedback({
+        ok: hasD1 && hasWorkers,
+        message: hasD1 && hasWorkers
+          ? 'Đã kết nối Cloudflare và lưu token trên trình duyệt. % đã dùng và số còn lại đã được cập nhật.'
+          : 'Đã lưu token, nhưng chỉ tải được một phần số liệu. Kiểm tra đủ quyền D1: Read và Account Analytics: Read.',
+      });
+    } catch {
+      setTokenFeedback({ ok: false, message: 'Đã lấy được số liệu nhưng trình duyệt không cho lưu token. Kiểm tra quyền lưu trữ của trang.' });
+    }
   };
 
   const handleClearCfToken = () => {
     setStoredCfToken(null);
     setCfTokenInput('');
     setHasHeaderToken(false);
+    setTokenFeedback(null);
     void loadStatus();
   };
 
   const quotaAnalysis = useMemo(() => {
     if (!data) return null;
     const { limits, health, cloudflare } = data;
-    const d1 = cloudflare.d1;
+    const d1 = cloudflare.quotaToday?.d1;
+    const requests = cloudflare.quotaToday?.workerRequests;
     const w = cloudflare.worker;
 
-    const readPct = d1 ? (d1.rowsRead24h / limits.d1RowsReadDaily) * 100 : null;
-    const writePct = d1 ? (d1.rowsWritten24h / limits.d1RowsWrittenDaily) * 100 : null;
+    const readPct = d1 ? (d1.rowsRead / limits.d1RowsReadDaily) * 100 : null;
+    const writePct = d1 ? (d1.rowsWritten / limits.d1RowsWrittenDaily) * 100 : null;
     const dbSizePct = (health.databaseSizeBytes / limits.d1StoragePerDbBytes) * 100;
-    const reqPct = w ? (w.requests24h / limits.workerRequestsDaily) * 100 : null;
+    const reqPct = requests != null ? (requests / limits.workerRequestsDaily) * 100 : null;
     const cpuPct = w ? (w.cpuTimeP99Ms / limits.workerCpuMs) * 100 : null;
 
     const pcts = [readPct, writePct, dbSizePct, reqPct].filter(
@@ -220,14 +252,29 @@ export const ServerStatusPanel: React.FC = () => {
 
   const { health, cloudflare, limits, activity24h, tables } = data;
   const cfConfigured = cloudflare.configured;
-  const needsCfToken = !cfConfigured || Boolean(cloudflare.d1Error && !cloudflare.d1);
+  const quota = cloudflare.quotaToday;
+  const cfError = quota?.d1Error || quota?.workerError || cloudflare.d1Error || cloudflare.workerError;
+  const needsCfToken = !cfConfigured || Boolean(cfError);
   const avgRowsPerRead =
-    cloudflare.d1 && cloudflare.d1.readQueries24h > 0
-      ? Math.round(cloudflare.d1.rowsRead24h / cloudflare.d1.readQueries24h)
+    quota?.d1 && quota.d1.readQueries > 0
+      ? Math.round(quota.d1.rowsRead / quota.d1.readQueries)
       : 0;
 
   return (
     <div className="space-y-5">
+      {error && (
+        <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-xs text-red-200">
+          Không làm mới được số liệu: {error}. Dữ liệu bên dưới là lần tải trước.
+        </div>
+      )}
+      {tokenFeedback && (
+        <div
+          role={tokenFeedback.ok ? 'status' : 'alert'}
+          className={`rounded-xl border p-4 text-xs ${tokenFeedback.ok ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200' : 'border-amber-500/30 bg-amber-500/10 text-amber-200'}`}
+        >
+          {tokenFeedback.message}
+        </div>
+      )}
       {/* Top Health & Verdict Banner */}
       <div className="rounded-2xl border border-[#262b3d] bg-[#121520] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-start gap-3.5">
@@ -329,9 +376,9 @@ export const ServerStatusPanel: React.FC = () => {
               <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
                 <KeyRound className="h-4 w-4" />
                 <span>
-                  {cfConfigured && cloudflare.d1Error
-                    ? `Không đọc được Cloudflare API (${cloudflare.d1Error})`
-                    : 'Kết nối Cloudflare Read-Only Token để xem đầy đủ hạn mức 24h & biểu đồ 7 ngày'}
+                  {cfConfigured && cfError
+                    ? `Không đọc được đầy đủ số liệu Cloudflare (${cfError})`
+                    : 'Kết nối Cloudflare API Token để xem % đã dùng, số còn lại và biểu đồ 7 ngày'}
                 </span>
               </div>
               <p className="text-xs text-[#b8c0d4] leading-relaxed">
@@ -361,6 +408,8 @@ export const ServerStatusPanel: React.FC = () => {
           <form onSubmit={handleSaveCfToken} className="flex flex-col sm:flex-row gap-2">
             <input
               type="password"
+              aria-label="Cloudflare API Token chỉ đọc"
+              autoComplete="off"
               value={cfTokenInput}
               onChange={(e) => setCfTokenInput(e.target.value)}
               placeholder="Dán Cloudflare API Token (Read-only)..."
@@ -368,9 +417,10 @@ export const ServerStatusPanel: React.FC = () => {
             />
             <button
               type="submit"
-              className="rounded-xl bg-amber-500 hover:bg-amber-400 px-4 py-2 text-xs font-bold text-black"
+              disabled={loading}
+              className="rounded-xl bg-amber-500 hover:bg-amber-400 px-4 py-2 text-xs font-bold text-black disabled:opacity-50"
             >
-              Lưu &amp; Tải số liệu
+              {loading ? 'Đang kiểm tra token...' : 'Kiểm tra & Lưu token'}
             </button>
             {hasHeaderToken && (
               <button
@@ -390,7 +440,7 @@ export const ServerStatusPanel: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         {/* 1. D1 Rows Read */}
         {(() => {
-          const d1 = cloudflare.d1;
+          const d1 = quota?.d1;
           const pct = quotaAnalysis.readPct ?? 0;
           const tone = getTone(pct);
           return (
@@ -399,7 +449,7 @@ export const ServerStatusPanel: React.FC = () => {
                 <div className="flex items-center justify-between gap-2 text-[11px] text-[#8e95a5]">
                   <span className="flex items-center gap-1.5 font-semibold">
                     <Database className="h-3.5 w-3.5 text-sky-400" />
-                    D1 Rows Read (24h)
+                    D1 Rows Read
                   </span>
                   {d1 && (
                     <span className={`rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${tone.badgeCls}`}>
@@ -408,10 +458,13 @@ export const ServerStatusPanel: React.FC = () => {
                   )}
                 </div>
                 <div className="mt-2 text-2xl font-extrabold text-white tracking-tight">
-                  {d1 ? fmtCompact(d1.rowsRead24h) : '—'}
+                  {d1 ? fmtCompact(d1.rowsRead) : '—'}
                 </div>
                 <div className="text-[11px] text-[#6f778c]">
                   Giới hạn Free: {fmtNum(limits.d1RowsReadDaily)} / ngày
+                </div>
+                <div className="mt-1 text-[11px] text-[#c6cde0] tabular-nums">
+                  Còn lại: {d1 ? `${fmtNum(Math.max(0, limits.d1RowsReadDaily - d1.rowsRead))} dòng` : 'Chưa có số liệu'}
                 </div>
               </div>
               <div className="mt-3">
@@ -424,13 +477,13 @@ export const ServerStatusPanel: React.FC = () => {
                 <div className="mt-2 text-[11px] text-[#8e95a5]">
                   {d1 ? (
                     <>
-                      {fmtNum(d1.readQueries24h)} lệnh đọc · TB{' '}
+                      {fmtNum(d1.readQueries)} lệnh đọc · TB{' '}
                       <span className={avgRowsPerRead > 500 ? 'text-amber-300 font-semibold' : 'text-[#c6cde0]'}>
                         {fmtNum(avgRowsPerRead)} dòng/lệnh
                       </span>
                     </>
                   ) : (
-                    'Cần CF Token để xem'
+                    quota?.d1Error || 'Cần API Token để tính % và số còn lại'
                   )}
                 </div>
               </div>
@@ -440,7 +493,7 @@ export const ServerStatusPanel: React.FC = () => {
 
         {/* 2. D1 Rows Written */}
         {(() => {
-          const d1 = cloudflare.d1;
+          const d1 = quota?.d1;
           const pct = quotaAnalysis.writePct ?? 0;
           const tone = getTone(pct);
           return (
@@ -449,7 +502,7 @@ export const ServerStatusPanel: React.FC = () => {
                 <div className="flex items-center justify-between gap-2 text-[11px] text-[#8e95a5]">
                   <span className="flex items-center gap-1.5 font-semibold">
                     <Zap className="h-3.5 w-3.5 text-amber-400" />
-                    D1 Rows Written (24h)
+                    D1 Rows Written
                   </span>
                   {d1 && (
                     <span className={`rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${tone.badgeCls}`}>
@@ -458,10 +511,13 @@ export const ServerStatusPanel: React.FC = () => {
                   )}
                 </div>
                 <div className="mt-2 text-2xl font-extrabold text-white tracking-tight">
-                  {d1 ? fmtCompact(d1.rowsWritten24h) : '—'}
+                  {d1 ? fmtCompact(d1.rowsWritten) : '—'}
                 </div>
                 <div className="text-[11px] text-[#6f778c]">
                   Giới hạn Free: {fmtNum(limits.d1RowsWrittenDaily)} / ngày
+                </div>
+                <div className="mt-1 text-[11px] text-[#c6cde0] tabular-nums">
+                  Còn lại: {d1 ? `${fmtNum(Math.max(0, limits.d1RowsWrittenDaily - d1.rowsWritten))} dòng` : 'Chưa có số liệu'}
                 </div>
               </div>
               <div className="mt-3">
@@ -472,7 +528,7 @@ export const ServerStatusPanel: React.FC = () => {
                   />
                 </div>
                 <div className="mt-2 text-[11px] text-[#8e95a5]">
-                  {d1 ? `${fmtNum(d1.writeQueries24h)} lệnh ghi (${fmtNum(d1.rowsWritten24h)} dòng)` : 'Cần CF Token để xem'}
+                  {d1 ? `${fmtNum(d1.writeQueries)} lệnh ghi (${fmtNum(d1.rowsWritten)} dòng)` : quota?.d1Error || 'Cần API Token để tính % và số còn lại'}
                 </div>
               </div>
             </div>
@@ -501,6 +557,9 @@ export const ServerStatusPanel: React.FC = () => {
                 <div className="text-[11px] text-[#6f778c]">
                   Free: 500 MB / DB (5 GB / tài khoản)
                 </div>
+                <div className="mt-1 text-[11px] text-[#c6cde0] tabular-nums">
+                  Còn lại: {fmtBytes(Math.max(0, limits.d1StoragePerDbBytes - health.databaseSizeBytes))}
+                </div>
               </div>
               <div className="mt-3">
                 <div className="h-2 w-full overflow-hidden rounded-full bg-[#090b10] border border-[#222738]">
@@ -519,7 +578,8 @@ export const ServerStatusPanel: React.FC = () => {
 
         {/* 4. Worker Requests */}
         {(() => {
-          const w = cloudflare.worker;
+          const requests = quota?.workerRequests;
+          const hasRequests = requests != null;
           const pct = quotaAnalysis.reqPct ?? 0;
           const tone = getTone(pct);
           return (
@@ -528,39 +588,33 @@ export const ServerStatusPanel: React.FC = () => {
                 <div className="flex items-center justify-between gap-2 text-[11px] text-[#8e95a5]">
                   <span className="flex items-center gap-1.5 font-semibold">
                     <Server className="h-3.5 w-3.5 text-indigo-400" />
-                    Worker Requests (24h)
+                    Worker Requests
                   </span>
-                  {w && (
+                  {hasRequests && (
                     <span className={`rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${tone.badgeCls}`}>
                       {pct.toFixed(1)}%
                     </span>
                   )}
                 </div>
                 <div className="mt-2 text-2xl font-extrabold text-white tracking-tight">
-                  {w ? fmtCompact(w.requests24h) : '—'}
+                  {hasRequests ? fmtCompact(requests) : '—'}
                 </div>
                 <div className="text-[11px] text-[#6f778c]">
                   Giới hạn Free: {fmtNum(limits.workerRequestsDaily)} / ngày
+                </div>
+                <div className="mt-1 text-[11px] text-[#c6cde0] tabular-nums">
+                  Còn lại: {hasRequests ? `${fmtNum(Math.max(0, limits.workerRequestsDaily - requests))} request` : 'Chưa có số liệu'}
                 </div>
               </div>
               <div className="mt-3">
                 <div className="h-2 w-full overflow-hidden rounded-full bg-[#090b10] border border-[#222738]">
                   <div
-                    className={`h-full transition-all ${w ? tone.barCls : 'bg-[#262b3d]'}`}
-                    style={{ width: `${w ? Math.min(100, Math.max(pct > 0 ? 2 : 0, pct)) : 0}%` }}
+                    className={`h-full transition-all ${hasRequests ? tone.barCls : 'bg-[#262b3d]'}`}
+                    style={{ width: `${hasRequests ? Math.min(100, Math.max(pct > 0 ? 2 : 0, pct)) : 0}%` }}
                   />
                 </div>
                 <div className="mt-2 text-[11px] text-[#8e95a5]">
-                  {w ? (
-                    <>
-                      <span className={w.errors24h > 0 ? 'text-red-400 font-semibold' : 'text-emerald-400'}>
-                        {fmtNum(w.errors24h)} lỗi
-                      </span>{' '}
-                      · {fmtNum(w.subrequests24h)} subreq
-                    </>
-                  ) : (
-                    cloudflare.workerError || 'Cần CF Token để xem'
-                  )}
+                  {hasRequests ? 'Tổng request toàn tài khoản hôm nay' : quota?.workerError || 'Cần API Token để tính % và số còn lại'}
                 </div>
               </div>
             </div>
@@ -578,11 +632,11 @@ export const ServerStatusPanel: React.FC = () => {
                 <div className="flex items-center justify-between gap-2 text-[11px] text-[#8e95a5]">
                   <span className="flex items-center gap-1.5 font-semibold">
                     <Cpu className="h-3.5 w-3.5 text-purple-400" />
-                    Worker CPU Time
+                    {w ? 'Worker CPU Time' : 'Ping D1'}
                   </span>
                   {w && (
                     <span className={`rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${tone.badgeCls}`}>
-                      P99 {w.cpuTimeP99Ms}ms
+                      {pct.toFixed(1)}%
                     </span>
                   )}
                 </div>
@@ -596,9 +650,9 @@ export const ServerStatusPanel: React.FC = () => {
               <div className="mt-3">
                 <div className="h-2 w-full overflow-hidden rounded-full bg-[#090b10] border border-[#222738]">
                   <div
-                    className={`h-full transition-all ${w ? tone.barCls : 'bg-emerald-400'}`}
+                    className={`h-full transition-all ${w ? tone.barCls : 'bg-[#262b3d]'}`}
                     style={{
-                      width: `${w ? Math.min(100, Math.max(pct > 0 ? 4 : 0, pct)) : Math.min(100, Math.max(5, health.pingMs / 2))}%`,
+                      width: `${w ? Math.min(100, Math.max(pct > 0 ? 4 : 0, pct)) : 0}%`,
                     }}
                   />
                 </div>
@@ -610,6 +664,11 @@ export const ServerStatusPanel: React.FC = () => {
           );
         })()}
       </div>
+
+      <p className="text-[11px] leading-relaxed text-[#8e95a5]">
+        Rows Read, Rows Written và Requests tính trên toàn tài khoản từ 00:00 UTC hôm nay.
+        Hạn mức đặt lại lúc 00:00 UTC (07:00 Việt Nam). Số còn lại dựa trên thống kê Cloudflare và có thể cập nhật trễ.
+      </p>
 
       {/* 7-Day Usage Trend Chart */}
       {cloudflare.daily7d.length > 0 && chartConfig && (

@@ -776,7 +776,7 @@ export const FeatureTourOverlay: React.FC<FeatureTourOverlayProps> = ({
     return createPortal(
       <div
         data-tour-card
-        className="fixed bottom-5 right-5 z-[132] flex items-center gap-3 rounded-xl border border-[#2a2e3d] bg-[#161822]/95 px-4 py-2.5 text-xs text-white shadow-2xl backdrop-blur-md"
+        className="fixed bottom-5 right-5 z-[132] flex items-center gap-3 rounded-xl border border-amd-border bg-[#161822]/95 px-4 py-2.5 text-xs text-white shadow-2xl backdrop-blur-md"
       >
         <Sparkles className="h-3.5 w-3.5 text-[#ff5c72]" />
         <span className="text-[#b8bfce]">
@@ -785,7 +785,7 @@ export const FeatureTourOverlay: React.FC<FeatureTourOverlayProps> = ({
         <button
           type="button"
           onClick={() => void finishAndPersist(!canSkip)}
-          className="rounded-md border border-[#2a2e3d] px-2 py-1 text-[11px] font-semibold text-[#8e95a5] hover:text-white"
+          className="rounded-md border border-amd-border px-2 py-1 text-[11px] font-semibold text-amd-muted hover:text-white"
         >
           {canSkip ? 'Đóng tour' : 'Bỏ qua'}
         </button>
@@ -935,19 +935,19 @@ export const FeatureTourOverlay: React.FC<FeatureTourOverlayProps> = ({
       {/* Guide Card */}
       <div
         data-tour-card
-        className="fixed z-[132] pointer-events-auto max-h-[calc(100vh-32px)] overflow-y-auto rounded-2xl border border-[#2a2e3d] bg-[#161822]/98 p-4 text-white shadow-2xl backdrop-blur-md select-text"
+        className="fixed z-[132] pointer-events-auto max-h-[calc(100vh-32px)] overflow-y-auto rounded-2xl border border-amd-border bg-[#161822]/98 p-4 text-white shadow-2xl backdrop-blur-md select-text"
         style={cardStyle}
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-2 mb-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#ff2a44]/40 bg-[#ff2a44]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#ff5c72]">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-amd-red/40 bg-amd-red/15 px-2.5 py-0.5 text-[11px] font-bold text-[#ff5c72]">
             <Sparkles className="h-3 w-3" />
             {step.badge}
           </span>
           <button
             type="button"
             onClick={() => void finishAndPersist(!canSkip)}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-[#8e95a5] transition hover:bg-[#202433] hover:text-white"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-amd-muted transition hover:bg-[#202433] hover:text-white"
             title={canSkip ? 'Đóng hướng dẫn (Esc)' : 'Bỏ qua hướng dẫn (Esc)'}
           >
             <X className="h-4 w-4" />
@@ -977,11 +977,11 @@ export const FeatureTourOverlay: React.FC<FeatureTourOverlayProps> = ({
 
         {/* STEP 1: Live Hotkey Capture & Result */}
         {step.id === 'settings-hotkey' && (
-          <div className="mt-3 rounded-xl border border-[#2a2e3d] bg-[#0e1015] p-3 space-y-2.5">
+          <div className="mt-3 rounded-xl border border-amd-border bg-amd-dark p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="text-[11px] text-[#b8bfce]">
                 Phím hiện tại:{' '}
-                <code className="rounded bg-[#ff2a44]/20 border border-[#ff2a44]/40 px-1.5 py-0.5 font-mono font-bold text-[#ff5c72]">
+                <code className="rounded bg-amd-red/20 border border-amd-red/40 px-1.5 py-0.5 font-mono font-bold text-[#ff5c72]">
                   {activeHotkey}
                 </code>
               </div>
@@ -1020,7 +1020,7 @@ export const FeatureTourOverlay: React.FC<FeatureTourOverlayProps> = ({
                     <span>Đã nhận phím chụp [{capturedPreview.hotkey}] thành công!</span>
                   </div>
                 )}
-                <p className="text-[10px] text-[#8e95a5] truncate" title={capturedPreview.targetDir}>
+                <p className="text-[10px] text-amd-muted truncate" title={capturedPreview.targetDir}>
                   Lưu thật vào: <strong className="text-zinc-300">{capturedPreview.targetDir || 'Thư mục game / Google Drive'}</strong>
                 </p>
               </div>
@@ -1040,9 +1040,9 @@ export const FeatureTourOverlay: React.FC<FeatureTourOverlayProps> = ({
                   window.dispatchEvent(new CustomEvent('gv-tour-open-search'));
                 }, 40);
               }}
-              className="flex items-center gap-1.5 rounded-lg border border-[#2a2e3d] bg-[#202433] px-3 py-1.5 text-[11px] font-semibold text-white hover:border-[#ff2a44] transition"
+              className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-[#202433] px-3 py-1.5 text-[11px] font-semibold text-white hover:border-amd-red transition"
             >
-              <Search className="h-3.5 w-3.5 text-[#ff2a44]" />
+              <Search className="h-3.5 w-3.5 text-amd-red" />
               <span>Điền thử: Tutorial</span>
             </button>
             {searchQuery.trim().toLowerCase() === 'tutorial' && (
@@ -1055,12 +1055,12 @@ export const FeatureTourOverlay: React.FC<FeatureTourOverlayProps> = ({
 
         {/* STEP 3: Live Checklist inside GameDetail */}
         {step.id === 'detail-complete-rate' && (
-          <div className="mt-2.5 rounded-xl border border-[#2a2e3d] bg-[#0e1015] p-3 space-y-1.5 text-[11px]">
-            <div className={`flex items-center gap-2 ${detailSavedCompleted ? 'text-emerald-400 font-semibold' : 'text-[#8e95a5]'}`}>
+          <div className="mt-2.5 rounded-xl border border-amd-border bg-amd-dark p-3 space-y-1.5 text-[11px]">
+            <div className={`flex items-center gap-2 ${detailSavedCompleted ? 'text-emerald-400 font-semibold' : 'text-amd-muted'}`}>
               {detailSavedCompleted ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Circle className="h-3.5 w-3.5" />}
               <span>Chọn trạng thái &ldquo;🏆 Đã phá đảo&rdquo; và Lưu</span>
             </div>
-            <div className={`flex items-center gap-2 ${detailSavedRated ? 'text-emerald-400 font-semibold' : 'text-[#8e95a5]'}`}>
+            <div className={`flex items-center gap-2 ${detailSavedRated ? 'text-emerald-400 font-semibold' : 'text-amd-muted'}`}>
               {detailSavedRated ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Circle className="h-3.5 w-3.5" />}
               <span>Chấm điểm cá nhân (1–10 sao) và bấm Lưu thay đổi</span>
             </div>
@@ -1069,16 +1069,16 @@ export const FeatureTourOverlay: React.FC<FeatureTourOverlayProps> = ({
 
         {/* STEP 10: Live Checklist for Post Creation */}
         {step.id === 'create-post' && (
-          <div className="mt-2.5 rounded-xl border border-[#2a2e3d] bg-[#0e1015] p-3 space-y-1.5 text-[11px]">
-            <div className={`flex items-center gap-2 ${postComposerOpened ? 'text-emerald-400 font-semibold' : 'text-[#8e95a5]'}`}>
+          <div className="mt-2.5 rounded-xl border border-amd-border bg-amd-dark p-3 space-y-1.5 text-[11px]">
+            <div className={`flex items-center gap-2 ${postComposerOpened ? 'text-emerald-400 font-semibold' : 'text-amd-muted'}`}>
               {postComposerOpened ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Circle className="h-3.5 w-3.5" />}
               <span>Bấm mở khung tạo bài viết</span>
             </div>
-            <div className={`flex items-center gap-2 ${postTutorialSelected ? 'text-emerald-400 font-semibold' : 'text-[#8e95a5]'}`}>
+            <div className={`flex items-center gap-2 ${postTutorialSelected ? 'text-emerald-400 font-semibold' : 'text-amd-muted'}`}>
               {postTutorialSelected ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Circle className="h-3.5 w-3.5" />}
               <span>Gõ &ldquo;Tutorial&rdquo; và chọn game</span>
             </div>
-            <div className={`flex items-center gap-2 ${postPublished ? 'text-emerald-400 font-semibold' : 'text-[#8e95a5]'}`}>
+            <div className={`flex items-center gap-2 ${postPublished ? 'text-emerald-400 font-semibold' : 'text-amd-muted'}`}>
               {postPublished ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Circle className="h-3.5 w-3.5" />}
               <span>Bấm &ldquo;Đăng công khai&rdquo;</span>
             </div>
@@ -1086,7 +1086,7 @@ export const FeatureTourOverlay: React.FC<FeatureTourOverlayProps> = ({
         )}
 
         {/* Progress & Navigation */}
-        <div className="mt-3.5 flex items-center justify-between gap-2 pt-2.5 border-t border-[#2a2e3d]/70">
+        <div className="mt-3.5 flex items-center justify-between gap-2 pt-2.5 border-t border-amd-border/70">
           <div className="flex items-center gap-1">
             {TOUR_STEPS.map((s, idx) => (
               <button
@@ -1096,10 +1096,10 @@ export const FeatureTourOverlay: React.FC<FeatureTourOverlayProps> = ({
                 aria-label={`Chuyển tới bước ${idx + 1}`}
                 className={`h-1.5 rounded-full transition-all ${
                   idx === stepIndex
-                    ? 'w-4 bg-[#ff2a44]'
+                    ? 'w-4 bg-amd-red'
                     : idx < stepIndex
                       ? 'w-1.5 bg-emerald-400/70'
-                      : 'w-1.5 bg-[#2a2e3d] hover:bg-[#3c4257]'
+                      : 'w-1.5 bg-amd-border hover:bg-[#3c4257]'
                 }`}
               />
             ))}
@@ -1109,7 +1109,7 @@ export const FeatureTourOverlay: React.FC<FeatureTourOverlayProps> = ({
             <button
               type="button"
               onClick={() => void finishAndPersist(!canSkip)}
-              className="px-2 py-1 text-[11px] font-semibold text-[#8e95a5] transition hover:text-white"
+              className="px-2 py-1 text-[11px] font-semibold text-amd-muted transition hover:text-white"
             >
               {canSkip ? 'Đóng' : 'Bỏ qua'}
             </button>
@@ -1118,7 +1118,7 @@ export const FeatureTourOverlay: React.FC<FeatureTourOverlayProps> = ({
               <button
                 type="button"
                 onClick={handlePrev}
-                className="flex items-center gap-1 rounded-lg border border-[#2a2e3d] bg-[#202433] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:border-[#3c4257]"
+                className="flex items-center gap-1 rounded-lg border border-amd-border bg-[#202433] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:border-[#3c4257]"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
                 <span>Trước</span>
@@ -1128,7 +1128,7 @@ export const FeatureTourOverlay: React.FC<FeatureTourOverlayProps> = ({
             <button
               type="button"
               onClick={() => void handleNext()}
-              className="flex items-center gap-1 rounded-lg bg-[#ff2a44] px-3 py-1.5 text-xs font-bold text-white shadow-sm shadow-[#ff2a44]/30 transition hover:brightness-110"
+              className="flex items-center gap-1 rounded-lg bg-amd-red px-3 py-1.5 text-xs font-bold text-white shadow-sm shadow-amd-red/30 transition hover:brightness-110"
             >
               {stepIndex === TOUR_STEPS.length - 1 ? (
                 <>
@@ -1166,7 +1166,7 @@ export const FeatureTourOverlay: React.FC<FeatureTourOverlayProps> = ({
           <img
             src={zoomedImage}
             alt="Xem chi tiết"
-            className="max-h-[90vh] max-w-[92vw] rounded-xl border border-[#2a2e3d] object-contain shadow-2xl"
+            className="max-h-[90vh] max-w-[92vw] rounded-xl border border-amd-border object-contain shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           />
         </div>

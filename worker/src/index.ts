@@ -1,7 +1,9 @@
 import { Router } from './router.ts';
 import { corsHeaders, errorResponse } from './utils.ts';
 import type { Env, RouteContext } from './types.ts';
+export { CommunityLive } from './community-live.ts';
 import { registerCommunityRoutes } from './routes/community.ts';
+import { registerShopRoutes } from './routes/shop.ts';
 import { registerCommentStickerRoutes } from './routes/comment-stickers.ts';
 import { registerDiscoveryRoutes } from './routes/discovery.ts';
 
@@ -43,6 +45,7 @@ import {
 
 export const router = new Router();
 registerCommunityRoutes(router);
+registerShopRoutes(router);
 registerCommentStickerRoutes(router);
 registerDiscoveryRoutes(router);
 
@@ -178,6 +181,7 @@ export default {
       };
 
       const response = await match.handler(request, env, ctx);
+      if (response.status === 101) return response;
 
       // Ensure CORS headers are attached to every response
       const finalHeaders = new Headers(response.headers);

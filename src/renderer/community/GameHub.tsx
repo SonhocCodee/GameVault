@@ -52,6 +52,8 @@ import {
 import { GamePlayers } from "./GamePlayers.tsx";
 import { PostCard } from "./PostCard.tsx";
 import { PostComposer } from "./PostComposer.tsx";
+import { useProfileHover } from "./ProfileHover.tsx";
+import { ShopName } from "./ShopVisuals.tsx";
 import {
   Avatar,
   ConfirmModal,
@@ -1952,6 +1954,12 @@ function ReviewItem({
   const banner = bannerRaw ? qualifyCommunityUrl(publicBase || "", bannerRaw) : "";
   const [bannerFailed, setBannerFailed] = useState(false);
   useEffect(() => setBannerFailed(false), [banner]);
+  const avatarUrl = review.avatarUrl ? qualifyCommunityUrl(publicBase || "", review.avatarUrl) : undefined;
+  const { trigger, preview } = useProfileHover({ ...review, avatarUrl });
+  const openProfile = (event: React.MouseEvent<HTMLButtonElement>) => {
+    trigger.onClick?.(event);
+    onProfile(review.uid);
+  };
 
   return (
     <article className={`gv-review-card ${isVip ? `is-vip vip-tier-${vipTier}` : ""}`}>
@@ -1972,16 +1980,18 @@ function ReviewItem({
       <div className="gv-review-inner">
         <div className="gv-review-header">
           <div className="gv-review-author">
-            <div
+            <button
+              type="button"
               className={`gv-review-avatar-frame ${isVip ? `vip-frame-tier-${vipTier}` : ""}`}
-              onClick={() => onProfile(review.uid)}
-              role="button"
-              tabIndex={0}
+              {...trigger}
+              onClick={openProfile}
+              aria-label={`Mở hồ sơ ${review.nickname}`}
               title={review.nickname}
             >
               <Avatar
                 name={review.nickname}
-                url={review.avatarUrl ? qualifyCommunityUrl(publicBase || "", review.avatarUrl) : undefined}
+                url={avatarUrl}
+                look={review.shopLook}
                 size={42}
               />
               {isVip && (
@@ -1989,17 +1999,19 @@ function ReviewItem({
                   <Crown size={10} />
                 </span>
               )}
-            </div>
+            </button>
 
             <div className="gv-review-user-info">
               <div className="gv-review-name-row">
                 <button
                   type="button"
                   className="gv-review-user-name"
-                  onClick={() => onProfile(review.uid)}
+                  {...trigger}
+                  onClick={openProfile}
                 >
-                  {review.nickname}
+                  <ShopName itemId={review.shopLook?.name}>{review.nickname}</ShopName>
                 </button>
+                {preview}
 
                 {isVip && (
                   <span className="gv-vip-pill">

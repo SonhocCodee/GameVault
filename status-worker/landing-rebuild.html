@@ -1,0 +1,1195 @@
+<template id="gv-rebuild-controls">
+  <div class="gv-swarm-root" role="region" aria-label="Hiệu ứng dựng trang">
+    <div class="gv-swarm-ruler-h" aria-hidden="true"></div>
+    <div class="gv-swarm-ruler-v" aria-hidden="true"></div>
+    <div class="gv-swarm-stage" aria-hidden="true"></div>
+    <div class="gv-swarm-hud-sensor" aria-hidden="true"></div>
+    <div class="gv-swarm-hud" role="toolbar" aria-label="Swarm controls">
+      <div class="gv-swarm-avatars" aria-hidden="true">
+        <span style="background:#3b82f6">H</span>
+        <span style="background:#f59e0b">L</span>
+        <span style="background:#14b8a6">T</span>
+        <span style="background:#ef4444">C</span>
+        <span style="background:#a855f7">M</span>
+      </div>
+      <span class="gv-swarm-agents"><strong class="gv-swarm-agents-num">10</strong> <span class="gv-swarm-agents-word">agents</span></span>
+      <span class="gv-swarm-layers"><strong class="gv-swarm-done">0</strong> / <span class="gv-swarm-total">0</span> <span class="gv-swarm-layers-word">layers</span></span>
+      <div class="gv-swarm-progress" aria-hidden="true">
+        <div class="gv-swarm-progress-fill"><i class="gv-swarm-progress-dot"></i></div>
+      </div>
+      <button type="button" class="gv-swarm-btn gv-swarm-tour is-active" aria-pressed="true">Tour</button>
+      <button type="button" class="gv-swarm-btn gv-swarm-speed">1×</button>
+      <button type="button" class="gv-swarm-btn gv-swarm-sound" aria-pressed="true" title="Sound (M)">🔊</button>
+      <button type="button" class="gv-swarm-btn gv-swarm-hide" title="Hide toolbar (H)">Hide</button>
+      <button type="button" class="gv-swarm-btn gv-swarm-close" aria-label="Đóng">×</button>
+    </div>
+  </div>
+</template>
+<style>
+  .gv-rebuild-pending {
+    opacity: 0 !important;
+    transition: none !important;
+  }
+  .gv-swarm-root {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .gv-swarm-stage {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+  .gv-swarm-ruler-h,
+  .gv-swarm-ruler-v {
+    position: fixed;
+    background: rgba(16, 18, 24, 0.88);
+    border-color: rgba(255, 255, 255, 0.1);
+    pointer-events: none;
+    z-index: 5;
+    transition: transform 280ms cubic-bezier(0.16, 1, 0.3, 1), opacity 240ms ease;
+    opacity: 0.9;
+  }
+  .gv-swarm-ruler-h {
+    top: 0;
+    left: 18px;
+    right: 0;
+    height: 18px;
+    border-bottom-width: 1px;
+    border-bottom-style: solid;
+    background-image:
+      repeating-linear-gradient(90deg, rgba(148, 163, 184, 0.35) 0 1px, transparent 1px 10px),
+      repeating-linear-gradient(90deg, rgba(148, 163, 184, 0.65) 0 1px, transparent 1px 50px);
+    background-size: 100% 5px, 100% 10px;
+    background-position: bottom left;
+    background-repeat: repeat-x;
+    transform: translateY(-100%);
+  }
+  .gv-swarm-ruler-v {
+    top: 18px;
+    left: 0;
+    bottom: 0;
+    width: 18px;
+    border-right-width: 1px;
+    border-right-style: solid;
+    background-image:
+      repeating-linear-gradient(180deg, rgba(148, 163, 184, 0.35) 0 1px, transparent 1px 10px),
+      repeating-linear-gradient(180deg, rgba(148, 163, 184, 0.65) 0 1px, transparent 1px 50px);
+    background-size: 5px 100%, 10px 100%;
+    background-position: top right;
+    background-repeat: repeat-y;
+    transform: translateX(-100%);
+  }
+  .gv-swarm-root.is-rulers-on .gv-swarm-ruler-h,
+  .gv-swarm-root.is-rulers-on .gv-swarm-ruler-v {
+    transform: translate(0, 0);
+  }
+  .gv-swarm-hud-sensor {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 54px;
+    pointer-events: none;
+    z-index: 6;
+  }
+  .gv-swarm-root.is-hud-hidden .gv-swarm-hud-sensor {
+    pointer-events: auto;
+  }
+  .gv-swarm-hud {
+    position: fixed;
+    left: 50%;
+    bottom: max(1.15rem, env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    max-width: calc(100vw - 24px);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.4rem 0.6rem 0.4rem 0.55rem;
+    border-radius: 999px;
+    background: rgba(24, 26, 32, 0.94);
+    backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.62);
+    pointer-events: auto;
+    font-family: Inter, system-ui, -apple-system, sans-serif;
+    font-size: 12px;
+    color: #e2e8f0;
+    white-space: nowrap;
+    z-index: 7;
+    transition: opacity 220ms ease, transform 220ms ease;
+  }
+  .gv-swarm-hud.is-hiding,
+  .gv-swarm-root.is-hud-hidden .gv-swarm-hud {
+    opacity: 0;
+    transform: translate(-50%, 14px);
+    pointer-events: none;
+  }
+  .gv-swarm-avatars {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+  }
+  .gv-swarm-avatars span {
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    display: inline-grid;
+    place-items: center;
+    font-size: 10px;
+    font-weight: 800;
+    color: #ffffff;
+    border: 1.5px solid #181a20;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  }
+  .gv-swarm-avatars span + span {
+    margin-left: -6px;
+  }
+  .gv-swarm-agents,
+  .gv-swarm-layers {
+    font-size: 12px;
+    font-weight: 500;
+    color: #94a3b8;
+    font-variant-numeric: tabular-nums;
+  }
+  .gv-swarm-agents strong,
+  .gv-swarm-layers strong {
+    color: #f8fafc;
+    font-weight: 700;
+  }
+  .gv-swarm-progress {
+    position: relative;
+    width: 68px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: visible;
+    flex-shrink: 0;
+  }
+  .gv-swarm-progress-fill {
+    position: relative;
+    width: 0%;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #38bdf8, #ff4d6d);
+    transition: width 90ms linear;
+  }
+  .gv-swarm-progress-dot {
+    position: absolute;
+    right: -3px;
+    top: 50%;
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    transform: translateY(-50%);
+    background: #38bdf8;
+    box-shadow: 0 0 8px #38bdf8;
+  }
+  .gv-swarm-btn {
+    border: 0;
+    background: transparent;
+    color: #94a3b8;
+    font: 700 12px/1 Inter, system-ui, sans-serif;
+    padding: 0.3rem 0.45rem;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: color 140ms ease, background-color 140ms ease;
+    flex-shrink: 0;
+  }
+  .gv-swarm-btn:hover {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.08);
+  }
+  .gv-swarm-btn.is-active {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.12);
+  }
+  .gv-swarm-btn:focus-visible {
+    outline: 2px solid #ff6b7d;
+    outline-offset: 2px;
+  }
+  .gv-swarm-speed {
+    min-width: 28px;
+    color: #f1f5f9;
+    font-variant-numeric: tabular-nums;
+  }
+  .gv-swarm-sound {
+    font-size: 11px;
+    color: #cbd5e1;
+  }
+  .gv-swarm-close {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    display: inline-grid;
+    place-items: center;
+    font-size: 16px;
+    line-height: 1;
+    color: #cbd5e1;
+  }
+  .gv-swarm-cursor {
+    position: absolute;
+    top: 0;
+    left: 0;
+    will-change: transform, opacity;
+    transform-origin: 2px 2px;
+    filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.55));
+    z-index: 4;
+  }
+  .gv-swarm-cursor-tag {
+    position: absolute;
+    left: 14px;
+    top: 15px;
+    padding: 2px 6px;
+    border-radius: 5px;
+    font: 700 10px/1.25 Inter, system-ui, sans-serif;
+    letter-spacing: 0.01em;
+    color: #0b0d12;
+    white-space: nowrap;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  }
+  .gv-swarm-box {
+    position: absolute;
+    border: 1.5px solid currentColor;
+    border-radius: 10px;
+    background: color-mix(in srgb, currentColor 7%, transparent);
+    box-sizing: border-box;
+    z-index: 2;
+  }
+  .gv-swarm-box.is-media {
+    background:
+      linear-gradient(120deg, rgba(255, 255, 255, 0.02) 30%, rgba(255, 255, 255, 0.08) 50%, rgba(255, 255, 255, 0.02) 70%),
+      color-mix(in srgb, currentColor 6%, rgba(19, 22, 31, 0.65));
+    background-size: 200% 100%;
+    animation: gvSwarmShimmer 1.1s linear infinite;
+  }
+  @keyframes gvSwarmShimmer {
+    0% { background-position: 100% 0; }
+    100% { background-position: -100% 0; }
+  }
+  .gv-swarm-handle {
+    position: absolute;
+    width: 6px;
+    height: 6px;
+    background: #ffffff;
+    border: 1.5px solid currentColor;
+    border-radius: 1px;
+  }
+  .gv-swarm-handle.tl { top: -4px; left: -4px; }
+  .gv-swarm-handle.tr { top: -4px; right: -4px; }
+  .gv-swarm-handle.bl { bottom: -4px; left: -4px; }
+  .gv-swarm-handle.br { bottom: -4px; right: -4px; }
+  .gv-swarm-dims {
+    position: absolute;
+    left: 6px;
+    bottom: -20px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font: 700 10px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: #0b0d12;
+    background: currentColor;
+    white-space: nowrap;
+  }
+  .gv-swarm-dims span {
+    color: #0b0d12;
+  }
+  .gv-swarm-caret {
+    position: absolute;
+    width: 2px;
+    border-radius: 2px;
+    background: currentColor;
+    box-shadow: 0 0 8px currentColor;
+    z-index: 3;
+  }
+  .gv-swarm-guide {
+    position: absolute;
+    pointer-events: none;
+    z-index: 1;
+  }
+  .gv-swarm-guide.v {
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    border-left: 1px dashed rgba(255, 77, 109, 0.65);
+  }
+  .gv-swarm-guide.h {
+    left: 0;
+    right: 0;
+    height: 1px;
+    border-top: 1px dashed rgba(255, 77, 109, 0.65);
+  }
+  .gv-swarm-gap-pill {
+    position: absolute;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: #ff2a44;
+    color: #ffffff;
+    font: 700 10px/1.25 ui-monospace, SFMono-Regular, Menlo, monospace;
+    white-space: nowrap;
+    transform: translate(-50%, -50%);
+    z-index: 3;
+  }
+  @media (max-width: 640px) {
+    .gv-swarm-cursor-tag,
+    .gv-swarm-ruler-h,
+    .gv-swarm-ruler-v,
+    .gv-swarm-agents-word,
+    .gv-swarm-hide { display: none; }
+    .gv-swarm-hud { gap: 0.4rem; padding: 0.34rem 0.48rem; font-size: 11px; }
+    .gv-swarm-avatars span:nth-child(n+4) { display: none; }
+    .gv-swarm-progress { width: 38px; }
+  }
+</style>
+<script>
+  (() => {
+    if (window.__gvSwarmRebuildLoaded) return;
+    window.__gvSwarmRebuildLoaded = true;
+
+    const hero = document.querySelector('main > section');
+    const header = document.querySelector('body > header');
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (!hero || !header || !Element.prototype.animate || motion.matches || location.hash) return;
+
+    const tpl = document.getElementById('gv-rebuild-controls');
+    if (!tpl) return;
+    const root = tpl.content.firstElementChild.cloneNode(true);
+    const stage = root.querySelector('.gv-swarm-stage');
+    const hud = root.querySelector('.gv-swarm-hud');
+    const hudSensor = root.querySelector('.gv-swarm-hud-sensor');
+    const agentsNumEl = root.querySelector('.gv-swarm-agents-num');
+    const doneEl = root.querySelector('.gv-swarm-done');
+    const totalEl = root.querySelector('.gv-swarm-total');
+    const fillEl = root.querySelector('.gv-swarm-progress-fill');
+    const tourBtn = root.querySelector('.gv-swarm-tour');
+    const speedBtn = root.querySelector('.gv-swarm-speed');
+    const soundBtn = root.querySelector('.gv-swarm-sound');
+    const hideBtn = root.querySelector('.gv-swarm-hide');
+    const closeBtn = root.querySelector('.gv-swarm-close');
+    document.body.append(root);
+
+    const isEn = document.documentElement.lang === 'en';
+    root.setAttribute('aria-label', isEn ? 'Page rebuild animation' : 'Hiệu ứng dựng trang');
+    closeBtn.setAttribute('aria-label', isEn ? 'Close' : 'Đóng');
+    hideBtn.textContent = isEn ? 'Hide' : 'Ẩn';
+
+    const PENDING = 'gv-rebuild-pending';
+    const BASE_PACE = 1.65;
+    const SPEEDS = [1, 2, 3];
+    const CURSOR_SPECS = [
+      { name: 'Hero',   color: '#ff4d6d' },
+      { name: 'Layout', color: '#38bdf8' },
+      { name: 'Type',   color: '#34d399' },
+      { name: 'Cards',  color: '#fbbf24' },
+      { name: 'Media',  color: '#c084fc' },
+      { name: 'Grid',   color: '#fb7185' },
+      { name: 'UI',     color: '#60a5fa' },
+      { name: 'Motion', color: '#2dd4bf' },
+      { name: 'Style',  color: '#f97316' },
+      { name: 'Spec',   color: '#a78bfa' },
+    ];
+
+    const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+    const easeOutCubic = t => 1 - Math.pow(1 - t, 3);
+    const easeInOutCubic = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+    // Clean-room Web Audio synthesizer (subtle clicks & E-major pentatonic notes)
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    const sound = {
+      ctx: null,
+      enabled: true,
+      locked: true,
+      lastNoteAt: 0,
+      pentatonic: [329.63, 369.99, 415.30, 493.88, 554.37, 659.25, 739.99, 830.61],
+      init() {
+        if (!AudioCtx || this.ctx) return;
+        try {
+          this.ctx = new AudioCtx();
+          this.locked = this.ctx.state !== 'running';
+          this.syncButton();
+        } catch {}
+      },
+      unlock() {
+        if (!this.ctx) this.init();
+        if (!this.ctx) return;
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume().then(() => {
+            this.locked = this.ctx.state !== 'running';
+            this.syncButton();
+          }).catch(() => {});
+        } else {
+          this.locked = false;
+          this.syncButton();
+        }
+      },
+      syncButton() {
+        if (!this.enabled) {
+          soundBtn.textContent = '🔇';
+          soundBtn.classList.remove('is-active');
+          soundBtn.setAttribute('aria-pressed', 'false');
+          return;
+        }
+        if (this.locked) {
+          soundBtn.textContent = isEn ? '🔊 Tap' : '🔊 Bật âm';
+          soundBtn.classList.remove('is-active');
+          soundBtn.setAttribute('aria-pressed', 'true');
+        } else {
+          soundBtn.textContent = '🔊';
+          soundBtn.classList.add('is-active');
+          soundBtn.setAttribute('aria-pressed', 'true');
+        }
+      },
+      playClick(xNorm = 0.5, pitch = 1100, gainVal = 0.022) {
+        if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(pitch, now);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(120, pitch * 0.38), now + 0.032);
+        gain.gain.setValueAtTime(gainVal, now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.035);
+        this.connectPanned(osc, gain, xNorm);
+        osc.start(now);
+        osc.stop(now + 0.04);
+      },
+      playNote(xNorm = 0.5, areaRatio = 0.5) {
+        if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+        const t = performance.now();
+        if (t - this.lastNoteAt < 85) return;
+        this.lastNoteAt = t;
+        const now = this.ctx.currentTime;
+        const idx = clamp(Math.floor((xNorm * 0.6 + (1 - areaRatio) * 0.4) * this.pentatonic.length), 0, this.pentatonic.length - 1);
+        const freq = this.pentatonic[idx];
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(0.026, now + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+        this.connectPanned(osc, gain, xNorm);
+        osc.start(now);
+        osc.stop(now + 0.26);
+      },
+      playChord() {
+        if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        [329.63, 415.30, 493.88, 659.25].forEach((freq, i) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + i * 0.04);
+          gain.gain.setValueAtTime(0.0001, now + i * 0.04);
+          gain.gain.linearRampToValueAtTime(0.02, now + i * 0.04 + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.04 + 0.55);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now + i * 0.04);
+          osc.stop(now + i * 0.04 + 0.6);
+        });
+      },
+      connectPanned(src, gain, xNorm) {
+        src.connect(gain);
+        if (this.ctx.createStereoPanner) {
+          const pan = this.ctx.createStereoPanner();
+          pan.pan.value = clamp(xNorm * 2 - 1, -0.8, 0.8);
+          gain.connect(pan);
+          pan.connect(this.ctx.destination);
+        } else {
+          gain.connect(this.ctx.destination);
+        }
+      },
+    };
+    sound.init();
+
+    function sleepScaled(run, ms) {
+      return new Promise(resolve => {
+        let elapsed = 0;
+        let last = performance.now();
+        function step(now) {
+          if (run.cancelled) return resolve();
+          elapsed += (now - last) * run.speed;
+          last = now;
+          if (elapsed >= ms) return resolve();
+          requestAnimationFrame(step);
+        }
+        requestAnimationFrame(step);
+      });
+    }
+
+    function createCursorEl(spec) {
+      const wrap = document.createElement('div');
+      wrap.className = 'gv-swarm-cursor';
+      wrap.style.color = spec.color;
+      wrap.innerHTML =
+        '<svg width="20" height="22" viewBox="0 0 20 22" fill="none">' +
+          '<path d="M2.2 1.6L17.4 10.6L10.3 12.1L6.9 18.8L2.2 1.6Z" fill="currentColor" stroke="#0b0d12" stroke-width="1.6" stroke-linejoin="round"/>' +
+        '</svg>' +
+        '<span class="gv-swarm-cursor-tag" style="background:' + spec.color + '">' + spec.name + '</span>';
+      return wrap;
+    }
+
+    function makeAgent(spec, index, total, centerX, centerY) {
+      const el = createCursorEl(spec);
+      const angle = index * ((Math.PI * 2) / total);
+      const startX = centerX + Math.cos(angle) * 44;
+      const startY = centerY + Math.sin(angle) * 44;
+      const agent = {
+        spec,
+        el,
+        x: startX,
+        y: startY,
+        tx: startX,
+        ty: startY,
+        scale: 1,
+        tScale: 1,
+        opacity: 0,
+        tOpacity: 1,
+        busy: false,
+        orbitPhase: angle,
+      };
+      stage.append(el);
+      return agent;
+    }
+
+    function buildWaves() {
+      const waves = [];
+      const isVisible = el => el && el.offsetWidth > 4 && el.offsetHeight > 4;
+      const addVisible = arr => arr.filter(isVisible);
+
+      const headerBrand = header.querySelector('a[href="/"]');
+      const headerNavLinks = addVisible(Array.from(header.querySelectorAll('nav a')));
+      const headerRightGroup = header.querySelector('.flex.items-center.gap-2\\.5') || header.firstElementChild?.lastElementChild;
+      const headerActions = headerRightGroup ? addVisible(Array.from(headerRightGroup.children)) : [];
+      const headerTasks = [];
+      if (isVisible(headerBrand)) headerTasks.push({ el: headerBrand, kind: 'box', duration: 480, delay: 0, guide: 'v' });
+      headerNavLinks.forEach((a, i) => headerTasks.push({ el: a, kind: 'text', duration: 380, delay: 40 + i * 50 }));
+      headerActions.forEach((btn, i) => headerTasks.push({ el: btn, kind: 'box', duration: 420, delay: 90 + i * 60 }));
+      if (headerTasks.length) waves.push({ scrollTarget: null, tasks: headerTasks });
+
+      const heroColLeft = hero.querySelector('.lg\\:col-span-6:first-child') || hero.querySelector('h1')?.parentElement;
+      const heroBadge = heroColLeft?.firstElementChild;
+      const heroH1 = hero.querySelector('h1');
+      const heroDesc = heroColLeft?.querySelector('p');
+      const heroBtns = addVisible(Array.from(heroColLeft?.querySelectorAll('.flex.flex-wrap.items-center.gap-3 > a') || []));
+      const heroStats = addVisible(Array.from(heroColLeft?.querySelectorAll('.flex.flex-wrap.items-center.gap-5 > div') || []));
+      const heroShot = hero.querySelector('button img')?.closest('button');
+
+      const heroTasks = [];
+      if (isVisible(heroBadge)) heroTasks.push({ el: heroBadge, kind: 'box', duration: 440, delay: 0 });
+      if (isVisible(heroH1)) heroTasks.push({ el: heroH1, kind: 'text', duration: 680, delay: 70, guide: 'v' });
+      if (isVisible(heroShot)) heroTasks.push({ el: heroShot, kind: 'media', duration: 840, delay: 50, guide: 'h' });
+      if (isVisible(heroDesc)) heroTasks.push({ el: heroDesc, kind: 'text', duration: 560, delay: 200 });
+      heroBtns.forEach((btn, i) => heroTasks.push({ el: btn, kind: 'box', duration: 420, delay: 280 + i * 70 }));
+      heroStats.forEach((st, i) => heroTasks.push({ el: st, kind: 'text', duration: 360, delay: 360 + i * 55 }));
+      if (heroTasks.length) waves.push({ scrollTarget: hero, tasks: heroTasks });
+
+      const sections = Array.from(hero.parentElement.children).filter(el => el.matches('section') && el !== hero);
+      for (const section of sections) {
+        const children = addVisible(Array.from(section.children));
+        if (!children.length) continue;
+
+        const gridEl = children.find(c => c.classList.contains('grid'));
+        const headingEl = children.find(c => c !== gridEl);
+
+        if (headingEl && gridEl) {
+          const cards = addVisible(Array.from(gridEl.children));
+          const isShots = section.id === 'screenshots';
+
+          const headingParts = addVisible(Array.from(headingEl.children));
+          const shellTasks = [
+            ...(headingParts.length
+              ? headingParts.map((p, i) => ({ el: p, kind: 'text', duration: 420, delay: i * 60, guide: i === 0 ? 'v' : null }))
+              : [{ el: headingEl, kind: 'text', duration: 440, delay: 0, guide: 'v' }]),
+            ...cards.map((card, i) => ({
+              el: card,
+              kind: i === 0 ? 'box' : 'dup',
+              prevEl: i > 0 ? cards[i - 1] : null,
+              duration: 500,
+              delay: 110 + i * 80,
+            })),
+          ];
+          waves.push({ scrollTarget: section, tasks: shellTasks });
+
+          const innerTasks = [];
+          cards.forEach((card, cIdx) => {
+            if (isShots) {
+              const imgBox = card.firstElementChild;
+              const textWrap = card.lastElementChild;
+              const textChildren = textWrap ? addVisible(Array.from(textWrap.children)) : [];
+              if (isVisible(imgBox)) innerTasks.push({ el: imgBox, kind: 'media', duration: 580, delay: cIdx * 70 });
+              textChildren.forEach((tc, tIdx) => {
+                innerTasks.push({ el: tc, kind: 'text', duration: 380, delay: 140 + cIdx * 65 + tIdx * 55 });
+              });
+            } else {
+              const parts = addVisible(Array.from(card.children));
+              parts.forEach((part, pIdx) => {
+                innerTasks.push({
+                  el: part,
+                  kind: part.matches('span') ? 'box' : 'text',
+                  duration: 380,
+                  delay: cIdx * 55 + pIdx * 65,
+                });
+              });
+            }
+          });
+          if (innerTasks.length) {
+            waves.push({ scrollTarget: null, tasks: innerTasks });
+          }
+        } else {
+          const cardRoot = children[0];
+          const innerParts = addVisible(Array.from(cardRoot.children));
+          if (innerParts.length >= 2) {
+            waves.push({
+              scrollTarget: section,
+              tasks: [{ el: cardRoot, kind: 'box', duration: 480, delay: 0, guide: 'h' }],
+            });
+            const subTasks = [];
+            innerParts.forEach((part, i) => {
+              const btns = part.matches('div') ? addVisible(Array.from(part.children)) : [];
+              if (btns.length >= 2) {
+                btns.forEach((b, bIdx) => subTasks.push({ el: b, kind: 'box', duration: 400, delay: i * 50 + bIdx * 65 }));
+              } else {
+                subTasks.push({ el: part, kind: part.matches('h2,h3,p') ? 'text' : 'box', duration: 420, delay: i * 60 });
+              }
+            });
+            if (subTasks.length) waves.push({ scrollTarget: null, tasks: subTasks });
+          } else {
+            waves.push({
+              scrollTarget: section,
+              tasks: children.map((el, i) => ({ el, kind: 'box', duration: 480, delay: i * 80, guide: 'v' })),
+            });
+          }
+        }
+      }
+
+      const footer = document.querySelector('body > footer');
+      if (isVisible(footer)) {
+        const footerInner = footer.firstElementChild;
+        const copyEl = footerInner?.firstElementChild;
+        const links = addVisible(Array.from(footerInner?.querySelectorAll('a') || []));
+        const footerTasks = [];
+        if (isVisible(copyEl)) footerTasks.push({ el: copyEl, kind: 'text', duration: 420, delay: 0 });
+        links.forEach((lnk, i) => footerTasks.push({ el: lnk, kind: 'text', duration: 320, delay: 60 + i * 45 }));
+        if (footerTasks.length) waves.push({ scrollTarget: footer, tasks: footerTasks });
+      }
+
+      return waves;
+    }
+
+    let activeRun = null;
+
+    function revealAll(targets) {
+      targets.forEach(el => {
+        el.classList.remove(PENDING);
+        el.style.clipPath = '';
+        el.style.opacity = '';
+      });
+    }
+
+    function updateProgressUI(run) {
+      const total = run.allEls.length || 1;
+      const done = Math.min(total, run.completedCount);
+      doneEl.textContent = String(done);
+      fillEl.style.width = ((done / total) * 100).toFixed(1) + '%';
+    }
+
+    function stopRun(aborted = false) {
+      const run = activeRun;
+      if (!run) return;
+      activeRun = null;
+      run.cancelled = true;
+      cancelAnimationFrame(run.rafId);
+      revealAll(run.allEls);
+      history.scrollRestoration = run.scrollRestoration;
+      root.classList.remove('is-rulers-on');
+      window.removeEventListener('wheel', onManualScroll);
+      window.removeEventListener('touchmove', onManualScroll);
+
+      if (aborted) {
+        root.remove();
+        return;
+      }
+      hud.classList.add('is-hiding');
+      run.agents.forEach(a => {
+        a.el.style.transition = 'opacity 320ms ease, transform 320ms ease';
+        a.el.style.opacity = '0';
+      });
+      setTimeout(() => root.remove(), 360);
+    }
+
+    function smoothScrollTo(run, targetY, durationMs, easing = easeInOutCubic, requireTour = true) {
+      if (requireTour && !run.tour) return Promise.resolve();
+      const from = window.scrollY;
+      const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const to = clamp(targetY, 0, max);
+      const diff = to - from;
+      if (Math.abs(diff) < 3) return Promise.resolve();
+
+      return new Promise(resolve => {
+        let elapsed = 0;
+        let last = performance.now();
+        function step(now) {
+          if (run.cancelled || (requireTour && !run.tour)) return resolve();
+          elapsed += (now - last) * run.speed;
+          last = now;
+          const p = clamp(elapsed / durationMs, 0, 1);
+          window.scrollTo({ top: from + diff * easing(p), behavior: 'instant' });
+          if (p >= 1) return resolve();
+          requestAnimationFrame(step);
+        }
+        requestAnimationFrame(step);
+      });
+    }
+
+    function scrollSectionIntoView(run, section) {
+      if (!section || !run.tour) return Promise.resolve();
+      const rect = section.getBoundingClientRect();
+      const headerBottom = header.getBoundingClientRect().bottom + 18;
+      const vh = window.innerHeight;
+      if (rect.top >= headerBottom - 8 && rect.top <= vh * 0.36) return Promise.resolve();
+      const targetY = window.scrollY + rect.top - headerBottom;
+      const dist = Math.abs(targetY - window.scrollY);
+      const duration = clamp((380 + dist * 0.45) * 1.25, 480, 960);
+      return smoothScrollTo(run, targetY, duration, easeInOutCubic, true);
+    }
+
+    function runTask(run, agent, task, waveElapsedOffset) {
+      return new Promise(resolve => {
+        if (run.cancelled) return resolve();
+        const el = task.el;
+        const color = agent.spec.color;
+
+        const box = document.createElement('div');
+        box.className = 'gv-swarm-box' + (task.kind === 'media' ? ' is-media' : '');
+        box.style.color = color;
+        box.innerHTML =
+          '<span class="gv-swarm-handle tl"></span>' +
+          '<span class="gv-swarm-handle tr"></span>' +
+          '<span class="gv-swarm-handle bl"></span>' +
+          '<span class="gv-swarm-handle br"></span>' +
+          '<span class="gv-swarm-dims"><span>0 × 0</span></span>';
+        const dimsSpan = box.querySelector('.gv-swarm-dims span');
+        stage.append(box);
+
+        let guideEl = null;
+        if (task.guide) {
+          guideEl = document.createElement('div');
+          guideEl.className = 'gv-swarm-guide ' + task.guide;
+          stage.append(guideEl);
+        }
+
+        let gapPill = null;
+        if (task.kind === 'dup' && task.prevEl) {
+          gapPill = document.createElement('div');
+          gapPill.className = 'gv-swarm-gap-pill';
+          stage.append(gapPill);
+        }
+
+        let caretEl = null;
+        if (task.kind === 'text') {
+          caretEl = document.createElement('div');
+          caretEl.className = 'gv-swarm-caret';
+          caretEl.style.color = color;
+          stage.append(caretEl);
+        }
+
+        const delayMs = Math.max(0, ((task.delay || 0) * BASE_PACE) - waveElapsedOffset);
+        const dur = (task.duration || 480) * BASE_PACE;
+        let elapsed = 0;
+        let last = performance.now();
+        let revealed = false;
+        let startedSound = false;
+        let lastTickStep = 0;
+
+        agent.busy = true;
+
+        function tick(now) {
+          if (run.cancelled) {
+            box.remove();
+            guideEl?.remove();
+            gapPill?.remove();
+            caretEl?.remove();
+            return resolve();
+          }
+
+          const dtMs = Math.min(50, now - last);
+          last = now;
+          elapsed += dtMs * run.speed;
+
+          const rect = el.getBoundingClientRect();
+          const w = Math.max(12, rect.width);
+          const h = Math.max(12, rect.height);
+
+          if (elapsed < delayMs) {
+            agent.tx = clamp(rect.left + 4, 8, window.innerWidth - 16);
+            agent.ty = clamp(rect.top + 4, 8, window.innerHeight - 16);
+            box.style.opacity = '0';
+            requestAnimationFrame(tick);
+            return;
+          }
+
+          const rawP = clamp((elapsed - delayMs) / dur, 0, 1);
+          const xNorm = clamp((rect.left + w * 0.5) / Math.max(1, window.innerWidth), 0, 1);
+
+          if (!startedSound) {
+            startedSound = true;
+            sound.playClick(xNorm, task.kind === 'text' ? 980 : 1280, 0.018);
+          }
+
+          if (task.kind === 'text') {
+            const boxP = easeOutCubic(clamp(rawP / 0.28, 0, 1));
+            const typeP = easeOutCubic(clamp((rawP - 0.24) / 0.68, 0, 1));
+            const curW = Math.max(10, w * (0.25 + 0.75 * boxP));
+
+            box.style.left = rect.left + 'px';
+            box.style.top = rect.top + 'px';
+            box.style.width = curW + 'px';
+            box.style.height = h + 'px';
+            box.style.borderRadius = '6px';
+            box.style.opacity = rawP > 0.86 ? String((1 - rawP) / 0.14) : '0.9';
+            dimsSpan.textContent = Math.round(curW) + ' × ' + Math.round(h);
+
+            if (guideEl) {
+              if (task.guide === 'v') guideEl.style.left = rect.left + 'px';
+              else guideEl.style.top = rect.top + 'px';
+              guideEl.style.opacity = box.style.opacity;
+            }
+
+            if (rawP >= 0.24) {
+              if (!revealed) {
+                el.classList.remove(PENDING);
+                revealed = true;
+              }
+              const step = Math.floor(typeP * 4);
+              if (step > lastTickStep) {
+                lastTickStep = step;
+                sound.playClick(xNorm, 760 + (step % 3) * 140, 0.011);
+              }
+              el.style.clipPath = 'inset(-4px ' + ((1 - typeP) * 100).toFixed(1) + '% -4px -4px)';
+              const caretX = rect.left + w * typeP;
+              caretEl.style.left = caretX + 'px';
+              caretEl.style.top = (rect.top + 2) + 'px';
+              caretEl.style.height = Math.min(h - 4, 44) + 'px';
+              caretEl.style.opacity = rawP > 0.9 ? '0' : '1';
+              agent.tx = clamp(caretX + 2, 8, window.innerWidth - 16);
+              agent.ty = clamp(rect.top + Math.min(h * 0.5, 22), 8, window.innerHeight - 16);
+              agent.tScale = 0.94;
+            } else {
+              caretEl.style.opacity = '0';
+              agent.tx = clamp(rect.left + curW, 8, window.innerWidth - 16);
+              agent.ty = clamp(rect.top + h * 0.5, 8, window.innerHeight - 16);
+              agent.tScale = 0.86;
+            }
+          } else {
+            const dragP = easeOutCubic(clamp(rawP / 0.56, 0, 1));
+            const revealP = easeOutCubic(clamp((rawP - 0.5) / 0.44, 0, 1));
+            const curW = Math.max(12, w * dragP);
+            const curH = Math.max(12, h * dragP);
+
+            box.style.left = rect.left + 'px';
+            box.style.top = rect.top + 'px';
+            box.style.width = curW + 'px';
+            box.style.height = curH + 'px';
+            box.style.opacity = rawP > 0.85 ? String((1 - rawP) / 0.15) : '0.95';
+            dimsSpan.textContent = Math.round(curW) + ' × ' + Math.round(curH);
+
+            if (guideEl) {
+              if (task.guide === 'v') guideEl.style.left = rect.left + 'px';
+              else guideEl.style.top = rect.top + 'px';
+              guideEl.style.opacity = box.style.opacity;
+            }
+
+            if (gapPill && task.prevEl) {
+              const prevRect = task.prevEl.getBoundingClientRect();
+              const sameRow = Math.abs(prevRect.top - rect.top) < 40;
+              const gap = sameRow
+                ? Math.max(0, Math.round(rect.left - prevRect.right))
+                : Math.max(0, Math.round(rect.top - prevRect.bottom));
+              gapPill.textContent = (gap || 16) + 'px';
+              gapPill.style.left = (sameRow ? (prevRect.right + rect.left) * 0.5 : rect.left + rect.width * 0.5) + 'px';
+              gapPill.style.top = (sameRow ? rect.top + rect.height * 0.5 : (prevRect.bottom + rect.top) * 0.5) + 'px';
+              gapPill.style.opacity = rawP > 0.82 ? '0' : '1';
+            }
+
+            if (rawP >= 0.5) {
+              if (!revealed) {
+                el.classList.remove(PENDING);
+                revealed = true;
+                const areaRatio = clamp((w * h) / (window.innerWidth * window.innerHeight * 0.35), 0, 1);
+                sound.playNote(xNorm, areaRatio);
+              }
+              if (task.kind === 'media') {
+                el.style.clipPath = 'inset(0 0 ' + ((1 - revealP) * 100).toFixed(1) + '% 0)';
+              } else {
+                el.style.opacity = String(revealP);
+              }
+            }
+
+            agent.tx = clamp(rect.left + curW - 2, 8, window.innerWidth - 16);
+            agent.ty = clamp(rect.top + curH - 2, 8, window.innerHeight - 16);
+            agent.tScale = rawP < 0.56 ? 0.84 : 1;
+          }
+
+          if (rawP >= 1) {
+            el.classList.remove(PENDING);
+            el.style.clipPath = '';
+            el.style.opacity = '';
+            box.remove();
+            guideEl?.remove();
+            gapPill?.remove();
+            caretEl?.remove();
+            agent.busy = false;
+            agent.tScale = 1;
+            run.completedCount++;
+            updateProgressUI(run);
+            return resolve();
+          }
+
+          requestAnimationFrame(tick);
+        }
+
+        requestAnimationFrame(tick);
+      });
+    }
+
+    function runWaveTasks(run, tasks, waveOffset = 0) {
+      if (!tasks.length) return Promise.resolve();
+      const queue = tasks.slice();
+      const total = run.agents.length;
+      const orderedAgents = run.agents.map((_, i) => run.agents[(i + waveOffset) % total]);
+      let waveElapsed = 0;
+      let lastTs = performance.now();
+      const trackClock = () => {
+        if (run.cancelled || !queue.length) return;
+        const now = performance.now();
+        waveElapsed += (now - lastTs) * run.speed;
+        lastTs = now;
+        requestAnimationFrame(trackClock);
+      };
+      requestAnimationFrame(trackClock);
+
+      const workers = orderedAgents.map(async (agent, idx) => {
+        if (idx >= queue.length) return;
+        while (queue.length && !run.cancelled) {
+          const task = queue.shift();
+          if (!task) break;
+          await runTask(run, agent, task, waveElapsed);
+        }
+      });
+      return Promise.all(workers);
+    }
+
+    function onManualScroll() {
+      if (!activeRun || !activeRun.tour) return;
+      activeRun.tour = false;
+      tourBtn.classList.remove('is-active');
+      tourBtn.setAttribute('aria-pressed', 'false');
+    }
+
+    function toggleHideToolbar(force) {
+      const next = typeof force === 'boolean' ? force : !root.classList.contains('is-hud-hidden');
+      root.classList.toggle('is-hud-hidden', next);
+    }
+
+    async function play() {
+      if (activeRun || motion.matches || document.hidden) return;
+      const waves = buildWaves();
+      if (!waves.length) return;
+
+      const allEls = [];
+      const seen = new Set();
+      for (const w of waves) {
+        for (const t of w.tasks) {
+          if (!seen.has(t.el)) {
+            seen.add(t.el);
+            allEls.push(t.el);
+          }
+        }
+      }
+
+      const cursorCount = window.innerWidth < 640 ? 5 : CURSOR_SPECS.length;
+      const run = {
+        cancelled: false,
+        allEls,
+        completedCount: 0,
+        speed: 1,
+        tour: true,
+        introOrbit: true,
+        agents: [],
+        rafId: 0,
+        scrollRestoration: history.scrollRestoration,
+      };
+      activeRun = run;
+      agentsNumEl.textContent = String(cursorCount);
+      totalEl.textContent = String(allEls.length);
+      updateProgressUI(run);
+
+      try {
+        history.scrollRestoration = 'manual';
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        allEls.forEach(el => el.classList.add(PENDING));
+
+        const orbitCenterX = window.innerWidth * 0.5;
+        const orbitCenterY = Math.min(window.innerHeight * 0.36, 260);
+        run.agents = CURSOR_SPECS.slice(0, cursorCount).map((spec, idx) =>
+          makeAgent(spec, idx, cursorCount, orbitCenterX, orbitCenterY)
+        );
+        root.classList.add('is-rulers-on');
+
+        let lastTs = performance.now();
+        function updateCursors(now) {
+          if (run.cancelled) return;
+          const dt = Math.min(0.05, (now - lastTs) / 1000);
+          lastTs = now;
+          const lerp = 1 - Math.exp(-11 * run.speed * dt);
+          const t = now * 0.0022;
+
+          run.agents.forEach((a, idx) => {
+            if (run.introOrbit) {
+              const ang = a.orbitPhase + t * 1.9;
+              a.tx = clamp(orbitCenterX + Math.cos(ang) * 58, 16, window.innerWidth - 40);
+              a.ty = clamp(orbitCenterY + Math.sin(ang) * 42, 20, window.innerHeight - 40);
+            } else if (!a.busy && !run.returningTop) {
+              const busyAgent = run.agents.find(other => other.busy);
+              if (busyAgent) {
+                const angle = a.orbitPhase + t * 0.85;
+                a.tx = clamp(busyAgent.x + Math.cos(angle) * (46 + idx * 8), 16, window.innerWidth - 40);
+                a.ty = clamp(busyAgent.y + Math.sin(angle) * (32 + idx * 6), 20, window.innerHeight - 40);
+              }
+            }
+            a.x += (a.tx - a.x) * lerp;
+            a.y += (a.ty - a.y) * lerp;
+            a.scale += (a.tScale - a.scale) * lerp;
+            a.opacity += (a.tOpacity - a.opacity) * lerp;
+            a.el.style.transform = 'translate3d(' + a.x.toFixed(1) + 'px,' + a.y.toFixed(1) + 'px,0) scale(' + a.scale.toFixed(3) + ')';
+            a.el.style.opacity = a.opacity.toFixed(3);
+          });
+
+          run.rafId = requestAnimationFrame(updateCursors);
+        }
+        run.rafId = requestAnimationFrame(updateCursors);
+
+        // Brief intro orbit before fanning out
+        await sleepScaled(run, 520);
+        if (run.cancelled) return;
+        run.introOrbit = false;
+
+        for (let wIdx = 0; wIdx < waves.length; wIdx++) {
+          if (run.cancelled) return;
+          const wave = waves[wIdx];
+          if (wave.scrollTarget && run.tour) {
+            run.agents.forEach((a, i) => {
+              a.tx = window.innerWidth * (0.14 + ((i + 0.5) / cursorCount) * 0.72);
+              a.ty = window.innerHeight * (0.44 + (i % 2) * 0.14);
+            });
+            await scrollSectionIntoView(run, wave.scrollTarget);
+            if (run.cancelled) return;
+          }
+
+          await runWaveTasks(run, wave.tasks, wIdx);
+          if (run.cancelled) return;
+          if (wIdx < waves.length - 1) await sleepScaled(run, 160);
+        }
+
+        // Finale: gather swarm & smooth-scroll back to top!
+        run.returningTop = true;
+        root.classList.remove('is-rulers-on');
+        sound.playChord();
+        const cx = window.innerWidth * 0.5;
+        run.agents.forEach((a, i) => {
+          const spread = (i - (cursorCount - 1) / 2) * 52;
+          a.tx = clamp(cx + spread, 24, window.innerWidth - 48);
+          a.ty = clamp(120 + (i % 2) * 32, 48, window.innerHeight * 0.45);
+          a.tScale = 1.04;
+        });
+
+        const distFromTop = window.scrollY;
+        const returnDuration = clamp(650 + distFromTop * 0.3, 780, 1200);
+        await smoothScrollTo(run, 0, returnDuration, easeInOutCubic, false);
+        if (run.cancelled) return;
+
+        const heroBtn = hero.querySelector('a[href="#download"]');
+        const anchorRect = (heroBtn || hero).getBoundingClientRect();
+        run.agents.forEach((a, i) => {
+          const angle = (i / cursorCount) * Math.PI * 2;
+          a.tx = clamp(anchorRect.left + anchorRect.width * 0.5 + Math.cos(angle) * 84, 20, window.innerWidth - 44);
+          a.ty = clamp(anchorRect.top + anchorRect.height * 0.5 + Math.sin(angle) * 40, 24, window.innerHeight - 44);
+        });
+        await sleepScaled(run, 480);
+      } finally {
+        if (activeRun === run) stopRun(false);
+      }
+    }
+
+    const unlockGesture = () => {
+      sound.unlock();
+    };
+    window.addEventListener('pointerdown', unlockGesture, { once: true });
+
+    tourBtn.addEventListener('click', () => {
+      sound.unlock();
+      if (!activeRun) return;
+      activeRun.tour = !activeRun.tour;
+      tourBtn.classList.toggle('is-active', activeRun.tour);
+      tourBtn.setAttribute('aria-pressed', activeRun.tour ? 'true' : 'false');
+    });
+
+    speedBtn.addEventListener('click', () => {
+      sound.unlock();
+      if (!activeRun) return;
+      const nextIdx = (SPEEDS.indexOf(activeRun.speed) + 1) % SPEEDS.length;
+      activeRun.speed = SPEEDS[nextIdx];
+      speedBtn.textContent = activeRun.speed + '×';
+    });
+
+    soundBtn.addEventListener('click', () => {
+      if (sound.enabled && sound.locked) {
+        sound.unlock();
+        return;
+      }
+      sound.enabled = !sound.enabled;
+      if (sound.enabled) sound.unlock();
+      sound.syncButton();
+    });
+
+    hideBtn.addEventListener('click', () => {
+      toggleHideToolbar(true);
+    });
+    hudSensor.addEventListener('mouseenter', () => {
+      if (root.classList.contains('is-hud-hidden')) toggleHideToolbar(false);
+    });
+
+    closeBtn.addEventListener('click', () => stopRun(true));
+    window.addEventListener('keydown', e => {
+      if (!activeRun) return;
+      if (e.key === 'Escape') stopRun(true);
+      else if (e.key === 'm' || e.key === 'M') {
+        sound.enabled = !sound.enabled;
+        if (sound.enabled) sound.unlock();
+        sound.syncButton();
+      } else if (e.key === 'h' || e.key === 'H') {
+        toggleHideToolbar();
+      }
+    });
+    window.addEventListener('wheel', onManualScroll, { passive: true });
+    window.addEventListener('touchmove', onManualScroll, { passive: true });
+    window.addEventListener('pagehide', () => stopRun(true));
+    motion.addEventListener('change', () => stopRun(true));
+
+    function startWhenVisible() {
+      if (document.hidden) return;
+      document.removeEventListener('visibilitychange', startWhenVisible);
+      requestAnimationFrame(() => {
+        void play().catch(() => stopRun(true));
+      });
+    }
+    if (document.hidden) {
+      document.addEventListener('visibilitychange', startWhenVisible);
+    } else {
+      startWhenVisible();
+    }
+  })();
+</script>

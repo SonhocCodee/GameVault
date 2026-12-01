@@ -474,14 +474,14 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   return (
     <div data-tour="timeline-view-root" className="relative pb-24 animate-in fade-in duration-200">
       {/* Timeline Header Info */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#2a2e3d] bg-gradient-to-r from-[#161821] via-[#1a1e2c] to-[#161821] p-4 shadow-lg">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amd-border bg-gradient-to-r from-amd-card via-[#1a1e2c] to-amd-card p-4 shadow-lg">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#ff2a44] to-[#990018] shadow-md shadow-[#ff2a44]/25">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amd-red to-[#990018] shadow-md shadow-amd-red/25">
             <History className="h-5 w-5 text-white" />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base font-bold text-white">Dòng thời gian chơi game</h2>
-            <span className="inline-flex items-center gap-1 rounded-full border border-[#2a2e3d] bg-[#12141c] px-2.5 py-0.5 text-[10px] font-bold text-[#cbd5e1]">
+            <span className="inline-flex items-center gap-1 rounded-full border border-amd-border bg-[#12141c] px-2.5 py-0.5 text-[10px] font-bold text-[#cbd5e1]">
               {treeTab === 'completed' ? (
                 <>
                   <Trophy className="h-3 w-3 text-amber-400" />
@@ -489,7 +489,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                 </>
               ) : (
                 <>
-                  <Gamepad2 className="h-3 w-3 text-[#ff2a44]" />
+                  <Gamepad2 className="h-3 w-3 text-amd-red" />
                   <span>Tất cả game</span>
                 </>
               )}
@@ -502,7 +502,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
           {!publicProfileMode && (
             <>
               {/* Tree View 2-Tab Switcher: Đã phá đảo | Tất cả game */}
-              <div className="flex items-center rounded-xl border border-[#2a2e3d] bg-[#12141c] p-1 shadow-sm">
+              <div className="flex items-center rounded-xl border border-amd-border bg-[#12141c] p-1 shadow-sm">
                 <button
                   type="button"
                   onClick={() => {
@@ -514,8 +514,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                   }}
                   className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
                     treeTab === 'completed'
-                      ? 'bg-[#ff2a44] text-white shadow-sm shadow-[#ff2a44]/30'
-                      : 'text-[#8e95a5] hover:bg-[#1b1f2d] hover:text-white'
+                      ? 'bg-amd-red text-white shadow-sm shadow-amd-red/30'
+                      : 'text-amd-muted hover:bg-[#1b1f2d] hover:text-white'
                   }`}
                 >
                   <Trophy className={`h-3.5 w-3.5 ${treeTab === 'completed' ? 'text-amber-200' : 'text-amber-400'}`} />
@@ -533,8 +533,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                   }}
                   className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
                     treeTab === 'all'
-                      ? 'bg-[#ff2a44] text-white shadow-sm shadow-[#ff2a44]/30'
-                      : 'text-[#8e95a5] hover:bg-[#1b1f2d] hover:text-white'
+                      ? 'bg-amd-red text-white shadow-sm shadow-amd-red/30'
+                      : 'text-amd-muted hover:bg-[#1b1f2d] hover:text-white'
                   }`}
                 >
                   <Gamepad2 className="h-3.5 w-3.5" />
@@ -558,8 +558,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                 }}
                 className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-all shadow-sm ${
                   previewEnabled
-                    ? 'border-[#ff2a44]/50 bg-[#ff2a44]/15 text-[#ff2a44] hover:bg-[#ff2a44]/25'
-                    : 'border-[#2a2e3d] bg-[#12141c] text-[#8e95a5] hover:text-white hover:border-[#3a4055]'
+                    ? 'border-amd-red/50 bg-amd-red/15 text-amd-red hover:bg-amd-red/25'
+                    : 'border-amd-border bg-[#12141c] text-amd-muted hover:text-white hover:border-[#3a4055]'
                 }`}
                 title={
                   previewEnabled
@@ -583,9 +583,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
           )}
 
           {/* Unified Year Filter / Jump Pill Bar */}
-          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[#2a2e3d] bg-[#12141c] p-1 shadow-sm">
-            <span className="flex items-center gap-1 px-2 text-[11px] font-semibold text-[#8e95a5]">
-              <Calendar className="h-3 w-3 text-[#ff2a44]" />
+          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-amd-border bg-[#12141c] p-1 shadow-sm">
+            <span className="flex items-center gap-1 px-2 text-[11px] font-semibold text-amd-muted">
+              <Calendar className="h-3 w-3 text-amd-red" />
               <span>Năm</span>
             </span>
             {timelineData.length === 0 ? (
@@ -598,8 +598,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                     onClick={() => setSelectedYear(null)}
                     className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-all ${
                       effectiveSelectedYear === null
-                        ? 'bg-[#ff2a44] text-white shadow-sm shadow-[#ff2a44]/30'
-                        : 'text-[#8e95a5] hover:bg-[#1b1f2d] hover:text-white'
+                        ? 'bg-amd-red text-white shadow-sm shadow-amd-red/30'
+                        : 'text-amd-muted hover:bg-[#1b1f2d] hover:text-white'
                     }`}
                   >
                     Tất cả
@@ -621,8 +621,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                       }}
                       className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-all ${
                         isSelected
-                          ? 'bg-[#ff2a44] text-white shadow-sm shadow-[#ff2a44]/30'
-                          : 'text-[#8e95a5] hover:bg-[#1b1f2d] hover:text-white'
+                          ? 'bg-amd-red text-white shadow-sm shadow-amd-red/30'
+                          : 'text-amd-muted hover:bg-[#1b1f2d] hover:text-white'
                       }`}
                     >
                       {yg.year === 2020 ? '≤ 2020' : yg.year}
@@ -637,12 +637,12 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
 
       {visibleTimelineData.length === 0 ? (
         /* Empty State */
-        <div className="flex min-h-[40vh] flex-col items-center justify-center rounded-3xl border border-dashed border-[#2a2e3d] bg-[#161821]/40 p-12 text-center">
-          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[#2a2e3d] bg-[#161821] text-[#8e95a5]">
-            <Gamepad2 className="h-7 w-7 text-[#ff2a44]" />
+        <div className="flex min-h-[40vh] flex-col items-center justify-center rounded-3xl border border-dashed border-amd-border bg-amd-card/40 p-12 text-center">
+          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-amd-border bg-amd-card text-amd-muted">
+            <Gamepad2 className="h-7 w-7 text-amd-red" />
           </div>
           <h3 className="text-base font-bold text-white">Chưa có dữ liệu dòng thời gian</h3>
-          <p className="mt-1.5 max-w-md text-xs text-[#8e95a5]">
+          <p className="mt-1.5 max-w-md text-xs text-amd-muted">
             {treeTab === 'completed'
               ? 'Chưa có tựa game nào được đánh dấu đã phá đảo. Hãy cập nhật trạng thái game đã phá đảo để lưu giữ cột mốc.'
               : 'Không có trò chơi nào phù hợp với bộ lọc tìm kiếm hiện tại.'}
@@ -652,7 +652,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
         /* The Vertical Tree / Column Spine */
         <div className="relative pl-6 md:pl-10 space-y-12">
           {/* Vertical Glowing Line (The Spine) */}
-          <div className="pointer-events-none absolute left-3 md:left-5 top-4 bottom-4 w-0.5 bg-gradient-to-b from-[#ff2a44] via-[#ff2a44]/50 to-[#2a2e3d]" />
+          <div className="pointer-events-none absolute left-3 md:left-5 top-4 bottom-4 w-0.5 bg-gradient-to-b from-amd-red via-amd-red/50 to-amd-border" />
 
           {visibleTimelineData.map((yearGroup) => {
             const isCollapsed = !!collapsedYears[yearGroup.year];
@@ -667,20 +667,20 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                 {/* Year Header Node (Pinned on the Spine) */}
                 <div className="relative flex items-center gap-3">
                   {/* Spine Node Dot for Year */}
-                  <div className="absolute -left-6 md:-left-10 flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#ff2a44] bg-[#0e1015] shadow-[0_0_15px_rgba(255,42,68,0.6)] z-10">
-                    <div className="h-2 w-2 rounded-full bg-[#ff2a44]" />
+                  <div className="absolute -left-6 md:-left-10 flex h-7 w-7 items-center justify-center rounded-full border-2 border-amd-red bg-amd-dark shadow-[0_0_15px_rgba(255,42,68,0.6)] z-10">
+                    <div className="h-2 w-2 rounded-full bg-amd-red" />
                   </div>
 
                   {/* Year Title & Stats Button */}
                   <button
                     onClick={() => toggleYearCollapse(yearGroup.year)}
-                    className="group flex items-center gap-3.5 rounded-2xl border border-[#2a2e3d] bg-[#161821] px-4 py-2.5 text-left transition-all hover:border-[#ff2a44] hover:bg-[#1a1e2c]"
+                    className="group flex items-center gap-3.5 rounded-2xl border border-amd-border bg-amd-card px-4 py-2.5 text-left transition-all hover:border-amd-red hover:bg-[#1a1e2c]"
                   >
-                    <span className="text-xl font-black tracking-wide text-white group-hover:text-[#ff2a44] transition-colors">
+                    <span className="text-xl font-black tracking-wide text-white group-hover:text-amd-red transition-colors">
                       {yearGroup.year === 2020 ? 'NĂM 2020 VỀ TRƯỚC' : `NĂM ${yearGroup.year}`}
                     </span>
-                    <div className="flex items-center gap-2 border-l border-[#2a2e3d] pl-3 text-xs text-[#8e95a5]">
-                      <span className="font-semibold text-[#f1f3f7]">
+                    <div className="flex items-center gap-2 border-l border-amd-border pl-3 text-xs text-amd-muted">
+                      <span className="font-semibold text-amd-text">
                         {yearGroup.uniqueGamesCount}{' '}
                         {treeTab === 'completed' ? 'game đã phá đảo' : 'trò chơi'}
                       </span>
@@ -690,9 +690,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                       </span>
                     </div>
                     {isCollapsed ? (
-                      <ChevronRight className="h-4 w-4 text-[#8e95a5] transition-transform group-hover:text-white" />
+                      <ChevronRight className="h-4 w-4 text-amd-muted transition-transform group-hover:text-white" />
                     ) : (
-                      <ChevronDown className="h-4 w-4 text-[#8e95a5] transition-transform group-hover:text-white" />
+                      <ChevronDown className="h-4 w-4 text-amd-muted transition-transform group-hover:text-white" />
                     )}
                   </button>
                 </div>
@@ -706,17 +706,17 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                       return (
                         <div key={monthGroup.key} className="relative">
                           {/* Branch Connector from spine to month node */}
-                          <div className="absolute -left-8 md:-left-12 top-4 w-6 md:w-10 h-0.5 bg-gradient-to-r from-[#ff2a44]/70 to-[#2a2e3d]" />
+                          <div className="absolute -left-8 md:-left-12 top-4 w-6 md:w-10 h-0.5 bg-gradient-to-r from-amd-red/70 to-amd-border" />
 
                           {/* Month Node Dot on spine */}
-                          <div className="absolute -left-9 md:-left-13 top-2.5 flex h-4 w-4 items-center justify-center rounded-full border border-[#ff2a44] bg-[#0e1015] shadow-sm z-10">
-                            <div className="h-1.5 w-1.5 rounded-full bg-[#ff2a44]" />
+                          <div className="absolute -left-9 md:-left-13 top-2.5 flex h-4 w-4 items-center justify-center rounded-full border border-amd-red bg-amd-dark shadow-sm z-10">
+                            <div className="h-1.5 w-1.5 rounded-full bg-amd-red" />
                           </div>
 
                           {/* Month Header Banner */}
                           <div className="mb-4 flex flex-wrap items-center gap-3">
-                            <div className="flex items-center gap-2 rounded-xl border border-[#2a2e3d] bg-[#161821]/80 px-3 py-1.5 backdrop-blur-sm">
-                              <Calendar className="h-3.5 w-3.5 text-[#ff2a44]" />
+                            <div className="flex items-center gap-2 rounded-xl border border-amd-border bg-amd-card/80 px-3 py-1.5 backdrop-blur-sm">
+                              <Calendar className="h-3.5 w-3.5 text-amd-red" />
                               <h3 className="text-sm font-bold text-white">
                                 {monthGroup.year === 2020 && monthGroup.month === 0
                                   ? '2020 về trước'
@@ -724,8 +724,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                               </h3>
                             </div>
 
-                            <div className="flex items-center gap-2 text-xs text-[#8e95a5]">
-                              <span className="rounded-md bg-[#202433] px-2 py-0.5 font-medium text-[#f1f3f7]">
+                            <div className="flex items-center gap-2 text-xs text-amd-muted">
+                              <span className="rounded-md bg-[#202433] px-2 py-0.5 font-medium text-amd-text">
                                 {monthGroup.games.length}{' '}
                                 {treeTab === 'completed' ? 'game đã phá đảo' : 'trò chơi'}
                               </span>
@@ -761,16 +761,16 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                                     handleMouseEnterCard(e, item, monthGroup.monthLabel)
                                   }
                                   onMouseLeave={handleMouseLeaveCard}
-                                  className={`group relative cursor-pointer overflow-hidden rounded-xl border bg-[#161821] transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-black/60 ${
+                                  className={`group relative cursor-pointer overflow-hidden rounded-xl border bg-amd-card transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-black/60 ${
                                     isActive
                                       ? 'border-emerald-500 shadow-[0_0_20px_rgba(16,185,129,0.35)] ring-2 ring-emerald-500/70'
                                       : isHovered
-                                      ? 'border-[#ff2a44] shadow-[0_0_18px_rgba(255,42,68,0.45)] ring-2 ring-[#ff2a44]/70 -translate-y-1'
-                                      : 'border-[#2a2e3d] hover:border-[#ff2a44]'
+                                      ? 'border-amd-red shadow-[0_0_18px_rgba(255,42,68,0.45)] ring-2 ring-amd-red/70 -translate-y-1'
+                                      : 'border-amd-border hover:border-amd-red'
                                   }`}
                                 >
                                   {/* 2:3 Vertical Thumbnail Poster */}
-                                  <div className="relative aspect-[2/3] w-full overflow-hidden bg-[#0e1015]">
+                                  <div className="relative aspect-[2/3] w-full overflow-hidden bg-amd-dark">
                                     {coverUrl ? (
                                       <img
                                         src={coverUrl}
@@ -779,9 +779,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                                         className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
                                       />
                                     ) : (
-                                      <div className="flex h-full w-full flex-col items-center justify-center p-3 text-center bg-gradient-to-br from-[#161821] to-[#0e1015]">
-                                        <Gamepad2 className="h-7 w-7 text-[#ff2a44]/50 mb-1" />
-                                        <p className="line-clamp-2 text-[11px] font-bold text-[#f1f3f7]">
+                                      <div className="flex h-full w-full flex-col items-center justify-center p-3 text-center bg-gradient-to-br from-amd-card to-amd-dark">
+                                        <Gamepad2 className="h-7 w-7 text-amd-red/50 mb-1" />
+                                        <p className="line-clamp-2 text-[11px] font-bold text-amd-text">
                                           {item.game.title}
                                         </p>
                                       </div>
@@ -816,7 +816,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
 
                                       {/* Playtime Badge */}
                                       <div
-                                        className="flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-md border border-[#2a2e3d] bg-black/75 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-300 shadow-sm backdrop-blur-md"
+                                        className="flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-md border border-amd-border bg-black/75 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-300 shadow-sm backdrop-blur-md"
                                         title={`Tổng thời gian: ${formatPlaytime(item.game.playtime_minutes)}`}
                                       >
                                         <Clock className="h-2.5 w-2.5 shrink-0" />
@@ -825,18 +825,18 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                                     </div>
 
                                     {/* Gradient overlay at bottom */}
-                                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#161821] via-[#161821]/70 to-transparent" />
+                                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-amd-card via-amd-card/70 to-transparent" />
                                   </div>
 
                                   {/* Title below cover */}
                                   <div className="p-2">
                                     <p
-                                      className="truncate text-xs font-semibold text-white group-hover:text-[#ff2a44] transition-colors"
+                                      className="truncate text-xs font-semibold text-white group-hover:text-amd-red transition-colors"
                                       title={item.game.title}
                                     >
                                       {item.game.title}
                                     </p>
-                                    <div className="mt-0.5 flex items-center justify-between text-[10px] text-[#8e95a5]">
+                                    <div className="mt-0.5 flex items-center justify-between text-[10px] text-amd-muted">
                                       <span>
                                         {treeTab === 'completed'
                                           ? (item.game.completed_at && parseInt(item.game.completed_at.slice(0, 4), 10) > 2020
@@ -887,11 +887,11 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
             width: '360px',
             maxWidth: 'calc(100vw - 48px)',
           }}
-          className="pointer-events-auto rounded-2xl border border-[#2a2e3d] bg-[#141620]/95 p-4 shadow-2xl shadow-black/90 backdrop-blur-xl animate-in fade-in slide-in-from-bottom-2 duration-150"
+          className="pointer-events-auto rounded-2xl border border-amd-border bg-[#141620]/95 p-4 shadow-2xl shadow-black/90 backdrop-blur-xl animate-in fade-in slide-in-from-bottom-2 duration-150"
         >
           {/* Top Bar with title & controls */}
           <div className="mb-2.5 flex items-center justify-between text-xs">
-            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#ff2a44]">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amd-red">
               <Sparkles className="h-3.5 w-3.5" />
               <span>Xem nhanh ({hoveredData.monthLabel})</span>
             </div>
@@ -901,12 +901,12 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                 onClick={() => setIsPinned((prev) => !prev)}
                 className={`flex h-6 w-6 items-center justify-center rounded-md border transition-all ${
                   isPinned
-                    ? 'border-[#ff2a44] bg-[#ff2a44]/20 text-[#ff2a44]'
-                    : 'border-transparent text-[#8e95a5] hover:border-[#2a2e3d] hover:bg-[#1a1e2c] hover:text-white'
+                    ? 'border-amd-red bg-amd-red/20 text-amd-red'
+                    : 'border-transparent text-amd-muted hover:border-amd-border hover:bg-[#1a1e2c] hover:text-white'
                 }`}
                 title={isPinned ? 'Bỏ ghim (tự ẩn khi rời chuột)' : 'Ghim thẻ xem trước'}
               >
-                <Pin className={`h-3 w-3 ${isPinned ? 'fill-[#ff2a44]' : ''}`} />
+                <Pin className={`h-3 w-3 ${isPinned ? 'fill-amd-red' : ''}`} />
               </button>
               <button
                 type="button"
@@ -914,7 +914,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                   setHoveredData(null);
                   setIsPinned(false);
                 }}
-                className="flex h-6 w-6 items-center justify-center rounded-md text-[#8e95a5] hover:bg-[#1a1e2c] hover:text-white transition-colors"
+                className="flex h-6 w-6 items-center justify-center rounded-md text-amd-muted hover:bg-[#1a1e2c] hover:text-white transition-colors"
                 title="Đóng xem trước"
               >
                 <X className="h-3.5 w-3.5" />
@@ -923,7 +923,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
           </div>
 
           {/* Header Banner */}
-          <div className="relative mb-3 h-28 overflow-hidden rounded-xl bg-[#0e1015] border border-[#2a2e3d]/50">
+          <div className="relative mb-3 h-28 overflow-hidden rounded-xl bg-amd-dark border border-amd-border/50">
             {hoveredData.item.game.banner_url || hoveredData.item.game.cover_url ? (
               <img
                 src={formatDisplayUrl(
@@ -934,7 +934,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                 className="h-full w-full object-cover"
               />
             ) : (
-              <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#161821] to-[#ff2a44]/20">
+              <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-amd-card to-amd-red/20">
                 <Gamepad2 className="h-10 w-10 text-white/30" />
               </div>
             )}
@@ -967,9 +967,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
           </h4>
 
           {/* Playtime Metrics */}
-          <div className="mt-2.5 grid grid-cols-2 gap-2 rounded-xl border border-[#2a2e3d]/80 bg-[#10121a] p-2.5">
+          <div className="mt-2.5 grid grid-cols-2 gap-2 rounded-xl border border-amd-border/80 bg-[#10121a] p-2.5">
             <div>
-              <p className="text-[10px] font-medium text-[#8e95a5]">
+              <p className="text-[10px] font-medium text-amd-muted">
                 {treeTab === 'completed' ? 'Thời điểm phá đảo' : 'Mốc thời gian'}
               </p>
               <p className="flex items-center gap-1 text-xs font-bold text-emerald-400 mt-0.5">
@@ -994,8 +994,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                 )}
               </p>
             </div>
-            <div className="border-l border-[#2a2e3d] pl-2.5">
-              <p className="text-[10px] font-medium text-[#8e95a5]">Tổng tích lũy</p>
+            <div className="border-l border-amd-border pl-2.5">
+              <p className="text-[10px] font-medium text-amd-muted">Tổng tích lũy</p>
               <p className="flex items-center gap-1 text-xs font-bold text-white mt-0.5">
                 <Sparkles className="h-3 w-3 text-amber-400" />
                 {formatPlaytime(hoveredData.item.game.playtime_minutes)}
@@ -1006,25 +1006,25 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
           {/* Screenshots Gallery Strip (1 vài ảnh game F6) */}
           <div className="mt-3">
             <div className="mb-1.5 flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#8e95a5]">
-                <Camera className="h-3 w-3 text-[#ff2a44]" />
+              <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amd-muted">
+                <Camera className="h-3 w-3 text-amd-red" />
                 Ảnh chụp trong game (F6)
               </span>
               {hoveredMedia.length > 0 && (
-                <span className="text-[10px] text-[#8e95a5]">{hoveredMedia.length} ảnh</span>
+                <span className="text-[10px] text-amd-muted">{hoveredMedia.length} ảnh</span>
               )}
             </div>
 
             {hoveredMediaLoading ? (
-              <div className="flex h-16 items-center justify-center rounded-lg border border-[#2a2e3d] bg-[#0e1015]/60">
-                <div className="h-4 w-4 animate-spin rounded-full border-2 border-[#ff2a44] border-t-transparent" />
+              <div className="flex h-16 items-center justify-center rounded-lg border border-amd-border bg-amd-dark/60">
+                <div className="h-4 w-4 animate-spin rounded-full border-2 border-amd-red border-t-transparent" />
               </div>
             ) : hoveredMedia.length > 0 ? (
               <div className="grid grid-cols-3 gap-1.5">
                 {hoveredMedia.slice(0, 3).map((media, idx) => (
                   <div
                     key={media.path || idx}
-                    className="relative aspect-video overflow-hidden rounded-lg border border-[#2a2e3d] bg-[#0e1015]"
+                    className="relative aspect-video overflow-hidden rounded-lg border border-amd-border bg-amd-dark"
                   >
                     <img
                       src={formatDisplayUrl(media.url, { thumb: true, width: 200 })}
@@ -1036,8 +1036,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                 ))}
               </div>
             ) : (
-              <div className="rounded-lg border border-dashed border-[#2a2e3d] bg-[#0e1015]/40 py-2.5 px-3 text-center">
-                <p className="text-[10px] text-[#8e95a5]">
+              <div className="rounded-lg border border-dashed border-amd-border bg-amd-dark/40 py-2.5 px-3 text-center">
+                <p className="text-[10px] text-amd-muted">
                   Chưa có ảnh chụp F6 nào cho game này
                 </p>
               </div>
@@ -1047,7 +1047,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
           {/* Action Button */}
           <button
             onClick={() => onSelectGame(hoveredData.item.game.id)}
-            className="mt-3.5 flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#ff2a44] to-[#e02424] py-2 text-xs font-bold text-white shadow-md shadow-[#ff2a44]/20 hover:brightness-110 transition-all cursor-pointer"
+            className="mt-3.5 flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amd-red to-[#e02424] py-2 text-xs font-bold text-white shadow-md shadow-amd-red/20 hover:brightness-110 transition-all cursor-pointer"
           >
             <span>Mở trang chi tiết game</span>
             <ExternalLink className="h-3 w-3" />
