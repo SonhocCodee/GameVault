@@ -68,6 +68,8 @@ export function communityError(error: unknown): string {
     return "Nội dung hoặc ảnh vượt giới hạn. Hãy chọn nội dung nhỏ hơn.";
   if (/configur|configuration/.test(message))
     return "Chưa nhận diện được file cấu hình phù hợp. Bạn có thể chọn file thủ công.";
+  if (/Selected uploads changed|\b409\b/i.test(message))
+    return "Xung đột tạm thời khi đăng bài. Vui lòng thử lại.";
   return "Không thực hiện được yêu cầu. Hãy kiểm tra kết nối rồi thử lại.";
 }
 

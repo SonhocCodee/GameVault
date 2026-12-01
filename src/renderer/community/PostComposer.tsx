@@ -163,13 +163,23 @@ export function PostComposer({
     let keys: string[] = [];
     try {
       keys = await uploadPostImages(api, files);
-      const { id } = await api.request<{ id: string }>("/posts", "POST", {
+      const postPayload = {
         ...selected,
         kind,
         body,
         spoiler,
         imageKeys: keys,
-      });
+      };
+      let res: { id: string };
+      try {
+        res = await api.request<{ id: string }>("/posts", "POST", postPayload);
+      } catch (firstErr) {
+        const msg = String((firstErr as Error)?.message || firstErr);
+        if (!/Selected uploads changed|\b409\b/i.test(msg)) throw firstErr;
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        res = await api.request<{ id: string }>("/posts", "POST", postPayload);
+      }
+      const { id } = res;
       setReminderSeen(true);
       try {
         localStorage.setItem(SPOILER_REMINDER_KEY, "seen");

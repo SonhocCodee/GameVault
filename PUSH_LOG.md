@@ -5,6 +5,23 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
+## [2026-12-01 21:58] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Tự động retry khi đăng bài Cộng đồng gặp lỗi `409` (`Selected uploads changed`)**:
+  - Cập nhật `src/renderer/community/PostComposer.tsx` để tự động retry 1 lần sau 350ms nếu `POST /posts` trả về lỗi `409` / `Selected uploads changed` trước khi xóa ảnh đã upload.
+  - Cập nhật `communityError()` trong `src/renderer/community/client.ts` để hiển thị đúng thông báo `"Xung đột tạm thời khi đăng bài. Vui lòng thử lại."` thay vì báo nhầm mất kết nối.
+
+### File chính đã thay đổi
+- `src/renderer/community/PostComposer.tsx`, `src/renderer/community/client.ts`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npm run build`: Pass (`dist-electron` + `dist` built).
+
+### Bàn giao cho máy kia (Notes / Next)
+- Không có (đẩy code lên `main`, chưa tạo tag release mới).
+
 ## [2026-12-01 21:33] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc
