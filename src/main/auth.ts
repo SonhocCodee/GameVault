@@ -123,7 +123,8 @@ export function loadCloudConfig(options: AuthOptions = {}): CloudConfig | null {
 }
 
 export function getWorkerBaseUrl(config?: CloudConfig | null): string {
-  const url = config?.workerApiUrl || 'http://127.0.0.1:8787';
+  const resolved = config === undefined ? getCloudConfig() : config;
+  const url = resolved?.workerApiUrl || 'http://127.0.0.1:8787';
   return url.replace(/\/+$/, '');
 }
 

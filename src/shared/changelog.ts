@@ -14,6 +14,19 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.27',
+    date: '2026-12-01',
+    summary:
+      'Proxy ảnh IGDB toàn app khắc phục mất poster, đồng bộ Chỉnh sửa hồ sơ với Cửa hàng và sửa lỗi gửi/tải Báo lỗi (Bug Report).',
+    improvements: [
+      'Tự động proxy ảnh IGDB qua Cloudflare Worker trên toàn app (Thư viện, Chi tiết game, Cộng đồng, Bảng xếp hạng) để tránh lỗi mất/đen poster.',
+      'Chỉnh sửa hồ sơ đồng bộ trực tiếp với kho trang bị Cửa hàng (Avatar, Khung động, Nền hồ sơ, Tên RGB) kèm tùy chọn mua nhanh bằng xu.',
+    ],
+    fixes: [
+      'Sửa lỗi getWorkerBaseUrl() không tự đọc getCloudConfig() gây lỗi TypeError: fetch failed khi mở danh sách hoặc gửi Báo lỗi (bugs:list / bugs:submit) và tải log.',
+    ],
+  },
+  {
     version: '1.0.26',
     date: '2026-12-01',
     summary:

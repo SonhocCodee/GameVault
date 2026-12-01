@@ -5,6 +5,23 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
+## [2026-12-01 21:33] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Phát hành `v1.0.27` — Sửa lỗi `TypeError: fetch failed` khi Báo lỗi (`bugs:list` / `bugs:submit`) & gửi log**:
+  - Sửa `getWorkerBaseUrl(config?)` trong `src/main/auth.ts` để khi `config === undefined` tự động gọi `getCloudConfig()` thay vì fallback về `http://127.0.0.1:8787`, khắc phục lỗi `fetch failed` ở `src/main/bugs.ts` và `src/main/logger.ts`.
+  - Bổ sung release notes `1.0.27` trong `src/shared/changelog.ts` (gồm proxy ảnh IGDB, đồng bộ Chỉnh sửa hồ sơ với Cửa hàng và bản sửa lỗi Báo lỗi).
+
+### File chính đã thay đổi
+- `src/main/auth.ts`, `src/shared/changelog.ts`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npm run build`: Pass (`dist-electron` + `dist` built).
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã đẩy tag `v1.0.27` để GitHub Actions `.github/workflows/release.yml` build bản cài đặt Windows `v1.0.27`.
+
 ## [2026-12-01 19:58] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc
