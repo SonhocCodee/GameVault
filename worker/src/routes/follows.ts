@@ -2,6 +2,7 @@ import type { Env, RouteHandler } from "../types.ts";
 import { authenticate } from "../auth.ts";
 import { jsonResponse } from "../utils.ts";
 import { communityAvatar, CommunityError, ensureProfile, page, paging, rateLimit, requireUser, safeName, text, visibleTo } from "../community-common.ts";
+import { shopLooks } from "./shop.ts";
 
 export async function followStats(env: Env, uid: string, viewer: string) {
   const stats = await env.DB.prepare(`SELECT
@@ -28,8 +29,20 @@ export function registerFollowRoutes(add: (method: string, path: string, handler
       ${following ? "AND EXISTS(SELECT 1 FROM community_follows f WHERE f.uid=? AND f.followed_uid=p.uid)" : ""}
       ORDER BY p.nickname COLLATE NOCASE,p.uid LIMIT ? OFFSET ?`)
       .bind(who, pattern, who, who, ...(following ? [who] : []), limit + 1, offset).all<any>()).results || [];
-    return jsonResponse(page(rows.map((p) => ({ uid: p.uid, nickname: safeName(p.nickname), bio: p.bio,
-      avatarUrl: communityAvatar(request, p.avatar_url), shareLibrary: !!p.share_library, isFollowing: !!p.following })), limit, offset));
+    const looks = await shopLooks(
+      env,
+      rows.map((p) => p.uid),
+      true,
+    );
+    return jsonResponse(page(rows.map((p) => ({
+      uid: p.uid,
+      nickname: safeName(p.nickname),
+      bio: p.bio,
+      avatarUrl: communityAvatar(request, p.avatar_url),
+      ...(looks.has(p.uid) ? { shopLook: looks.get(p.uid) } : {}),
+      shareLibrary: !!p.share_library,
+      isFollowing: !!p.following,
+    })), limit, offset));
   });
   add("PUT", "/follows/:uid", async (request, env, ctx) => {
     const user = await requireUser(request, env);

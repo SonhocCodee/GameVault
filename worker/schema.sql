@@ -140,6 +140,7 @@ CREATE TABLE IF NOT EXISTS community_profiles (
  uid TEXT PRIMARY KEY, nickname TEXT NOT NULL, bio TEXT NOT NULL DEFAULT '',
  share_library INTEGER NOT NULL DEFAULT 1, suspended INTEGER NOT NULL DEFAULT 0,
  avatar_preset TEXT, banner_preset TEXT,
+ banner_game_key TEXT, banner_game_url TEXT,
  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS community_library (
@@ -173,9 +174,11 @@ CREATE TABLE IF NOT EXISTS community_saved (
 );
 CREATE TABLE IF NOT EXISTS community_comments (
  id TEXT PRIMARY KEY, uid TEXT NOT NULL, post_id TEXT NOT NULL REFERENCES community_posts(id) ON DELETE CASCADE,
+ parent_id TEXT REFERENCES community_comments(id) ON DELETE CASCADE,
  body TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_community_comments_post ON community_comments(post_id,created_at);
+CREATE INDEX IF NOT EXISTS idx_community_comments_parent ON community_comments(post_id,parent_id,created_at);
 CREATE TABLE IF NOT EXISTS community_review_meta (
  uid TEXT NOT NULL, game_key TEXT NOT NULL, spoiler INTEGER NOT NULL DEFAULT 0,
  hidden INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(uid,game_key)
@@ -256,11 +259,13 @@ CREATE TRIGGER IF NOT EXISTS monthly_rating_update AFTER UPDATE ON ratings
 WHEN NEW.score IS NOT OLD.score OR NEW.review IS NOT OLD.review OR NEW.dropped IS NOT OLD.dropped
 BEGIN
   INSERT INTO community_rating_history(uid, game_key, game_title, cover_url, score, effective_at)
-  VALUES (NEW.uid, NEW.game_key, NEW.game_title, NEW.cover_url, NEW.score, strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+  VALUES (NEW.uid, NEW.game_key, NEW.game_title, NEW.cover_url, NEW.score,
+    MAX(strftime('%Y-%m-%dT%H:%M:%fZ','now'), COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ',OLD.updated_at), '')));
 END;
 CREATE TRIGGER IF NOT EXISTS monthly_rating_delete AFTER DELETE ON ratings BEGIN
   INSERT INTO community_rating_history(uid, game_key, game_title, cover_url, score, effective_at)
-  VALUES (OLD.uid, OLD.game_key, OLD.game_title, OLD.cover_url, NULL, strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+  VALUES (OLD.uid, OLD.game_key, OLD.game_title, OLD.cover_url, NULL,
+    MAX(strftime('%Y-%m-%dT%H:%M:%fZ','now'), COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ',OLD.updated_at), '')));
 END;
 
 CREATE TABLE IF NOT EXISTS user_hardware_profiles (

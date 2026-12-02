@@ -129,8 +129,11 @@ export async function uploadPostImages(
 export function minutesLabel(minutes: number): string {
   const m = Math.max(0, Math.round(minutes || 0));
   const hours = Math.floor(m / 60);
-  if (hours >= 1) return `${hours.toLocaleString("vi-VN")} giờ`;
-  return `${m} phút`;
+  const remainder = m % 60;
+  const hourText = `${hours.toLocaleString("vi-VN")} giờ`;
+  if (hours < 1) return `${remainder} phút`;
+  if (remainder === 0) return hourText;
+  return `${hourText} ${remainder} phút`;
 }
 
 export function parseCommunityDate(raw?: string | null): Date | null {

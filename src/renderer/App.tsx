@@ -42,6 +42,7 @@ import {
 } from 'lucide-react';
 
 import { useShopTheme } from './shop-theme.ts';
+import { ThemeBackdrop } from './components/ThemeBackdrop.js';
 
 const GameDetail = React.lazy(() => import('./components/GameDetail.js').then(m => ({ default: m.GameDetail })));
 const CommunityView = React.lazy(() => import('./components/CommunityView.js').then(m => ({ default: m.CommunityView })));
@@ -889,6 +890,7 @@ export default function App() {
 
   return (
     <div className="gv-app-shell min-h-screen bg-amd-dark text-amd-text">
+      <ThemeBackdrop />
       {/* Top Navbar */}
       <Navbar
         onCommunitySearch={setCommunitySearch}

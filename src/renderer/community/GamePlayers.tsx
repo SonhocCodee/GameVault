@@ -7,7 +7,8 @@ import type {
   SharedLibraryGame,
 } from "../../shared/community.ts";
 import { communityError } from "./client.ts";
-import { Avatar, PlaytimeDisplay } from "./CommunityWidgets.tsx";
+import { PlaytimeDisplay } from "./CommunityWidgets.tsx";
+import { AuthorChip } from "./ProfileHover.tsx";
 
 const STATUS_LABELS: Record<string, { label: string; cls: string }> = {
   completed: { label: "Đã hoàn thành", cls: "gv-pill-emerald" },
@@ -142,16 +143,13 @@ export function GamePlayers({
                     <span className="gv-rank-num" style={{ minWidth: 26 }}>
                       {p.playtimeMinutes == null ? "—" : `#${index + 1}`}
                     </span>
-                    <Avatar name={p.nickname} url={p.avatarUrl} size={34} />
                     <div>
-                      <button
-                        className="gv-link"
-                        style={{ color: "#f1f3f7", fontWeight: 700, padding: 0 }}
-                        onClick={() => onProfile(p.uid)}
-                      >
-                        {p.nickname}
-                        {p.uid === myUid ? " (Bạn)" : ""}
-                      </button>
+                      <AuthorChip
+                        author={p}
+                        avatarSize={34}
+                        onOpen={() => onProfile(p.uid)}
+                        suffix={p.uid === myUid ? " (Bạn)" : undefined}
+                      />
                       <div className="gv-actions" style={{ marginTop: 4, gap: 6 }}>
                         <span className={`gv-pill ${st.cls}`}>{st.label}</span>
                         {p.playtimeMinutes != null && (

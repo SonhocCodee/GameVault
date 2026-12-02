@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, Clock, Gamepad2, RefreshCw, Star, Users } from "lucide-react";
+import { CalendarDays, Clock, Gamepad2, RefreshCw, Star } from "lucide-react";
 import type { CommunityAdapter, MonthlyGameRanking, MonthlyRankings as MonthlyData, PublicGame } from "../../shared/community.ts";
 import { currentRankingMonth, rankingMonths } from "../../shared/monthly.ts";
 import { communityError, qualifyCommunityUrl } from "./client.ts";
@@ -72,24 +72,57 @@ export function MonthlyRankings({ api, onGame, month, onMonthChange }: {
     return [...result];
   }, [currentMonth]);
 
-  const renderGame = (game: MonthlyGameRanking, index: number, online: boolean) => {
-    const cover = game.coverUrl ? qualifyCommunityUrl(api.publicBase, game.coverUrl) : "";
+  const renderGame = (
+    game: MonthlyGameRanking,
+    index: number,
+    online: boolean,
+  ) => {
+    const cover = game.coverUrl
+      ? qualifyCommunityUrl(api.publicBase, game.coverUrl)
+      : "";
+    const score = game.averageScore;
+    const value = online ? decimal(game.totalMinutes / 60) : decimal(score!);
     return (
       <li key={game.gameKey}>
-        <button type="button" className={`gv-monthly-game ${index === 0 ? "is-first" : ""}`} onClick={() => onGame(game)}>
-          <span className="gv-monthly-rank" aria-label={`Hạng ${index + 1}`}>{index + 1}</span>
+        <button
+          type="button"
+          className={`gv-monthly-game ${index === 0 ? "is-first" : ""}`}
+          onClick={() => onGame(game)}
+        >
+          <span className="gv-monthly-rank" aria-label={`Hạng ${index + 1}`}>
+            {index + 1}
+          </span>
           <MonthlyCover url={cover} />
           <span className="gv-monthly-game-info">
             <span className="gv-monthly-game-title">{game.title}</span>
-            <span className="gv-muted">
-              {online ? <><Users size={12} /> {game.players} người chơi</> :
-                <><Star size={12} /> {game.reviewCount} đánh giá · Bấm để xem chi tiết</>}
+            <span className="gv-monthly-meta">
+              {online ? (
+                <>
+                  {score === null ? (
+                    "Chưa có đánh giá · "
+                  ) : (
+                    <>
+                      <strong>{decimal(score)}</strong> điểm ·{" "}
+                      {game.reviewCount} đánh giá ·{" "}
+                    </>
+                  )}
+                  {game.players} người chơi
+                </>
+              ) : (
+                <>
+                  {game.reviewCount} đánh giá · Bấm để xem chi tiết
+                </>
+              )}
             </span>
-            {online && game.averageScore !== null && <span className="gv-muted">{decimal(game.averageScore)}/10 · {game.reviewCount} đánh giá</span>}
           </span>
           <span className="gv-monthly-metric">
-            <strong>{online ? decimal(game.totalMinutes / 60) : (Math.round(game.averageScore! * 10) / 10 % 1 === 0 ? Math.round(game.averageScore!).toString() : (Math.round(game.averageScore! * 10) / 10).toFixed(1))}</strong>
-            <span>{online ? "giờ trong tháng" : `${game.reviewCount} đánh giá`}</span>
+            <span className="gv-monthly-metric-value">
+              <strong>{value}</strong>
+              {online && <span className="gv-monthly-metric-unit">giờ</span>}
+            </span>
+            <span className="gv-monthly-metric-label">
+              {online ? "trong tháng" : "điểm trung bình"}
+            </span>
           </span>
         </button>
       </li>

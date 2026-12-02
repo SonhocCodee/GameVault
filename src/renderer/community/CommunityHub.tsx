@@ -61,6 +61,7 @@ import { mergeFeedPosts, subscribeToFeed } from "./live-feed.ts";
 import { createRankingCache } from "./ranking-cache.ts";
 import { PlayerBoard } from "./PlayerBoard.tsx";
 import { ProfileActivity } from "./ProfileActivity.tsx";
+import { AuthorChip } from "./ProfileHover.tsx";
 import { ProfileEditor } from "./ProfileEditor.tsx";
 import { CommunitySearch } from "./CommunitySearch.tsx";
 import { FollowButton } from "./FollowButton.tsx";
@@ -250,6 +251,9 @@ export function CommunityHub({
     );
     if (ticket !== identitySequence.current) return;
     setMe(identity.profile);
+    if (embedded) {
+      window.dispatchEvent(new CustomEvent("community-profile-changed", { detail: identity.profile }));
+    }
     setIdentityUnavailable(identity.state === "unavailable");
     setIdentityExpired(!!identity.expired);
     setChecking(identity.state === "checking");
@@ -1605,10 +1609,24 @@ export function CommunityHub({
                       }}
                     >
                       <div className="gv-actions" style={{ justifyContent: "space-between", marginBottom: 6 }}>
-                        <span className="gv-muted" style={{ fontSize: 12 }}>
-                          {c.gameTitle ? `Trong bài viết về ${c.gameTitle}` : "Bình luận"} ·{" "}
-                          {new Date(c.createdAt).toLocaleDateString("vi-VN")}
-                        </span>
+                        <div className="gv-actions" style={{ gap: 10 }}>
+                          <AuthorChip
+                            author={{
+                              nickname: profile?.nickname || "Người chơi",
+                              avatarUrl: profile?.avatarUrl,
+                              shopLook: profile?.shopLook,
+                            }}
+                            avatarSize={28}
+                            onOpen={() => profile && onProfile(profile.uid)}
+                          />
+                          <span className="gv-muted" style={{ fontSize: 12 }}>
+                            {c.gameTitle
+                              ? `Trong bài viết về ${c.gameTitle}`
+                              : "Bình luận"}{" "}
+                            ·{" "}
+                            {new Date(c.createdAt).toLocaleDateString("vi-VN")}
+                          </span>
+                        </div>
                         <button
                           type="button"
                           className="gv-button"
@@ -1641,10 +1659,16 @@ export function CommunityHub({
           {peopleLoading && <p role="status" className="gv-muted">Đang tìm người chơi…</p>}
           {!peopleLoading && !people.items.length && <p className="gv-empty">Không tìm thấy người chơi phù hợp. Hãy thử biệt danh khác.</p>}
           <div className="gv-stack-sm">{people.items.map((person) => <div key={person.uid} className="gv-player-search-row">
-            <button className="gv-player-search-identity" type="button" onClick={() => onProfile(person.uid)}>
-              <Avatar name={person.nickname} url={person.avatarUrl} size={40} />
-              <span><strong>{person.nickname}</strong><span className="gv-muted">{person.bio || "Thành viên GameVault"}</span></span>
-            </button>
+            <div className="gv-player-search-identity">
+              <AuthorChip
+                author={person}
+                avatarSize={40}
+                onOpen={() => onProfile(person.uid)}
+              />
+              <span className="gv-muted">
+                {person.bio || "Thành viên GameVault"}
+              </span>
+            </div>
             {followControl(person, (next) => setPeople((current) => ({ ...current, items: current.items.map((p) => p.uid === next.uid ? next : p) })))}
           </div>)}</div>
           {people.hasMore && <button disabled={peopleLoading} onClick={() => void loadPeople(true)}>Xem thêm người chơi</button>}
@@ -1658,7 +1682,12 @@ export function CommunityHub({
             <>
               <div className="gv-fb-composer-bar" data-tour="community-post-composer">
                 <div className="gv-actions" style={{ gap: 12 }}>
-                  <Avatar name={me?.nickname || "P"} url={me?.avatarUrl} size={40} />
+                  <Avatar
+                    name={me?.nickname || "P"}
+                    url={me?.avatarUrl}
+                    look={me?.shopLook}
+                    size={40}
+                  />
                   <button
                     type="button"
                     className="gv-fb-prompt"
@@ -2162,7 +2191,14 @@ export function CommunityHub({
         </section>
       ) : tab === "shop" && shopCatalog.length ? (
         <ShopView key={me?.uid ?? 'guest'} api={api} user={me} desktop={embedded} items={shopCatalog} onEquip={(look) => {
-          setMe((previous) => previous ? { ...previous, shopLook: look } : previous);
+          setMe((previous) => {
+            if (!previous) return previous;
+            const next = { ...previous, shopLook: look };
+            if (embedded) {
+              window.dispatchEvent(new CustomEvent("community-profile-changed", { detail: next }));
+            }
+            return next;
+          });
           setFeed((previous) => ({ ...previous, items: previous.items.map((post) => post.uid === me?.uid ? { ...post, shopLook: look } : post) }));
         }} />
       ) : tab === "profile" ? (
@@ -2388,6 +2424,8 @@ export function CommunityHub({
                     api={api}
                     me={me}
                     items={shopCatalog}
+                    games={games}
+                    desktop={embedded}
                     onOpenShop={() => {
                       setEditProfileOpen(false);
                       switchTab("shop");
@@ -2561,13 +2599,26 @@ export function CommunityHub({
                     }}
                     onClick={() => navigate({ post: n.postId })}
                   >
-                    <span>
-                      <strong>{n.nickname}</strong>{" "}
-                      {n.kind === "like"
-                        ? "đã thả tim bài viết của bạn"
-                        : n.kind === "new_post"
-                          ? "vừa đăng bài mới"
-                          : "đã bình luận bài viết của bạn"}
+                    <span
+                      className="gv-actions"
+                      style={{ gap: 10, minWidth: 0 }}
+                    >
+                      <Avatar
+                        name={n.nickname}
+                        url={n.avatarUrl}
+                        look={n.shopLook}
+                        size={34}
+                      />
+                      <span style={{ textAlign: "left" }}>
+                        <ShopName itemId={n.shopLook?.name}>
+                          <strong>{n.nickname}</strong>
+                        </ShopName>{" "}
+                        {n.kind === "like"
+                          ? "đã thả tim bài viết của bạn"
+                          : n.kind === "new_post"
+                            ? "vừa đăng bài mới"
+                            : "đã bình luận bài viết của bạn"}
+                      </span>
                     </span>
                     <span className="gv-actions">
                       <span className="gv-muted" style={{ fontSize: 12 }}>

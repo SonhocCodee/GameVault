@@ -29,6 +29,7 @@ import type {
   PublicGame,
 } from "../../../src/shared/community.ts";
 import { findNonSteamIdentityByTitle } from "../../../src/shared/game-identity.ts";
+import { shopLooks } from "./shop.ts";
 let steamFetch: typeof fetch | undefined;
 export function configureSteamDiscovery(fetcher?: typeof fetch) {
   steamFetch = fetcher;
@@ -1020,11 +1021,17 @@ export function registerDiscoveryRoutes(router: Router) {
       WHERE ${visibleTo("x")} ${status ? "AND x.status='completed'" : ""}
       ORDER BY x.recorded_playtime_minutes DESC,x.uid ASC LIMIT ? OFFSET ?
     `).bind(gameKey, gameKey, gameKey, uid, uid, limit + 1, offset).all<any>()).results || [];
+    const looks = await shopLooks(
+      env,
+      rows.map((r) => r.uid),
+      true,
+    );
     return jsonResponse(page(rows.map(r => {
       const avatar = communityAvatar(request, r.avatar_url);
       return {
         uid: r.uid, nickname: safeName(r.nickname),
         ...(avatar ? { avatarUrl: avatar } : {}),
+        ...(looks.has(r.uid) ? { shopLook: looks.get(r.uid) } : {}),
         status: r.status,
         playtimeMinutes: r.playtime_minutes == null ? null : Number(r.playtime_minutes),
         recordedPlaytimeMinutes: r.recorded_playtime_minutes == null ? null : Number(r.recorded_playtime_minutes),
@@ -1082,6 +1089,11 @@ export function registerDiscoveryRoutes(router: Router) {
           .bind(...args, limit + 1, offset)
           .all<any>()
       ).results || [];
+    const looks = await shopLooks(
+      env,
+      rows.map((r) => r.uid),
+      true,
+    );
     return jsonResponse(
       page(
         rows.map((r) => ({
@@ -1090,6 +1102,7 @@ export function registerDiscoveryRoutes(router: Router) {
           uid: r.uid,
           nickname: safeName(r.nickname),
           avatarUrl: communityAvatar(request, r.avatar_url),
+          ...(looks.has(r.uid) ? { shopLook: looks.get(r.uid) } : {}),
         })),
         limit,
         offset,

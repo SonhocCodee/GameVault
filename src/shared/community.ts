@@ -20,6 +20,7 @@ export interface PublicProfile {
   bannerUrl?: string | null;
   avatarPreset?: string | null;
   bannerPreset?: string | null;
+  bannerGameKey?: string | null;
   defaultAvatarUrl?: string | null;
   defaultBannerUrl?: string | null;
   shareLibrary: boolean;
@@ -51,6 +52,7 @@ export interface PlayerRanking {
   uid: string;
   nickname: string;
   avatarUrl?: string | null;
+  shopLook?: ShopLook;
   bio?: string;
   bannerUrl?: string | null;
   totalMinutes: number;
@@ -74,6 +76,7 @@ export interface GamePlayer {
   uid: string;
   nickname: string;
   avatarUrl?: string | null;
+  shopLook?: ShopLook;
   status: string;
   playtimeMinutes: number | null;
   recordedPlaytimeMinutes?: number | null;
@@ -104,8 +107,10 @@ export interface CommunityPost extends PublicGame {
 }
 export interface CommunityComment {
   shopLook?: ShopLook;
+  vipTier?: number | null;
   id: string;
   postId: string;
+  parentId?: string | null;
   uid: string;
   nickname: string;
   avatarUrl?: string | null;
@@ -162,6 +167,7 @@ export interface PerformanceReport extends PublicGame {
   uid?: string;
   nickname?: string;
   avatarUrl?: string | null;
+  shopLook?: ShopLook;
   completionStatus: "played" | "completed";
   cpu: string;
   gpu: string;
@@ -231,7 +237,10 @@ export interface CommunityNotification {
   id: string;
   postId: string;
   kind: "like" | "comment" | "new_post";
+  uid?: string;
   nickname: string;
+  avatarUrl?: string | null;
+  shopLook?: ShopLook;
   read: boolean;
   createdAt: string;
 }

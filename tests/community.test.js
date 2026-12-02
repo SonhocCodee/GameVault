@@ -288,6 +288,32 @@ test("profile presets store only catalogue IDs and propagate across public surfa
   assert.equal(reset.avatarUrl, null);
 });
 
+test("profile background follows the game a player picks and is server validated", async () => {
+  const f = await fixture();
+  const clearLimits = () => f.d1.sqlite.prepare("DELETE FROM community_rate_limits").run();
+  f.d1.sqlite.prepare("INSERT INTO game_covers(game_key,title,steam_id,cover_url,banner_url) VALUES ('814380','Sekiro',814380,'https://example.com/sekiro-cover.jpg','https://example.com/sekiro-banner.jpg')").run();
+  f.d1.sqlite.prepare("INSERT INTO user_library(uid,game_key,title,steam_id,status,playtime_minutes) VALUES ('alice','814380','Sekiro',814380,'completed',120)").run();
+  assert.equal((await f.call("/me", "PUT", { nickname: "Alice", bannerGameKey: "814380" }, "alice")).status, 200);
+  const me = await (await f.call("/me", "GET", undefined, "alice")).json();
+  assert.equal(me.bannerGameKey, "814380");
+  assert.equal(me.bannerUrl, "https://example.com/sekiro-banner.jpg");
+  const profile = await (await f.call("/profiles/alice")).json();
+  assert.equal(profile.bannerGameKey, "814380");
+  assert.equal(profile.bannerUrl, "https://example.com/sekiro-banner.jpg");
+  const players = (await (await f.call("/players?sort=hours&includeTopGames=1")).json()).items;
+  assert.equal(players[0].bannerUrl, "https://example.com/sekiro-banner.jpg");
+
+  clearLimits();
+  assert.equal((await f.call("/me", "PUT", { nickname: "Alice", bannerGameKey: "2026" }, "alice")).status, 400);
+  clearLimits();
+  await f.call("/me", "PUT", { nickname: "Alice", bio: "Updated" }, "alice");
+  assert.equal((await (await f.call("/me", "GET", undefined, "alice")).json()).bannerGameKey, "814380");
+  clearLimits();
+  await f.call("/me", "PUT", { nickname: "Alice", bannerGameKey: null }, "alice");
+  const cleared = await (await f.call("/me", "GET", undefined, "alice")).json();
+  assert.equal(cleared.bannerGameKey, null);
+});
+
 test("profile API rejects arbitrary images, upload keys and invalid preset IDs", async () => {
   const f = await fixture();
   for (const invalid of [

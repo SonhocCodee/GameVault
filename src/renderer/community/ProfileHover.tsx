@@ -83,16 +83,63 @@ export function useProfileHover({ nickname, avatarUrl, shopLook }: Author) {
   return { trigger, preview };
 }
 
-export function CommentAuthor({ author, onOpen }: { author: Author; onOpen: () => void }) {
+export function AuthorChip({
+  author,
+  onOpen,
+  avatarSize = 26,
+  className = "",
+  suffix,
+}: {
+  author: Author;
+  onOpen: () => void;
+  avatarSize?: number;
+  className?: string;
+  suffix?: React.ReactNode;
+}) {
   const { trigger, preview } = useProfileHover(author);
-  return <>
-    <button type="button" className="gv-link gv-comment-author" aria-label={`Mở hồ sơ ${author.nickname}`} {...trigger} onClick={(event) => {
-      trigger.onClick?.(event);
-      onOpen();
-    }}>
-      <Avatar name={author.nickname} url={author.avatarUrl} look={author.shopLook} size={26} />
-      <ShopName itemId={author.shopLook?.name}>{author.nickname}</ShopName>
-    </button>
-    {preview}
-  </>;
+  return (
+    <>
+      <button
+        type="button"
+        className={`gv-link gv-author-chip${className ? ` ${className}` : ""}`}
+        aria-label={`Mở hồ sơ ${author.nickname}`}
+        {...trigger}
+        onClick={(event) => {
+          trigger.onClick?.(event);
+          onOpen();
+        }}
+      >
+        <Avatar
+          name={author.nickname}
+          url={author.avatarUrl}
+          look={author.shopLook}
+          size={avatarSize}
+        />
+        <span className="gv-author-chip-name">
+          <ShopName itemId={author.shopLook?.name}>{author.nickname}</ShopName>
+        </span>
+        {suffix ? (
+          <span className="gv-author-chip-suffix">{suffix}</span>
+        ) : null}
+      </button>
+      {preview}
+    </>
+  );
+}
+
+export function CommentAuthor({
+  author,
+  onOpen,
+}: {
+  author: Author;
+  onOpen: () => void;
+}) {
+  return (
+    <AuthorChip
+      author={author}
+      onOpen={onOpen}
+      avatarSize={28}
+      className="gv-comment-author"
+    />
+  );
 }

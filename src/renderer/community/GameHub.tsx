@@ -52,8 +52,9 @@ import {
 import { GamePlayers } from "./GamePlayers.tsx";
 import { PostCard } from "./PostCard.tsx";
 import { PostComposer } from "./PostComposer.tsx";
-import { useProfileHover } from "./ProfileHover.tsx";
-import { ShopName } from "./ShopVisuals.tsx";
+import { AuthorChip, useProfileHover } from "./ProfileHover.tsx";
+import { ShopBanner, ShopName } from "./ShopVisuals.tsx";
+import { shopItem } from "../../shared/shop.ts";
 import {
   Avatar,
   ConfirmModal,
@@ -1005,10 +1006,17 @@ export function GameHub({
                     <article className="gv-perf-card">
                       <div className="gv-stack-sm">
                         <div className="gv-actions" style={{ gap: 10 }}>
-                          <Avatar name={me?.nickname || "Bạn"} url={me?.avatarUrl} size={36} />
+                          <Avatar
+                            name={me?.nickname || "Bạn"}
+                            url={me?.avatarUrl}
+                            look={me?.shopLook}
+                            size={36}
+                          />
                           <div>
                             <div style={{ fontWeight: 700, fontSize: 14, color: "#f1f3f7" }}>
-                              {me?.nickname || "Máy của bạn"}
+                              <ShopName itemId={me?.shopLook?.name}>
+                                {me?.nickname || "Máy của bạn"}
+                              </ShopName>
                             </div>
                             <div className="gv-actions" style={{ gap: 6, marginTop: 2 }}>
                               <span className="gv-pill gv-pill-cyan">Máy bạn · Tự chọn đồng bộ</span>
@@ -1056,23 +1064,27 @@ export function GameHub({
                   <article className="gv-perf-card" key={r.id}>
                     <div className="gv-stack-sm">
                       <div className="gv-actions" style={{ gap: 10 }}>
-                        <Avatar name={r.nickname} url={r.avatarUrl} size={36} />
-                        <div>
-                          <div className="gv-actions" style={{ gap: 8 }}>
-                            {r.uid ? (
-                              <button
-                                type="button"
-                                className="gv-link gv-perf-author"
-                                onClick={() => onProfile(r.uid!)}
-                              >
-                                {r.nickname}
-                                {r.uid === me?.uid ? " (Bạn)" : ""}
-                              </button>
-                            ) : (
-                              <span className="gv-perf-author">{r.nickname}</span>
-                            )}
-                          </div>
-                        </div>
+                        {r.uid ? (
+                          <AuthorChip
+                            author={{
+                              nickname: r.nickname || "Người chơi",
+                              avatarUrl: r.avatarUrl,
+                              shopLook: r.shopLook,
+                            }}
+                            avatarSize={36}
+                            onOpen={() => onProfile(r.uid!)}
+                            suffix={r.uid === me?.uid ? " (Bạn)" : undefined}
+                          />
+                        ) : (
+                          <>
+                            <Avatar
+                              name={r.nickname}
+                              url={r.avatarUrl}
+                              size={36}
+                            />
+                            <span className="gv-perf-author">{r.nickname}</span>
+                          </>
+                        )}
                       </div>
                       <div className="gv-perf-hw-row">
                         <span className="gv-perf-hw-chip">
@@ -1464,17 +1476,16 @@ export function GameHub({
                   <article className="gv-perf-card" key={r.id}>
                     <div className="gv-stack-sm" style={{ gap: 10 }}>
                       <div className="gv-actions" style={{ gap: 12 }}>
-                        <div className="gv-perf-avatar-ring">
-                          <Avatar name={r.nickname} url={r.avatarUrl} size={40} />
-                        </div>
-                        <button
-                          type="button"
-                          className="gv-link gv-perf-author"
-                          onClick={() => onProfile(r.uid!)}
-                        >
-                          {r.nickname}
-                          {r.uid === me?.uid ? " (Bạn)" : ""}
-                        </button>
+                        <AuthorChip
+                          author={{
+                            nickname: r.nickname || "Người chơi",
+                            avatarUrl: r.avatarUrl,
+                            shopLook: r.shopLook,
+                          }}
+                          avatarSize={40}
+                          onOpen={() => onProfile(r.uid!)}
+                          suffix={r.uid === me?.uid ? " (Bạn)" : undefined}
+                        />
                       </div>
 
                       <div className="gv-perf-hw-row">
@@ -1586,17 +1597,26 @@ export function GameHub({
       {hubTab === "reviews" && (
         <div className="gv-card gv-stack">
           <div className="gv-top">
-            <div>
+            <div className="gv-stack-sm">
               <h2>Đánh giá từ người chơi</h2>
-              <p className="gv-muted">
-                {reviewStats
-                  ? `Điểm trung bình ${formatScore(reviewStats.avg)}/10 từ ${reviewStats.count} người chơi (${reviewStats.dropCount} đã bỏ game).`
-                  : "Chưa có đánh giá nào cho game này."}
-              </p>
+              {reviewStats ? (
+                <div className="gv-review-summary-bar">
+                  <span className={`gv-review-score-capsule ${scoreTierClass(reviewStats.avg)}`}>
+                    <Star size={12} fill="currentColor" />
+                    {formatScore(reviewStats.avg)}/10
+                  </span>
+                  <span className="gv-muted">
+                    {reviewStats.count} người chơi đánh giá
+                    {reviewStats.dropCount > 0 ? ` · ${reviewStats.dropCount} đã bỏ game` : ""}
+                  </span>
+                </div>
+              ) : (
+                <p className="gv-muted">Chưa có đánh giá nào cho game này.</p>
+              )}
             </div>
             <button
               type="button"
-              className="gv-primary"
+              className={reviewFormOpen ? "gv-review-close-btn" : "gv-primary"}
               onClick={() =>
                 me
                   ? setReviewFormOpen(!reviewFormOpen)
@@ -1621,7 +1641,7 @@ export function GameHub({
 
           {reviewFormOpen && me && (
             <form
-              className="gv-card-subtle gv-stack"
+              className="gv-review-composer gv-stack"
               onSubmit={(e) => {
                 e.preventDefault();
                 setBusy(true);
@@ -1644,37 +1664,63 @@ export function GameHub({
                   .finally(() => setBusy(false));
               }}
             >
-              <div className="gv-stack-sm">
-                <span className="gv-muted" style={{ fontSize: 12, fontWeight: 600 }}>
-                  Chấm điểm: <strong>{score}/10</strong>
-                </span>
+              <div className="gv-review-score-section">
+                <div className="gv-review-score-head">
+                  <span className="gv-review-field-label">Chấm điểm của bạn</span>
+                  <span className={`gv-review-score-readout ${scoreTierClass(score)}`}>
+                    <Star size={13} fill="currentColor" />
+                    <strong>{formatScore(score)}</strong>
+                    <span className="gv-review-score-denom">/10</span>
+                    <span className="gv-review-score-verdict">· {scoreVerdict(score)}</span>
+                  </span>
+                </div>
                 <div className="gv-score-picker">
-                  {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      className={`gv-score-btn ${score === n ? "gv-primary" : ""}`}
-                      onClick={() => setScore(n)}
-                    >
-                      {n}
-                    </button>
-                  ))}
-                  <input
-                    type="number"
-                    min={1}
-                    max={10}
-                    step={0.5}
-                    value={score}
-                    onChange={(e) => setScore(Number(e.target.value))}
-                    style={{ width: 78 }}
-                    aria-label="Điểm chi tiết"
-                  />
+                  <div className="gv-score-grid" role="group" aria-label="Chọn điểm từ 1 đến 10">
+                    {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => {
+                      const isActive = Math.floor(score) === n;
+                      return (
+                        <button
+                          key={n}
+                          type="button"
+                          className={`gv-score-btn ${isActive ? `is-active ${scoreTierClass(score)}` : ""}`}
+                          aria-pressed={isActive}
+                          onClick={() => {
+                            const hasHalf = score % 1 !== 0 && n < 10;
+                            setScore(hasHalf ? n + 0.5 : n);
+                          }}
+                        >
+                          {n}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    className={`gv-score-half-btn ${score % 1 !== 0 ? "is-active" : ""}`}
+                    disabled={score >= 10}
+                    aria-pressed={score % 1 !== 0}
+                    title="Cộng thêm 0.5 điểm"
+                    onClick={() => {
+                      if (score >= 10) return;
+                      const baseInt = Math.floor(score);
+                      setScore(score % 1 !== 0 ? baseInt : baseInt + 0.5);
+                    }}
+                  >
+                    +0.5
+                  </button>
                 </div>
               </div>
 
-              <label>
-                Cảm nhận chi tiết
+              <div className="gv-stack-sm">
+                <div className="gv-review-field-head">
+                  <label htmlFor="gv-review-textarea" className="gv-review-field-label">
+                    Cảm nhận chi tiết
+                  </label>
+                  <span className="gv-review-char-count">{review.length}/4000</span>
+                </div>
                 <textarea
+                  id="gv-review-textarea"
+                  className="gv-review-textarea"
                   required
                   rows={4}
                   maxLength={4000}
@@ -1682,25 +1728,29 @@ export function GameHub({
                   onChange={(e) => setReview(e.target.value)}
                   placeholder="Điểm hay, điểm dở, cốt truyện, gameplay, tối ưu... Ai nên chơi game này?"
                 />
-              </label>
+              </div>
 
-              <div className="gv-top">
-                <div className="gv-actions" style={{ gap: 16 }}>
-                  <label className="gv-check">
+              <div className="gv-review-composer-footer">
+                <div className="gv-review-toggle-row">
+                  <label className={`gv-toggle-pill ${reviewSpoiler ? "is-active is-amber" : ""}`}>
                     <input
                       type="checkbox"
+                      className="gv-sr-only"
                       checked={reviewSpoiler}
                       onChange={(e) => setReviewSpoiler(e.target.checked)}
                     />
-                    Có spoiler
+                    <ShieldAlert size={14} />
+                    <span>Có spoiler</span>
                   </label>
-                  <label className="gv-check">
+                  <label className={`gv-toggle-pill ${dropped ? "is-active is-danger" : ""}`}>
                     <input
                       type="checkbox"
+                      className="gv-sr-only"
                       checked={dropped}
                       onChange={(e) => setDropped(e.target.checked)}
                     />
-                    Tôi đã bỏ game này
+                    <XCircle size={14} />
+                    <span>Tôi đã bỏ game này</span>
                   </label>
                 </div>
 
@@ -1716,6 +1766,7 @@ export function GameHub({
                     </button>
                   )}
                   <button
+                    type="submit"
                     className="gv-primary"
                     disabled={busy || !review.trim()}
                   >
@@ -1948,6 +1999,16 @@ export function GameHub({
   );
 }
 
+function scoreVerdict(score: number): string {
+  if (score >= 9.5) return "Tuyệt phẩm";
+  if (score >= 8.5) return "Xuất sắc";
+  if (score >= 7.5) return "Rất hay";
+  if (score >= 6.5) return "Khá hay";
+  if (score >= 5.5) return "Ổn";
+  if (score >= 4) return "Trung bình";
+  return "Tệ";
+}
+
 function ReviewItem({
   review,
   me,
@@ -1971,6 +2032,7 @@ function ReviewItem({
   const banner = bannerRaw ? qualifyCommunityUrl(publicBase || "", bannerRaw) : "";
   const [bannerFailed, setBannerFailed] = useState(false);
   useEffect(() => setBannerFailed(false), [banner]);
+  const equippedBanner = shopItem(review.shopLook?.banner, "banner");
   const avatarUrl = review.avatarUrl ? qualifyCommunityUrl(publicBase || "", review.avatarUrl) : undefined;
   const { trigger, preview } = useProfileHover({ ...review, avatarUrl });
   const openProfile = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -1981,7 +2043,11 @@ function ReviewItem({
   return (
     <article className={`gv-review-card ${isVip ? `is-vip vip-tier-${vipTier}` : ""}`}>
       {/* Full-card Banner Backdrop */}
-      {banner && !bannerFailed ? (
+      {equippedBanner ? (
+        <div className="gv-review-backdrop" aria-hidden="true">
+          <ShopBanner item={equippedBanner} />
+        </div>
+      ) : banner && !bannerFailed ? (
         <img
           className="gv-review-backdrop"
           src={banner}

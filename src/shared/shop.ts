@@ -30,7 +30,7 @@ const collections = [
 ] as const;
 
 export const SHOP_THEMES = [
-  { id: 'neon', name: 'Phòng Máy Neon', description: 'Than chì, lưới mờ và điểm sáng hồng điện', price: 320, art: 0, colors: ['#121019', '#201727', '#302039', '#ef67c8', '#62506b', '#cab4d2', '#faf2f8'] },
+  { id: 'neon', name: 'Phòng Máy Neon', description: 'Than chì, lưới mờ và điểm sáng hồng điện', price: 0, art: 0, colors: ['#121019', '#201727', '#302039', '#ef67c8', '#62506b', '#cab4d2', '#faf2f8'] },
   { id: 'rain-library', name: 'Thư Viện Mưa', description: 'Xanh rêu, mưa thưa và điểm nhấn ngọc', price: 360, art: 4, colors: ['#101925', '#172831', '#23393b', '#7be5be', '#4a6864', '#a8c7c0', '#f0f9f4'] },
   { id: 'retro', name: 'Hồ Sơ Retro', description: 'Giấy kem, nét mực và cam đất', price: 400, art: 6, colors: ['#f1e6d2', '#fff5e3', '#eddbc4', '#8c3a20', '#ab8f77', '#645044', '#302319'] },
   { id: 'orbital', name: 'Trạm Quỹ Đạo', description: 'Bản đồ sao, nền xanh đêm và ánh bạc', price: 460, art: 1, colors: ['#10172a', '#18243a', '#253450', '#99c8fb', '#526580', '#b4c5dd', '#eff5ff'] },

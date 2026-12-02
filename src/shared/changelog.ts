@@ -14,6 +14,20 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.28',
+    date: '2026-12-02',
+    summary: 'Bình luận theo luồng, tùy chỉnh giao diện và cập nhật bảng xếp hạng tháng.',
+    features: [
+      'Trả lời bình luận theo luồng và đăng bài cộng đồng mà không cần gắn game.',
+      'Đổi theme ngay trong menu tài khoản hoặc phần Chỉnh sửa hồ sơ. Theme Phòng Máy Neon được mở miễn phí.',
+      'Dùng ảnh bìa game làm nền hồ sơ và xem hiệu ứng động của các theme đã mở khóa.',
+    ],
+    fixes: [
+      'Bảng xếp hạng tháng tính cả đánh giá hợp lệ từ các tháng trước và giữ đúng thứ tự khi sửa điểm liên tiếp.',
+      'Tự thử lại khi đăng bài gặp xung đột tạm thời với ảnh đã tải lên.',
+    ],
+  },
+  {
     version: '1.0.27',
     date: '2026-12-01',
     summary:

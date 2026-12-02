@@ -1,7 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { LogIn, LogOut, Cpu, ChevronDown, Loader2, User, ShieldCheck, Globe, Settings, RefreshCw, Monitor } from 'lucide-react';
+import { LogIn, LogOut, Cpu, ChevronDown, Loader2, User, ShieldCheck, Globe, Settings, RefreshCw, Monitor, Check, Palette } from 'lucide-react';
 import { type AuthStatus, type HardwareInfo, isAdminEmail } from '../../shared/types.js';
+import { type PublicProfile } from '../../shared/community.js';
+import { SHOP_THEMES, type ShopState } from '../../shared/shop.js';
+import { Avatar } from '../community/CommunityWidgets.js';
+import { getShopTheme, setShopTheme } from '../shop-theme.js';
 
 interface AuthBadgeProps {
   onOpenSettingsModal?: () => void;
@@ -16,6 +20,7 @@ interface AuthBadgeProps {
  */
 export const AuthBadge: React.FC<AuthBadgeProps> = ({ onChanged, onOpenAdminModal, onOpenProfile, onOpenSettingsModal }) => {
   const [status, setStatus] = useState<AuthStatus | null>(null);
+  const [communityProfile, setCommunityProfile] = useState<PublicProfile | null>(null);
   const [busy, setBusy] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState<boolean>(false);
@@ -23,6 +28,10 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({ onChanged, onOpenAdminModa
   const [detectedHw, setDetectedHw] = useState<HardwareInfo | null>(null);
   const [detectingHw, setDetectingHw] = useState<boolean>(false);
   const [hwSaved, setHwSaved] = useState<boolean>(false);
+  const [activeTheme, setActiveTheme] = useState<string | null>(null);
+  const [ownedThemes, setOwnedThemes] = useState<string[]>(() =>
+    SHOP_THEMES.filter((t) => t.price === 0).map((t) => `theme-${t.id}`),
+  );
   const menuRef = useRef<HTMLDivElement>(null);
 
   const formatVram = (vramMb: number): string => {
@@ -30,11 +39,25 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({ onChanged, onOpenAdminModa
     return vramMb >= 1024 ? `${(vramMb / 1024).toFixed(vramMb % 1024 === 0 ? 0 : 1)} GB` : `${vramMb} MB`;
   };
 
+  const loadCommunityProfile = async () => {
+    try {
+      const me = await window.electronAPI.communityRequest?.<PublicProfile>('/api/community/me', 'GET');
+      if (me) setCommunityProfile(me);
+    } catch {
+      // community profile is optional
+    }
+  };
+
   const refresh = async () => {
     try {
       const next = await window.electronAPI.getAuthStatus();
       setStatus(next);
       onChanged?.(next);
+      if (next?.loggedIn) {
+        void loadCommunityProfile();
+      } else {
+        setCommunityProfile(null);
+      }
     } catch {
       // auth status is optional
     }
@@ -47,9 +70,50 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({ onChanged, onOpenAdminModa
 
   useEffect(() => {
     const changed = () => void refresh();
+    const profileChanged = (event: Event) => {
+      const detail = (event as CustomEvent<PublicProfile | null>).detail;
+      if (detail) {
+        setCommunityProfile(detail);
+      } else {
+        void loadCommunityProfile();
+      }
+    };
     window.addEventListener('community-auth-changed', changed);
-    return () => window.removeEventListener('community-auth-changed', changed);
+    window.addEventListener('community-profile-changed', profileChanged);
+    return () => {
+      window.removeEventListener('community-auth-changed', changed);
+      window.removeEventListener('community-profile-changed', profileChanged);
+    };
   }, []);
+
+  useEffect(() => {
+    const uid = status?.profile?.uid;
+    if (!uid) {
+      setActiveTheme(null);
+      return;
+    }
+    setActiveTheme(getShopTheme(uid));
+    const onThemeChange = (event: Event) => {
+      const detail = (event as CustomEvent<{ uid: string; itemId: string | null }>).detail;
+      if (detail?.uid === uid) setActiveTheme(detail.itemId);
+    };
+    window.addEventListener('gv-app-theme', onThemeChange);
+    return () => window.removeEventListener('gv-app-theme', onThemeChange);
+  }, [status?.profile?.uid]);
+
+  useEffect(() => {
+    const uid = status?.profile?.uid;
+    if (!menuOpen || !uid) return;
+    let alive = true;
+    void window.electronAPI.communityRequest?.<ShopState>('/api/community/shop/me', 'GET')
+      .then((next) => {
+        if (!alive || !next?.owned) return;
+        const owned = next.owned.filter((id) => id.startsWith('theme-'));
+        setOwnedThemes(owned);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [menuOpen, status?.profile?.uid]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -129,6 +193,8 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({ onChanged, onOpenAdminModa
   };
 
   const profile = status?.profile;
+  const displayName = communityProfile?.nickname || profile?.displayName || 'Tài khoản';
+  const avatarUrl = communityProfile?.avatarUrl || profile?.photoUrl;
 
   return (
     <>
@@ -143,20 +209,25 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({ onChanged, onOpenAdminModa
             aria-expanded={menuOpen}
             className="flex items-center gap-2 rounded-lg border border-amd-border bg-amd-card py-1 pl-1 pr-2 transition hover:border-sky-400"
           >
-            {profile?.photoUrl ? (
-              <img src={profile.photoUrl} alt="" className="h-6 w-6 rounded-full object-cover" referrerPolicy="no-referrer" />
+            {profile ? (
+              <Avatar
+                name={displayName}
+                url={avatarUrl}
+                look={communityProfile?.shopLook}
+                size={24}
+              />
             ) : (
               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-amd-border">
                 <User className="h-3.5 w-3.5 text-amd-muted" />
               </span>
             )}
-            <span className="max-w-28 truncate text-xs font-semibold text-amd-text">{profile?.displayName || 'Tài khoản'}</span>
+            <span className="max-w-28 truncate text-xs font-semibold text-amd-text">{displayName}</span>
             <ChevronDown className="h-3 w-3 text-amd-muted" />
           </button>
           {menuOpen && (
-            <div className="absolute right-0 top-full z-50 mt-1 w-52 rounded-xl border border-amd-border bg-amd-card p-1.5 shadow-2xl">
+            <div className="absolute right-0 top-full z-50 mt-1 w-56 rounded-xl border border-amd-border bg-amd-card p-1.5 shadow-2xl">
               <div className="px-2.5 py-1.5 text-[10px] text-amd-muted border-b border-amd-border/60 mb-1">
-                <div className="font-semibold text-amd-text truncate">{profile?.displayName || 'Khách'}</div>
+                <div className="font-semibold text-amd-text truncate">{profile ? displayName : 'Khách'}</div>
                 <div className="truncate">{profile?.email}</div>
               </div>
               {onOpenSettingsModal && <button onClick={() => { setMenuOpen(false); onOpenSettingsModal(); }}
@@ -211,6 +282,50 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({ onChanged, onOpenAdminModa
                 <Cpu className="h-3.5 w-3.5" />
                 Cấu hình máy của tôi
               </button>
+              <div className="my-1 border-t border-amd-border/60 pt-1">
+                <div className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-amd-muted">
+                  <Palette className="h-3 w-3" />
+                  Đổi nhanh theme
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShopTheme(profile.uid, null);
+                    setActiveTheme(null);
+                  }}
+                  className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs text-amd-text transition hover:bg-amd-dark"
+                >
+                  <span className="flex items-center gap-2 truncate">
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/25 bg-[#14151a]" />
+                    <span className="truncate">Mặc định</span>
+                  </span>
+                  {activeTheme === null && <Check className="h-3.5 w-3.5 shrink-0 text-sky-400" />}
+                </button>
+                {SHOP_THEMES.filter((t) => t.price === 0 || ownedThemes.includes(`theme-${t.id}`)).map((t) => {
+                  const id = `theme-${t.id}`;
+                  const selected = activeTheme === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => {
+                        setShopTheme(profile.uid, id);
+                        setActiveTheme(id);
+                      }}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs text-amd-text transition hover:bg-amd-dark"
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full border"
+                          style={{ backgroundColor: t.colors[3], borderColor: t.colors[4] }}
+                        />
+                        <span className="truncate">{t.name}</span>
+                      </span>
+                      {selected && <Check className="h-3.5 w-3.5 shrink-0 text-sky-400" />}
+                    </button>
+                  );
+                })}
+              </div>
               <button
                 onClick={handleLogout}
                 disabled={busy}

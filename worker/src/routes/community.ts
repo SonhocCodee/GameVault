@@ -39,6 +39,30 @@ import {
 async function viewer(request: Request, env: Env) {
   return (await authenticate(request, env))?.uid || "";
 }
+async function gameBannerUrl(env: Env, uid: string, gameKey: string) {
+  const shared = await env.DB.prepare(
+    `SELECT COALESCE(gc.banner_url, gc.cover_url, l.cover_url) AS banner_url
+    FROM community_library l
+    LEFT JOIN game_covers gc ON gc.game_key = LOWER(l.game_key)
+    WHERE l.uid=? AND LOWER(l.game_key)=LOWER(?) LIMIT 1`,
+  )
+    .bind(uid, gameKey)
+    .first<any>();
+  const direct = shared
+    ? null
+    : await env.DB.prepare(
+        `SELECT COALESCE(banner_url, cover_url) AS banner_url FROM game_covers
+        WHERE LOWER(game_key)=LOWER(?) OR CAST(steam_id AS TEXT)=LOWER(?) LIMIT 1`,
+      )
+        .bind(gameKey, gameKey)
+        .first<any>();
+  const url = publicUrl(shared?.banner_url) || publicUrl(direct?.banner_url);
+  if (!url)
+    throw new CommunityError(
+      "That game has no banner art. Pick another game for your background.",
+    );
+  return url;
+}
 async function postFor(env: Env, id: string, uid: string) {
   const post = await env.DB.prepare(
     `SELECT p.* FROM community_posts p LEFT JOIN community_profiles cp ON cp.uid=p.uid
@@ -181,7 +205,11 @@ async function listPosts(request: Request, env: Env, url: URL, id?: string) {
           .all<any>()
       ).results || []
     : [];
-  const looks = await shopLooks(env, rows.map((r) => r.uid));
+  const looks = await shopLooks(
+    env,
+    rows.map((r) => r.uid),
+    true,
+  );
   const items = rows.map((r) => {
     const avatar = communityAvatar(request, r.avatar_url);
     return {
@@ -271,9 +299,13 @@ export function registerCommunityRoutes(router: Router) {
       bio: p.bio,
       shopLook: (await shopLooks(env, [user.uid], true)).get(user.uid),
       avatarUrl: communityAvatar(request, p.avatar_url || user.photoUrl),
-      bannerUrl: profilePresetPath("banners", p.banner_preset) || publicUrl(topBanner?.banner_url),
+      bannerUrl:
+        profilePresetPath("banners", p.banner_preset) ||
+        publicUrl(p.banner_game_url) ||
+        publicUrl(topBanner?.banner_url),
       avatarPreset: p.avatar_preset || null,
       bannerPreset: p.banner_preset || null,
+      bannerGameKey: p.banner_game_key || null,
       defaultAvatarUrl: publicUrl(p.default_avatar_url || user.photoUrl),
       defaultBannerUrl: publicUrl(topBanner?.banner_url),
       shareLibrary: !!p.share_library,
@@ -296,7 +328,12 @@ export function registerCommunityRoutes(router: Router) {
     if (nickname.includes("@"))
       throw new CommunityError("Use a nickname instead of an email address");
     await ensureProfile(env, user);
-    const current = await env.DB.prepare("SELECT avatar_preset,banner_preset FROM community_profiles WHERE uid=?").bind(user.uid).first<any>();
+    const current = await env.DB.prepare(
+      `SELECT avatar_preset,banner_preset,banner_game_key,banner_game_url
+      FROM community_profiles WHERE uid=?`,
+    )
+      .bind(user.uid)
+      .first<any>();
     // Only catalogue IDs are accepted. Uploaded image keys/URLs cannot be attached to a profile.
     if (b.avatarKey !== undefined || b.bannerKey !== undefined || b.avatarUrl !== undefined || b.bannerUrl !== undefined)
       throw new CommunityError("Choose a profile image from the preset catalogue");
@@ -307,9 +344,34 @@ export function registerCommunityRoutes(router: Router) {
         throw new CommunityError("Invalid profile image preset");
       media[column] = value;
     }
+    const currentGameKey = current?.banner_game_key || null;
+    const requestedGameKey =
+      b.bannerGameKey === undefined
+        ? currentGameKey
+        : b.bannerGameKey === null || b.bannerGameKey === ""
+          ? null
+          : key(b.bannerGameKey);
+    const gameBanner =
+      requestedGameKey === null
+        ? null
+        : requestedGameKey === currentGameKey && current?.banner_game_url
+          ? publicUrl(current.banner_game_url)
+          : await gameBannerUrl(env, user.uid, requestedGameKey);
     await env.DB.prepare(
-      `UPDATE community_profiles SET nickname=?,bio=?,share_library=1,avatar_preset=?,banner_preset=?,updated_at=datetime('now') WHERE uid=?`,
-    ).bind(nickname, text(b.bio, 300), media.avatar_preset, media.banner_preset, user.uid).run();
+      `UPDATE community_profiles SET nickname=?,bio=?,share_library=1,
+      avatar_preset=?,banner_preset=?,banner_game_key=?,banner_game_url=?,
+      updated_at=datetime('now') WHERE uid=?`,
+    )
+      .bind(
+        nickname,
+        text(b.bio, 300),
+        media.avatar_preset,
+        media.banner_preset,
+        requestedGameKey,
+        gameBanner,
+        user.uid,
+      )
+      .run();
     await refreshSharedLibrary(env, user.uid);
     return jsonResponse({
       success: true,
@@ -448,9 +510,13 @@ export function registerCommunityRoutes(router: Router) {
       bio: p.bio,
       shopLook: (await shopLooks(env, [uid], true)).get(uid),
       avatarUrl: communityAvatar(request, p.avatar_url),
-      bannerUrl: profilePresetPath("banners", p.banner_preset) || publicUrl(heroBanner?.resolved_banner || heroBanner?.resolved_cover),
+      bannerUrl:
+        profilePresetPath("banners", p.banner_preset) ||
+        publicUrl(p.banner_game_url) ||
+        publicUrl(heroBanner?.resolved_banner || heroBanner?.resolved_cover),
       avatarPreset: p.avatar_preset || null,
       bannerPreset: p.banner_preset || null,
+      bannerGameKey: p.banner_game_key || null,
       shareLibrary: !!p.share_library,
       ...await followStats(env, uid, who),
       totalGames: Number(stats?.totalGames || 0),
@@ -579,7 +645,9 @@ export function registerCommunityRoutes(router: Router) {
     const order = Object.hasOwn(orders, sort) ? orders[sort] : undefined;
     if (!order) throw new CommunityError("Invalid player sort");
     const rows = (await env.DB.prepare(`
-      SELECT p.uid,p.nickname,p.bio,COALESCE('/community/profile-presets/avatars/'||p.avatar_preset||'.svg',u.photo_url) AS avatar_url,COUNT(*) AS totalGames,
+      SELECT p.uid,p.nickname,p.bio,p.banner_game_url,
+        COALESCE('/community/profile-presets/avatars/'||p.avatar_preset||'.svg',
+          u.photo_url) AS avatar_url,COUNT(*) AS totalGames,
         SUM(CASE WHEN l.status='completed' THEN 1 ELSE 0 END) AS completedGames,
         SUM(l.playtime_minutes) AS totalMinutes,SUM(l.recorded_playtime_minutes) AS recordedMinutes
       FROM community_profiles p JOIN community_library l ON l.uid=p.uid
@@ -620,6 +688,12 @@ export function registerCommunityRoutes(router: Router) {
       }
     }
 
+    const looks = await shopLooks(
+      env,
+      rows.map((r) => r.uid),
+      true,
+    );
+
     return jsonResponse(page(rows.map(r => {
       const avatar = communityAvatar(request, r.avatar_url);
       const topGames = includeTopGames ? (topGamesByUid.get(r.uid) || []) : undefined;
@@ -627,9 +701,14 @@ export function registerCommunityRoutes(router: Router) {
       return {
         uid: r.uid, nickname: safeName(r.nickname),
         ...(avatar ? { avatarUrl: avatar } : {}),
+        ...(looks.has(r.uid) ? { shopLook: looks.get(r.uid) } : {}),
         ...(includeTopGames ? {
           bio: r.bio || "",
-          bannerUrl: topBanner?.bannerUrl || topBanner?.coverUrl || null,
+          bannerUrl:
+            publicUrl(r.banner_game_url) ||
+            topBanner?.bannerUrl ||
+            topBanner?.coverUrl ||
+            null,
           topGames,
         } : {}),
         totalGames: Number(r.totalGames),
@@ -661,15 +740,20 @@ export function registerCommunityRoutes(router: Router) {
     await rateLimit(env, user.uid, "post", 5, 300);
     await ensureProfile(env, user);
     const b = await jsonBody(request);
-    const rawGameKey = key(b.gameKey),
-      title = text(b.title, 160, true),
-      body = text(b.body, 4000, true);
-    const resolved = await resolveCanonicalGameIdentity(
-      env,
-      rawGameKey,
-      title,
-      typeof b.steamId === "number" ? b.steamId : null,
-    );
+    const rawGameKey =
+      b.gameKey == null || String(b.gameKey).trim() === ""
+        ? ""
+        : key(b.gameKey);
+    const title = rawGameKey ? text(b.title, 160, true) : "";
+    const body = text(b.body, 4000, true);
+    const resolved = rawGameKey
+      ? await resolveCanonicalGameIdentity(
+          env,
+          rawGameKey,
+          title,
+          typeof b.steamId === "number" ? b.steamId : null,
+        )
+      : { gameKey: "", steamId: null };
     const gameKey = resolved.gameKey;
     if (!["photo", "thought", "question", "completed"].includes(b.kind))
       throw new CommunityError("Invalid post kind");
@@ -690,8 +774,10 @@ export function registerCommunityRoutes(router: Router) {
         user.uid,
         gameKey,
         title,
-        b.steamId == null ? null : number(b.steamId, 1, 2147483646, true),
-        publicUrl(b.coverUrl),
+        rawGameKey && b.steamId != null
+          ? number(b.steamId, 1, 2147483646, true)
+          : null,
+        rawGameKey ? publicUrl(b.coverUrl) : null,
         b.kind,
         body,
         b.spoiler === true ? 1 : 0,
@@ -839,6 +925,7 @@ export function registerCommunityRoutes(router: Router) {
         rows.map((c) => ({
           id: c.id,
           postId: c.post_id,
+          parentId: c.parent_id || null,
           uid: c.uid,
           nickname: safeName(c.nickname),
           avatarUrl: communityAvatar(request, c.avatar_url),
@@ -859,11 +946,30 @@ export function registerCommunityRoutes(router: Router) {
     const b = await jsonBody(request),
       id = crypto.randomUUID();
     const body = text(b.body, 1500, true);
+    const requestedParentId =
+      typeof b.parentId === "string" && b.parentId.trim()
+        ? text(b.parentId, 100, true)
+        : null;
+    let effectiveParentId: string | null = null;
+    let parentAuthorUid: string | null = null;
+    if (requestedParentId) {
+      const parent = await env.DB.prepare(
+        "SELECT id,uid,parent_id FROM community_comments WHERE id=? AND post_id=? AND hidden=0",
+      )
+        .bind(requestedParentId, p.id)
+        .first<{ id: string; uid: string; parent_id: string | null }>();
+      if (!parent) throw new CommunityError("Parent comment not found", 404);
+      effectiveParentId = parent.parent_id || parent.id;
+      parentAuthorUid = parent.uid;
+    }
     const insert = env.DB.prepare(
-      "INSERT INTO community_comments(id,uid,post_id,body) VALUES (?,?,?,?)",
-    ).bind(id, user.uid, p.id, body);
+      "INSERT INTO community_comments(id,uid,post_id,parent_id,body) VALUES (?,?,?,?,?)",
+    ).bind(id, user.uid, p.id, effectiveParentId, body);
     await insertShopComment(env, insert, { id, uid: user.uid, postId: p.id, postAuthor: p.uid, body });
     await notify(env, p.uid, user.uid, p.id, "comment");
+    if (parentAuthorUid && parentAuthorUid !== p.uid) {
+      await notify(env, parentAuthorUid, user.uid, p.id, "comment");
+    }
     return jsonResponse(
       {
         id,
@@ -882,8 +988,8 @@ export function registerCommunityRoutes(router: Router) {
     if (!c) throw new CommunityError("Comment not found", 404);
     if (c.uid !== user.uid)
       throw new CommunityError("Only the author can delete this comment", 403);
-    await env.DB.prepare("DELETE FROM community_comments WHERE id=?")
-      .bind(id)
+    await env.DB.prepare("DELETE FROM community_comments WHERE id=? OR parent_id=?")
+      .bind(id, id)
       .run();
     return jsonResponse({
       success: true,
@@ -1043,7 +1149,8 @@ export function registerCommunityRoutes(router: Router) {
     const rows =
       (
         await env.DB.prepare(
-          `SELECT r.*,COALESCE(cp.nickname,u.display_name) AS nickname,cp.avatar_preset,cp.banner_preset,
+          `SELECT r.*,COALESCE(cp.nickname,u.display_name) AS nickname,
+      cp.avatar_preset,cp.banner_preset,cp.banner_game_url,
       COALESCE('/community/profile-presets/avatars/'||cp.avatar_preset||'.svg',u.photo_url) AS avatar_url,
       (SELECT COALESCE(gc.banner_url,gc.cover_url,l.cover_url)
         FROM community_library l LEFT JOIN game_covers gc ON gc.game_key=LOWER(l.game_key)
@@ -1062,7 +1169,10 @@ export function registerCommunityRoutes(router: Router) {
     return jsonResponse(
       page(
         rows.map((r) => {
-          const banner = profilePresetPath("banners", r.banner_preset) || publicUrl(r.default_banner_url);
+          const banner =
+            profilePresetPath("banners", r.banner_preset) ||
+            publicUrl(r.banner_game_url) ||
+            publicUrl(r.default_banner_url);
           return {
             id: r.id,
             uid: r.uid,
@@ -1369,24 +1479,44 @@ export function registerCommunityRoutes(router: Router) {
     const rows =
       (
         await env.DB.prepare(
-          `SELECT n.*,cp.nickname FROM community_notifications n JOIN community_posts p ON p.id=n.post_id
-      LEFT JOIN community_profiles cp ON cp.uid=n.actor_uid WHERE n.uid=? AND p.hidden=0 AND COALESCE(cp.suspended,0)=0
+          `SELECT n.*,cp.nickname,
+      COALESCE(
+        '/community/profile-presets/avatars/'||cp.avatar_preset||'.svg',
+        u.photo_url
+      ) AS avatar_url
+      FROM community_notifications n JOIN community_posts p ON p.id=n.post_id
+      LEFT JOIN community_profiles cp ON cp.uid=n.actor_uid
+      LEFT JOIN users u ON u.uid=n.actor_uid
+      WHERE n.uid=? AND p.hidden=0 AND COALESCE(cp.suspended,0)=0
       AND NOT EXISTS(SELECT 1 FROM community_blocks b WHERE (b.uid=? AND b.blocked_uid=n.actor_uid) OR (b.blocked_uid=? AND b.uid=n.actor_uid))
       ORDER BY n.created_at DESC,n.id DESC LIMIT ? OFFSET ?`,
         )
           .bind(user.uid, user.uid, user.uid, limit + 1, offset)
           .all<any>()
       ).results || [];
+    const looks = await shopLooks(
+      env,
+      rows.map((n) => n.actor_uid),
+      true,
+    );
     return jsonResponse(
       page(
-        rows.map((n) => ({
-          id: n.id,
-          postId: n.post_id,
-          kind: n.kind,
-          nickname: safeName(n.nickname),
-          read: !!n.is_read,
-          createdAt: n.created_at,
-        })),
+        rows.map((n) => {
+          const avatar = communityAvatar(request, n.avatar_url);
+          return {
+            id: n.id,
+            postId: n.post_id,
+            kind: n.kind,
+            uid: n.actor_uid,
+            nickname: safeName(n.nickname),
+            ...(avatar ? { avatarUrl: avatar } : {}),
+            ...(looks.has(n.actor_uid)
+              ? { shopLook: looks.get(n.actor_uid) }
+              : {}),
+            read: !!n.is_read,
+            createdAt: n.created_at,
+          };
+        }),
         limit,
         offset,
       ),

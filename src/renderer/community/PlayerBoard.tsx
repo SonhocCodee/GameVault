@@ -23,6 +23,9 @@ import {
   qualifyCommunityUrl,
 } from "./client.ts";
 import { Avatar, PlaytimeDisplay } from "./CommunityWidgets.tsx";
+import { shopItem } from "../../shared/shop.ts";
+import { ShopBanner, ShopName } from "./ShopVisuals.tsx";
+import { useProfileHover } from "./ProfileHover.tsx";
 
 const monthLabel = (month: string) => `${Number(month.slice(5))}/${month.slice(0, 4)}`;
 
@@ -247,6 +250,7 @@ export function PlayerBoard({
             const banner = player.bannerUrl
               ? qualifyCommunityUrl(api.publicBase, player.bannerUrl)
               : "";
+            const equippedBanner = shopItem(player.shopLook?.banner, "banner");
             const topGames = player.topGames || [];
             const rankClass =
               index === 0
@@ -262,13 +266,19 @@ export function PlayerBoard({
                 key={player.uid}
                 className={`gv-player-row ${index < 3 ? `rank-${index + 1}` : ""}`}
               >
-                {banner && (
-                  <img
-                    className="gv-row-backdrop"
-                    src={banner}
-                    alt=""
-                    loading="lazy"
-                  />
+                {equippedBanner ? (
+                  <div className="gv-row-backdrop">
+                    <ShopBanner item={equippedBanner} />
+                  </div>
+                ) : (
+                  banner && (
+                    <img
+                      className="gv-row-backdrop"
+                      src={banner}
+                      alt=""
+                      loading="lazy"
+                    />
+                  )
                 )}
                 <div className="gv-row-backdrop-fade" />
 
@@ -290,33 +300,7 @@ export function PlayerBoard({
                     </button>
                   </div>
 
-                  <div
-                    className="gv-player-row-identity"
-                    onClick={() => onProfile(player.uid)}
-                  >
-                    <div className="gv-player-avatar-ring">
-                      <Avatar
-                        name={player.nickname}
-                        url={player.avatarUrl}
-                        size={64}
-                      />
-                    </div>
-                    <div style={{ minWidth: 0 }}>
-                      <h3 style={{ fontSize: 19 }}>{player.nickname}</h3>
-                      <p
-                        className="gv-muted"
-                        style={{
-                          fontSize: 13,
-                          marginTop: 2,
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {player.bio || "Thành viên cộng đồng GameVault"}
-                      </p>
-                    </div>
-                  </div>
+                  <PlayerIdentity player={player} onProfile={onProfile} />
 
                   <div className="gv-stat-mini-grid">
                     <div className="gv-stat-mini">
@@ -456,5 +440,70 @@ export function PlayerBoard({
         </button>
       )}
     </section>
+  );
+}
+
+function PlayerIdentity({
+  player,
+  onProfile,
+}: {
+  player: PlayerRanking;
+  onProfile: (uid: string) => void;
+}) {
+  const { trigger, preview } = useProfileHover({
+    nickname: player.nickname,
+    avatarUrl: player.avatarUrl,
+    shopLook: player.shopLook,
+  });
+  return (
+    <div className="gv-player-row-identity">
+      <button
+        type="button"
+        className="gv-player-avatar-ring"
+        aria-label={`Mở hồ sơ ${player.nickname}`}
+        {...trigger}
+        onClick={(event) => {
+          trigger.onClick?.(event);
+          onProfile(player.uid);
+        }}
+      >
+        <Avatar
+          name={player.nickname}
+          url={player.avatarUrl}
+          look={player.shopLook}
+          size={64}
+        />
+      </button>
+      <div style={{ minWidth: 0 }}>
+        <h3 style={{ fontSize: 19 }}>
+          <button
+            type="button"
+            className="gv-link gv-player-name"
+            {...trigger}
+            onClick={(event) => {
+              trigger.onClick?.(event);
+              onProfile(player.uid);
+            }}
+          >
+            <ShopName itemId={player.shopLook?.name}>
+              {player.nickname}
+            </ShopName>
+          </button>
+        </h3>
+        <p
+          className="gv-muted"
+          style={{
+            fontSize: 13,
+            marginTop: 2,
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {player.bio || "Thành viên cộng đồng GameVault"}
+        </p>
+      </div>
+      {preview}
+    </div>
   );
 }

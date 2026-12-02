@@ -10,6 +10,7 @@ export function gameToPublic(game: Game): SharedLibraryGame {
     title: game.title,
     steamId: game.steam_id && game.steam_id > 0 ? game.steam_id : null,
     coverUrl: game.cover_url,
+    bannerUrl: game.banner_url,
     status: game.status,
     playtimeMinutes: game.playtime_minutes,
     recordedPlaytimeMinutes: game.recorded_playtime_minutes ?? game.playtime_minutes,

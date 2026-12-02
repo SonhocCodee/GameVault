@@ -187,6 +187,22 @@ test("historical months use the rating before month end, including late synced a
   assert.equal((await f.board("2026-12")).singlePlayer[0].averageScore, 2);
 });
 
+test("single-player monthly board includes all-time reviews from earlier months when the game is played this month", async () => {
+  const f = await fixture();
+  f.user("oldReviewer");
+  f.user("decPlayer");
+  f.game("10", "offline", "Phantom Blade Zero");
+  f.library("oldReviewer", "10");
+  f.library("decPlayer", "10");
+  f.rating("oldReviewer", "10", 9, "2026-11-30 12:00:00");
+  f.session("decPlayer", "10", "2026-12-01T10:00:00", 60);
+  f.rating("decPlayer", "10", 10, "2026-12-01 12:00:00");
+  const dec = await f.board("2026-12");
+  assert.equal(dec.singlePlayer.length, 1);
+  assert.equal(dec.singlePlayer[0].reviewCount, 2);
+  assert.equal(dec.singlePlayer[0].averageScore, 9.5);
+});
+
 test("private sessions, suspended users, manual-only activity and unknown classification stay out of boards", async () => {
   const f = await fixture();
   f.user("private", 0); f.user("suspended", 1, 1); f.user("public");
@@ -266,14 +282,17 @@ test("removing public community data also removes rating history while preservin
   assert.equal(f.db.prepare("SELECT COUNT(*) AS n FROM user_library WHERE uid='a'").get().n, 1);
 });
 
-test("an immediate edit of a millisecond ISO rating remains the latest score", async () => {
+test("rating changes stay in order when the desktop clock is ahead of D1", async () => {
   const f = await fixture();
   f.user("a"); f.game("10", "offline");
-  f.rating("a", "10", 8, new Date().toISOString());
+  const { timestamp } = f.db.prepare("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now','+1 minute') AS timestamp").get();
+  f.rating("a", "10", 8, timestamp);
   f.db.prepare("UPDATE ratings SET score=9 WHERE uid='a' AND game_key='10'").run();
-  const latest = f.db.prepare("SELECT score,effective_at FROM community_rating_history ORDER BY julianday(effective_at) DESC,id DESC LIMIT 1").get();
-  assert.equal(latest.score, 9);
-  assert.match(latest.effective_at, /\.\d{3}Z$/);
+  const latest = f.db.prepare("SELECT score,effective_at FROM community_rating_history ORDER BY julianday(effective_at) DESC,id DESC LIMIT 1");
+  assert.equal(latest.get().score, 9);
+  assert.equal(latest.get().effective_at, timestamp);
+  f.db.prepare("DELETE FROM ratings WHERE uid='a' AND game_key='10'").run();
+  assert.equal(latest.get().score, null);
 });
 
 test("monthly player rankings start in December 2026 and rank by recorded hours", async () => {

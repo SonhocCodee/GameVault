@@ -6,6 +6,7 @@ import { getShopTheme, previewShopTheme, setShopTheme } from '../shop-theme.ts';
 import { communityError, qualifyCommunityUrl } from './client.ts';
 import { Avatar } from './CommunityWidgets.tsx';
 import { ShopBanner, ShopName } from './ShopVisuals.tsx';
+import { ThemePreview } from './ThemePreview.tsx';
 
 const currency = new Intl.NumberFormat('vi-VN');
 const asCoins = (amount: number) => `${currency.format(amount)} xu`;
@@ -44,6 +45,7 @@ export function ShopView({ api, user, desktop, items, onEquip }: {
   const [state, setState] = useState<ShopState | null>(null);
   const [activeTheme, setActiveTheme] = useState<string | null>(() => desktop && uid ? getShopTheme(uid) : null);
   const [testingTheme, setTestingTheme] = useState(false);
+  const [preview, setPreview] = useState<ShopItem | null>(null);
   const [pending, setPending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(!!uid);
@@ -96,13 +98,18 @@ export function ShopView({ api, user, desktop, items, onEquip }: {
 
   function choose(next: ShopItem) {
     resetThemePreview();
+    setPreview(null);
     setSelected(next.id);
     setFeedback('');
     if (next.category !== 'theme') setTrial((prev) => ({ ...prev, [next.category]: next.id }));
   }
 
-  async function action(entry: ShopItem, remove = false) {
+  async function action(entry: ShopItem) {
     if (mutating.current) return;
+    const ownedNow = owned.has(entry.id);
+    const equippedNow = entry.category === 'theme'
+      ? activeTheme === entry.id
+      : state?.look[entry.category] === entry.id;
     mutating.current = true;
     snapshotVersion.current++;
     setFeedback('');
@@ -111,18 +118,18 @@ export function ShopView({ api, user, desktop, items, onEquip }: {
     try {
       if (!uid) {
         await api.signIn();
-      } else if (!isOwned) {
+      } else if (!ownedNow) {
         const next = await api.request<ShopState>(`${prefix}/purchase`, 'POST', { itemId: entry.id });
         setState(next);
         setFeedback(`Đã mua ${entry.name}. Bạn có thể trang bị ngay.`);
       } else if (entry.category === 'theme') {
-        const next = remove ? null : entry.id;
+        const next = equippedNow ? null : entry.id;
         setShopTheme(uid, next);
         setActiveTheme(next);
         setTestingTheme(false);
-        setFeedback(remove ? 'Đã dùng lại theme mặc định.' : `Đã áp dụng ${entry.name}.`);
+        setFeedback(equippedNow ? 'Đã dùng lại theme mặc định.' : `Đã áp dụng ${entry.name}.`);
       } else {
-        const next = await api.request<ShopState>(`${prefix}/equip`, 'PUT', { slot: entry.category, itemId: remove ? null : entry.id });
+        const next = await api.request<ShopState>(`${prefix}/equip`, 'PUT', { slot: entry.category, itemId: equippedNow ? null : entry.id });
         setState(next);
         setTrial((previous) => {
           const updated = { ...previous };
@@ -130,7 +137,7 @@ export function ShopView({ api, user, desktop, items, onEquip }: {
           return updated;
         });
         onEquip(next.look);
-        setFeedback(remove ? 'Đã tháo trang bị.' : `Đã trang bị ${entry.name}.`);
+        setFeedback(equippedNow ? 'Đã tháo trang bị.' : `Đã trang bị ${entry.name}.`);
       }
     } catch (e) {
       setError(communityError(e));
@@ -153,7 +160,7 @@ export function ShopView({ api, user, desktop, items, onEquip }: {
     </header>
     <nav className="gv-shop-views" aria-label="Cửa hàng và nhiệm vụ">
       {views.map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => {
-        resetThemePreview(); setView(id); setFeedback('');
+        resetThemePreview(); setPreview(null); setView(id); setFeedback('');
       }}><Icon size={17} />{label}</button>)}
     </nav>
     {error && <p className="gv-error" role="alert">{error}</p>}
@@ -179,7 +186,7 @@ export function ShopView({ api, user, desktop, items, onEquip }: {
     </div> : <>
       <div className="gv-shop-filters" aria-label="Loại trang bị">
         {filters.map(({ id, label, Icon }) => <button type="button" key={id} aria-pressed={category === id} onClick={() => {
-          resetThemePreview(); setCategory(id); setSelected(null); setFeedback('');
+          resetThemePreview(); setCategory(id); setSelected(null); setPreview(null); setFeedback('');
         }}><Icon size={15} />{label}</button>)}
       </div>
       {item ? <div className="gv-shop-layout">
@@ -200,11 +207,14 @@ export function ShopView({ api, user, desktop, items, onEquip }: {
           <div className="gv-shop-preview-info">
             <h3>{item.name}</h3>
             <p className="gv-muted">{item.description ?? item.collection}</p>
+            {item.category === 'theme' && <button type="button" className="gv-link" onClick={() => setPreview(item)}>
+              <Monitor size={15} /> Xem trước giao diện
+            </button>}
             {uid && desktop && item.category === 'theme' && <button type="button" className="gv-link" onClick={() => {
               if (testingTheme) resetThemePreview();
               else { previewShopTheme(uid, item.id); setTestingTheme(true); }
             }}>{testingTheme ? 'Kết thúc xem thử' : 'Xem thử toàn ứng dụng'}</button>}
-            <button className="gv-primary gv-shop-action" type="button" disabled={busy || (!!uid && !isOwned && (!state || missing > 0))} onClick={() => void action(item, isEquipped)}>
+            <button className="gv-primary gv-shop-action" type="button" disabled={busy || (!!uid && !isOwned && (!state || missing > 0))} onClick={() => void action(item)}>
               {!uid ? 'Đăng nhập để mua' : isEquipped ? 'Tháo trang bị' : isOwned ? 'Trang bị' : `Mua · ${asCoins(item.price)}`}<ChevronRight size={16} />
             </button>
             {uid && state && !isOwned && missing > 0 && <button className="gv-link" type="button" onClick={() => { resetThemePreview(); setView('quests'); }}>Còn thiếu {asCoins(missing)} · Xem nhiệm vụ</button>}
@@ -215,5 +225,18 @@ export function ShopView({ api, user, desktop, items, onEquip }: {
         <button className="gv-primary" type="button" onClick={() => setView('store')}>Xem cửa hàng</button>
       </div>}
     </>}
+    {preview && <ThemePreview
+      item={preview}
+      owned={owned.has(preview.id)}
+      equipped={activeTheme === preview.id}
+      disabled={busy || (!!uid && !owned.has(preview.id) &&
+        (!state || preview.price > state.balance))}
+      onClose={() => setPreview(null)}
+      onAction={() => {
+        const target = preview;
+        setPreview(null);
+        void action(target);
+      }}
+    />}
   </section>;
 }

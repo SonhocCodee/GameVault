@@ -46,7 +46,7 @@ test('the shop is closed by default, with 45 items at launch and gated admin acc
   assert.deepEqual(items, SHOP_ITEMS);
   assert.equal(new Set(items.map(({ id }) => id)).size, 45);
   for (const category of ['avatar', 'frame', 'banner', 'name']) assert.equal(items.filter((item) => item.category === category).length, 10);
-  assert.deepEqual(items.filter((item) => item.category === 'theme').map(({ price }) => price), [320, 360, 400, 460, 520]);
+  assert.deepEqual(items.filter((item) => item.category === 'theme').map(({ price }) => price), [0, 360, 400, 460, 520]);
   assert.equal((await f.call('/shop/me')).status, 401);
 });
 
@@ -143,10 +143,10 @@ test('purchases debit once, equipment requires ownership, and theme selection st
   assert.equal(profile.owned, undefined);
   assert.equal((await equip('avatar', null)).status, 200);
   assert.deepEqual((await f.state('alice')).look, {});
-  // Free starter set (Arcade) is available to newcomers with 0 balance.
+  // Free starter set (Arcade + Neon theme) is available to newcomers with 0 balance.
   const newbie = await f.state('new-player');
   assert.equal(newbie.balance, 0);
-  for (const freeId of ['avatar-arcade', 'frame-arcade', 'banner-arcade', 'name-arcade']) {
+  for (const freeId of ['avatar-arcade', 'frame-arcade', 'banner-arcade', 'name-arcade', 'theme-neon']) {
     assert.ok(newbie.owned.includes(freeId));
   }
   assert.equal((await f.call('/shop/equip', 'new-player', 'PUT', { slot: 'avatar', itemId: 'avatar-arcade' })).status, 200);
@@ -169,4 +169,10 @@ test('comments and reviews include the public banner for profile previews', asyn
     VALUES ('bob-review','bob','814380','Sekiro',9,'A good game')`).run();
   const reviews = await (await f.call('/games/814380/reviews')).json();
   assert.deepEqual(reviews.items[0].shopLook, { banner: 'banner-rain' });
+  const profiles = await (await f.call('/profiles?q=Player', 'alice')).json();
+  const bobProfile = profiles.items.find((p) => p.uid === 'bob');
+  assert.deepEqual(bobProfile.shopLook, { banner: 'banner-rain' });
+  const notifications = await (await f.call('/notifications', 'alice')).json();
+  const actor = notifications.items.find((n) => n.uid === 'bob');
+  assert.deepEqual(actor.shopLook, { banner: 'banner-rain' });
 });

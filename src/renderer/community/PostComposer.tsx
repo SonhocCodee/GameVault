@@ -156,15 +156,17 @@ export function PostComposer({
     }
   };
 
+  const canSubmit = !busy && Boolean(body.trim()) && (!tourRequireTutorial || Boolean(selected));
+
   const publish = async () => {
-    if (busy || !selected || !body.trim()) return;
+    if (!canSubmit) return;
     setBusy(true);
     setError("");
     let keys: string[] = [];
     try {
       keys = await uploadPostImages(api, files);
       const postPayload = {
-        ...selected,
+        ...(selected || { gameKey: "", title: "" }),
         kind,
         body,
         spoiler,
@@ -201,7 +203,7 @@ export function PostComposer({
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy || !selected || !body.trim()) return;
+    if (!canSubmit) return;
     if (!reminderSeen) {
       setShowSpoilerReminder(true);
       return;
@@ -250,7 +252,9 @@ export function PostComposer({
       {!game ? (
         <div className="gv-stack-sm">
           <label>
-            Gắn game cho bài viết
+            {tourRequireTutorial
+              ? "Gắn game cho bài viết"
+              : "Gắn game cho bài viết (tuỳ chọn)"}
             <div style={{ position: "relative" }}>
               <input
                 value={gameFilter}
@@ -462,7 +466,7 @@ export function PostComposer({
           )}
           <button
             className="gv-primary"
-            disabled={busy || !selected || !body.trim()}
+            disabled={!canSubmit}
           >
             <Send size={15} />
             {busy ? "Đang đăng…" : "Đăng công khai"}

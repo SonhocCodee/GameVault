@@ -10,6 +10,7 @@ import {
   monthlyRatingScore, rankingMonthBounds, RATING_PRIOR_SCORE, RATING_PRIOR_WEIGHT,
 } from "../../src/shared/monthly.ts";
 import { communityAvatar, CommunityError, publicUrl, safeName, visibleTo } from "./community-common.ts";
+import { shopLooks } from "./routes/shop.ts";
 import type { Env } from "./types.ts";
 import { IDLE_APP_KEYS, IDLE_APP_TITLES } from "./ranking-eligibility.ts";
 import {
@@ -174,16 +175,11 @@ export async function getMonthlyRankings(env: Env, month: string, limit = 20, no
   }
   for (const sourceRow of reviews.results || []) {
     const gameKey = canonicalNonSteamGameKey(sourceRow.gameKey);
-    const row = {
-      ...sourceRow,
-      gameKey,
-      title: canonicalNonSteamGameTitle(gameKey, sourceRow.title),
-    };
-    const timestamp = Date.parse(/[zZ]|[+-]\d{2}:?\d{2}$/.test(row.effectiveAt) ? row.effectiveAt : `${row.effectiveAt.replace(" ", "T")}Z`);
-    // A public review made this month also qualifies games without a synced session.
-    if (timestamp < bounds.start && !activity.has(`${row.uid}\0${row.gameKey}`)) continue;
-    const game = gameFor(row);
-    game.scoreTotal += Number(row.score);
+    const game = games.get(gameKey);
+    // Only games with recorded playtime in the selected month qualify for the board,
+    // while their score and review count reflect all-time reviews up to month end.
+    if (!game) continue;
+    game.scoreTotal += Number(sourceRow.score);
     game.reviewCount++;
   }
   const candidates = [...games.values()].map(({ scoreTotal, participants, ...game }) => ({
@@ -219,6 +215,7 @@ type PlayerSessionRow = {
   steamId: number | null;
   coverUrl: string | null;
   bannerUrl: string | null;
+  bannerGameUrl: string | null;
   status: string;
   startTime: string;
   endTime: string | null;
@@ -267,7 +264,7 @@ export async function getMonthlyPlayerRankings(
       LEFT JOIN user_library ul_l ON ul_l.uid=l.uid AND ul_l.game_key=l.game_key
       LEFT JOIN game_covers alias_l ON alias_l.game_key=l.game_key
     )
-    SELECT s.uid, cp.nickname, cp.bio,
+    SELECT s.uid, cp.nickname, cp.bio, cp.banner_game_url AS bannerGameUrl,
       COALESCE('/community/profile-presets/avatars/'||cp.avatar_preset||'.svg', u.photo_url) AS avatarUrl,
       l.canonicalKey AS gameKey, l.title, COALESCE(gc.steam_id,l.steam_id,aliasCover.steam_id) AS steamId,
       COALESCE(gc.cover_url,aliasCover.cover_url,l.cover_url) AS coverUrl,
@@ -294,6 +291,7 @@ export async function getMonthlyPlayerRankings(
     nickname: string | null;
     bio: string | null;
     avatarUrl: string | null;
+    bannerGameUrl: string | null;
     allIntervals: Interval[];
     games: Map<string, {
       gameKey: string;
@@ -326,6 +324,7 @@ export async function getMonthlyPlayerRankings(
         nickname: row.nickname,
         bio: row.bio,
         avatarUrl: row.avatarUrl,
+        bannerGameUrl: row.bannerGameUrl || null,
         allIntervals: [],
         games: new Map(),
       };
@@ -357,6 +356,11 @@ export async function getMonthlyPlayerRankings(
     .sort((a, b) => b.recordedMinutes - a.recordedMinutes || a.bucket.uid.localeCompare(b.bucket.uid));
 
   const slice = ranked.slice(offset, offset + limit);
+  const looks = await shopLooks(
+    env,
+    slice.map((s) => s.bucket.uid),
+    true,
+  );
   const completedByUid = new Map<string, number>();
   if (slice.length > 0) {
     const uids = slice.map((s) => s.bucket.uid);
@@ -398,13 +402,18 @@ export async function getMonthlyPlayerRankings(
         .slice(0, 3);
       topGames = sortedGames;
       const topBanner = sortedGames.find((g) => g.bannerUrl || g.coverUrl);
-      bannerUrl = topBanner?.bannerUrl || topBanner?.coverUrl || null;
+      bannerUrl =
+        publicUrl(bucket.bannerGameUrl) ||
+        topBanner?.bannerUrl ||
+        topBanner?.coverUrl ||
+        null;
     }
 
     return {
       uid: bucket.uid,
       nickname: safeName(bucket.nickname),
       ...(avatar ? { avatarUrl: avatar } : {}),
+      ...(looks.has(bucket.uid) ? { shopLook: looks.get(bucket.uid) } : {}),
       ...(includeTopGames ? {
         bio: bucket.bio || "",
         bannerUrl,

@@ -5,6 +5,19 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
+<!-- LATEST_FIRST -->
+## [2026-12-02 16:46] — Machine: undefined — Branch: main
+
+### Release
+- GameVault v1.0.28 adds threaded comments, optional game tags on posts, game art as a profile banner, and theme selection with the free Neon theme.
+- Monthly rankings include earlier eligible ratings. A rating-history migration preserves edit and deletion order when desktop and D1 clocks differ.
+- The API Worker configuration pins the production Cloudflare account. Agent guidance maps the API/D1 and domain to their respective accounts.
+
+### Verification and deployment
+- Desktop and Worker typechecks, desktop and web builds, and 648 tests passed (4 skipped).
+- D1 migrations 0023 and 0024 are applied. Worker version 9c2efd51-99b6-4c67-8dbd-2f6d73a13ee4 passed production health, community, and monthly-ranking checks.
+- Tag v1.0.28 starts the Windows installer and auto-update release workflow.
+
 ## [2026-12-01 21:58] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc
@@ -160,7 +173,6 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 ### Bàn giao cho máy kia (Notes / Next)
 - Không có.
 
-<!-- LATEST_FIRST -->
 ## [2026-11-30 20:49] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc

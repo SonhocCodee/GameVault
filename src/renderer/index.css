@@ -25,21 +25,94 @@
 
 [data-gamevault-theme] .gv-app-shell {
   isolation: isolate;
+  position: relative;
   background: var(--gv-app-base);
 }
 
-[data-gamevault-theme] .gv-app-shell::before {
-  content: '';
+.gv-theme-backdrop {
   position: fixed;
-  inset: 0 0 auto;
+  inset: 0;
   z-index: -1;
-  height: min(52vh, 500px);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.gv-theme-backdrop-art {
+  position: absolute;
+  inset: -6%;
   background-image: var(--gv-app-wall);
   background-position: var(--gv-app-wall-position);
   background-size: 200% 500%;
-  opacity: .26;
-  mask-image: linear-gradient(black 12%, transparent 100%);
+  opacity: 0.44;
+  filter: saturate(1.16) contrast(1.04);
+  transform: translate3d(var(--gv-mx, 0px), var(--gv-my, 0px), 0);
+  animation: gv-backdrop-drift 24s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+[data-gamevault-theme='theme-retro'] .gv-theme-backdrop-art {
+  opacity: 0.26;
+  filter: saturate(1.02);
+}
+
+.gv-theme-backdrop-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.58;
   pointer-events: none;
+}
+
+.gv-theme-backdrop-scrim {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--gv-app-base) 58%, transparent);
+  pointer-events: none;
+}
+
+[data-gamevault-theme='theme-retro'] .gv-theme-backdrop-scrim {
+  background: color-mix(in srgb, var(--gv-app-base) 40%, transparent);
+}
+
+.gv-theme-backdrop-vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at 50% 42%, color-mix(in srgb, var(--gv-app-base) 30%, transparent) 26%, color-mix(in srgb, var(--gv-app-base) 72%, transparent) 100%),
+    linear-gradient(180deg, color-mix(in srgb, var(--gv-app-base) 34%, transparent) 0%, color-mix(in srgb, var(--gv-app-base) 64%, transparent) 100%);
+  pointer-events: none;
+}
+
+@keyframes gv-backdrop-drift {
+  0% { transform: translate3d(var(--gv-mx, 0px), var(--gv-my, 0px), 0) scale(1.02); }
+  50% { transform: translate3d(calc(var(--gv-mx, 0px) - 1.5%), calc(var(--gv-my, 0px) - 1%), 0) scale(1.08); }
+  100% { transform: translate3d(calc(var(--gv-mx, 0px) + 1.5%), calc(var(--gv-my, 0px) + 1%), 0) scale(1.04); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gv-theme-backdrop-art { animation: none; }
+}
+
+[data-gamevault-theme] .gv-app-shell > header,
+[data-gamevault-theme] .gv-app-shell > nav {
+  background-color: color-mix(in srgb, var(--gv-app-base) 66%, transparent);
+  border-color: color-mix(in srgb, var(--gv-app-accent) 24%, var(--gv-app-border));
+  backdrop-filter: blur(14px);
+}
+
+[data-gamevault-theme] .gv-app-shell main .bg-amd-card {
+  background-color: color-mix(in srgb, var(--gv-app-surface) 64%, transparent);
+  border-color: color-mix(in srgb, var(--gv-app-accent) 22%, var(--gv-app-border));
+  backdrop-filter: blur(12px);
+}
+
+[data-gamevault-theme] .gv-app-shell main .bg-amd-dark\/40,
+[data-gamevault-theme] .gv-app-shell main .bg-amd-dark\/50,
+[data-gamevault-theme] .gv-app-shell main .bg-amd-dark\/60 {
+  background-color: color-mix(in srgb, var(--gv-app-base) 44%, transparent);
+  border-color: color-mix(in srgb, var(--gv-app-accent) 20%, var(--gv-app-border));
+  backdrop-filter: blur(10px);
 }
 
 [data-gamevault-theme] .gv-app-shell :is(.bg-amd-red, .bg-gv-accent-deep, .gv-primary) { color: var(--gv-app-on-accent); }
