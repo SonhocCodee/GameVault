@@ -925,6 +925,113 @@ test("reports are admin-only and hidden content is unavailable", async () => {
   );
   assert.equal((await f.call(`/posts/${id}`)).status, 404);
 });
+test("admins review reported posts and delete them", async () => {
+  const f = await fixture();
+  await f.call("/me", "GET", undefined, "alice");
+  await f.call("/me", "PUT", { nickname: "Alice", bio: "" }, "alice");
+  const { id } = await (await f.call("/posts", "POST", post, "alice")).json();
+  const comment = await (
+    await f.call(`/posts/${id}/comments`, "POST", { body: "Spam link" }, "bob")
+  ).json();
+  await f.call(
+    "/reports",
+    "POST",
+    { targetType: "post", targetId: id, reason: "Spam" },
+    "bob",
+  );
+  await f.call(
+    "/reports",
+    "POST",
+    { targetType: "comment", targetId: comment.id, reason: "Spam" },
+    "bob",
+  );
+
+  assert.equal(
+    (await f.call("/admin/reports", "GET", undefined, "bob")).status,
+    403,
+  );
+  assert.equal(
+    (await f.call(`/admin/posts/${id}`, "GET", undefined, "bob")).status,
+    403,
+  );
+  assert.equal(
+    (await f.call("/admin/posts", "GET", undefined, "admin")).status,
+    404,
+  );
+
+  const inbox = await (
+    await f.call("/admin/reports", "GET", undefined, "admin")
+  ).json();
+  assert.equal(inbox.items.length, 2);
+  const postReport = inbox.items.find((r) => r.targetType === "post");
+  const commentReport = inbox.items.find((r) => r.targetType === "comment");
+  assert.equal(postReport.targetAuthor, "Alice");
+  assert.equal(postReport.targetBody, post.body);
+  assert.equal(postReport.openReports, 1);
+  assert.equal(commentReport.targetBody, "Spam link");
+
+  const detail = await (
+    await f.call(`/admin/posts/${id}`, "GET", undefined, "admin")
+  ).json();
+  assert.equal(detail.post.id, id);
+  assert.equal(detail.post.nickname, "Alice");
+  assert.equal(detail.comments.length, 1);
+  assert.equal(detail.reports.length, 1);
+  assert.equal(detail.reports[0].reason, "Spam");
+
+  const done = await f.call(
+    `/admin/reports/${postReport.id}`,
+    "PUT",
+    { action: "delete" },
+    "admin",
+  );
+  assert.equal(done.status, 200);
+  assert.equal((await f.call(`/posts/${id}`)).status, 404);
+  const leftover = f.d1.sqlite
+    .prepare("SELECT COUNT(*) AS n FROM community_comments WHERE post_id=?")
+    .get(id);
+  assert.equal(leftover.n, 0);
+  const handled = await (
+    await f.call("/admin/reports?status=handled", "GET", undefined, "admin")
+  ).json();
+  assert.equal(handled.items.length, 2);
+  assert.ok(handled.items.every((report) => report.status === "deleted"));
+});
+
+test("one queue card covers every report on the same content", async () => {
+  const f = await fixture();
+  const { id } = await (await f.call("/posts", "POST", post, "alice")).json();
+  for (const uid of ["bob", "carol", "admin"]) {
+    await f.call(
+      "/reports",
+      "POST",
+      { targetType: "post", targetId: id, reason: `Spam ${uid}` },
+      uid,
+    );
+  }
+  const inbox = await (
+    await f.call("/admin/reports", "GET", undefined, "admin")
+  ).json();
+  assert.equal(inbox.items.length, 1);
+  assert.equal(inbox.items[0].openReports, 3);
+  assert.equal(inbox.items[0].reportCount, 3);
+  await f.call(
+    `/admin/reports/${inbox.items[0].id}`,
+    "PUT",
+    { action: "hide" },
+    "admin",
+  );
+  const after = await (
+    await f.call("/admin/reports", "GET", undefined, "admin")
+  ).json();
+  assert.equal(after.items.length, 0);
+  assert.equal((await f.call(`/posts/${id}`)).status, 404);
+  const handled = await (
+    await f.call("/admin/reports?status=handled", "GET", undefined, "admin")
+  ).json();
+  assert.equal(handled.items.length, 3);
+  assert.ok(handled.items.every((report) => report.status === "hide"));
+});
 test("performance reports accept played sessions and preserve unknown graphics context", async () => {
   const f = await fixture();
   assert.equal(

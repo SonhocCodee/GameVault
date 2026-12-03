@@ -252,6 +252,13 @@ export interface ModerationReport {
   status: string;
   createdAt: string;
   targetBody?: string;
+  targetUid?: string;
+  targetAuthor?: string;
+  targetCreatedAt?: string | null;
+  targetHidden?: boolean;
+  reporterUid?: string;
+  reporter?: string;
+  openReports?: number;
 }
 export type CommunityRequest = <T>(
   path: string,

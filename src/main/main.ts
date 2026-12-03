@@ -252,7 +252,7 @@ if (!app.isPackaged) {
   app.setPath('userData', path.join(app.getPath('appData'), `${app.getName()}-dev`));
 }
 
-if (process.platform === 'win32') {
+if (process.platform === 'win32' && app.isPackaged) {
   app.setAppUserModelId('com.gamevault.app');
 }
 

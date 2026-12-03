@@ -197,6 +197,10 @@ CREATE TABLE IF NOT EXISTS community_reports (
  reason TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL DEFAULT (datetime('now')),
  UNIQUE(reporter_uid,target_type,target_id)
 );
+CREATE INDEX IF NOT EXISTS idx_community_reports_status
+    ON community_reports(status, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_community_reports_target
+    ON community_reports(target_type, target_id, status);
 CREATE TABLE IF NOT EXISTS community_performance (
  id TEXT PRIMARY KEY, uid TEXT NOT NULL, game_key TEXT NOT NULL, game_title TEXT NOT NULL,
  data_json TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0,

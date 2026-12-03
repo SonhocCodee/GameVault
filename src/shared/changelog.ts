@@ -14,6 +14,24 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.29',
+    date: '2026-12-03',
+    summary:
+      'Save Vault tự sao lưu lên Google Drive, xếp hạng tháng có cả game chưa đánh giá và hàng đợi kiểm duyệt gọn hơn.',
+    features: [
+      'Save Vault: quét và sao lưu hàng loạt file save của cả thư viện, xem bản sao lưu Google Drive ngay trong app và tự tải bản mới lên Drive sau khi thoát game.',
+    ],
+    improvements: [
+      'Mỗi game chỉ giữ một bản sao lưu tự động mới nhất để đỡ tốn dung lượng.',
+      'Chỉ đẩy file save thay đổi lên Drive, bỏ qua file đã có và tải song song nên nhanh hơn khoảng 6 lần.',
+      'Thêm thời gian chờ cho mỗi lần tải lên Drive để lỗi mạng không làm treo app.',
+    ],
+    fixes: [
+      'Bảng xếp hạng tháng của chế độ một người chơi tính cả game chưa có đánh giá.',
+      'Quản trị viên chỉ thấy một thẻ cho mỗi nội dung bị báo cáo; xử lý một lần là đóng hết báo cáo của nội dung đó.',
+    ],
+  },
+  {
     version: '1.0.28',
     date: '2026-12-02',
     summary: 'Bình luận theo luồng, tùy chỉnh giao diện và cập nhật bảng xếp hạng tháng.',

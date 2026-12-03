@@ -6,6 +6,46 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-03 11:16] - Machine: CNTT-PM6 - Branch: main
+
+### Work summary
+- Release `v1.0.29`: Save Vault Google Drive backup batch (auto-upload after
+  session, delta sync, parallel uploads, inline Drive backup list), monthly
+  single-player rankings include unrated games, admin moderation queue grouped
+  per reported content, and the dev-only taskbar icon fix.
+- Bumped `version` `1.0.28` -> `1.0.29` in `package.json` and added the
+  matching entry at the top of `src/shared/changelog.ts`.
+
+### Main changed files
+- `package.json`, `src/shared/changelog.ts`
+- `src/main/main.ts`, `src/main/drive.ts`, `src/main/save-manager.ts`,
+  `src/main/cloud-db.ts`, `src/main/db.ts`, `src/main/importer.ts`,
+  `src/main/local-game-scanner.ts`, `src/main/tracker.ts`
+- `src/preload/preload.ts`, `src/renderer/App.tsx`,
+  `src/renderer/components/SaveVaultSection.tsx`,
+  `src/renderer/components/ScanReviewModal.tsx`,
+  `src/renderer/components/FirstRunSetupModal.tsx`,
+  `src/renderer/community/MonthlyRankings.tsx`, `src/shared/types.ts`,
+  `src/shared/community.ts`
+- `admin-web/src/App.tsx`, `admin-web/src/api.ts`,
+  `admin-web/src/components/ModerationPanel.tsx`
+- `worker/src/routes/community.ts`, `worker/src/monthly-rankings.ts`,
+  `worker/schema.sql`, `worker/migrations/0025_community_moderation_indexes.sql`
+- `tests/community.test.js`, `tests/monthly-rankings.test.js`
+
+### Verification
+- `npx tsc --noEmit`: PASS
+- `npx tsc --noEmit -p worker/tsconfig.json`: PASS
+- `npm run build`: PASS (chunk-size warning only)
+- `npm test`: PASS (655 tests, 651 pass, 4 skipped, 0 fail)
+
+### Handoff notes for the other machine
+- Worker and migration `0025` were already deployed on 2026-12-03; this push
+  only releases the desktop app.
+- `v1.0.29` tag and the public GitHub release are produced by
+  `.github/workflows/release.yml` after the push to `main`; auto-update
+  reaches installed users once that run finishes.
+
 ## [2026-12-03 10:46] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc

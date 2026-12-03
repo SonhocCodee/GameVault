@@ -367,6 +367,111 @@ export async function updateAdminBug(
   }, true);
 }
 
+export interface AdminCommunityReport {
+  id: string;
+  targetType: string;
+  targetId: string;
+  reason: string;
+  status: string;
+  createdAt: string;
+  targetBody?: string;
+  targetUid?: string;
+  targetAuthor?: string;
+  targetCreatedAt?: string | null;
+  targetHidden?: boolean;
+  reporterUid?: string;
+  reporter?: string;
+  openReports?: number;
+  reportCount?: number;
+}
+
+export interface AdminCommunityPost {
+  id: string;
+  uid: string;
+  nickname: string;
+  avatarUrl?: string | null;
+  gameKey: string;
+  title: string;
+  kind: string;
+  body: string;
+  hidden: boolean;
+  createdAt: string;
+  updatedAt?: string;
+  likes: number;
+  comments: number;
+  openReports: number;
+  images: string[];
+}
+
+export interface AdminCommunityComment {
+  id: string;
+  uid: string;
+  nickname: string;
+  parentId?: string | null;
+  body: string;
+  hidden: boolean;
+  createdAt: string;
+}
+
+export interface AdminCommunityPostDetail {
+  post: AdminCommunityPost;
+  reports: AdminCommunityReport[];
+  comments: AdminCommunityComment[];
+}
+
+export type ModerationReportAction =
+  | 'dismiss'
+  | 'hide'
+  | 'suspend'
+  | 'delete';
+
+interface AdminPaged<T> {
+  items: T[];
+  hasMore: boolean;
+  nextOffset: number;
+}
+
+export async function fetchAdminCommunityReports(
+  params: { status?: string; limit?: number; offset?: number } = {}
+): Promise<AdminPaged<AdminCommunityReport>> {
+  const q = new URLSearchParams();
+  if (params.status) q.set('status', params.status);
+  if (params.limit !== undefined) q.set('limit', String(params.limit));
+  if (params.offset !== undefined) q.set('offset', String(params.offset));
+  return apiRequest(
+    `/api/community/admin/reports?${q.toString()}`,
+    { method: 'GET' },
+    true
+  );
+}
+
+export async function moderateAdminCommunityReport(
+  id: string,
+  action: ModerationReportAction
+): Promise<{ success: boolean }> {
+  return apiRequest(
+    `/api/community/admin/reports/${encodeURIComponent(id)}`,
+    { method: 'PUT', body: JSON.stringify({ action }) },
+    true
+  );
+}
+
+export async function fetchAdminCommunityPostDetail(
+  id: string
+): Promise<AdminCommunityPostDetail> {
+  return apiRequest(
+    `/api/community/admin/posts/${encodeURIComponent(id)}`,
+    { method: 'GET' },
+    true
+  );
+}
+
+export function qualifyCommunityImage(path?: string | null): string {
+  if (!path || !path.startsWith('/api/')) return path || '';
+  const base = getApiBase();
+  return base ? `${base}${path}` : path;
+}
+
 export interface AdminUserHardwareProfile {
   machineKey: string;
   machineName: string;

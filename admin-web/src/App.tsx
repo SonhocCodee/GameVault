@@ -18,6 +18,7 @@ import {
   Users,
   Server,
   Smile,
+  ShieldAlert,
 } from 'lucide-react';
 import {
   type AdminCoverItem,
@@ -44,17 +45,30 @@ import { BugReportsPanel } from './components/BugReportsPanel.tsx';
 import { UsersPanel } from './components/UsersPanel.tsx';
 import { ServerStatusPanel } from './components/ServerStatusPanel.tsx';
 import { CommentStickerPacksPanel } from './components/CommentStickerPacksPanel.tsx';
+import { ModerationPanel } from './components/ModerationPanel.tsx';
 
-type AdminTab = 'covers' | 'users' | 'bugs' | 'status' | 'stickers';
+type AdminTab =
+  | 'covers'
+  | 'users'
+  | 'bugs'
+  | 'moderation'
+  | 'status'
+  | 'stickers';
 
 function readInitialAdminTab(): AdminTab {
   if (typeof window === 'undefined') return 'covers';
   const searchTab = new URLSearchParams(window.location.search).get('tab');
   const hashTab = new URLSearchParams((window.location.hash || '').replace(/^#/, '')).get('tab');
   const raw = (searchTab || hashTab || '').toLowerCase();
-  if (raw === 'users' || raw === 'bugs' || raw === 'status' || raw === 'covers' || raw === 'stickers') {
-    return raw;
-  }
+  const tabs: AdminTab[] = [
+    'users',
+    'bugs',
+    'moderation',
+    'status',
+    'covers',
+    'stickers',
+  ];
+  if (tabs.includes(raw as AdminTab)) return raw as AdminTab;
   return 'covers';
 }
 
@@ -350,6 +364,19 @@ export default function App() {
                 <span>Báo lỗi (Bugs)</span>
               </button>
               <button
+                onClick={() => setAdminTab('moderation')}
+                className={
+                  'flex items-center gap-1.5 rounded-md px-2.5 py-1 ' +
+                  'text-xs font-semibold transition-colors ' +
+                  (adminTab === 'moderation'
+                    ? 'bg-rose-500 text-white'
+                    : 'text-[#8e95a5] hover:text-white')
+                }
+              >
+                <ShieldAlert className="h-3.5 w-3.5" />
+                <span>Kiểm duyệt</span>
+              </button>
+              <button
                 onClick={() => setAdminTab('stickers')}
                 className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
                   adminTab === 'stickers' ? 'bg-violet-500 text-white' : 'text-[#8e95a5] hover:text-white'
@@ -397,6 +424,8 @@ export default function App() {
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 space-y-5">
         {adminTab === 'bugs' ? (
           <BugReportsPanel />
+        ) : adminTab === 'moderation' ? (
+          <ModerationPanel />
         ) : adminTab === 'users' ? (
           <UsersPanel />
         ) : adminTab === 'stickers' ? (

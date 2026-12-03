@@ -119,6 +119,162 @@ async function deletePost(env: Env, id: string) {
   if (env.IMAGES_BUCKET && images.length)
     await env.IMAGES_BUCKET.delete(images.map((i) => `community/${i.key}`));
 }
+const MODERATION_TABLES: Record<string, string> = {
+  post: "community_posts",
+  comment: "community_comments",
+  review: "ratings",
+  performance: "community_performance",
+};
+const POST_MODERATION_SELECT = `p.id,p.uid,cp.nickname,
+  u.photo_url AS default_avatar,p.game_key AS game_key,
+  p.game_title AS title,p.kind,p.body,p.hidden AS hidden,
+  p.created_at AS created_at,p.updated_at AS updated_at,
+  (SELECT COUNT(*) FROM community_likes l WHERE l.post_id=p.id) AS likes,
+  (SELECT COUNT(*) FROM community_comments c WHERE c.post_id=p.id)
+    AS comments`;
+async function profileNames(env: Env, uids: Array<string | null>) {
+  const ids = [...new Set(uids.filter((uid): uid is string => !!uid))];
+  if (!ids.length) return new Map<string, string>();
+  const rows =
+    (
+      await env.DB.prepare(
+        `SELECT uid,nickname FROM community_profiles
+        WHERE uid IN (${ids.map(() => "?").join(",")})`,
+      )
+        .bind(...ids)
+        .all<any>()
+    ).results || [];
+  return new Map(
+    rows.map((row) => [String(row.uid), safeName(row.nickname)] as const),
+  );
+}
+async function openPostReportCounts(env: Env, ids: string[]) {
+  if (!ids.length) return new Map<string, number>();
+  const rows =
+    (
+      await env.DB.prepare(
+        `SELECT target_id AS id,COUNT(*) AS total FROM community_reports
+        WHERE target_type='post' AND status='open'
+          AND target_id IN (${ids.map(() => "?").join(",")})
+        GROUP BY target_id`,
+      )
+        .bind(...ids)
+        .all<any>()
+    ).results || [];
+  return new Map(
+    rows.map((row) => [String(row.id), Number(row.total)] as const),
+  );
+}
+function moderationPost(
+  request: Request,
+  row: any,
+  images: Array<{ post_id: string; key: string }>,
+  reports: Map<string, number>,
+) {
+  const avatar = communityAvatar(request, row.default_avatar);
+  return {
+    id: row.id,
+    uid: row.uid,
+    nickname: safeName(row.nickname),
+    ...(avatar ? { avatarUrl: avatar } : {}),
+    gameKey: row.game_key,
+    title: row.title,
+    kind: row.kind,
+    body: row.body,
+    hidden: !!row.hidden,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    likes: Number(row.likes),
+    comments: Number(row.comments),
+    openReports: reports.get(row.id) || 0,
+    images: images
+      .filter((image) => image.post_id === row.id)
+      .map((image) => `/api/community/images/${image.key}`),
+  };
+}
+async function deleteModeratedPost(env: Env, post: any) {
+  if (!post) return;
+  if (post.kind === "review")
+    await env.DB.batch([
+      env.DB.prepare(
+        "DELETE FROM ratings WHERE uid=? AND game_key=?",
+      ).bind(post.uid, post.game_key),
+      env.DB.prepare(
+        "DELETE FROM community_review_meta WHERE uid=? AND game_key=?",
+      ).bind(post.uid, post.game_key),
+    ]);
+  await env.DB.prepare(
+    `UPDATE community_reports SET status='deleted'
+    WHERE target_type='comment' AND target_id IN (
+      SELECT id FROM community_comments WHERE post_id=?
+    )`,
+  )
+    .bind(post.id)
+    .run();
+  await deletePost(env, post.id);
+  await env.DB.prepare(
+    `UPDATE community_reports SET status='deleted'
+    WHERE target_type='post' AND target_id=?`,
+  )
+    .bind(post.id)
+    .run();
+}
+async function deleteReportedContent(
+  env: Env,
+  targetType: string,
+  target: any,
+) {
+  if (targetType === "post") {
+    await deleteModeratedPost(env, target);
+    return;
+  }
+  if (targetType === "comment") {
+    if (!target) return;
+    await env.DB.prepare(
+      `UPDATE community_reports SET status='deleted'
+      WHERE target_type='comment' AND target_id IN (
+        SELECT id FROM community_comments WHERE id=? OR parent_id=?
+      )`,
+    )
+      .bind(target.id, target.id)
+      .run();
+    await env.DB.prepare(
+      "DELETE FROM community_comments WHERE id=? OR parent_id=?",
+    )
+      .bind(target.id, target.id)
+      .run();
+    return;
+  }
+  if (targetType === "review") {
+    if (!target) return;
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM ratings WHERE id=?").bind(target.id),
+      env.DB.prepare(
+        "DELETE FROM community_review_meta WHERE uid=? AND game_key=?",
+      ).bind(target.uid, target.game_key),
+    ]);
+    const reviewPost = await env.DB.prepare(
+      `SELECT id FROM community_posts
+      WHERE uid=? AND game_key=? AND kind='review'`,
+    )
+      .bind(target.uid, target.game_key)
+      .first<any>();
+    if (reviewPost)
+      await deleteModeratedPost(env, {
+        id: reviewPost.id,
+        kind: "review",
+        uid: target.uid,
+        game_key: target.game_key,
+      });
+    return;
+  }
+  if (targetType === "performance" && target)
+    await env.DB.prepare(
+      "DELETE FROM community_performance WHERE id=?",
+    )
+      .bind(target.id)
+      .run();
+}
 async function listPosts(request: Request, env: Env, url: URL, id?: string) {
   const uid = await viewer(request, env);
   const { limit, offset } = paging(url);
@@ -1539,15 +1695,10 @@ export function registerCommunityRoutes(router: Router) {
     const b = await jsonBody(request);
     const targetType = text(b.targetType, 20, true),
       targetId = text(b.targetId, 200, true);
-    const tables: Record<string, string> = {
-      post: "community_posts",
-      comment: "community_comments",
-      review: "ratings",
-      performance: "community_performance",
-    };
-    if (!tables[targetType]) throw new CommunityError("Invalid report target");
+    if (!MODERATION_TABLES[targetType])
+      throw new CommunityError("Invalid report target");
     const target = await env.DB.prepare(
-      `SELECT id FROM ${tables[targetType]} WHERE id=?`,
+      `SELECT id FROM ${MODERATION_TABLES[targetType]} WHERE id=?`,
     )
       .bind(targetId)
       .first();
@@ -1570,24 +1721,81 @@ export function registerCommunityRoutes(router: Router) {
   add("GET", "/admin/reports", async (request, env, ctx) => {
     await requireAdmin(request, env);
     const { limit, offset } = paging(ctx.url);
+    const status = ctx.url.searchParams.get("status") || "open";
+    if (!["open", "handled", "all"].includes(status))
+      throw new CommunityError("Invalid report status");
+    const grouped = status === "open";
+    const cte = grouped
+      ? `WITH open_reports AS (
+      SELECT cr.*,ROW_NUMBER() OVER (
+        PARTITION BY cr.target_type,cr.target_id
+        ORDER BY cr.created_at DESC,cr.id DESC
+      ) AS rn
+      FROM community_reports cr WHERE cr.status='open'
+    )
+    `
+      : "";
+    const where = grouped
+      ? "r.rn=1"
+      : status === "handled"
+        ? "r.status<>'open'"
+        : "1=1";
     const rows =
       (
         await env.DB.prepare(
-          `SELECT r.id,r.target_type AS targetType,r.target_id AS targetId,r.reason,r.status,r.created_at AS createdAt,
-      COALESCE(p.body,c.body,v.review,f.game_title,'Content removed') AS targetBody
-      FROM community_reports r LEFT JOIN community_posts p ON r.target_type='post' AND p.id=r.target_id
-      LEFT JOIN community_comments c ON r.target_type='comment' AND c.id=r.target_id
+          `${cte}SELECT r.id,r.target_type AS targetType,
+      r.target_id AS targetId,r.reason,r.status,
+      r.created_at AS createdAt,r.reporter_uid AS reporterUid,
+      COALESCE(p.body,c.body,v.review,f.game_title,'') AS targetBody,
+      COALESCE(p.uid,c.uid,v.uid,f.uid,'') AS targetUid,
+      COALESCE(p.created_at,c.created_at,v.updated_at,f.updated_at)
+        AS targetCreatedAt,
+      COALESCE(p.hidden,c.hidden,m.hidden,f.hidden,0) AS targetHidden,
+      (SELECT COUNT(*) FROM community_reports r2
+        WHERE r2.target_type=r.target_type
+          AND r2.target_id=r.target_id
+          AND r2.status='open') AS openReports
+      FROM ${grouped ? "open_reports" : "community_reports"} r
+      LEFT JOIN community_posts p
+        ON r.target_type='post' AND p.id=r.target_id
+      LEFT JOIN community_comments c
+        ON r.target_type='comment' AND c.id=r.target_id
       LEFT JOIN ratings v ON r.target_type='review' AND v.id=r.target_id
-      LEFT JOIN community_performance f ON r.target_type='performance' AND f.id=r.target_id
-      WHERE r.status='open' ORDER BY r.created_at LIMIT ? OFFSET ?`,
+      LEFT JOIN community_review_meta m
+        ON r.target_type='review' AND m.uid=v.uid AND m.game_key=v.game_key
+      LEFT JOIN community_performance f
+        ON r.target_type='performance' AND f.id=r.target_id
+      WHERE ${where}
+      ORDER BY r.created_at DESC,r.id DESC LIMIT ? OFFSET ?`,
         )
           .bind(limit + 1, offset)
           .all<any>()
       ).results || [];
-    return jsonResponse(page(rows, limit, offset));
+    const names = await profileNames(
+      env,
+      rows.flatMap((row) => [row.targetUid, row.reporterUid]),
+    );
+    return jsonResponse(
+      page(
+        rows.map((row) => ({
+          ...row,
+          targetBody: row.targetBody || "Content removed",
+          reporter: names.get(row.reporterUid) || "Player",
+          targetHidden: !!row.targetHidden,
+          openReports: Number(row.openReports),
+          reportCount: Number(row.openReports) || 1,
+          ...(row.targetUid
+            ? { targetAuthor: names.get(row.targetUid) || "Player" }
+            : {}),
+        })),
+        limit,
+        offset,
+      ),
+    );
   });
   add("PUT", "/admin/reports/:id", async (request, env, ctx) => {
-    await requireAdmin(request, env);
+    const user = await requireAdmin(request, env);
+    await rateLimit(env, user.uid, "moderation", 300, 3600);
     const b = await jsonBody(request),
       id = text(ctx.params?.id, 100, true);
     const report = await env.DB.prepare(
@@ -1596,24 +1804,28 @@ export function registerCommunityRoutes(router: Router) {
       .bind(id)
       .first<any>();
     if (!report) throw new CommunityError("Report not found", 404);
-    if (!["dismiss", "hide", "suspend"].includes(b.action))
+    if (!["dismiss", "hide", "suspend", "delete"].includes(b.action))
       throw new CommunityError("Invalid moderation action");
-    const tables: Record<string, string> = {
-      post: "community_posts",
-      comment: "community_comments",
-      review: "ratings",
-      performance: "community_performance",
-    };
     const target = await env.DB.prepare(
-      `SELECT * FROM ${tables[report.target_type]} WHERE id=?`,
+      `SELECT * FROM ${MODERATION_TABLES[report.target_type]} WHERE id=?`,
     )
       .bind(report.target_id)
       .first<any>();
+    if (b.action === "delete") {
+      await deleteReportedContent(env, report.target_type, target);
+      await env.DB.prepare(
+        `UPDATE community_reports SET status='deleted'
+        WHERE target_type=? AND target_id=?`,
+      )
+        .bind(report.target_type, report.target_id)
+        .run();
+      return jsonResponse({ success: true });
+    }
     const stmts = [
-      env.DB.prepare("UPDATE community_reports SET status=? WHERE id=?").bind(
-        b.action,
-        id,
-      ),
+      env.DB.prepare(
+        `UPDATE community_reports SET status=?
+        WHERE target_type=? AND target_id=? AND status='open'`,
+      ).bind(b.action, report.target_type, report.target_id),
     ];
     if (target && b.action !== "dismiss") {
       if (
@@ -1631,7 +1843,8 @@ export function registerCommunityRoutes(router: Router) {
       else
         stmts.push(
           env.DB.prepare(
-            `UPDATE ${tables[report.target_type]} SET hidden=1 WHERE id=?`,
+            `UPDATE ${MODERATION_TABLES[report.target_type]}
+            SET hidden=1 WHERE id=?`,
           ).bind(target.id),
         );
       if (b.action === "suspend")
@@ -1647,6 +1860,77 @@ export function registerCommunityRoutes(router: Router) {
     await env.DB.batch(stmts);
     return jsonResponse({
       success: true,
+    });
+  });
+  add("GET", "/admin/posts/:id", async (request, env, ctx) => {
+    await requireAdmin(request, env);
+    const id = text(ctx.params?.id, 100, true);
+    const row = await env.DB.prepare(
+      `SELECT ${POST_MODERATION_SELECT}
+      FROM community_posts p
+      LEFT JOIN community_profiles cp ON cp.uid=p.uid
+      LEFT JOIN users u ON u.uid=p.uid
+      WHERE p.id=?`,
+    )
+      .bind(id)
+      .first<any>();
+    if (!row) throw new CommunityError("Post not found", 404);
+    const images =
+      (
+        await env.DB.prepare(
+          `SELECT post_id,key FROM community_images
+          WHERE post_id=? ORDER BY key`,
+        )
+          .bind(id)
+          .all<any>()
+      ).results || [];
+    const reportRows =
+      (
+        await env.DB.prepare(
+          `SELECT id,reporter_uid AS reporterUid,reason,status,
+          created_at AS createdAt FROM community_reports
+          WHERE target_type='post' AND target_id=?
+          ORDER BY created_at DESC,id DESC LIMIT 50`,
+        )
+          .bind(id)
+          .all<any>()
+      ).results || [];
+    const names = await profileNames(
+      env,
+      reportRows.map((report) => report.reporterUid),
+    );
+    const commentRows =
+      (
+        await env.DB.prepare(
+          `SELECT c.id,c.uid,cp.nickname,c.parent_id AS parentId,c.body,
+          c.hidden,c.created_at AS createdAt
+          FROM community_comments c
+          LEFT JOIN community_profiles cp ON cp.uid=c.uid
+          WHERE c.post_id=? ORDER BY c.created_at,c.id LIMIT 100`,
+        )
+          .bind(id)
+          .all<any>()
+      ).results || [];
+    return jsonResponse({
+      post: moderationPost(
+        request,
+        row,
+        images,
+        await openPostReportCounts(env, [id]),
+      ),
+      reports: reportRows.map((report) => ({
+        ...report,
+        reporter: names.get(report.reporterUid) || "Player",
+      })),
+      comments: commentRows.map((comment) => ({
+        id: comment.id,
+        uid: comment.uid,
+        nickname: safeName(comment.nickname),
+        parentId: comment.parentId || null,
+        body: comment.body,
+        hidden: !!comment.hidden,
+        createdAt: comment.createdAt,
+      })),
     });
   });
 }
