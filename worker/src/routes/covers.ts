@@ -1,10 +1,11 @@
 import type { RouteHandler, Env, CoverCachePayload, AuthUser } from '../types.ts';
-import { jsonResponse, errorResponse } from '../utils.ts';
+import { jsonResponse, errorResponse, PayloadTooLargeError, readBoundedBody, readJsonBody } from '../utils.ts';
 import {
   saveImageToCloud,
   ALLOWED_CONTENT_TYPES,
-  MAX_IMAGE_SIZE_BYTES,
+  maxImageBytes,
   hasValidImageSignature,
+  uploadUserImage,
 } from './images.ts';
 import { authenticate, isAdminUser } from '../auth.ts';
 import { rateLimit, CommunityError } from '../community-common.ts';
@@ -180,43 +181,6 @@ export function isAllowedExternalImageUrl(rawUrl: string): boolean {
   if (parsed.username || parsed.password) return false;
   if (parsed.port && parsed.port !== '443') return false;
   return !isPrivateOrLoopbackHost(parsed.hostname);
-}
-
-async function readBoundedResponseBytes(res: Response, maxBytes: number): Promise<Uint8Array | null> {
-  const lenHeader = res.headers.get('content-length');
-  if (lenHeader && Number(lenHeader) > maxBytes) {
-    return null;
-  }
-  if (!res.body) {
-    const buf = await res.arrayBuffer();
-    if (!buf || buf.byteLength === 0 || buf.byteLength > maxBytes) return null;
-    return new Uint8Array(buf);
-  }
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => {});
-        return null;
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  if (total === 0) return null;
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
 }
 
 async function checkCoverRateLimit(
@@ -434,17 +398,11 @@ async function ingestExternalImage(
   }
 
   try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 10000);
-    let res: Response;
-    try {
-      res = await fetch(url, {
-        headers: { 'User-Agent': 'GameVault/1.0 (Cover Ingestion Worker)' },
-        signal: ctrl.signal,
-      });
-    } finally {
-      clearTimeout(timer);
-    }
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'GameVault/1.0 (Cover Ingestion Worker)' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(10_000),
+    });
 
     if (!res || !res.ok) return null;
 
@@ -453,8 +411,8 @@ async function ingestExternalImage(
     const ext = ALLOWED_CONTENT_TYPES[mime];
     if (!ext) return null;
 
-    const bytes = await readBoundedResponseBytes(res, MAX_IMAGE_SIZE_BYTES);
-    if (!bytes || !hasValidImageSignature(bytes, mime)) return null;
+    const bytes = await readBoundedBody(res, maxImageBytes(env));
+    if (!hasValidImageSignature(bytes, mime)) return null;
 
     // Reject Steam CDN's tiny solid-grey placeholder JPEGs (4584B / 1655B) for missing 2:3 posters
     if (
@@ -518,8 +476,7 @@ export const handleGetCover: RouteHandler = async (_request, env, ctx) => {
 /**
  * POST /api/covers/cache
  * Central Ingestion: Given a game and optional source URLs, checks if our cloud
- * already has permanent cached images. If not, ingests and saves the image binaries
- * directly into the cloud so every user in the world receives the exact same, durable cloud URL.
+ * Reads the shared catalog. Administrators can populate missing artwork.
  */
 export const handleCacheCover: RouteHandler = async (request, env) => {
   const user = await authenticate(request, env);
@@ -527,17 +484,21 @@ export const handleCacheCover: RouteHandler = async (request, env) => {
     return errorResponse('Authentication required', 401);
   }
 
-  const rateErr = await checkCoverRateLimit(env, user.uid, 'cover_cache', 60, 60);
-  if (rateErr) return rateErr;
+  const isAdmin = isAdminUser(user, env);
+  if (isAdmin) {
+    const rateErr = await checkCoverRateLimit(env, user.uid, 'cover_cache', 60, 60);
+    if (rateErr) return rateErr;
+  }
 
   let body: CoverCachePayload;
   try {
-    body = await request.json() as CoverCachePayload;
-  } catch {
+    body = await readJsonBody(request, 16 * 1024) as CoverCachePayload;
+  } catch (error) {
+    if (error instanceof PayloadTooLargeError) return errorResponse(error.message, 413);
     return errorResponse('Invalid JSON body', 400);
   }
 
-  if (!body.gameKey || typeof body.gameKey !== 'string') {
+  if (!body || !body.gameKey || typeof body.gameKey !== 'string') {
     return errorResponse('gameKey is required', 400);
   }
 
@@ -547,7 +508,7 @@ export const handleCacheCover: RouteHandler = async (request, env) => {
     }
   }
 
-  const title = (body.title || 'Unknown Game').trim().slice(0, 200);
+  const title = (typeof body.title === 'string' ? body.title.trim().slice(0, 200) : '') || 'Unknown Game';
   const knownNonSteam = findNonSteamIdentityByTitle(title);
   const gameKey = knownNonSteam ? knownNonSteam.gameKey : sanitizeGameKey(body.gameKey);
   const steamId = knownNonSteam
@@ -560,6 +521,17 @@ export const handleCacheCover: RouteHandler = async (request, env) => {
   const existing = await env.DB.prepare(
     'SELECT game_key, title, steam_id, cover_url, banner_url FROM game_covers WHERE game_key = ?'
   ).bind(gameKey).first<any>();
+
+  if (!isAdmin) {
+    return jsonResponse({
+      gameKey,
+      title: existing?.title || title,
+      steamId: existing?.steam_id ?? null,
+      coverUrl: existing?.cover_url ?? null,
+      bannerUrl: existing?.banner_url ?? null,
+      fromCache: Boolean(existing),
+    });
+  }
 
   const isCoverCached = existing?.cover_url && existing.cover_url.startsWith('/api/images/');
   const isBannerCached = existing?.banner_url && existing.banner_url.startsWith('/api/images/');
@@ -692,7 +664,7 @@ export const handleCacheCover: RouteHandler = async (request, env) => {
     // Clean up any stale t_* title-keyed duplicate in game_covers when a valid Steam ID exists
     if (steamId && steamId > 0 && steamId < 2147483647 && !gameKey.startsWith('t_')) {
       await env.DB.prepare(
-        `DELETE FROM game_covers WHERE game_key LIKE 't_%' AND (steam_id = ? OR LOWER(TRIM(title)) = LOWER(TRIM(?)))`
+        `DELETE FROM game_covers WHERE game_key LIKE 't\\_%' ESCAPE '\\' AND (steam_id = ? OR LOWER(TRIM(title)) = LOWER(TRIM(?)))`
       ).bind(steamId, title).run();
     }
   }
@@ -709,17 +681,13 @@ export const handleCacheCover: RouteHandler = async (request, env) => {
 
 /**
  * POST /api/covers/upload
- * Allows authenticated desktop client to upload an optimized binary image to the cloud
- * when the catalog slot is not yet populated (only admins may replace existing catalog covers).
+ * Saves personal artwork for desktop users and updates the shared catalog for administrators.
  */
 export const handleUploadCover: RouteHandler = async (request, env) => {
   const user = await authenticate(request, env);
   if (!user) {
     return errorResponse('Authentication required', 401);
   }
-
-  const rateErr = await checkCoverRateLimit(env, user.uid, 'cover_upload', 20, 300);
-  if (rateErr) return rateErr;
 
   const url = new URL(request.url);
   const gameKeyParam = url.searchParams.get('gameKey') || request.headers.get('X-Game-Key');
@@ -738,14 +706,11 @@ export const handleUploadCover: RouteHandler = async (request, env) => {
   const type = typeParam === 'banner' ? 'banner' : 'poster';
   const steamId = steamIdParam && Number(steamIdParam) > 0 ? Number(steamIdParam) : null;
 
-  // Prevent non-admin users from overwriting an existing shared catalog cover
-  const existing = await env.DB.prepare(
-    'SELECT cover_url, banner_url FROM game_covers WHERE game_key = ?'
-  ).bind(gameKey).first<any>();
-  const existingSlotUrl = type === 'poster' ? existing?.cover_url : existing?.banner_url;
-  if (existingSlotUrl && String(existingSlotUrl).startsWith('/api/images/') && !isAdminUser(user, env)) {
-    return errorResponse('Shared catalog cover already exists; admin access required to replace it', 403);
+  if (!isAdminUser(user, env)) {
+    return uploadUserImage(request, env, user, `cover_${type}`, { gameKey, type });
   }
+  const rateErr = await checkCoverRateLimit(env, user.uid, 'cover_upload', 20, 300);
+  if (rateErr) return rateErr;
 
   const rawContentType = request.headers.get('Content-Type') || '';
   const mime = rawContentType.split(';')[0].trim().toLowerCase();
@@ -754,19 +719,11 @@ export const handleUploadCover: RouteHandler = async (request, env) => {
     return errorResponse('Unsupported image type. Allowed: image/png, image/jpeg, image/webp, image/gif', 415);
   }
 
-  const contentLength = request.headers.get('Content-Length');
-  if (contentLength && Number(contentLength) > MAX_IMAGE_SIZE_BYTES) {
-    return errorResponse('Image exceeds maximum size of 10MB', 413);
-  }
-
-  const buffer = await request.arrayBuffer();
-  if (!buffer || buffer.byteLength === 0) {
+  const buffer = await readBoundedBody(request, maxImageBytes(env));
+  if (buffer.byteLength === 0) {
     return errorResponse('Empty image payload', 400);
   }
-  if (buffer.byteLength > MAX_IMAGE_SIZE_BYTES) {
-    return errorResponse('Image exceeds maximum size of 10MB', 413);
-  }
-  if (!hasValidImageSignature(new Uint8Array(buffer), mime)) {
+  if (!hasValidImageSignature(buffer, mime)) {
     return errorResponse('Invalid image file signature', 400);
   }
 
@@ -1060,19 +1017,19 @@ export const handleAdminUploadCover: RouteHandler = async (request, env, ctx) =>
   const steamIdRaw = url.searchParams.get('steamId') || request.headers.get('X-Steam-Id');
   const steamId = steamIdRaw && Number(steamIdRaw) > 0 ? Number(steamIdRaw) : (existing?.steam_id || null);
 
-  const rawContentType = request.headers.get('Content-Type') || 'image/jpeg';
+  const rawContentType = request.headers.get('Content-Type') || '';
   const mime = rawContentType.split(';')[0].trim().toLowerCase();
   if (!ALLOWED_CONTENT_TYPES[mime]) {
     return errorResponse('Unsupported image type. Allowed: png, jpg, webp, gif', 415);
   }
   const ext = ALLOWED_CONTENT_TYPES[mime];
 
-  const buffer = await request.arrayBuffer();
-  if (!buffer || buffer.byteLength === 0) {
+  const buffer = await readBoundedBody(request, maxImageBytes(env));
+  if (buffer.byteLength === 0) {
     return errorResponse('Empty image payload', 400);
   }
-  if (buffer.byteLength > 10 * 1024 * 1024) {
-    return errorResponse('Image exceeds maximum size of 10MB', 413);
+  if (!hasValidImageSignature(buffer, mime)) {
+    return errorResponse('Invalid image file signature', 415);
   }
 
   const key = `cover_${cleanKey}_${type}_${Date.now()}.${ext}`;
@@ -1288,10 +1245,7 @@ async function checkSingleImageUrl(
   const trimmed = url.trim();
   const internalKey = normalizeImageKey(trimmed);
   if (internalKey) {
-    if (env.IMAGES_BUCKET) {
-      const head = await env.IMAGES_BUCKET.head(internalKey);
-      return head ? { status: 'ok', httpStatus: 200 } : { status: 'broken', httpStatus: 404, reason: 'Không tìm thấy trong R2' };
-    }
+    if (env.IMAGES_BUCKET && await env.IMAGES_BUCKET.head(internalKey)) return { status: 'ok', httpStatus: 200 };
     const row = await env.DB.prepare('SELECT length(data) as sz FROM image_store WHERE key = ?').bind(internalKey).first<any>();
     return row && Number(row.sz) > 0
       ? { status: 'ok', httpStatus: 200 }
@@ -1309,12 +1263,14 @@ async function checkSingleImageUrl(
     try {
       res = await fetch(trimmed, {
         method: 'HEAD',
+        redirect: 'manual',
         headers: { 'User-Agent': 'GameVault/1.0 (Admin Health Check)' },
         signal: ctrl.signal,
       });
       if (res.status === 405) {
         res = await fetch(trimmed, {
           method: 'GET',
+          redirect: 'manual',
           headers: { 'User-Agent': 'GameVault/1.0 (Admin Health Check)', Range: 'bytes=0-0' },
           signal: ctrl.signal,
         });

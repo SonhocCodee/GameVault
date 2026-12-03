@@ -7,6 +7,11 @@ import type { FpsStatus } from '../shared/types.js';
 
 const TASK_NAME = 'GameVaultFPS';
 
+/** Compares Windows paths the way schtasks reports them. */
+function normalizeActionPath(value: string): string {
+  return value.toLowerCase().replace(/\//g, '\\');
+}
+
 export interface FpsMetrics {
   fps_avg: number;
   fps_samples: number;
@@ -147,17 +152,24 @@ export class FpsMonitor {
   /** Session ids whose capture is being finalized — startCapture must skip
    *  them so a stale finish never deletes a fresh capture's handoff files. */
   private finishingSessions: Set<number> = new Set();
+  private warnedStaleTask = false;
 
   public getStatus(): FpsStatus {
     const platformSupported = process.platform === 'win32';
     const presentMonPath = platformSupported ? findPresentMon() : null;
     const taskInstalled = platformSupported ? this.isTaskInstalled() : false;
+    const taskStale = taskInstalled ? this.isTaskStale() : false;
     return {
       platformSupported,
       presentMonFound: Boolean(presentMonPath),
       presentMonPath,
       taskInstalled,
-      ready: platformSupported && Boolean(presentMonPath) && taskInstalled,
+      taskStale,
+      ready:
+        platformSupported &&
+        Boolean(presentMonPath) &&
+        taskInstalled &&
+        !taskStale,
     };
   }
 
@@ -185,7 +197,7 @@ export class FpsMonitor {
     if (!helperPath) {
       return { ok: false, taskCreated: false, error: 'fps-helper.ps1 not found' };
     }
-    if (this.isTaskInstalled()) {
+    if (this.isTaskInstalled() && !this.isTaskStale()) {
       return { ok: true, taskCreated: true };
     }
 
@@ -245,6 +257,13 @@ export class FpsMonitor {
     }
     const status = this.getStatus();
     if (!status.ready || !status.presentMonPath) {
+      if (status.taskStale && !this.warnedStaleTask) {
+        this.warnedStaleTask = true;
+        console.warn(
+          '[fps] GameVaultFPS task points at another data folder; ' +
+            're-register it from Settings > Performance to capture FPS',
+        );
+      }
       return false;
     }
 
@@ -280,11 +299,18 @@ export class FpsMonitor {
       // schtasks /run can transiently fail while a previous helper instance is
       // still finishing — retry asynchronously without blocking Electron's main thread
       let started = false;
+      let lastError = '';
       for (let attempt = 0; attempt < 12; attempt++) {
         const ok = await new Promise<boolean>((resolve) => {
-          execFile('schtasks', ['/Run', '/TN', TASK_NAME], { windowsHide: true, timeout: 5000 }, (err) => {
-            resolve(!err);
-          });
+          execFile(
+            'schtasks',
+            ['/Run', '/TN', TASK_NAME],
+            { windowsHide: true, timeout: 5000 },
+            (err, _stdout, stderr) => {
+              if (err) lastError = String(stderr || err.message || err);
+              resolve(!err);
+            },
+          );
         });
         if (ok) {
           started = true;
@@ -294,7 +320,10 @@ export class FpsMonitor {
       }
       if (!started) {
         try { fs.unlinkSync(configPath); } catch {}
-        console.warn('[fps] Failed to start GameVaultFPS task (is it registered?)');
+        console.warn(
+          '[fps] Failed to start GameVaultFPS task:',
+          lastError.slice(0, 200),
+        );
         return false;
       }
 
@@ -426,6 +455,45 @@ export class FpsMonitor {
       return res.status === 0;
     } catch {
       return false;
+    }
+  }
+
+  /**
+   * A task registered by another build (for example the dev app) keeps the
+   * same name but hands the helper a config path inside a different data
+   * folder, so every capture ends with no frames. Compare the registered
+   * action with the helper and config paths this process actually writes.
+   */
+  private isTaskStale(): boolean {
+    const xml = this.readTaskXml();
+    if (!xml) return false;
+    const action = normalizeActionPath(xml);
+    if (!action.includes(normalizeActionPath(this.getConfigPath()))) {
+      return true;
+    }
+    const helperPath = this.resolveHelperPath();
+    if (helperPath && !action.includes(normalizeActionPath(helperPath))) {
+      return true;
+    }
+    return false;
+  }
+
+  private readTaskXml(): string | null {
+    if (process.platform !== 'win32') return null;
+    try {
+      const res = spawnSync(
+        'schtasks',
+        ['/Query', '/TN', TASK_NAME, '/XML'],
+        { windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
+      );
+      if (res.status !== 0 || !res.stdout) return null;
+      const buffer = Buffer.isBuffer(res.stdout)
+        ? res.stdout
+        : Buffer.from(String(res.stdout));
+      // schtasks prints UTF-16 on some Windows builds and UTF-8 on others.
+      return `${buffer.toString('utf8')} ${buffer.toString('utf16le')}`;
+    } catch {
+      return null;
     }
   }
 

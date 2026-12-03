@@ -29,6 +29,7 @@ import type {
   PublicGame,
 } from "../../../src/shared/community.ts";
 import { findNonSteamIdentityByTitle } from "../../../src/shared/game-identity.ts";
+import { clampPlaytimeMinutes } from "../../../src/shared/playtime.ts";
 import { shopLooks } from "./shop.ts";
 let steamFetch: typeof fetch | undefined;
 export function configureSteamDiscovery(fetcher?: typeof fetch) {
@@ -378,7 +379,7 @@ export function validatePerformanceReport(input: any): PerformanceReport {
     throw new CommunityError(
       "PresentMon reports need at least ten measured frames",
     );
-  if (!["manual", "config", "unknown"].includes(graphics.source))
+  if (!["manual", "config", "display", "unknown"].includes(graphics.source))
     throw new CommunityError("Confirm the graphics context");
   return {
     gameKey: key(input.gameKey),
@@ -1033,8 +1034,12 @@ export function registerDiscoveryRoutes(router: Router) {
         ...(avatar ? { avatarUrl: avatar } : {}),
         ...(looks.has(r.uid) ? { shopLook: looks.get(r.uid) } : {}),
         status: r.status,
-        playtimeMinutes: r.playtime_minutes == null ? null : Number(r.playtime_minutes),
-        recordedPlaytimeMinutes: r.recorded_playtime_minutes == null ? null : Number(r.recorded_playtime_minutes),
+        playtimeMinutes: r.playtime_minutes == null
+          ? null
+          : clampPlaytimeMinutes(Number(r.playtime_minutes)),
+        recordedPlaytimeMinutes: r.recorded_playtime_minutes == null
+          ? null
+          : clampPlaytimeMinutes(Number(r.recorded_playtime_minutes)),
         performance: r.data_json ? { ...JSON.parse(r.data_json), id: r.report_id, uid: r.uid, nickname: safeName(r.nickname) } : null,
       };
     }), limit, offset));

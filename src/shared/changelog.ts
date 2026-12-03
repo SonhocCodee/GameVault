@@ -14,6 +14,20 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.31',
+    date: '2026-12-03',
+    summary:
+      'Phân loại chuẩn xác game online/hybrid cho bảng xếp hạng tháng, bảo vệ giới hạn giờ chơi và ổn định đo FPS.',
+    improvements: [
+      'Cập nhật phân loại game online và hybrid từ Steam/IGDB giúp bảng xếp hạng tháng tách đúng game chơi đơn và nhiều người chơi.',
+      'Bổ sung giới hạn hợp lệ cho tổng giờ chơi và đồng bộ dữ liệu thư viện lên cloud.',
+      'Tăng cường cache công khai, rate limit và kiểm soát dung lượng trên Cloudflare Worker.',
+    ],
+    fixes: [
+      'Phát hiện task GameVaultFPS trỏ nhầm thư mục dữ liệu cũ (stale task) để đăng ký lại đúng từ Cài đặt.',
+    ],
+  },
+  {
     version: '1.0.30',
     date: '2026-12-03',
     summary:

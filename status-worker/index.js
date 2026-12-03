@@ -903,6 +903,12 @@ export default {
     const workerName = env.CF_WORKER_NAME || DEFAULT_CF_WORKER_NAME;
 
     if (url.pathname === '/api/public-summary') {
+      const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+      if (env.PUBLIC_SUMMARY_RATE_LIMITER && !(await env.PUBLIC_SUMMARY_RATE_LIMITER.limit({ key: ip })).success) {
+        const response = json({ error: 'Too many requests. Please wait and retry.' }, 429);
+        response.headers.set('Retry-After', '60');
+        return response;
+      }
       const [gamesRes, playersRes] = await Promise.all([
         fetchJsonWithTiming(`${apiUrl}/api/community/rankings?limit=6`),
         fetchJsonWithTiming(`${apiUrl}/api/community/players?limit=5&sort=hours`),

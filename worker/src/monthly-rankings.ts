@@ -66,6 +66,28 @@ const canonical = (
   WHEN ${key} GLOB 's_[0-9]*' THEN SUBSTR(${key},3)
   ELSE ${canonicalNonSteamGameKeySql(key)} END`;
 
+const metadataKey = `CASE WHEN gm.steam_id>0 AND gm.steam_id<2147483647
+    THEN CAST(gm.steam_id AS TEXT)
+  WHEN gm.game_key GLOB 's_[0-9]*' THEN SUBSTR(gm.game_key,3)
+  ELSE ${canonicalNonSteamGameKeySql("gm.game_key")} END`;
+
+// One identity can hold several metadata rows (Steam key, title alias, manual
+// override). A manual classification on any alias describes the shared game,
+// then online beats hybrid beats offline for provider rows.
+const metadataIdentities = `metadata_identities AS (
+  SELECT ${metadataKey} AS game_key,
+    COALESCE(
+      MAX(CASE WHEN gm.source='manual' AND gm.classification!='unknown'
+        THEN gm.classification END),
+      CASE MAX(CASE gm.classification WHEN 'online' THEN 3
+        WHEN 'hybrid' THEN 2 WHEN 'offline' THEN 1 ELSE 0 END)
+        WHEN 3 THEN 'online' WHEN 2 THEN 'hybrid'
+        WHEN 1 THEN 'offline' ELSE 'unknown' END
+    ) AS classification
+  FROM game_metadata gm GROUP BY 1
+)`;
+
+
 export async function getMonthlyRankings(env: Env, month: string, limit = 20, now = new Date()): Promise<MonthlyRankings> {
   const currentMonth = currentRankingMonth(now);
   const bounds = rankingMonthBounds(month);
@@ -78,7 +100,7 @@ export async function getMonthlyRankings(env: Env, month: string, limit = 20, no
   const sessionCanonical = canonical("s.game_key", "ul_s", "alias_s");
 
   const [sessions, reviews] = await Promise.all([
-    env.DB.prepare(`WITH library_rows AS (
+    env.DB.prepare(`WITH ${metadataIdentities},library_rows AS (
       SELECT l.*,${libraryCanonical} AS canonicalKey,
         ROW_NUMBER() OVER (PARTITION BY l.uid,${libraryCanonical}
           ORDER BY CASE WHEN LOWER(l.game_key)=LOWER(${libraryCanonical}) THEN 0 ELSE 1 END,LOWER(l.title)) AS canonicalRank
@@ -89,15 +111,14 @@ export async function getMonthlyRankings(env: Env, month: string, limit = 20, no
     SELECT s.uid,l.canonicalKey AS gameKey,l.title,COALESCE(gc.steam_id,l.steam_id,aliasCover.steam_id) AS steamId,
       COALESCE(gc.cover_url,aliasCover.cover_url,l.cover_url) AS coverUrl,
       COALESCE(gc.banner_url,aliasCover.banner_url) AS bannerUrl,
-      COALESCE(gm.classification,gmAlias.classification,'unknown') AS classification,
+      COALESCE(gm.classification,'unknown') AS classification,
       s.start_time AS startTime,s.end_time AS endTime,s.duration_minutes AS durationMinutes
       FROM user_sessions s
       LEFT JOIN user_library ul_s ON ul_s.uid=s.uid AND ul_s.game_key=s.game_key
       LEFT JOIN game_covers alias_s ON alias_s.game_key=s.game_key
       JOIN library_rows l ON l.uid=s.uid AND l.canonicalKey=${sessionCanonical} AND l.canonicalRank=1
       JOIN community_profiles cp ON cp.uid=s.uid
-      LEFT JOIN game_metadata gm ON gm.game_key=l.canonicalKey
-      LEFT JOIN game_metadata gmAlias ON gmAlias.game_key=l.game_key
+      LEFT JOIN metadata_identities gm ON gm.game_key=l.canonicalKey
       LEFT JOIN game_covers gc ON gc.game_key=l.canonicalKey
       LEFT JOIN game_covers aliasCover ON aliasCover.game_key=l.game_key
       WHERE cp.share_library=1 AND cp.suspended=0 AND s.source IN ('tracker','amd_import')
@@ -106,7 +127,7 @@ export async function getMonthlyRankings(env: Env, month: string, limit = 20, no
         AND julianday(s.start_time)<julianday(?,'+1 day')
         AND julianday(s.start_time,'+' || s.duration_minutes || ' minutes')>julianday(?,'-1 day')`)
       .bind(end, start).all<SessionRow>(),
-    env.DB.prepare(`WITH mapped AS (
+    env.DB.prepare(`WITH ${metadataIdentities},mapped AS (
       SELECT h.*,${canonical("h.game_key")} AS canonical_key
       FROM community_rating_history h
       LEFT JOIN user_library ul ON ul.uid=h.uid AND ul.game_key=h.game_key
@@ -119,11 +140,10 @@ export async function getMonthlyRankings(env: Env, month: string, limit = 20, no
     SELECT h.uid,h.canonical_key AS gameKey,COALESCE(gc.title,h.game_title) AS title,
       COALESCE(gc.steam_id,CASE WHEN h.canonical_key NOT GLOB '*[^0-9]*' THEN CAST(h.canonical_key AS INTEGER) END) AS steamId,
       COALESCE(gc.cover_url,h.cover_url) AS coverUrl,gc.banner_url AS bannerUrl,
-      COALESCE(gm.classification,gmAlias.classification,'unknown') AS classification,h.score,h.effective_at AS effectiveAt
+      COALESCE(gm.classification,'unknown') AS classification,h.score,h.effective_at AS effectiveAt
     FROM latest h JOIN users u ON u.uid=h.uid
     LEFT JOIN community_profiles cp ON cp.uid=h.uid
-      LEFT JOIN game_metadata gm ON gm.game_key=h.canonical_key
-      LEFT JOIN game_metadata gmAlias ON gmAlias.game_key=h.game_key
+    LEFT JOIN metadata_identities gm ON gm.game_key=h.canonical_key
     LEFT JOIN game_covers gc ON gc.game_key=h.canonical_key
     WHERE h.position=1 AND h.score BETWEEN 1 AND 10
       AND COALESCE(cp.suspended,0)=0

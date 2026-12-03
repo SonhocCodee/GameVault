@@ -1038,7 +1038,7 @@ export function GameHub({
                         <div className="gv-actions" style={{ gap: 6 }}>
                           <span className="gv-pill gv-pill-cyan">
                             {r.graphics.width && r.graphics.height
-                              ? `${r.graphics.width}×${r.graphics.height}`
+                              ? `${r.graphics.width}×${r.graphics.height}${r.graphics.source === "display" ? " (màn hình)" : ""}`
                               : localHardware?.display?.width && localHardware?.display?.height
                                 ? `${localHardware.display.width}×${localHardware.display.height} (Màn hình)`
                                 : "Chưa nhận diện độ phân giải"}
@@ -1102,6 +1102,7 @@ export function GameHub({
                         {r.graphics.width && r.graphics.height ? (
                           <span className="gv-pill gv-pill-cyan">
                             {r.graphics.width}×{r.graphics.height}
+                            {r.graphics.source === "display" ? " (màn hình)" : ""}
                           </span>
                         ) : null}
                         {r.graphics.preset ? (
@@ -1231,9 +1232,11 @@ export function GameHub({
                     <span className={`gv-pill ${localAutoCaptureEnabled && localFpsStatus.ready ? "gv-pill-emerald" : "gv-pill-amber"}`}>
                       {!localAutoCaptureEnabled
                         ? "Đo FPS đang tắt"
-                        : localFpsStatus.ready
-                          ? "Đo FPS sẵn sàng"
-                          : "Cần thiết lập"}
+                        : localFpsStatus.taskStale
+                          ? "Cần bật lại tác vụ đo FPS"
+                          : localFpsStatus.ready
+                            ? "Đo FPS sẵn sàng"
+                            : "Cần thiết lập"}
                     </span>
                   )}
                   {(!localAutoCaptureEnabled || !localFpsStatus?.ready) && (
@@ -1304,7 +1307,7 @@ export function GameHub({
                         <div className="gv-actions" style={{ gap: 6 }}>
                           <span className="gv-pill gv-pill-cyan">
                             {r.graphics.width && r.graphics.height
-                              ? `${r.graphics.width}×${r.graphics.height}`
+                              ? `${r.graphics.width}×${r.graphics.height}${r.graphics.source === "display" ? " (màn hình)" : ""}`
                               : localHardware?.display?.width && localHardware?.display?.height
                                 ? `${localHardware.display.width}×${localHardware.display.height} (Màn hình)`
                                 : "Chưa nhận diện độ phân giải"}
@@ -1315,7 +1318,9 @@ export function GameHub({
                               ? "Đọc từ file cấu hình"
                               : r.graphics.source === "manual"
                                 ? "Người chơi khai báo"
-                                : "Chưa nhận diện cấu hình"}
+                                : r.graphics.source === "display"
+                                  ? "Độ phân giải màn hình"
+                                  : "Chưa nhận diện cấu hình"}
                           </span>
                           {r.graphics.upscaling && <span className="gv-pill">Upscaling: {r.graphics.upscaling}</span>}
                           {r.graphics.frameGeneration && <span className="gv-pill">FG: {r.graphics.frameGeneration}</span>}
@@ -1342,7 +1347,13 @@ export function GameHub({
                   <p>
                     Bật đo rồi chơi và thoát game. FPS và cấu hình sẽ được lưu theo phiên; thiết lập nào không đọc được sẽ được đánh dấu chưa nhận diện.
                   </p>
-                  {!localFpsStatus?.ready && (
+                  {localFpsStatus?.taskStale && (
+                    <p className="gv-muted">
+                      Tác vụ đo nền đang trỏ sai thư mục dữ liệu. Bấm “Bật đo FPS” để đăng ký lại
+                      (Windows hỏi UAC một lần).
+                    </p>
+                  )}
+                  {!localFpsStatus?.ready && !localFpsStatus?.taskStale && (
                     <p className="gv-muted">Windows sẽ hỏi quyền UAC một lần để tạo tác vụ đo nền.</p>
                   )}
                 </div>
@@ -1505,6 +1516,7 @@ export function GameHub({
                         {r.graphics.width && r.graphics.height ? (
                           <span className="gv-pill gv-pill-cyan">
                             {r.graphics.width}×{r.graphics.height}
+                            {r.graphics.source === "display" ? " (màn hình)" : ""}
                           </span>
                         ) : null}
                         {r.graphics.preset ? (

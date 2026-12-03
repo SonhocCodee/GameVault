@@ -87,9 +87,11 @@ export function validateGraphicsContext(
     source:
       input.source === "config"
         ? "config"
-        : input.source === "unknown"
-          ? "unknown"
-          : "manual",
+        : input.source === "display"
+          ? "display"
+          : input.source === "unknown"
+            ? "unknown"
+            : "manual",
     ...(gameVersion ? { gameVersion } : {}),
     ...(Object.keys(details).length > 0 ? { details } : {}),
     ...(configFiles.length > 0 ? { configFiles } : {}),
@@ -302,6 +304,23 @@ export function selectBestMeasuredReport(
   return valid[0];
 }
 
+function snapshotDisplay(
+  sessionId: number,
+): HardwareInfo["display"] {
+  try {
+    const row = getDb()
+      .prepare(
+        `SELECT hardware_json FROM performance_session_context WHERE session_id=?`,
+      )
+      .get(sessionId) as { hardware_json?: string } | undefined;
+    if (!row?.hardware_json) return null;
+    const parsed = JSON.parse(row.hardware_json) as HardwareInfo;
+    return parsed?.display ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Builds a community-ready performance report for a game by auto-selecting the
  * best measured FPS session and filling missing hardware/config fields from
@@ -318,13 +337,22 @@ export async function buildAutoCommunityPerformanceReport(
   let cpu = chosen.cpu;
   let gpu = chosen.gpu;
   let ramGb = chosen.ramGb;
+  let hardware: HardwareInfo | null = null;
+  const loadHardware = async (): Promise<HardwareInfo | null> => {
+    if (!hardware) {
+      try {
+        hardware = await getHardwareInfo();
+      } catch {
+        hardware = null;
+      }
+    }
+    return hardware;
+  };
   if (!cpu || !gpu || !(ramGb > 0)) {
-    try {
-      const hw = await getHardwareInfo();
-      if (!cpu) cpu = hw?.cpu_name || "";
-      if (!gpu) gpu = hw?.gpus?.map((g) => g.name).filter(Boolean).join(" / ") || "";
-      if (!(ramGb > 0)) ramGb = hw?.ram_gb || 0;
-    } catch {}
+    const hw = await loadHardware();
+    if (!cpu) cpu = hw?.cpu_name || "";
+    if (!gpu) gpu = hw?.gpus?.map((g) => g.name).filter(Boolean).join(" / ") || "";
+    if (!(ramGb > 0)) ramGb = hw?.ram_gb || 0;
   }
 
   if (!cpu || !gpu || !(ramGb > 0)) return null;
@@ -337,6 +365,13 @@ export async function buildAutoCommunityPerformanceReport(
         ? ctx
         : chosen.graphics;
 
+  const hasResolution = Boolean(base.width && base.height);
+  const display = hasResolution
+    ? null
+    : snapshotDisplay(chosen.sessionId) || (await loadHardware())?.display || null;
+  const screenResolution =
+    display && display.width > 0 && display.height > 0 ? display : null;
+
   const mergedDetails = {
     ...(ctx.details || {}),
     ...(chosen.graphics.details || {}),
@@ -346,14 +381,17 @@ export async function buildAutoCommunityPerformanceReport(
   const configFiles = collectSharedConfigFiles(gameId);
 
   const normalizedGraphics: GraphicsContext = {
-    width: base.width ?? null,
-    height: base.height ?? null,
+    width: screenResolution ? screenResolution.width : (base.width ?? null),
+    height: screenResolution ? screenResolution.height : (base.height ?? null),
     preset: base.preset || ctx.preset || "",
     upscaling: base.upscaling || ctx.upscaling || "",
     frameGeneration: base.frameGeneration || ctx.frameGeneration || "",
     rayTracing: base.rayTracing || ctx.rayTracing || "",
-    source:
-      base.source === "config" || ctx.source === "config" ? "config" : "unknown",
+    source: screenResolution
+      ? "display"
+      : base.source === "config" || ctx.source === "config"
+        ? "config"
+        : "unknown",
     ...(gameVersion ? { gameVersion } : {}),
     ...(Object.keys(mergedDetails).length > 0 ? { details: mergedDetails } : {}),
     ...(configFiles.length > 0 ? { configFiles } : {}),

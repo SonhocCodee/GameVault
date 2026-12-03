@@ -229,6 +229,7 @@ describe('FpsMonitor lifecycle helpers', () => {
     assert.equal(typeof status.platformSupported, 'boolean');
     assert.equal(typeof status.presentMonFound, 'boolean');
     assert.equal(typeof status.taskInstalled, 'boolean');
+    assert.equal(typeof status.taskStale, 'boolean');
     assert.equal(typeof status.ready, 'boolean');
   });
 

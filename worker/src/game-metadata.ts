@@ -33,34 +33,111 @@ async function requestJson(url: string, init?: RequestInit): Promise<any> {
   return response.json();
 }
 
-/** Category IDs are provider schema values, not a list of game titles. */
+export type GameModes = {
+  single: boolean;
+  online: boolean;
+  multiplayer: boolean;
+  /** Steam MMO or a battle royale: playable only while the world runs. */
+  hardOnline: boolean;
+};
+
+function classifyFromModes(modes: GameModes): GameClassification {
+  if (modes.hardOnline) return 'online';
+  if (modes.single && modes.online) return 'hybrid';
+  if (modes.single) return 'offline';
+  return modes.online || modes.multiplayer ? 'online' : 'unknown';
+}
+
+/**
+ * Category IDs are provider schema values, not a list of game titles.
+ * A single-player tag alone does not make a game offline: when the same title
+ * also advertises online multiplayer it is hybrid, and a permanent online
+ * world (MMO) is online even if a tutorial can be played alone.
+ */
 export function classifySteam(data: any): ClassificationResult {
-  const ids = new Set<number>((Array.isArray(data?.categories) ? data.categories : []).map((c: any) => Number(c.id)));
+  const ids = new Set<number>((Array.isArray(data?.categories)
+    ? data.categories : []).map((c: any) => Number(c.id)));
   const single = ids.has(2);
-  const competitive = ids.has(20) || ids.has(36);
-  const online = competitive || ids.has(38);
-  const multiplayer = ids.has(1) || online;
-  const classification: GameClassification = single ? 'offline'
-    : multiplayer ? 'online'
-    : 'unknown';
-  return { classification, source: 'steam', confidence: classification === 'unknown' ? 0 : 0.9,
-    evidence: { categories: [...ids], singlePlayer: single, online, multiplayer } };
+  const mmo = ids.has(20);
+  const online = mmo || ids.has(36) || ids.has(38);
+  const multiplayer = ids.has(1) || ids.has(9) || online;
+  const modes: GameModes = {
+    single, online, multiplayer, hardOnline: mmo,
+  };
+  const classification = classifyFromModes(modes);
+  return { classification, source: 'steam',
+    confidence: classification === 'unknown' ? 0 : 0.9,
+    evidence: {
+      categories: [...ids], singlePlayer: single, online, multiplayer, mmo,
+      modes,
+    } };
 }
 
 export function classifyIgdb(data: any): ClassificationResult {
-  const ids = new Set<number>((Array.isArray(data?.game_modes) ? data.game_modes : []).map((m: any) => Number(typeof m === 'object' ? m.id : m)));
-  const modes = Array.isArray(data?.multiplayer_modes) ? data.multiplayer_modes : [];
+  const ids = new Set<number>((Array.isArray(data?.game_modes)
+    ? data.game_modes : []).map((m: any) => Number(
+    typeof m === 'object' ? m.id : m)));
+  const multiplayerModes = Array.isArray(data?.multiplayer_modes)
+    ? data.multiplayer_modes : [];
   const single = ids.has(1);
-  const competitive = ids.has(5) || ids.has(6);
-  const onlineCoop = ids.has(3) && modes.some((m: any) => m.onlinecoop === true);
-  const online = competitive || onlineCoop || modes.some((m: any) => Number(m.onlinemax) > 1);
-  const offlineCoop = ids.has(3) && modes.some((m: any) => m.offlinecoop === true || m.campaigncoop === true);
-  const multiplayer = ids.has(2) || online;
-  const classification: GameClassification = single || offlineCoop ? 'offline'
-    : multiplayer ? 'online'
-    : 'unknown';
-  return { classification, source: 'igdb', confidence: classification === 'unknown' ? 0 : online ? 0.85 : 0.7,
-    evidence: { igdbId: data?.id, gameModes: [...ids], multiplayerModes: modes } };
+  const persistentWorld = ids.has(5) || ids.has(6);
+  const onlineCoop = ids.has(3)
+    && multiplayerModes.some((m: any) => m.onlinecoop === true);
+  const online = persistentWorld || onlineCoop
+    || multiplayerModes.some((m: any) => Number(m.onlinemax) > 1);
+  const offlineCoop = ids.has(3) && multiplayerModes.some((m: any) =>
+    m.offlinecoop === true || m.campaigncoop === true
+    || m.lancoop === true || m.splitscreen === true);
+  const multiplayer = ids.has(2) || ids.has(3) || online;
+  const modes: GameModes = {
+    single: single || offlineCoop, online, multiplayer,
+    hardOnline: ids.has(6),
+  };
+  const classification = classifyFromModes(modes);
+  return { classification, source: 'igdb',
+    confidence: classification === 'unknown' ? 0 : online ? 0.85 : 0.7,
+    evidence: {
+      igdbId: data?.id, gameModes: [...ids],
+      multiplayerModes, modes,
+    } };
+}
+
+/**
+ * Providers describe capabilities, not platforms: Steam only marks "Online
+ * PvP"/"Online Co-op" for titles wired into Steam networking, so older games
+ * such as Call of Duty 4 or the first Space Marine list a bare "Multi-player"
+ * category. Combining both providers keeps those titles hybrid instead of
+ * silently offline, and no title-specific list is needed.
+ */
+export function mergeClassifications(
+  results: Array<ClassificationResult | null>,
+): ClassificationResult {
+  const usable = results.filter((result): result is ClassificationResult =>
+    result !== null && result.classification !== 'unknown');
+  if (!usable.length) {
+    return { classification: 'unknown', source: 'unknown', confidence: 0,
+      evidence: {} };
+  }
+  const flagged = (key: keyof GameModes) => usable.some((result) => {
+    const modes = result.evidence.modes as GameModes | undefined;
+    return modes?.[key] === true;
+  });
+  const modes: GameModes = {
+    single: flagged('single'),
+    online: flagged('online'),
+    multiplayer: flagged('multiplayer'),
+    hardOnline: flagged('hardOnline'),
+  };
+  return {
+    classification: classifyFromModes(modes),
+    source: [...new Set(usable.map((result) => result.source))].join('+'),
+    confidence: Math.max(...usable.map((result) => result.confidence)),
+    evidence: {
+      singlePlayer: modes.single, online: modes.online,
+      multiplayer: modes.multiplayer, mmo: modes.hardOnline, modes,
+      providers: usable.map((result) => result.evidence),
+    },
+  };
 }
 
 async function igdbAuth(env: Env): Promise<{ clientId: string; token: string } | null> {
@@ -107,21 +184,20 @@ async function loadIgdb(env: Env, game: GameInput): Promise<ClassificationResult
 }
 
 async function resolveMetadata(env: Env, game: GameInput): Promise<ClassificationResult> {
+  const results: Array<ClassificationResult | null> = [];
   if (game.steamId && game.steamId > 0) {
     try {
       const result = await requestJson(`https://store.steampowered.com/api/appdetails?appids=${game.steamId}&l=english&cc=us`);
       const entry = result?.[String(game.steamId)];
       if (entry?.success && entry.data) {
-        const steam = classifySteam(entry.data);
-        if (steam.classification !== 'unknown') return steam;
+        results.push(classifySteam(entry.data));
       }
-    } catch { /* Try the cross-store provider when Steam is unavailable. */ }
+    } catch { /* Steam can be unavailable; IGDB still answers. */ }
   }
   try {
-    const igdb = await loadIgdb(env, game);
-    if (igdb) return igdb;
+    results.push(await loadIgdb(env, game));
   } catch { /* Missing metadata remains unknown and will be retried. */ }
-  return { classification: 'unknown', source: 'unknown', confidence: 0, evidence: {} };
+  return mergeClassifications(results);
 }
 
 export async function ensureGameMetadata(env: Env, game: GameInput, force = false): Promise<ClassificationResult> {

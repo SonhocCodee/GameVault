@@ -3,6 +3,28 @@ account_id = "56aee61715618184fb5702ec502aa333"
 main = "worker/src/index.ts"
 compatibility_date = "2024-11-01"
 compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+
+[[ratelimits]]
+name = "API_RATE_LIMITER"
+namespace_id = "70101"
+simple = { limit = 300, period = 60 }
+
+[[ratelimits]]
+name = "LOGIN_RATE_LIMITER"
+namespace_id = "70102"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "EXPENSIVE_RATE_LIMITER"
+namespace_id = "70103"
+simple = { limit = 45, period = 60 }
+
+[[ratelimits]]
+name = "ACCOUNT_WRITE_RATE_LIMITER"
+namespace_id = "70104"
+simple = { limit = 20, period = 60 }
 
 [vars]
 GOOGLE_CLIENT_ID = "772752742447-aup07ndihefv5vpi9o4nus9aj1vqso1q.apps.googleusercontent.com"

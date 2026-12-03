@@ -7,6 +7,7 @@ import {
   canonicalNonSteamGameTitleSql,
   findNonSteamIdentityByTitle,
 } from "../../src/shared/game-identity.ts";
+import { MAX_PLAYTIME_MINUTES } from "../../src/shared/playtime.ts";
 export class CommunityError extends Error {
   status: number;
   constructor(message: string, status = 400) {
@@ -359,7 +360,9 @@ export async function refreshSharedLibrary(env: Env, uid: string) {
       SELECT l.uid,${sharedGameKey},
         MAX(${sharedGameTitle}),MAX(CASE WHEN l.steam_id>0 AND l.steam_id<2147483647 THEN l.steam_id ELSE NULL END),MAX(l.cover_url),
         CASE WHEN MAX(CASE WHEN l.status='completed' THEN 1 ELSE 0 END)=1 THEN 'completed' ELSE MAX(l.status) END,
-        MAX(l.playtime_minutes),MAX(l.recorded_playtime_minutes) FROM user_library l
+        MIN(MAX(l.playtime_minutes),${MAX_PLAYTIME_MINUTES}),
+        MIN(MAX(l.recorded_playtime_minutes),${MAX_PLAYTIME_MINUTES})
+      FROM user_library l
       JOIN community_profiles p ON p.uid=l.uid WHERE l.uid=? AND l.is_deleted=0 AND p.share_library=1 AND p.suspended=0
       GROUP BY l.uid,${sharedGameKey}
       ON CONFLICT(uid,game_key) DO UPDATE SET

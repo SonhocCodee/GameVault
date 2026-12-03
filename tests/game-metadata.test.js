@@ -4,6 +4,7 @@ import worker from "../worker/src/index.ts";
 import {
   classifySteam,
   classifyIgdb,
+  mergeClassifications,
   configureGameMetadata,
   ensureGameMetadata,
 } from "../worker/src/game-metadata.ts";
@@ -39,22 +40,47 @@ async function fixture(extraEnv = {}) {
   return { env, d1, tokens, call };
 }
 
-test("classifySteam and classifyIgdb handle online, offline, and unknown", () => {
+test("classifySteam and classifyIgdb handle online, hybrid, offline, and unknown", () => {
   assert.equal(classifySteam({ categories: [{ id: 36 }, { id: 1 }] }).classification, "online");
   assert.equal(classifySteam({ categories: [{ id: 38 }] }).classification, "online");
   assert.equal(classifySteam({ categories: [{ id: 1 }] }).classification, "online");
-  assert.equal(classifySteam({ categories: [{ id: 2 }, { id: 38 }] }).classification, "offline");
-  assert.equal(classifySteam({ categories: [{ id: 2 }, { id: 36 }] }).classification, "offline");
+  assert.equal(classifySteam({ categories: [{ id: 2 }, { id: 20 }] }).classification, "online");
+  assert.equal(classifySteam({ categories: [{ id: 2 }, { id: 38 }] }).classification, "hybrid");
+  assert.equal(classifySteam({ categories: [{ id: 2 }, { id: 36 }] }).classification, "hybrid");
+  assert.equal(classifySteam({ categories: [{ id: 2 }, { id: 1 }, { id: 9 }, { id: 39 }] }).classification, "offline");
   assert.equal(classifySteam({ categories: [{ id: 2 }] }).classification, "offline");
   assert.equal(classifySteam({}).classification, "unknown");
 
   assert.equal(classifyIgdb({ id: 1, game_modes: [5] }).classification, "online");
-  assert.equal(classifyIgdb({ id: 2, game_modes: [1, 6] }).classification, "offline");
-  assert.equal(classifyIgdb({ id: 3, game_modes: [1, 3], multiplayer_modes: [{ onlinecoop: true }] }).classification, "offline");
+  assert.equal(classifyIgdb({ id: 2, game_modes: [1, 6] }).classification, "online");
+  assert.equal(classifyIgdb({ id: 3, game_modes: [1, 3], multiplayer_modes: [{ onlinecoop: true }] }).classification, "hybrid");
   assert.equal(classifyIgdb({ id: 4, game_modes: [3], multiplayer_modes: [{ onlinecoop: true }] }).classification, "online");
   assert.equal(classifyIgdb({ id: 5, game_modes: [1, 3], multiplayer_modes: [{ offlinecoop: true }] }).classification, "offline");
   assert.equal(classifyIgdb({ id: 6, game_modes: [1] }).classification, "offline");
-  assert.equal(classifyIgdb({ id: 7, game_modes: [] }).classification, "unknown");
+  // Provider modes alone cannot prove an always-online platform offline; the
+  // identity-level manual classification is authoritative for such titles.
+  assert.equal(classifyIgdb({ id: 7, game_modes: [1, 2, 3], multiplayer_modes: [] }).classification, "offline");
+  assert.equal(classifyIgdb({ id: 8, game_modes: [] }).classification, "unknown");
+});
+
+test("providers merge so a thin Steam page does not hide online multiplayer", () => {
+  const thinSteam = classifySteam({ categories: [{ id: 2 }, { id: 1 }] });
+  assert.equal(thinSteam.classification, "offline");
+  const linkedIgdb = classifyIgdb({
+    id: 578, game_modes: [1, 2], multiplayer_modes: [{ onlinemax: 16 }],
+  });
+  const merged = mergeClassifications([thinSteam, linkedIgdb]);
+  assert.equal(merged.classification, "hybrid");
+  assert.equal(merged.source, "steam+igdb");
+  assert.equal(merged.evidence.singlePlayer, true);
+  assert.equal(merged.evidence.online, true);
+
+  assert.equal(mergeClassifications([thinSteam]).classification, "offline");
+  assert.equal(mergeClassifications([thinSteam, null]).classification, "offline");
+  assert.equal(mergeClassifications([null]).classification, "unknown");
+
+  const onlineOnly = classifySteam({ categories: [{ id: 1 }, { id: 36 }] });
+  assert.equal(mergeClassifications([onlineOnly, thinSteam]).classification, "hybrid");
 });
 
 test("ensureGameMetadata resolves Steam, IGDB fallback, ambiguous matches, missing creds, outages, TTL, manual overrides, and aliases", async (t) => {
@@ -149,6 +175,41 @@ test("ensureGameMetadata resolves Steam, IGDB fallback, ambiguous matches, missi
   const manual = await ensureGameMetadata(f.env, { gameKey: "814380", title: "Sekiro" }, true);
   assert.equal(manual.classification, "hybrid");
   assert.equal(manual.source, "manual");
+});
+
+test("a Steam title with a bare Multi-player category becomes hybrid from IGDB", async (t) => {
+  t.after(() => configureGameMetadata(undefined));
+  const f = await fixture({
+    TWITCH_CLIENT_ID: "cid",
+    TWITCH_CLIENT_SECRET: "csec",
+  });
+  configureGameMetadata(async (url) => {
+    const target = String(url);
+    if (target.includes("store.steampowered.com")) {
+      return new Response(JSON.stringify({
+        "55150": { success: true, data: { categories: [{ id: 2 }, { id: 1 }] } },
+      }), { status: 200 });
+    }
+    if (target.includes("id.twitch.tv/oauth2/token")) {
+      return new Response(JSON.stringify({ access_token: "tok", expires_in: 3600 }), { status: 200 });
+    }
+    if (target.includes("api.igdb.com/v4/games")) {
+      return new Response(JSON.stringify([{
+        id: 578,
+        name: "Warhammer 40,000: Space Marine",
+        game_modes: [1, 2],
+        multiplayer_modes: [{ onlinemax: 16 }],
+      }]), { status: 200 });
+    }
+    throw new Error(`Unexpected URL ${url}`);
+  });
+  const result = await ensureGameMetadata(f.env, {
+    gameKey: "55150",
+    title: "Warhammer 40,000: Space Marine",
+    steamId: 55150,
+  });
+  assert.equal(result.classification, "hybrid");
+  assert.equal(result.source, "steam+igdb");
 });
 
 test("rankings filter by classification, validate invalid values, enforce score eligibility, paginate, and do not await backfill", async (t) => {

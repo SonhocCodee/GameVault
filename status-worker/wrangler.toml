@@ -1,6 +1,12 @@
 name = "muddy-paper-5770"
 main = "index.js"
 compatibility_date = "2024-11-01"
+preview_urls = false
+
+[[ratelimits]]
+name = "PUBLIC_SUMMARY_RATE_LIMITER"
+namespace_id = "70105"
+simple = { limit = 20, period = 60 }
 
 [vars]
 GAMEVAULT_API_URL = "https://game-vault-worker.gamevault-son.workers.dev"

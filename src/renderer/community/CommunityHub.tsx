@@ -18,7 +18,6 @@ import {
   Search,
   Settings,
   ShoppingBag,
-  Share2,
   Shield,
   Sparkles,
   Star,
@@ -51,7 +50,6 @@ import {
   communityError,
   formatRelativeTime,
   qualifyCommunityUrl,
-  shareUrl,
 } from "./client.ts";
 import { GameHub } from "./GameHub.tsx";
 import { PostCard } from "./PostCard.tsx";
@@ -1303,25 +1301,6 @@ export function CommunityHub({
                   </div>
                   <div className="gv-actions">
                     {followControl(profile, setProfile)}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void navigator.clipboard
-                          .writeText(shareUrl(api.publicBase, "profile", profile.uid))
-                          .then(() => showToast("Đã sao chép liên kết hồ sơ."))
-                          .catch(() => {})
-                      }
-                    >
-                      <Share2 size={14} /> Chia sẻ
-                    </button>
-                    <a
-                      className="gv-button"
-                      href={shareUrl(api.publicBase, "profile", profile.uid)}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      <ExternalLink size={14} />
-                    </a>
                     {me && me.uid !== profile.uid && (
                       <button
                         type="button"
@@ -2229,18 +2208,6 @@ export function CommunityHub({
                     >
                       <Pencil size={14} />
                       Chỉnh sửa hồ sơ
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void navigator.clipboard
-                          .writeText(shareUrl(api.publicBase, "profile", me.uid))
-                          .then(() => showToast("Đã sao chép liên kết hồ sơ."))
-                          .catch(() => {})
-                      }
-                    >
-                      <Share2 size={14} />
-                      Chia sẻ
                     </button>
                     <button
                       type="button"

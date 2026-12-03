@@ -92,7 +92,11 @@ export function PerformancePanel({
           <div className="gv-actions" style={{ gap: 8 }}>
             {fpsStatus && (
               <span className={`gv-pill ${fpsStatus.ready ? "gv-pill-emerald" : "gv-pill-amber"}`}>
-                {fpsStatus.ready ? "PresentMon sẵn sàng" : "Chưa bật PresentMon"}
+                {fpsStatus.taskStale
+                  ? "Cần bật lại tác vụ đo FPS"
+                  : fpsStatus.ready
+                    ? "PresentMon sẵn sàng"
+                    : "Chưa bật PresentMon"}
               </span>
             )}
             <button

@@ -6,6 +6,34 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-03 17:27] — Máy: CNTT-PM6 — Branch: main
+
+### Tóm tắt công việc
+- **Release `v1.0.31` & Deploy Cloudflare Worker / D1**:
+  - Phân loại lại game `online`/`hybrid` từ Steam & IGDB (`worker/src/game-metadata.ts`, `worker/src/monthly-rankings.ts`, migrations `0026` & `0028`).
+  - Giới hạn tổng giờ chơi hợp lệ (`src/shared/playtime.ts`, `src/main/db.ts`, `GameDetail.tsx`, `worker/src/routes/library.ts`).
+  - Phát hiện task `GameVaultFPS` bị stale trỏ nhầm thư mục dữ liệu (`src/main/fps-monitor.ts`, `SettingsModal.tsx`).
+  - Bổ sung rate limit, cache xếp hạng công khai và kiểm soát dung lượng upload trên `game-vault-worker` và `status-worker`.
+  - Nâng `version` `1.0.30` -> `1.0.31` và thêm changelog tương ứng.
+
+### File chính đã thay đổi
+- `package.json`, `package-lock.json`, `src/shared/changelog.ts`, `src/shared/playtime.ts`, `src/shared/types.ts`, `src/shared/community.ts`
+- `src/main/db.ts`, `src/main/fps-monitor.ts`, `src/main/performance-context.ts`
+- `src/renderer/components/GameDetail.tsx`, `src/renderer/components/SettingsModal.tsx`, `src/renderer/components/BugAndUpdateModal.tsx`, `src/renderer/community/*`
+- `worker/src/*`, `worker/migrations/0026_reclassify_online_hybrid.sql`, `worker/migrations/0028_requeue_thin_steam_modes.sql`, `wrangler.toml`
+- `status-worker/index.js`, `status-worker/wrangler.toml`, `admin-web/src/components/BugReportsPanel.tsx`, `tests/*`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS
+- `npx tsc --noEmit -p worker/tsconfig.json`: PASS
+- `npm run build:admin` & `npm run build:community`: PASS (lưu ý `build:community` dùng tạm `target: "esnext", minify: false` lúc deploy do lỗi `esbuild` temp lock trên máy cục bộ, đã revert config sau deploy)
+- `npm test`: 659 pass, 4 skipped, 2 fail cục bộ (`tests/security.test.js:35` & `tests/ui.test.js:114` do lỗi `esbuild` temp lock trên máy này)
+- D1 migration `0028_requeue_thin_steam_modes.sql` (`--remote`): PASS
+- `npx wrangler deploy` (`game-vault-worker` & `status-worker`): PASS
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã deploy Worker, D1 migration và push tag `v1.0.31` lên `main` để GitHub Actions (`.github/workflows/release.yml`) build & phát hành bản cài đặt Windows.
+
 ## [2026-12-03 11:52] - Machine: CNTT-PM6 - Branch: main
 
 ### Work summary

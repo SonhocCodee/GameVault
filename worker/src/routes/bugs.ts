@@ -1,7 +1,7 @@
 import type { RouteHandler } from '../types.ts';
 import { authenticate, isAdminUser } from '../auth.ts';
 import { rateLimit } from '../community-common.ts';
-import { jsonResponse, errorResponse } from '../utils.ts';
+import { jsonResponse, errorResponse, PayloadTooLargeError, readJsonBody } from '../utils.ts';
 
 const VALID_CATEGORIES = new Set(['ui', 'tracker', 'sync', 'updater', 'other']);
 const VALID_SEVERITIES = new Set(['low', 'medium', 'high']);
@@ -24,8 +24,9 @@ export const handleCreateBugReport: RouteHandler = async (request, env) => {
 
   let body: any;
   try {
-    body = await request.json();
-  } catch {
+    body = await readJsonBody(request, 2 * 1024 * 1024);
+  } catch (error) {
+    if (error instanceof PayloadTooLargeError) return errorResponse(error.message, 413);
     return errorResponse('Invalid JSON payload', 400);
   }
 
@@ -105,13 +106,14 @@ export const handleGetBugReports: RouteHandler = async (request, env, ctx) => {
 
   const rows = scope === 'all'
     ? await env.DB.prepare(
-        `SELECT id, uid, title, category, severity, description, app_version, status,
-                fixed_in_version, admin_note, created_at, updated_at
+        `SELECT id, uid, title, category, severity,
+                CASE WHEN uid = ? THEN description ELSE '' END AS description, app_version, status,
+                fixed_in_version, CASE WHEN uid = ? THEN admin_note END AS admin_note, created_at, updated_at
          FROM bug_reports
          ORDER BY id DESC
          LIMIT ?`
       )
-        .bind(limit)
+        .bind(user.uid, user.uid, limit)
         .all()
     : await env.DB.prepare(
         `SELECT id, uid, title, category, severity, description, app_version, status,
@@ -133,7 +135,7 @@ export const handleGetBugReports: RouteHandler = async (request, env, ctx) => {
     app_version: row.app_version,
     status: row.status,
     fixed_in_version: row.fixed_in_version,
-    admin_note: row.admin_note,
+    ...(row.uid === user.uid && { admin_note: row.admin_note }),
     created_at: row.created_at,
     updated_at: row.updated_at,
     is_mine: row.uid === user.uid,

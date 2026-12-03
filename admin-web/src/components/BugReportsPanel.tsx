@@ -236,7 +236,7 @@ export const BugReportsPanel: React.FC = () => {
                 </div>
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-[#c6cde0]">Ghi chú phản hồi cho người dùng</label>
+                <label className="mb-1 block text-[11px] font-semibold text-[#c6cde0]">Phản hồi riêng cho người gửi</label>
                 <textarea
                   rows={2}
                   value={adminNote}

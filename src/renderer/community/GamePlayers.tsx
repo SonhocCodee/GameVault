@@ -175,15 +175,19 @@ export function GamePlayers({
                         <Gauge size={12} />
                         {p.performance.fpsAverage.toFixed(1)} FPS
                         {p.performance.graphics.width && p.performance.graphics.height
-                          ? ` (${p.performance.graphics.width}×${p.performance.graphics.height}${p.performance.graphics.preset ? ` ${p.performance.graphics.preset}` : ""})`
+                          ? ` (${p.performance.graphics.width}×${p.performance.graphics.height}${p.performance.graphics.source === "display" ? " màn hình" : ""}${p.performance.graphics.preset ? ` ${p.performance.graphics.preset}` : ""})`
                           : p.performance.graphics.preset
                             ? ` (${p.performance.graphics.preset})`
                             : ""}
                       </span>
                     </div>
                   ) : (
-                    <span className="gv-muted" style={{ fontSize: 12 }}>
-                      Chưa chia sẻ FPS
+                    <span
+                      className="gv-muted"
+                      style={{ fontSize: 12 }}
+                      title="Chỉ hiện khi máy người chơi đo được FPS bằng PresentMon (tối thiểu 10 frame) và báo cáo đã lên Cộng đồng."
+                    >
+                      Chưa có dữ liệu FPS
                     </span>
                   )}
                 </div>

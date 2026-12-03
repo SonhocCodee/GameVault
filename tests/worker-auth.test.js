@@ -572,7 +572,7 @@ describe('Worker Auth & Google OAuth Test Suite', () => {
       const authRes = await worker.fetch(new Request('http://localhost/api/images/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'image/png', ...authHeader(token) },
-        body: Buffer.from('png-data'),
+        body: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
       }), env);
       assert.equal(authRes.status, 201);
     });

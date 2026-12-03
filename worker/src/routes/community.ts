@@ -5,6 +5,11 @@ import { getMonthlyPlayerRankings, getMonthlyRankings } from "../monthly-ranking
 import { IDLE_APP_KEYS, IDLE_APP_TITLES } from "../ranking-eligibility.ts";
 import { currentRankingMonth } from "../../../src/shared/monthly.ts";
 import {
+  clampPlaytimeMinutes,
+  MAX_PLAYTIME_MINUTES,
+} from "../../../src/shared/playtime.ts";
+import {
+  canonicalNonSteamGameKey,
   canonicalNonSteamGameKeySql,
   canonicalNonSteamGameTitleSql,
 } from "../../../src/shared/game-identity.ts";
@@ -12,6 +17,7 @@ import { authenticate, isAdminUser } from "../auth.ts";
 import { jsonResponse } from "../utils.ts";
 import type { Router } from "../router.ts";
 import { handleSubmitReview } from "./reviews.ts";
+import { MAX_D1_IMAGE_STORAGE_BYTES } from "./images.ts";
 import { broadcastCommunityPost, handleCommunityLive } from "../community-live.ts";
 import { followStats, registerFollowRoutes } from "./follows.ts";
 import { insertShopComment, shopLooks } from "./shop.ts";
@@ -435,7 +441,8 @@ export function registerCommunityRoutes(router: Router) {
       `SELECT COUNT(*) AS totalGames,
         SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS completedGames,
         SUM(CASE WHEN playtime_minutes>0 OR status IN ('playing','completed','paused','dropped') THEN 1 ELSE 0 END) AS playedGames,
-        SUM(playtime_minutes) AS totalMinutes,SUM(recorded_playtime_minutes) AS recordedMinutes
+        SUM(MIN(playtime_minutes,${MAX_PLAYTIME_MINUTES})) AS totalMinutes,
+        SUM(MIN(recorded_playtime_minutes,${MAX_PLAYTIME_MINUTES})) AS recordedMinutes
       FROM user_library WHERE uid=? AND is_deleted=0`,
     )
       .bind(user.uid)
@@ -651,7 +658,9 @@ export function registerCommunityRoutes(router: Router) {
     const stats = await env.DB.prepare(`SELECT COUNT(*) AS totalGames,
       SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS completedGames,
       SUM(CASE WHEN playtime_minutes>0 OR status IN ('playing','completed','paused','dropped') THEN 1 ELSE 0 END) AS playedGames,
-      SUM(playtime_minutes) AS totalMinutes,SUM(recorded_playtime_minutes) AS recordedMinutes FROM community_library WHERE uid=?`)
+      SUM(MIN(playtime_minutes,${MAX_PLAYTIME_MINUTES})) AS totalMinutes,
+      SUM(MIN(recorded_playtime_minutes,${MAX_PLAYTIME_MINUTES})) AS recordedMinutes
+      FROM community_library WHERE uid=?`)
       .bind(uid).first<any>();
     const heroBanner =
       games.find(
@@ -689,8 +698,10 @@ export function registerCommunityRoutes(router: Router) {
           coverUrl: publicUrl(g.resolved_cover),
           bannerUrl: publicUrl(g.resolved_banner),
           status: g.status,
-          playtimeMinutes: g.playtime_minutes,
-          recordedPlaytimeMinutes: Number(g.recorded_playtime_minutes) || 0,
+          playtimeMinutes: clampPlaytimeMinutes(Number(g.playtime_minutes)),
+          recordedPlaytimeMinutes: clampPlaytimeMinutes(
+            Number(g.recorded_playtime_minutes),
+          ),
           completedAt: extra?.completedAt || null,
           lastPlayed: extra?.lastPlayed || null,
           userScore: extra?.userScore ?? null,
@@ -743,7 +754,12 @@ export function registerCommunityRoutes(router: Router) {
       gameKey: key(r.gameKey), title: text(r.title, 160, true),
       coverUrl: publicUrl(r.coverUrl), score: number(r.score, 1, 10),
       review: text(r.review, 4000), dropped: r.dropped === true ? 1 : 0,
-      playtime: number(r.playtimeMinutes ?? 0, 0, 10000000, true),
+      playtime: number(
+        r.playtimeMinutes ?? 0,
+        0,
+        MAX_PLAYTIME_MINUTES,
+        true,
+      ),
       updatedAt: text(r.updatedAt, 40, true),
     }));
     if (items.some((r: any) => !Number.isFinite(Date.parse(r.updatedAt))))
@@ -805,7 +821,8 @@ export function registerCommunityRoutes(router: Router) {
         COALESCE('/community/profile-presets/avatars/'||p.avatar_preset||'.svg',
           u.photo_url) AS avatar_url,COUNT(*) AS totalGames,
         SUM(CASE WHEN l.status='completed' THEN 1 ELSE 0 END) AS completedGames,
-        SUM(l.playtime_minutes) AS totalMinutes,SUM(l.recorded_playtime_minutes) AS recordedMinutes
+        SUM(MIN(l.playtime_minutes,${MAX_PLAYTIME_MINUTES})) AS totalMinutes,
+        SUM(MIN(l.recorded_playtime_minutes,${MAX_PLAYTIME_MINUTES})) AS recordedMinutes
       FROM community_profiles p JOIN community_library l ON l.uid=p.uid
       LEFT JOIN users u ON u.uid=p.uid
       WHERE p.share_library=1 AND p.suspended=0 AND ${visibleTo("p")}
@@ -836,8 +853,10 @@ export function registerCommunityRoutes(router: Router) {
             coverUrl: publicUrl(g.cover_url),
             bannerUrl: publicUrl(g.banner_url),
             status: g.status,
-            playtimeMinutes: Number(g.playtime_minutes) || 0,
-            recordedPlaytimeMinutes: Number(g.recorded_playtime_minutes) || 0,
+            playtimeMinutes: clampPlaytimeMinutes(Number(g.playtime_minutes)),
+            recordedPlaytimeMinutes: clampPlaytimeMinutes(
+              Number(g.recorded_playtime_minutes),
+            ),
           });
           topGamesByUid.set(g.uid, list);
         }
@@ -1211,8 +1230,10 @@ export function registerCommunityRoutes(router: Router) {
         },
       });
     try {
-      await env.DB.prepare(
-        "INSERT INTO community_images(key,uid,mime,data,size) VALUES (?,?,?,?,?)",
+      const saved = await env.DB.prepare(
+        `INSERT INTO community_images(key,uid,mime,data,size)
+         SELECT ?,?,?,?,?
+         WHERE ? OR (SELECT COALESCE(SUM(length(data)),0) FROM community_images) + ? <= ?`,
       )
         .bind(
           imageKey,
@@ -1220,8 +1241,13 @@ export function registerCommunityRoutes(router: Router) {
           mime,
           env.IMAGES_BUCKET ? null : bytes,
           bytes.length,
+          env.IMAGES_BUCKET ? 1 : 0,
+          bytes.length,
+          MAX_D1_IMAGE_STORAGE_BYTES,
         )
         .run();
+      if (!saved.success) throw new Error(saved.error || "Failed to save the community image");
+      if (saved.meta?.changes === 0) throw new CommunityError("Image storage capacity reached", 507);
     } catch (error) {
       if (env.IMAGES_BUCKET)
         await env.IMAGES_BUCKET.delete(`community/${imageKey}`);
@@ -1516,8 +1542,9 @@ export function registerCommunityRoutes(router: Router) {
         MAX(CASE WHEN l.steam_id>0 AND l.steam_id<2147483647 THEN l.steam_id ELSE NULL END) AS steamId,MAX(l.cover_url) AS coverUrl,
         CASE WHEN MAX(CASE WHEN l.status='completed' THEN 1 ELSE 0 END)=1
           THEN 'completed' ELSE MAX(l.status) END AS status,
-        MAX(l.playtime_minutes) AS totalMinutes,
-        MAX(l.recorded_playtime_minutes) AS recordedMinutes
+        MIN(MAX(l.playtime_minutes),${MAX_PLAYTIME_MINUTES}) AS totalMinutes,
+        MIN(MAX(l.recorded_playtime_minutes),${MAX_PLAYTIME_MINUTES})
+          AS recordedMinutes
       FROM community_library l JOIN community_profiles cp ON cp.uid=l.uid
       WHERE cp.share_library=1 AND cp.suspended=0 AND ${visibleTo("l")}
       GROUP BY l.uid,${libraryKey}
@@ -1578,15 +1605,16 @@ export function registerCommunityRoutes(router: Router) {
   add("PUT", "/admin/game-metadata/:gameKey", async (request, env, ctx) => {
     await requireAdmin(request, env);
     const rawKey = key(ctx.params?.gameKey);
-    const gameKey = /^s_\d+$/.test(rawKey) ? rawKey.slice(2) : rawKey;
+    const requestedKey = /^s_\d+$/.test(rawKey) ? rawKey.slice(2) : rawKey;
     const body = await jsonBody(request);
     if (!["online", "hybrid", "offline", "unknown"].includes(body.classification))
       throw new CommunityError("Invalid game classification");
     const game =
-      (await env.DB.prepare("SELECT title,steam_id FROM game_covers WHERE game_key=? OR game_key=?").bind(gameKey, `s_${gameKey}`).first<any>()) ||
-      (await env.DB.prepare("SELECT title,steam_id FROM community_library WHERE game_key=? LIMIT 1").bind(gameKey).first<any>()) ||
-      (await env.DB.prepare("SELECT game_title AS title,NULL AS steam_id FROM ratings WHERE game_key=? LIMIT 1").bind(gameKey).first<any>());
+      (await env.DB.prepare("SELECT title,steam_id FROM game_covers WHERE game_key=? OR game_key=?").bind(requestedKey, `s_${requestedKey}`).first<any>()) ||
+      (await env.DB.prepare("SELECT title,steam_id FROM community_library WHERE game_key=? LIMIT 1").bind(requestedKey).first<any>()) ||
+      (await env.DB.prepare("SELECT game_title AS title,NULL AS steam_id FROM ratings WHERE game_key=? LIMIT 1").bind(requestedKey).first<any>());
     if (!game) throw new CommunityError("Game not found", 404);
+    const gameKey = canonicalNonSteamGameKey(requestedKey);
     await env.DB.prepare(`INSERT INTO game_metadata(game_key,title,steam_id,classification,source,confidence)
       VALUES (?,?,?,?,'manual',1) ON CONFLICT(game_key) DO UPDATE SET
       classification=excluded.classification,source='manual',confidence=1,updated_at=datetime('now')`)

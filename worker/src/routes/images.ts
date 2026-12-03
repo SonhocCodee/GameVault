@@ -1,6 +1,8 @@
-import type { RouteHandler, Env } from '../types.ts';
+import type { RouteHandler, Env, AuthUser } from '../types.ts';
 import { authenticate } from '../auth.ts';
-import { errorResponse, jsonResponse } from '../utils.ts';
+import { CommunityError, rateLimit } from '../community-common.ts';
+import { checkRateLimit } from '../request-limits.ts';
+import { errorResponse, jsonResponse, PayloadTooLargeError, readBoundedBody, StorageCapacityError } from '../utils.ts';
 
 export const ALLOWED_CONTENT_TYPES: Record<string, string> = {
   'image/png': 'png',
@@ -11,6 +13,12 @@ export const ALLOWED_CONTENT_TYPES: Record<string, string> = {
 };
 
 export const MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024; // 10MB
+const MAX_D1_IMAGE_SIZE_BYTES = 1_500_000;
+export const MAX_D1_IMAGE_STORAGE_BYTES = 64 * 1024 * 1024;
+
+export function maxImageBytes(env: Env): number {
+  return env.IMAGES_BUCKET ? MAX_IMAGE_SIZE_BYTES : MAX_D1_IMAGE_SIZE_BYTES;
+}
 
 /**
  * Verifies magic-byte signatures for supported image types (PNG, JPEG, WebP, GIF)
@@ -86,13 +94,17 @@ export async function saveImageToCloud(
       },
     });
   } else if (env.DB) {
-    // Only store in D1 image_store fallback when IMAGES_BUCKET is not bound
+    if (binary.byteLength > MAX_D1_IMAGE_SIZE_BYTES) throw new PayloadTooLargeError();
+    // Enforce the shared budget within the write so concurrent uploads cannot overshoot it.
     const result = await env.DB.prepare(
-      "INSERT OR REPLACE INTO image_store (key, mime_type, data, uploaded_at) VALUES (?, ?, ?, datetime('now'))"
-    ).bind(key, mime, binary).run();
+      `INSERT OR REPLACE INTO image_store (key, mime_type, data, uploaded_at)
+       SELECT ?, ?, ?, datetime('now')
+       WHERE (SELECT COALESCE(SUM(length(data)), 0) FROM image_store WHERE key != ?) + ? <= ?`
+    ).bind(key, mime, binary, key, binary.byteLength, MAX_D1_IMAGE_STORAGE_BYTES).run();
     if (!result.success) {
       throw new Error(result.error || 'Failed to save image to cloud storage');
     }
+    if (result.meta?.changes === 0) throw new StorageCapacityError();
   } else {
     throw new Error('Cloud storage is not enabled on this worker');
   }
@@ -117,7 +129,6 @@ export async function getImageFromCloud(
         etag: object.httpEtag,
       };
     }
-    return null;
   }
 
   if (env.DB) {
@@ -137,12 +148,12 @@ export async function getImageFromCloud(
   return null;
 }
 
-export const handleImageUpload: RouteHandler = async (request, env) => {
-  const user = await authenticate(request, env);
-  if (!user) {
-    return errorResponse('Unauthorized', 401);
-  }
-
+export async function uploadUserImage(
+  request: Request, env: Env, user: AuthUser, kind: string,
+  cover?: { gameKey: string; type: 'poster' | 'banner' },
+) {
+  const limited = await checkRateLimit(env.ACCOUNT_WRITE_RATE_LIMITER, `image-upload:${user.uid}`);
+  if (limited) return limited;
   const rawContentType = request.headers.get('Content-Type') || request.headers.get('content-type');
   const mime = rawContentType ? rawContentType.split(';')[0].trim().toLowerCase() : '';
 
@@ -153,29 +164,30 @@ export const handleImageUpload: RouteHandler = async (request, env) => {
     );
   }
 
-  const contentLength = request.headers.get('Content-Length');
-  if (contentLength && Number(contentLength) > MAX_IMAGE_SIZE_BYTES) {
-    return errorResponse('Payload too large (>10MB)', 413);
-  }
-
-  const arrayBuffer = await request.arrayBuffer();
-  if (!arrayBuffer || arrayBuffer.byteLength === 0) {
+  const bytes = await readBoundedBody(request, maxImageBytes(env));
+  if (bytes.byteLength === 0) {
     return errorResponse('Image body cannot be empty', 400);
   }
 
-  if (arrayBuffer.byteLength > MAX_IMAGE_SIZE_BYTES) {
-    return errorResponse('Image exceeds maximum size of 10MB', 413);
+  if (!hasValidImageSignature(bytes, mime)) {
+    return errorResponse('Invalid image file signature', 415);
   }
 
   if (!env.IMAGES_BUCKET && !env.DB) {
     return errorResponse('Cloud storage is not enabled on this worker', 503);
   }
+  if (env.DB) {
+    try {
+      await rateLimit(env, user.uid, 'generic_image_upload', 30, 86400);
+    } catch (error) {
+      if (error instanceof CommunityError) return errorResponse(error.message, error.status);
+      throw error;
+    }
+  }
 
   const ext = ALLOWED_CONTENT_TYPES[mime];
   const key = `${crypto.randomUUID()}.${ext}`;
-  const kind = request.headers.get('X-Image-Kind') || 'general';
-
-  const url = await saveImageToCloud(key, arrayBuffer, mime, env, {
+  const url = await saveImageToCloud(key, bytes, mime, env, {
     uploadedBy: user.uid,
     kind,
   });
@@ -184,9 +196,17 @@ export const handleImageUpload: RouteHandler = async (request, env) => {
     {
       key,
       url,
+      ...(cover && { ...cover, success: true }),
     },
     201
   );
+}
+
+export const handleImageUpload: RouteHandler = async (request, env) => {
+  const user = await authenticate(request, env);
+  if (!user) return errorResponse('Unauthorized', 401);
+  const kind = (request.headers.get('X-Image-Kind') || 'general').slice(0, 40);
+  return uploadUserImage(request, env, user, kind);
 };
 
 export const handleImageGet: RouteHandler = async (_request, env, ctx) => {

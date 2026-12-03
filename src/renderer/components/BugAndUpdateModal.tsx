@@ -368,17 +368,22 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#c9cfdc]">
+                    <label htmlFor="bug-report-title" className="mb-1 block text-xs font-semibold text-[#c9cfdc]">
                       Tiêu đề lỗi <span className="text-amd-red">*</span>
                     </label>
                     <input
+                      id="bug-report-title"
                       type="text"
+                      aria-describedby="bug-report-title-visibility"
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
                       placeholder="VD: Bấm xóa game bị đơ, không hiện ảnh bìa..."
                       maxLength={160}
                       className="w-full rounded-lg border border-amd-border bg-amd-dark px-3 py-2 text-xs text-white placeholder-[#6b7280] outline-none focus:border-amd-red"
                     />
+                    <p id="bug-report-title-visibility" className="mt-1 text-[11px] text-amd-muted">
+                      Tiêu đề và trạng thái hiển thị ở mục Tất cả.
+                    </p>
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
@@ -580,14 +585,15 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                             </span>
                           </div>
 
-                          <p className="mt-1.5 whitespace-pre-line text-[11px] leading-relaxed text-[#b4bccb]">
-                            {bug.description}
-                          </p>
-
-                          {bug.admin_note && (
+                          {bug.is_mine && bug.description && (
+                            <p className="mt-1.5 whitespace-pre-line text-[11px] leading-relaxed text-[#b4bccb]">
+                              {bug.description}
+                            </p>
+                          )}
+                          {bug.is_mine && bug.admin_note && (
                             <div className="mt-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-200">
-                              <span className="font-bold text-emerald-300">Phản hồi: </span>
-                              {bug.admin_note}
+                              <span className="font-bold text-emerald-300">Phản hồi riêng</span>
+                              <p className="mt-1 whitespace-pre-line">{bug.admin_note}</p>
                             </div>
                           )}
                         </div>

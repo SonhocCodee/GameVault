@@ -70,8 +70,16 @@ export interface R2Bucket {
   list?(options?: { prefix?: string; limit?: number; cursor?: string }): Promise<{ objects: R2Object[]; truncated: boolean }>;
 }
 
+export interface RateLimiter {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
+}
+
 export interface Env {
   DB: D1Database;
+  API_RATE_LIMITER?: RateLimiter;
+  LOGIN_RATE_LIMITER?: RateLimiter;
+  EXPENSIVE_RATE_LIMITER?: RateLimiter;
+  ACCOUNT_WRITE_RATE_LIMITER?: RateLimiter;
   COMMUNITY_LIVE?: {
     idFromName(name: string): { toString(): string };
     get(id: { toString(): string }): { fetch(request: Request): Promise<Response> };

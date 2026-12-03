@@ -36,6 +36,10 @@ import {
 } from 'lucide-react';
 import { formatScore } from '../community/CommunityWidgets.tsx';
 import type { Game, GameStatus, MediaItem, Session } from '../../shared/types.js';
+import {
+  MAX_PLAYTIME_HOURS,
+  MAX_PLAYTIME_MINUTES,
+} from '../../shared/playtime.ts';
 import { formatPlaytime, getStatusMeta } from './GameCard.js';
 import { Lightbox } from './Lightbox.js';
 import { VideoPlayer } from './VideoPlayer.js';
@@ -332,6 +336,12 @@ const latestMediaDate = useMemo(() => {
     if (!game) return;
     const totalMinutes = editHours * 60 + editMins;
     setEditPlaytimeError('');
+    if (totalMinutes > MAX_PLAYTIME_MINUTES) {
+      setEditPlaytimeError(
+        `Tổng giờ chơi tối đa là ${MAX_PLAYTIME_HOURS.toLocaleString('vi-VN')} giờ.`
+      );
+      return;
+    }
     if (totalMinutes < recordedMinutes) {
       setEditPlaytimeError(`Tổng giờ chơi không thể thấp hơn ${formatPlaytime(recordedMinutes)} đã được ghi nhận.`);
       return;
@@ -1168,6 +1178,7 @@ const filteredMedia = useMemo(() => {
                 <input
                   type="number"
                   min="0"
+                  max={MAX_PLAYTIME_HOURS}
                   value={editHours}
                   onChange={(e) => setEditHours(Math.max(0, parseInt(e.target.value) || 0))}
                   className="w-full rounded-lg border border-amd-border bg-amd-dark px-3 py-2 text-xs font-mono text-white outline-none focus:border-amd-red"

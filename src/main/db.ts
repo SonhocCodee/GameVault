@@ -3,6 +3,10 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { normalizeForMatch } from './media.ts';
 import { findNonSteamIdentityByTitle } from '../shared/game-identity.ts';
+import {
+  MAX_PLAYTIME_MINUTES,
+  normalizePlaytimeTotal,
+} from '../shared/playtime.ts';
 import type { Game, Session, GameFilter, GameStatus, SessionSource, SavePathConfig, SaveBackup } from '../shared/types.js';
 
 let dbInstance: DatabaseSync | null = null;
@@ -606,11 +610,16 @@ export function updateGame(id: number, data: Partial<Game>): Game {
   let manualDelta = 0;
 
   if ('recorded_playtime_minutes' in data) {
-    const total = data.playtime_minutes ?? existing.playtime_minutes;
     const recorded = Number(data.recorded_playtime_minutes);
-    if (!Number.isFinite(total) || total < 0 || !Number.isFinite(recorded) || recorded < 0) {
+    if (!Number.isFinite(recorded) || recorded < 0) {
       throw new Error('Invalid playtime provenance');
     }
+    const total = normalizePlaytimeTotal(
+      Number(data.playtime_minutes ?? existing.playtime_minutes),
+      recorded,
+    );
+    data.playtime_minutes = total;
+    data.recorded_playtime_minutes = Math.min(total, recorded);
     fields.push('manual_playtime_minutes = ?');
     const manual = Math.max(0, total - Math.min(total, recorded));
     params.push(manual);
@@ -737,6 +746,9 @@ export function setManualPlaytime(
 ): boolean {
   if (typeof totalMinutes !== 'number' || !Number.isFinite(totalMinutes) || totalMinutes < 0) {
     throw new Error('Invalid playtime minutes: must be a non-negative number');
+  }
+  if (totalMinutes > MAX_PLAYTIME_MINUTES) {
+    throw new Error('Tổng giờ chơi vượt quá giới hạn cho phép.');
   }
   const db = customDb || getDb();
   const game = db.prepare(`SELECT playtime_minutes, recorded_playtime_minutes

@@ -358,7 +358,7 @@ describe('Worker Backend & D1 Database Test Suite', () => {
     });
 
     test('T1-R2-04: Retrieve image caching headers and ETag', async () => {
-      const body = Buffer.from('image-test-bytes');
+      const body = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
       const uploadRes = await (await worker.fetch(
         new Request('http://localhost/api/images/upload', {
           method: 'POST',
@@ -375,7 +375,7 @@ describe('Worker Backend & D1 Database Test Suite', () => {
     });
 
     test('T1-R2-05: Direct R2 head and delete verification', async () => {
-      const body = Buffer.from('direct-r2-test');
+      const body = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
       const uploadRes = await (await worker.fetch(
         new Request('http://localhost/api/images/upload', {
           method: 'POST',
@@ -662,7 +662,7 @@ describe('Worker Backend & D1 Database Test Suite', () => {
       const imgUpload = await (await worker.fetch(new Request('http://localhost/api/images/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'image/png', 'X-Image-Kind': 'screenshot', ...authHeader(aliceToken) },
-        body: Buffer.from('victory-screenshot-data'),
+        body: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
       }), env)).json();
 
       // Alice attaches image URL to review
@@ -811,6 +811,7 @@ describe('Worker Backend & D1 Database Test Suite', () => {
 
     test('T4-SCEN-03: High-Res Screenshot Vault Upload & Review Showcase', async () => {
       const highResPayload = Buffer.alloc(1024 * 50, 0x7f); // 50KB image
+      highResPayload.set([137, 80, 78, 71, 13, 10, 26, 10]);
       const upRes = await (await worker.fetch(new Request('http://localhost/api/images/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'image/png', 'X-Image-Kind': 'screenshot', ...authHeader(aliceToken) },

@@ -274,7 +274,9 @@ test("auto-selection prefers snapshot+resolution sessions and fills cached hardw
   assert.equal(autoFromFallback.gpu, "AMD Radeon RX 7800 XT");
   assert.equal(autoFromFallback.ramGb, 32);
   assert.equal(autoFromFallback.source, "presentmon");
-  assert.equal(autoFromFallback.graphics.source, "unknown");
+  assert.equal(autoFromFallback.graphics.source, "display");
+  assert.equal(autoFromFallback.graphics.width, 2560);
+  assert.equal(autoFromFallback.graphics.height, 1440);
   assert.equal(validatePerformanceReport(autoFromFallback).gameKey, autoFromFallback.gameKey);
 
   // Session 2: measured FPS with full snapshot + graphics resolution
@@ -296,6 +298,11 @@ test("auto-selection prefers snapshot+resolution sessions and fills cached hardw
   const preview = getPerformancePreview(game.id);
   const best = selectBestMeasuredReport(preview.reports);
   assert.equal(best?.sessionId, s2);
+
+  const fromConfig = await buildAutoCommunityPerformanceReport(game.id);
+  assert.equal(fromConfig.graphics.source, "config");
+  assert.equal(fromConfig.graphics.preset, "High");
+  assert.equal(fromConfig.graphics.width, 2560);
 });
 
 test("performance UI removes manual FPS/config input forms", () => {

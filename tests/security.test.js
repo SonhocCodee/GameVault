@@ -133,9 +133,19 @@ describe('Security Hardening Regression Suite', () => {
       assert.equal(res.status, 401);
     });
 
-    test('non-admin cannot overwrite an existing shared catalog cover via POST /api/covers/upload (403)', async () => {
-      // First upload fills the empty slot
+    test('a non-admin upload leaves an existing shared catalog cover intact', async () => {
       const first = await worker.fetch(
+        new Request('http://localhost/api/covers/upload?gameKey=1245620&type=poster&title=Elden+Ring', {
+          method: 'POST',
+          headers: { 'Content-Type': 'image/png', ...authHeader(adminToken) },
+          body: PNG_1X1,
+        }),
+        env
+      );
+      assert.equal(first.status, 201);
+      const shared = await first.json();
+
+      const second = await worker.fetch(
         new Request('http://localhost/api/covers/upload?gameKey=1245620&type=poster&title=Elden+Ring', {
           method: 'POST',
           headers: { 'Content-Type': 'image/png', ...authHeader(aliceToken) },
@@ -143,18 +153,10 @@ describe('Security Hardening Regression Suite', () => {
         }),
         env
       );
-      assert.equal(first.status, 201);
-
-      // Non-admin trying to replace existing cached cover must be rejected
-      const second = await worker.fetch(
-        new Request('http://localhost/api/covers/upload?gameKey=1245620&type=poster&title=Vandalized', {
-          method: 'POST',
-          headers: { 'Content-Type': 'image/png', ...authHeader(aliceToken) },
-          body: PNG_1X1,
-        }),
-        env
-      );
-      assert.equal(second.status, 403);
+      assert.equal(second.status, 201);
+      assert.notEqual((await second.json()).url, shared.url);
+      const catalog = await (await worker.fetch(new Request('http://localhost/api/covers/1245620'), env)).json();
+      assert.equal(catalog.coverUrl, shared.url);
 
       // Admin can still replace it
       const adminRes = await worker.fetch(
@@ -168,7 +170,7 @@ describe('Security Hardening Regression Suite', () => {
       assert.equal(adminRes.status, 201);
     });
 
-    test('POST /api/covers/upload rejects unsupported MIME (415) and spoofed non-image bytes (400)', async () => {
+    test('POST /api/covers/upload rejects unsupported MIME and invalid image bytes', async () => {
       const badMime = await worker.fetch(
         new Request('http://localhost/api/covers/upload?gameKey=test_bad_mime&type=poster', {
           method: 'POST',
@@ -187,7 +189,7 @@ describe('Security Hardening Regression Suite', () => {
         }),
         env
       );
-      assert.equal(spoofedBytes.status, 400);
+      assert.equal(spoofedBytes.status, 415);
     });
 
     test('SSRF guard blocks HTTP, localhost, private IPs, and metadata endpoints', async () => {

@@ -8,8 +8,13 @@ import type {
   LibrarySyncResponse,
 } from '../types.ts';
 import { authenticate } from '../auth.ts';
-import { jsonResponse, errorResponse } from '../utils.ts';
+import { jsonResponse, errorResponse, PayloadTooLargeError, readJsonBody } from '../utils.ts';
 import { ensureProfile, refreshSharedLibrary } from '../community-common.ts';
+import { checkRateLimit } from '../request-limits.ts';
+import {
+  clampPlaytimeMinutes,
+  normalizePlaytimeTotal,
+} from '../../../src/shared/playtime.ts';
 
 const VALID_STATUSES = new Set<GameLibraryStatus>([
   'playing',
@@ -312,17 +317,24 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
   if (!user) {
     return errorResponse('Unauthorized', 401);
   }
+  const limited = await checkRateLimit(env.ACCOUNT_WRITE_RATE_LIMITER, `library-sync:${user.uid}`);
+  if (limited) return limited;
 
   let body: any;
   try {
-    body = await request.json();
-  } catch {
+    body = await readJsonBody(request, 8 * 1024 * 1024);
+  } catch (error) {
+    if (error instanceof PayloadTooLargeError) return errorResponse(error.message, 413);
     return errorResponse('Invalid JSON body', 400);
   }
 
   const items = Array.isArray(body?.items) ? body.items : null;
   if (!items) {
     return errorResponse('Payload must include an "items" array', 400);
+  }
+  const rawSessions = Array.isArray(body?.sessions) ? body.sessions : [];
+  if (items.length > 5000 || rawSessions.length > 5000) {
+    return errorResponse('A sync can contain at most 5000 games and 5000 sessions', 413);
   }
 
   const syncMode = body?.mode === 'overwrite' ? 'overwrite' : 'merge';
@@ -543,12 +555,15 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
     const bannerUrl = isValidStoredCoverUrl(item.bannerUrl) ? item.bannerUrl.trim() : null;
     const status: GameLibraryStatus = VALID_STATUSES.has(item.status) ? item.status : 'backlog';
     const rawPlaytime = Number(item.playtimeMinutes);
-    const playtimeMinutes = Number.isFinite(rawPlaytime) ? Math.max(0, Math.floor(rawPlaytime)) : 0;
     // Legacy clients may increase the display total, but cannot turn that
     // increase into recorded time by omitting its provenance.
     const hasRecordedPlaytime = typeof item.recordedPlaytimeMinutes === 'number' && Number.isFinite(item.recordedPlaytimeMinutes);
+    const recordedCandidate = hasRecordedPlaytime
+      ? clampPlaytimeMinutes(item.recordedPlaytimeMinutes)
+      : overwrittenRecordedByKey.get(gameKey) || 0;
+    const playtimeMinutes = normalizePlaytimeTotal(rawPlaytime, recordedCandidate);
     const recordedPlaytimeMinutes = hasRecordedPlaytime
-      ? Math.max(0, Math.min(playtimeMinutes, Math.floor(item.recordedPlaytimeMinutes)))
+      ? Math.min(playtimeMinutes, recordedCandidate)
       : Math.min(playtimeMinutes, overwrittenRecordedByKey.get(gameKey) || 0);
     const lastPlayed = typeof item.lastPlayed === 'string' && item.lastPlayed.trim() ? item.lastPlayed.trim() : null;
     const completedAt = typeof item.completedAt === 'string' && item.completedAt.trim() ? item.completedAt.trim() : null;
@@ -699,7 +714,6 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
     await refreshSharedLibrary(env, user.uid);
   }
 
-  const rawSessions = Array.isArray(body?.sessions) ? body.sessions : [];
   let sessionStmtsCount = 0;
   if (rawSessions.length > 0) {
     try {
@@ -732,7 +746,7 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
            OR excluded.duration_minutes > user_sessions.duration_minutes
       `);
       const stmts: any[] = [];
-      for (const s of rawSessions.slice(0, 5000)) {
+      for (const s of rawSessions) {
         if (!s || typeof s.gameKey !== 'string' || !s.gameKey.trim()) continue;
         const gameKey = s.gameKey.trim();
         const source = typeof s.source === 'string' && s.source.trim() ? s.source.trim().slice(0, 32) : 'tracker';

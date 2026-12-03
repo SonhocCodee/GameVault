@@ -10,7 +10,6 @@ import { initDb, closeDb, createGame, getGames, getGameById, updateGame } from '
 import {
   configureCloudDb,
   getCloudGameCover,
-  cacheCloudGameCover,
   uploadCloudGameCover,
   adminGetCloudCovers,
   adminUpdateCloudCover,
@@ -44,6 +43,19 @@ describe('Central Cloud Game Covers & Image Persistence Architecture', () => {
     0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49,
     0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
   ]);
+
+  function useAdminSession() {
+    persistSession(
+      {
+        sessionToken: adminToken,
+        expiresAt: Date.now() + 3600 * 1000,
+        user: { uid: 'admin_pawpaw', email: 'son6232000@gmail.com', displayName: 'PawPaw', photoUrl: '' },
+        google: { accessToken: '', refreshToken: '', expiresAt: 0, scope: '' },
+        updatedAt: new Date().toISOString(),
+      },
+      { userDataDir: tmpUserDataDir }
+    );
+  }
 
   beforeEach(async () => {
     initDb(':memory:');
@@ -125,7 +137,7 @@ describe('Central Cloud Game Covers & Image Persistence Architecture', () => {
       assert.equal(data.gameKey, 'unknown-game-123');
     });
 
-    test('1.2: First user plays new game -> POST /api/covers/cache downloads external URL and permanently stores in cloud', async () => {
+    test('1.2: Admin caches artwork for a new catalog game', async () => {
       const payload = {
         gameKey: 't_black_myth_wukong',
         title: 'Black Myth: Wukong',
@@ -137,7 +149,7 @@ describe('Central Cloud Game Covers & Image Persistence Architecture', () => {
       const res = await worker.fetch(
         new Request('http://localhost/api/covers/cache', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeader(aliceToken) },
+          headers: { 'Content-Type': 'application/json', ...authHeader(adminToken) },
           body: JSON.stringify(payload),
         }),
         env
@@ -159,12 +171,12 @@ describe('Central Cloud Game Covers & Image Persistence Architecture', () => {
     });
 
     test('1.3: Second user (and all other users) retrieves EXACT SAME cloud URL from cache without re-downloading', async () => {
-      // User Alice caches the game first
+      // An admin populates the shared artwork cache.
       const firstRes = await (
         await worker.fetch(
           new Request('http://localhost/api/covers/cache', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...authHeader(aliceToken) },
+            headers: { 'Content-Type': 'application/json', ...authHeader(adminToken) },
             body: JSON.stringify({
               gameKey: 't_elden_ring',
               title: 'Elden Ring',
@@ -185,7 +197,7 @@ describe('Central Cloud Game Covers & Image Persistence Architecture', () => {
       assert.equal(getRes.status, 200);
       const getData = await getRes.json();
       assert.equal(getData.found, true);
-      assert.equal(getData.coverUrl, originalCoverUrl, 'Bob must receive Alice-cached cloud URL');
+      assert.equal(getData.coverUrl, originalCoverUrl);
 
       // User Bob calls POST /api/covers/cache
       const secondRes = await (
@@ -207,7 +219,7 @@ describe('Central Cloud Game Covers & Image Persistence Architecture', () => {
       assert.equal(secondRes.coverUrl, originalCoverUrl, 'Cover URL must be identical for all users');
     });
 
-    test('1.4: Direct cover upload updates central catalog and is accessible globally', async () => {
+    test('1.4: A player uploads artwork without creating a shared catalog entry', async () => {
       const uploadRes = await worker.fetch(
         new Request('http://localhost/api/covers/upload?gameKey=t_custom_game&type=poster&title=Custom+Game', {
           method: 'POST',
@@ -223,13 +235,12 @@ describe('Central Cloud Game Covers & Image Persistence Architecture', () => {
       assert.equal(uploadRes.status, 201);
       const data = await uploadRes.json();
       assert.equal(data.success, true);
-      assert.ok(data.url.startsWith('/api/images/cover_t_custom_game_poster'));
+      const image = await worker.fetch(new Request(`http://localhost${data.url}`), env);
+      assert.equal(image.status, 200);
+      assert.deepEqual(Buffer.from(await image.arrayBuffer()), samplePngBuffer);
 
-      // Verify central catalog has it
       const catRes = await worker.fetch(new Request('http://localhost/api/covers/t_custom_game'), env);
-      const catData = await catRes.json();
-      assert.equal(catData.found, true);
-      assert.equal(catData.coverUrl, data.url);
+      assert.equal(catRes.status, 404);
     });
 
     test('1.5: Fallback to D1 image_store when IMAGES_BUCKET (R2) is disabled', async () => {
@@ -242,7 +253,7 @@ describe('Central Cloud Game Covers & Image Persistence Architecture', () => {
       const res = await worker.fetch(
         new Request('http://localhost/api/covers/cache', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeader(aliceToken) },
+          headers: { 'Content-Type': 'application/json', ...authHeader(adminToken) },
           body: JSON.stringify({
             gameKey: 't_hades2',
             title: 'Hades II',
@@ -267,7 +278,7 @@ describe('Central Cloud Game Covers & Image Persistence Architecture', () => {
   // Part 2: Desktop Client Integration (covers.ts & cloud-db.ts)
   // ==========================================================================
   describe('Desktop Client Cover Resolution & Cloud Ingestion', () => {
-    test('2.1: resolveWebCoversForGame checks cloud first; if missing, caches to cloud and saves cloud URL', async () => {
+    test('2.1: A player resolves external artwork when the shared catalog is empty', async () => {
       const g = createGame({
         title: 'Resident Evil 4',
         steam_id: 2050650,
@@ -284,23 +295,25 @@ describe('Central Cloud Game Covers & Image Persistence Architecture', () => {
       });
 
       assert.ok(result.poster);
-      assert.ok(result.poster.includes('/api/images/cover_2050650_poster'), 'Local game must receive permanent cloud URL');
+      assert.match(result.poster, /steamstatic\.com.*2050650/);
 
-      // Now verify that the cloud database actually has this game permanently stored
       const cloudCheck = await getCloudGameCover('2050650');
       assert.ok(cloudCheck);
-      assert.equal(cloudCheck.found, true);
-      assert.equal(cloudCheck.coverUrl, result.poster);
+      assert.equal(cloudCheck.found, false);
     });
 
     test('2.2: Second user resolves the same game and instantly gets the cloud URL without hitting external CDN', async () => {
-      // User 1 uploads/caches game cover
-      await cacheCloudGameCover({
-        gameKey: 't_sekiro',
-        title: 'Sekiro',
-        steamId: 814380,
-        sourcePosterUrl: 'https://external-art.test/sekiro_art.png',
-      });
+      const seeded = await worker.fetch(new Request('http://localhost/api/covers/cache', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeader(adminToken) },
+        body: JSON.stringify({
+          gameKey: '814380',
+          title: 'Sekiro',
+          steamId: 814380,
+          sourcePosterUrl: 'https://external-art.test/sekiro_art.png',
+        }),
+      }), env);
+      assert.equal(seeded.status, 200);
 
       // User 2 runs resolveWebCoversForGame for Sekiro
       const db = { prepare: () => ({ run: () => {} }) };
@@ -318,6 +331,7 @@ describe('Central Cloud Game Covers & Image Persistence Architecture', () => {
     });
 
     test('2.3: autoEnrichAllGameCovers enriches missing covers by storing permanently in cloud', async () => {
+      useAdminSession();
       // Game without cover art
       const game = createGame({
         title: 'Cyberpunk 2077',
@@ -340,6 +354,7 @@ describe('Central Cloud Game Covers & Image Persistence Architecture', () => {
     });
 
     test('2.4: migrateExternalCoversToCloud migrates fragile external URLs to durable cloud URLs', async () => {
+      useAdminSession();
       const game = createGame({
         title: 'Death Stranding 2',
         steam_id: 3280350,
@@ -731,7 +746,7 @@ describe('Central Cloud Game Covers & Image Persistence Architecture', () => {
       const res = await worker.fetch(
         new Request('http://localhost/api/covers/cache', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeader(aliceToken) },
+          headers: { 'Content-Type': 'application/json', ...authHeader(adminToken) },
           body: JSON.stringify({
             gameKey: '9999991',
             title: 'Landscape Test Game',

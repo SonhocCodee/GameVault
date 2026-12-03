@@ -1,5 +1,5 @@
 import type { Env, AuthUser, UserProfile } from './types.ts';
-import { jsonResponse, errorResponse } from './utils.ts';
+import { jsonResponse, errorResponse, PayloadTooLargeError, readJsonBody } from './utils.ts';
 
 export interface SessionPayload {
   uid: string;
@@ -183,7 +183,7 @@ export async function verifyGoogleIdToken(
     `?id_token=${encodeURIComponent(idToken)}`;
 
   try {
-    const resp = await fetchImpl(endpoint);
+    const resp = await fetchImpl(endpoint, { signal: AbortSignal.timeout(5000) });
     if (!resp.ok) return null;
 
     const data = (await resp.json()) as Record<string, any>;
@@ -231,14 +231,15 @@ export async function handleGoogleAuth(request: Request, env: Env): Promise<Resp
   }
   let body: any;
   try {
-    body = await request.json();
-  } catch {
+    body = await readJsonBody(request, 16 * 1024);
+  } catch (error) {
+    if (error instanceof PayloadTooLargeError) return errorResponse(error.message, 413);
     return errorResponse('Invalid JSON body', 400);
   }
 
   const { idToken } = body || {};
-  if (!idToken || typeof idToken !== 'string') {
-    return errorResponse('Missing idToken in request body', 400);
+  if (typeof idToken !== 'string' || !idToken || idToken.length > 8192) {
+    return errorResponse('Invalid idToken in request body', 400);
   }
 
   const googleUser = await verifyGoogleIdToken(idToken, env);

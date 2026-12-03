@@ -121,6 +121,27 @@ test("library refresh stores non-Steam aliases under one canonical shared key", 
   assert.deepEqual(f.db.prepare("SELECT uid FROM community_library").all().map(row => row.uid), ["other-owner"]);
 });
 
+test("manual classification on an identity alias applies to the shared game", async () => {
+  const f = await fixture();
+  f.user("a");
+  f.db.prepare("INSERT INTO game_covers(game_key,title) VALUES ('t_roblox','Roblox')").run();
+  f.db.prepare(`INSERT INTO game_metadata
+    (game_key,title,classification,source,confidence)
+    VALUES ('t_roblox','Roblox','offline','igdb',0.7)`).run();
+  f.db.prepare(`INSERT INTO game_metadata
+    (game_key,title,classification,source,confidence)
+    VALUES ('t_robloxplayer','Roblox Player','online','manual',1)`).run();
+  f.library("a", "t_roblox");
+  f.session("a", "t_roblox", "2026-11-05T08:00:00", 120);
+  f.rating("a", "t_roblox", 9);
+  const result = await f.board();
+  assert.equal(result.singlePlayer.length, 0);
+  assert.deepEqual(
+    result.online.map(g => [g.gameKey, g.totalMinutes]),
+    [["t_roblox", 120]],
+  );
+});
+
 test("cross-month sessions split at GMT+7 and overlapping sources and aliases count once", async () => {
   const f = await fixture();
   f.user("a"); f.game("10", "online"); f.library("a", "10");

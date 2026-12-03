@@ -157,7 +157,7 @@ export interface GraphicsContext {
   upscaling: string;
   frameGeneration: string;
   rayTracing: string;
-  source: "manual" | "config" | "unknown";
+  source: "manual" | "config" | "display" | "unknown";
   gameVersion?: string;
   details?: Record<string, string>;
   configFiles?: SharedConfigFile[];

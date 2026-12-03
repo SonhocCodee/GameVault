@@ -121,6 +121,22 @@ test('new provenance is finite and clamped; recorded progress merges independent
   assert.equal(f.changes(), before, 'A repeated stale payload must also be a no-op');
 });
 
+test('absurd manual totals are dropped before they reach shared hour totals', async () => {
+  const f = await fixture();
+  await f.sync([{ ...game, playtimeMinutes: 6e21, recordedPlaytimeMinutes: 126 }]);
+  const row = f.d1.sqlite.prepare(
+    "SELECT playtime_minutes, recorded_playtime_minutes FROM user_library WHERE uid='alice' AND game_key='814380'"
+  ).get();
+  assert.equal(row.playtime_minutes, 126);
+  assert.equal(row.recorded_playtime_minutes, 126);
+  const shared = f.d1.sqlite.prepare(
+    "SELECT playtime_minutes FROM community_library WHERE uid='alice' AND game_key='814380'"
+  ).get();
+  assert.equal(shared.playtime_minutes, 126);
+  const games = await (await f.api('/community/rankings?sort=hours')).json();
+  assert.equal(games.items[0].totalMinutes, 126);
+});
+
 test('repeated sync and shared-library publication do not rewrite unchanged rows or sessions', async () => {
   const f = await fixture();
   const extra = { sessions: [{ gameKey: game.gameKey, source: 'tracker', startTime: '2026-11-01T00:00:00Z', endTime: '2026-11-01T00:20:00Z', durationMinutes: 20 }] };

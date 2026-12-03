@@ -118,7 +118,9 @@ export interface FpsStatus {
   presentMonFound: boolean;
   presentMonPath: string | null;
   taskInstalled: boolean;
-  ready: boolean; // đủ điều kiện đo FPS (tìm thấy PresentMon + task đã tạo)
+  /** Task tồn tại nhưng trỏ sai helper/config của thư mục dữ liệu hiện tại. */
+  taskStale: boolean;
+  ready: boolean; // đủ điều kiện đo FPS (PresentMon + task đúng đường dẫn)
 }
 
 export interface FpsLeaderboardEntry {

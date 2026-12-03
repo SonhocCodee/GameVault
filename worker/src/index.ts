@@ -1,5 +1,7 @@
 import { Router } from './router.ts';
-import { corsHeaders, errorResponse } from './utils.ts';
+import { checkApiRateLimit } from './request-limits.ts';
+import { servePublicRankings } from './public-cache.ts';
+import { corsHeaders, errorResponse, PayloadTooLargeError, StorageCapacityError } from './utils.ts';
 import type { Env, RouteContext } from './types.ts';
 export { CommunityLive } from './community-live.ts';
 import { registerCommunityRoutes } from './routes/community.ts';
@@ -192,13 +194,16 @@ export default {
         return errorResponse(`Route not found: ${request.method} ${url.pathname}`, 404);
       }
 
+        const limited = await checkApiRateLimit(request, env, url.pathname);
+        if (limited) return limited;
+
       const ctx: RouteContext = {
         params: match.params,
         url,
         executionCtx,
       };
 
-      const response = await match.handler(request, env, ctx);
+        const response = await servePublicRankings(request, url, executionCtx, async () => match.handler(request, env, ctx));
       if (response.status === 101) return response;
 
       // Ensure CORS headers are attached to every response
@@ -215,6 +220,8 @@ export default {
         headers: finalHeaders,
       });
     } catch (err: any) {
+        if (err instanceof PayloadTooLargeError) return errorResponse(err.message, 413);
+        if (err instanceof StorageCapacityError) return errorResponse(err.message, 507);
       console.error('[Worker Error]', err);
       return errorResponse('Internal Server Error', 500);
     }

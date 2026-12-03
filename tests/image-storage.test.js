@@ -211,7 +211,7 @@ describe('Image Storage Architecture Test Suite', () => {
     });
 
     test('T1-R2-01: Shared R2 Worker Upload via POST /api/images/upload', async () => {
-      const pngBytes = Buffer.from('shared-r2-png-data');
+      const pngBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
       const res = await worker.fetch(
         new Request('http://localhost/api/images/upload', {
           method: 'POST',
@@ -234,7 +234,7 @@ describe('Image Storage Architecture Test Suite', () => {
           new Request('http://localhost/api/images/upload', {
             method: 'POST',
             headers: { 'Content-Type': 'image/jpeg', 'X-Image-Kind': kind, ...authHeader(sessionToken) },
-            body: Buffer.from(`data-for-${kind}`),
+            body: Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
           }),
           workerEnv
         );
@@ -290,7 +290,7 @@ describe('Image Storage Architecture Test Suite', () => {
     });
 
     test('T1-DISPATCH-03: Shared R2 Dispatch via uploadImageFile', async () => {
-      const fileBuffer = Buffer.from('dispatch-r2-bytes');
+      const fileBuffer = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
       const settings = {
         imageStorageProvider: 'cloudflare_r2',
         customS3Config: { enabled: false },
@@ -566,7 +566,7 @@ describe('Image Storage Architecture Test Suite', () => {
       const userToken = await createTestSessionToken({ uid: 'screenshot_hero', email: 'hero@vault.test' }, workerEnv.SESSION_SECRET);
 
       // Upload screenshot to R2
-      const screenshotData = Buffer.from('4k-victory-screenshot-buffer');
+      const screenshotData = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
       const uploadResult = await uploadImageFile({
         fileBuffer: screenshotData,
         fileName: 'victory.png',

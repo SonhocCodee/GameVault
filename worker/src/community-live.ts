@@ -5,17 +5,21 @@ import {
   type CommunityPostCreated,
 } from "../../src/shared/community-live.ts";
 import type { Env, RouteHandler } from "./types.ts";
+import { base64UrlEncode } from "./auth.ts";
 import { errorResponse } from "./utils.ts";
 
 declare const WebSocketPair: new () => { 0: WebSocket; 1: WebSocket };
+
+const MAX_LIVE_CONNECTIONS = 4096;
+const MAX_LIVE_CONNECTIONS_PER_VISITOR = 12;
 
 interface LiveState {
   storage: {
     get<T>(key: string): Promise<T | undefined>;
     put<T>(key: string, value: T): Promise<void>;
   };
-  acceptWebSocket(socket: WebSocket): void;
-  getWebSockets(): WebSocket[];
+  acceptWebSocket(socket: WebSocket, tags?: string[]): void;
+  getWebSockets(tag?: string): WebSocket[];
   blockConcurrencyWhile<T>(callback: () => Promise<T>): Promise<T>;
 }
 
@@ -63,8 +67,15 @@ export class CommunityLive {
       return errorResponse("WebSocket upgrade required", 426);
     }
 
+    const ip = request.headers.get("CF-Connecting-IP");
+    const visitor = ip ? await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip)) : null;
+    const visitorTag = visitor ? `visitor:${base64UrlEncode(visitor)}` : null;
+    if ((visitorTag && this.state.getWebSockets(visitorTag).length >= MAX_LIVE_CONNECTIONS_PER_VISITOR) ||
+        this.state.getWebSockets().length >= MAX_LIVE_CONNECTIONS) {
+      return errorResponse("Live feed has too many connections", 429, { "Retry-After": "60" });
+    }
     const pair = new WebSocketPair();
-    this.state.acceptWebSocket(pair[1]);
+    this.state.acceptWebSocket(pair[1], visitorTag ? [visitorTag] : undefined);
     const latest = this.recent.at(-1)?.sequence ?? 0;
     const after = Number(url.searchParams.get("after") ?? latest);
     if (Number.isSafeInteger(after) && after >= 0 && after < latest) {
