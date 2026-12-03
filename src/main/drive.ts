@@ -163,8 +163,7 @@ export interface DriveSyncResult {
 
 /**
  * Uploads a backup slot (the timestamped folder in the vault) to
- * `appDataFolder/GameVault/<Game>/<slot>/...` — the user's private Drive space,
- * invisible to other apps and other people.
+ * `GameVault/Save Game/<Game>/<slot>/...` on the user's Google Drive.
  */
 export async function uploadBackupToDrive(backupId: number, localBaseDir?: string): Promise<DriveSyncResult> {
   const backup = getSaveBackupById(backupId);
@@ -176,10 +175,10 @@ export async function uploadBackupToDrive(backupId: number, localBaseDir?: strin
     throw new Error('Folder backup không còn tồn tại trong vault');
   }
 
-  // drivePath = GameVault/<Game>/<slot> — the vault layout mirrored on Drive
+  // drivePath = GameVault/Save Game/<Game>/<slot>
   const vaultRoot = localBaseDir || path.dirname(path.dirname(backupDir));
   const relative = path.relative(vaultRoot, backupDir).split(path.sep);
-  const rootId = await ensureFolderPath(['GameVault', ...relative]);
+  const rootId = await ensureFolderPath(['GameVault', 'Save Game', ...relative]);
 
   let filesUploaded = 0;
   let bytesUploaded = 0;
@@ -202,7 +201,7 @@ export async function uploadBackupToDrive(backupId: number, localBaseDir?: strin
   };
   await walk(backupDir, rootId);
 
-  return { drivePath: `GameVault/${relative.join('/')}`, filesUploaded, bytesUploaded };
+  return { drivePath: `GameVault/Save Game/${relative.join('/')}`, filesUploaded, bytesUploaded };
 }
 
 export interface DriveRestoreResult {
@@ -237,7 +236,11 @@ export async function downloadBackupFromDrive(drivePath: string, vaultRoot: stri
     folderId = child;
   }
 
-  const localDir = path.join(vaultRoot, ...segments.slice(1));
+  const localRelative =
+    segments[0] === 'GameVault' && segments[1] === 'Save Game'
+      ? segments.slice(2)
+      : segments.slice(1);
+  const localDir = path.join(vaultRoot, ...localRelative);
   fs.mkdirSync(localDir, { recursive: true });
 
   let filesDownloaded = 0;
@@ -1436,25 +1439,53 @@ export async function listDriveGameBackups(gameTitle: string): Promise<DriveGame
   }
   if (!gameVaultId) return [];
 
-  const gameEntries = await listFolder(gameVaultId, isAppData);
   const targetFolderBase = sanitizeTitleForFolder(gameTitle).toLowerCase();
-  const gameFolder = gameEntries.find((e) => {
-    if (e.mimeType !== FOLDER_MIME) return false;
-    const name = e.name.toLowerCase();
-    return name === targetFolderBase || name.startsWith(`${targetFolderBase} (`);
-  });
-  if (!gameFolder) return [];
+  const findGameFolderIn = async (parentId: string) => {
+    const entries = await listFolder(parentId, isAppData);
+    return entries.find((e) => {
+      if (e.mimeType !== FOLDER_MIME) return false;
+      const name = e.name.toLowerCase();
+      return name === targetFolderBase || name.startsWith(`${targetFolderBase} (`);
+    });
+  };
 
-  const slots = await listFolder(gameFolder.id, isAppData);
   const results: DriveGameBackup[] = [];
-  for (const slot of slots) {
-    if (slot.mimeType === FOLDER_MIME) {
-      results.push({
-        id: slot.id,
-        slotTime: slot.name,
-        drivePath: `GameVault/${gameFolder.name}/${slot.name}`,
-      });
+  const seenSlots = new Set<string>();
+
+  // 1. Primary path: GameVault/Save Game/<Game>/<slot>
+  const saveGameFolderId = await findChild(gameVaultId, 'Save Game', isAppData);
+  if (saveGameFolderId) {
+    const gameFolder = await findGameFolderIn(saveGameFolderId);
+    if (gameFolder) {
+      const slots = await listFolder(gameFolder.id, isAppData);
+      for (const slot of slots) {
+        if (slot.mimeType === FOLDER_MIME && !seenSlots.has(slot.name)) {
+          seenSlots.add(slot.name);
+          results.push({
+            id: slot.id,
+            slotTime: slot.name,
+            drivePath: `GameVault/Save Game/${gameFolder.name}/${slot.name}`,
+          });
+        }
+      }
     }
   }
+
+  // 2. Legacy fallback: GameVault/<Game>/<slot>
+  const legacyGameFolder = await findGameFolderIn(gameVaultId);
+  if (legacyGameFolder) {
+    const slots = await listFolder(legacyGameFolder.id, isAppData);
+    for (const slot of slots) {
+      if (slot.mimeType === FOLDER_MIME && !seenSlots.has(slot.name)) {
+        seenSlots.add(slot.name);
+        results.push({
+          id: slot.id,
+          slotTime: slot.name,
+          drivePath: `GameVault/${legacyGameFolder.name}/${slot.name}`,
+        });
+      }
+    }
+  }
+
   return results.sort((a, b) => b.slotTime.localeCompare(a.slotTime));
 }

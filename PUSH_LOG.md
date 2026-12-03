@@ -6,6 +6,23 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-03 09:07] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Tự động upload backup save game lên Google Drive (`GameVault/Save Game/<Tên Game>/<slot>`) sau mỗi phiên chơi**:
+  - Cập nhật `uploadBackupToDrive()`, `downloadBackupFromDrive()`, `listDriveGameBackups()` trong `src/main/drive.ts` để lưu save game vào thư mục `GameVault/Save Game/<Game>/<slot>` trên Google Drive (vẫn hỗ trợ fallback đọc các bản cũ ở `GameVault/<Game>`).
+  - Cập nhật hook sau khi đóng game trong `src/main/main.ts` để sau khi `autoBackupAfterSession()` sao lưu local thành công (game online không có save local sẽ tự bỏ qua), nếu đang đăng nhập Google thì tự động gọi `uploadBackupToDrive(backupRes.backupId)` đẩy lên Drive.
+
+### File chính đã thay đổi
+- `src/main/drive.ts`, `src/main/main.ts`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npm run build`: Pass (`dist-electron` + `dist` built).
+
+### Bàn giao cho máy kia (Notes / Next)
+- Không có (đẩy code lên `main`; lưu ý thay đổi nằm ở desktop app `src/main/`, cần build bản mới nếu phát hành release).
+
 ## [2026-12-03 08:41] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc

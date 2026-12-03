@@ -1483,6 +1483,16 @@ app.whenReady().then(() => {
                 totalFiles: backupRes.totalFiles || 0,
               });
             } catch {}
+            if (!changingAccount && getAuthStatus().loggedIn) {
+              try {
+                const driveRes = await uploadBackupToDrive(backupRes.backupId);
+                console.log(
+                  `[save-vault] Auto-uploaded backup ${backupRes.backupId} to Drive: ${driveRes.drivePath} (${driveRes.filesUploaded} files)`
+                );
+              } catch (driveErr: any) {
+                console.warn('[save-vault] Auto-upload backup to Drive failed:', driveErr?.message || driveErr);
+              }
+            }
           } else if (backupRes.status === 'skipped_error' && backupRes.error) {
             console.warn(`[save-vault] Auto-backup failed for game ${result.gameId}:`, backupRes.error);
           }
