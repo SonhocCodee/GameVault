@@ -237,6 +237,9 @@ const electronAPI: ElectronAPI = {
   uploadBackupToDrive: (backupId: number): Promise<{ drivePath: string; filesUploaded: number; bytesUploaded: number }> => {
     return ipcRenderer.invoke('drive:uploadBackup', backupId);
   },
+  syncUnsyncedSaveBackupsToDrive: (): Promise<{ backupsUploaded: number; filesUploaded: number; bytesUploaded: number; errors: string[] }> => {
+    return ipcRenderer.invoke('drive:syncUnsyncedBackups');
+  },
   listDriveGameBackups: (gameTitle: string): Promise<DriveGameBackup[]> => {
     return ipcRenderer.invoke('drive:listGameBackups', gameTitle);
   },
@@ -488,6 +491,12 @@ const electronAPI: ElectronAPI = {
   },
   scanLocalGames: (): Promise<LocalGameScanSummary> => {
     return ipcRenderer.invoke('games:scanLocal');
+  },
+  previewLocalGames: (): Promise<any> => {
+    return ipcRenderer.invoke('games:previewLocalScan');
+  },
+  importScannedGames: (payload: any): Promise<LocalGameScanSummary> => {
+    return ipcRenderer.invoke('games:importScanned', payload);
   },
   getTourStatus: (): Promise<{ completed: boolean }> => {
     return ipcRenderer.invoke('tour:getStatus');

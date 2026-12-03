@@ -331,6 +331,9 @@ function createTables(db: DatabaseSync): void {
   try {
     db.exec('ALTER TABLE deleted_games ADD COLUMN game_key TEXT DEFAULT NULL');
   } catch {}
+  try {
+    db.exec('ALTER TABLE save_backups ADD COLUMN drive_synced_at TEXT DEFAULT NULL');
+  } catch {}
 }
 
 // ==========================================
@@ -1204,6 +1207,32 @@ export function countSaveBackups(): number {
   const db = getDb();
   const row = db.prepare('SELECT COUNT(*) AS n FROM save_backups').get() as any;
   return Number(row?.n || 0);
+}
+
+export function markSaveBackupDriveSynced(id: number): void {
+  const db = getDb();
+  db.prepare("UPDATE save_backups SET drive_synced_at = datetime('now', 'localtime') WHERE id = ?").run(id);
+}
+
+/**
+ * Returns at most one latest unsynced backup per game (where drive_synced_at IS NULL)
+ * so bulk sync never uploads redundant older slots.
+ */
+export function getLatestUnsyncedSaveBackups(): SaveBackup[] {
+  const db = getDb();
+  return db
+    .prepare(
+      `SELECT sb.*
+       FROM save_backups sb
+       INNER JOIN (
+         SELECT game_id, MAX(id) AS max_id
+         FROM save_backups
+         GROUP BY game_id
+       ) latest ON latest.max_id = sb.id
+       WHERE sb.drive_synced_at IS NULL
+       ORDER BY sb.id DESC`
+    )
+    .all() as unknown as SaveBackup[];
 }
 
 // ==========================================

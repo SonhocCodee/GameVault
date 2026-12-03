@@ -1120,22 +1120,38 @@ async function runSyncLibraryWithCloud(options?: LibrarySyncOptions): Promise<Li
 
   for (const remote of result.games) {
     if (remote.isDeleted) {
-      if (result.delta) {
-        const row = remote.steamId && remote.steamId > 0
-          ? (db.prepare('SELECT id, steam_id, updated_at FROM games WHERE steam_id = ?').get(remote.steamId) as any)
-          : (getGameByTitle(remote.title));
-        const isNonSteamTombstoneForSteamGame =
-          (!remote.steamId || remote.steamId <= 0) &&
-          row?.steam_id != null &&
-          Number(row.steam_id) > 0;
-        if (row && !isNonSteamTombstoneForSteamGame) {
-          const remoteMs = parseTimestampMs(remote.clientUpdatedAt);
-          const localMs = parseTimestampMs(row.updated_at);
-          if (!Number.isFinite(remoteMs) || !Number.isFinite(localMs) || remoteMs >= localMs) {
-            db.prepare('DELETE FROM games WHERE id = ?').run(row.id);
-            updated++;
-          }
-        }
+      const rTitle = String(remote.title || '').trim();
+      const rSteamId = remote.steamId && remote.steamId > 0 ? remote.steamId : null;
+      const rKey = remote.gameKey || (rSteamId ? String(rSteamId) : (rTitle ? `t_${normalizeForMatch(rTitle)}` : null));
+      const row = rSteamId
+        ? (db.prepare('SELECT id, steam_id, updated_at FROM games WHERE steam_id = ?').get(rSteamId) as any)
+        : (rTitle ? getGameByTitle(rTitle) : null);
+      const isNonSteamTombstoneForSteamGame =
+        (!remote.steamId || remote.steamId <= 0) &&
+        row?.steam_id != null &&
+        Number(row.steam_id) > 0;
+      const remoteMs = parseTimestampMs(remote.clientUpdatedAt);
+      const localMs = row ? parseTimestampMs(row.updated_at) : NaN;
+      const remoteSupersedesLocal =
+        !row || !Number.isFinite(remoteMs) || !Number.isFinite(localMs) || remoteMs >= localMs;
+
+      if (result.delta && row && !isNonSteamTombstoneForSteamGame && remoteSupersedesLocal) {
+        db.prepare('DELETE FROM games WHERE id = ?').run(row.id);
+        updated++;
+      }
+
+      // Persist Cloud tombstones locally on both full and delta pulls so local
+      // scanners / AMD importer never resurrect games deleted on Cloud.
+      if (rTitle && !isNonSteamTombstoneForSteamGame && remoteSupersedesLocal) {
+        try {
+          db.prepare(
+            `INSERT INTO deleted_games (title, steam_id, game_key, deleted_at)
+             VALUES (?, ?, ?, COALESCE(?, datetime('now', 'localtime')))
+             ON CONFLICT(title) DO UPDATE SET
+               steam_id = COALESCE(excluded.steam_id, deleted_games.steam_id),
+               game_key = COALESCE(excluded.game_key, deleted_games.game_key)`
+          ).run(rTitle, rSteamId, rKey, remote.clientUpdatedAt || null);
+        } catch {}
       }
       continue;
     }

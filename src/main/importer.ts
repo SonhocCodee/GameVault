@@ -3,6 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { getDb, getSetting, recalculatePlaytime } from './db.ts';
 import { LIBRARY_ACCOUNT_KEY, canImportDeviceHistory, ownedSessionSlices } from './account-library.ts';
+import { canonicalNonSteamGameKey, findNonSteamIdentityByTitle } from '../shared/game-identity.ts';
 import type { AMDImportSummary } from '../shared/types.js';
 import {
   KNOWN_LAUNCHER_OR_CLIENT_REGEX,
@@ -265,10 +266,20 @@ export function importAMDDatabase(
 
   // Load deleted_games blacklist so user-deleted games are NEVER resurrected
   const deletedTitles = new Set<string>();
+  const deletedExes = new Set<string>();
+  const deletedSteamIds = new Set<number>();
+  const deletedCanonicalKeys = new Set<string>();
   try {
-    const deletedRows = vaultDb.prepare('SELECT title FROM deleted_games').all() as any[];
+    const deletedRows = vaultDb.prepare('SELECT title, exe_name, steam_id, game_key FROM deleted_games').all() as any[];
     for (const d of deletedRows) {
-      if (d.title) deletedTitles.add(d.title.toLowerCase().trim());
+      if (d.title) {
+        deletedTitles.add(String(d.title).toLowerCase().trim());
+        const identity = findNonSteamIdentityByTitle(String(d.title));
+        if (identity) deletedCanonicalKeys.add(identity.gameKey);
+      }
+      if (d.exe_name) deletedExes.add(String(d.exe_name).toLowerCase().trim());
+      if (typeof d.steam_id === 'number' && d.steam_id > 0) deletedSteamIds.add(d.steam_id);
+      if (d.game_key) deletedCanonicalKeys.add(canonicalNonSteamGameKey(String(d.game_key)));
     }
   } catch {}
 
@@ -333,19 +344,39 @@ export function importAMDDatabase(
       continue;
     }
 
-    const candidateRaw = (rawTitle || extractTitleFromExe(exePath)).toLowerCase().trim();
-    if (deletedTitles.has(candidateRaw) || (rawTitle && deletedTitles.has(rawTitle.toLowerCase().trim()))) {
+    const candidateTitle = rawTitle || extractTitleFromExe(exePath);
+    const candidateRaw = candidateTitle.toLowerCase().trim();
+    const candidateSteamId = typeof g.SteamID === 'number' && g.SteamID > 0 ? g.SteamID : -1;
+    const candidateIdentity = findNonSteamIdentityByTitle(candidateTitle);
+    const exeBaseLower = exeBase.toLowerCase().trim();
+    if (
+      deletedTitles.has(candidateRaw) ||
+      (rawTitle && deletedTitles.has(rawTitle.toLowerCase().trim())) ||
+      (exeBaseLower && deletedExes.has(exeBaseLower)) ||
+      (candidateSteamId > 0 && deletedSteamIds.has(candidateSteamId)) ||
+      (candidateIdentity && deletedCanonicalKeys.has(candidateIdentity.gameKey))
+    ) {
       skippedGames++;
       continue;
     }
 
-    // Check if game already exists by exe_path or title to prevent duplicate game cards
+    // Check if game already exists by exe_path, steam_id, exe_name, title, or canonical identity
     let existingGame: any = null;
     if (exePath) {
       existingGame = vaultDb.prepare('SELECT id, title FROM games WHERE exe_path = ?').get(exePath);
     }
+    if (!existingGame && candidateSteamId > 0) {
+      existingGame = vaultDb.prepare('SELECT id, title FROM games WHERE steam_id = ? LIMIT 1').get(candidateSteamId);
+    }
+    if (!existingGame && exeBase && !/^(game|shipping|launcher|start|client|bootstrap)\.exe$/i.test(exeBase)) {
+      existingGame = vaultDb.prepare('SELECT id, title FROM games WHERE exe_name = ? COLLATE NOCASE LIMIT 1').get(exeBase);
+    }
     if (!existingGame && rawTitle) {
       existingGame = vaultDb.prepare('SELECT id, title FROM games WHERE title = ? COLLATE NOCASE').get(rawTitle);
+    }
+    if (!existingGame && candidateIdentity) {
+      const allGames = vaultDb.prepare('SELECT id, title FROM games').all() as any[];
+      existingGame = allGames.find((row) => findNonSteamIdentityByTitle(row.title)?.gameKey === candidateIdentity.gameKey) || null;
     }
 
     const title = existingGame ? existingGame.title : (rawTitle || extractTitleFromExe(exePath));

@@ -78,7 +78,11 @@ import {
   detectSteamAppIdCached,
 } from './covers.js';
 import { extractTitleFromExe } from './importer.js';
-import { scanAndImportLocalGames } from './local-game-scanner.js';
+import {
+  scanAndImportLocalGames,
+  previewLocalGames,
+  importScannedCandidates,
+} from './local-game-scanner.js';
 import {
   searchWishlistGames,
   addWishlistGame,
@@ -93,6 +97,7 @@ import {
 } from './google-drive-desktop.js';
 import {
   uploadBackupToDrive,
+  syncUnsyncedSaveBackupsToDrive,
   uploadMediaToDrive,
   downloadMediaFromDrive,
   getDriveMediaStats,
@@ -721,26 +726,52 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     return getTracker().scanRunningProcesses();
   });
 
+  const enrichUpdatedCoversInBackground = () => {
+    const beforeCovers = new Map<number, string>();
+    for (const g of getGames({})) {
+      beforeCovers.set(g.id, `${g.cover_url || ''}\0${g.banner_url || ''}`);
+    }
+    void autoEnrichAllGameCovers()
+      .then((enriched) => {
+        if (enriched > 0 && mainWindow && !mainWindow.isDestroyed()) {
+          for (const g of getGames({})) {
+            const prev = beforeCovers.get(g.id);
+            const next = `${g.cover_url || ''}\0${g.banner_url || ''}`;
+            if (prev !== next) {
+              mainWindow.webContents.send('game:updated', g);
+            }
+          }
+        }
+      })
+      .catch(() => {});
+  };
+
   ipcMain.handle('games:scanLocal', async () => {
     const summary = await scanAndImportLocalGames({ enrichCovers: false });
     if (summary.importedGames > 0 || summary.updatedGames > 0) {
-      const beforeCovers = new Map<number, string>();
-      for (const g of getGames({})) {
-        beforeCovers.set(g.id, `${g.cover_url || ''}\0${g.banner_url || ''}`);
-      }
-      void autoEnrichAllGameCovers()
-        .then((enriched) => {
-          if (enriched > 0 && mainWindow && !mainWindow.isDestroyed()) {
-            for (const g of getGames({})) {
-              const prev = beforeCovers.get(g.id);
-              const next = `${g.cover_url || ''}\0${g.banner_url || ''}`;
-              if (prev !== next) {
-                mainWindow.webContents.send('game:updated', g);
-              }
-            }
-          }
-        })
-        .catch(() => {});
+      enrichUpdatedCoversInBackground();
+    }
+    return summary;
+  });
+
+  ipcMain.handle('games:previewLocalScan', async () => {
+    return previewLocalGames();
+  });
+
+  ipcMain.handle('games:importScanned', async (_event, payload: {
+    selected?: any[];
+    dismissed?: any[];
+    scannedSources?: any[];
+    detectedCount?: number;
+  }) => {
+    const summary = await importScannedCandidates(payload?.selected || [], {
+      dismissed: payload?.dismissed || [],
+      scannedSources: payload?.scannedSources || [],
+      detectedCount: payload?.detectedCount,
+      enrichCovers: false,
+    });
+    if (summary.importedGames > 0 || summary.updatedGames > 0) {
+      enrichUpdatedCoversInBackground();
     }
     return summary;
   });
@@ -1064,9 +1095,14 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     return unvotePick();
   });
 
-  // Drive (Save Vault lên Google Drive của người dùng — appDataFolder riêng tư)
+  // Drive (Save Vault lên Google Drive của người dùng — GameVault/Save Game)
   ipcMain.handle('drive:uploadBackup', async (_event, backupId: number) => {
     return uploadBackupToDrive(backupId);
+  });
+
+  ipcMain.handle('drive:syncUnsyncedBackups', async () => {
+    ensureSaveVault();
+    return syncUnsyncedSaveBackupsToDrive();
   });
 
   ipcMain.handle('drive:listGameBackups', async (_event, gameTitle: string) => {

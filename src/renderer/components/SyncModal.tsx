@@ -58,6 +58,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
 
   // Tab 1: Library Cloud Sync State
   const [libraryLoading, setLibraryLoading] = useState<boolean>(false);
+  const [driveSyncSummary, setDriveSyncSummary] = useState<string | null>(null);
   const [libraryResult, setLibraryResult] = useState<LibrarySyncResult | null>(null);
   const [libraryError, setLibraryError] = useState<string | null>(null);
 
@@ -169,11 +170,45 @@ export const SyncModal: React.FC<SyncModalProps> = ({
     setLibraryLoading(true);
     setLibraryError(null);
     setLibraryResult(null);
+    setDriveSyncSummary(null);
 
     try {
       if (window.electronAPI?.syncLibrary) {
         const res = await window.electronAPI.syncLibrary({ mode });
         setLibraryResult(res);
+
+        // Delta-sync unsynced save backups & new media to Google Drive (0 D1 writes)
+        const notes: string[] = [];
+        if (window.electronAPI?.syncUnsyncedSaveBackupsToDrive) {
+          try {
+            const saveRes = await window.electronAPI.syncUnsyncedSaveBackupsToDrive();
+            if (saveRes.backupsUploaded > 0) {
+              notes.push(`Đã đẩy ${saveRes.backupsUploaded} bản save mới (${saveRes.filesUploaded} file) lên Drive`);
+            } else if (saveRes.errors.length === 0) {
+              notes.push('Save game đã đồng bộ');
+            } else {
+              notes.push(`Save Drive lỗi: ${saveRes.errors[0]}`);
+            }
+          } catch (e: any) {
+            notes.push(`Save Drive bỏ qua: ${e?.message || 'chưa cấp quyền Drive'}`);
+          }
+        }
+        if (window.electronAPI?.uploadMediaToDrive) {
+          try {
+            const mediaRes = await window.electronAPI.uploadMediaToDrive();
+            if (mediaRes.filesUploaded > 0) {
+              notes.push(`Đã đẩy ${mediaRes.filesUploaded} ảnh/video mới lên Drive`);
+            } else if (!mediaRes.errors?.length) {
+              notes.push('Ảnh/video đã đồng bộ');
+            }
+          } catch (e: any) {
+            notes.push(`Media Drive bỏ qua: ${e?.message || 'chưa cấp quyền Drive'}`);
+          }
+        }
+        if (notes.length > 0) {
+          setDriveSyncSummary(notes.join(' · '));
+        }
+
         onSuccess();
       } else {
         throw new Error('API đồng bộ thư viện chưa khả dụng.');
@@ -470,6 +505,12 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                       </div>
                     </div>
                   )}
+
+                  {driveSyncSummary && (
+                    <div className="rounded-lg bg-amd-dark px-3 py-2 border border-amd-border text-[11px] text-sky-300">
+                      ☁️ Google Drive: {driveSyncSummary}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -505,12 +546,12 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                   {libraryLoading ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
-                      <span>Đang đồng bộ thư viện với Cloudflare D1...</span>
+                      <span>Đang đồng bộ tất cả thay đổi (Cloud + Save + Media)...</span>
                     </>
                   ) : (
                     <>
                       <RefreshCw className="h-4 w-4" />
-                      <span>Bắt đầu Đồng bộ Thư viện ngay</span>
+                      <span>Đồng bộ tất cả ngay (Thư viện · Save · Ảnh)</span>
                     </>
                   )}
                 </button>

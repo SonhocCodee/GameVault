@@ -30,6 +30,7 @@ export interface FirstRunSetupModalProps {
   fpsAutoCaptureEnabled: boolean;
   fpsAutoShareEnabled: boolean;
   autoScanGames: boolean;
+  hasCloudGames?: boolean;
   onHddModeChange: (enabled: boolean) => void;
   onScreenshotEnabledChange: (enabled: boolean) => void;
   onScreenshotHotkeyChange: (hotkey: string) => void;
@@ -61,6 +62,7 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
   fpsAutoCaptureEnabled,
   fpsAutoShareEnabled,
   autoScanGames,
+  hasCloudGames = false,
   onHddModeChange,
   onScreenshotEnabledChange,
   onScreenshotHotkeyChange,
@@ -499,9 +501,11 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
               <div className="flex items-start gap-2.5">
                 <Gamepad2 className="mt-0.5 h-4 w-4 shrink-0 text-amd-red" />
                 <div>
-                  <span className="text-xs font-bold text-white">Tự động quét game có sẵn trên máy</span>
+                  <span className="text-xs font-bold text-white">Quét game có sẵn trên máy (có xác nhận danh sách)</span>
                   <p className="mt-1 text-[11px] text-amd-muted">
-                    Cố gắng quét nhanh game từ Steam, Epic, GOG, Riot, Xbox &amp; Windows/GPU (kèm giờ chơi cá nhân nếu có; giờ tính top vẫn chỉ tính khi app theo dõi). Game ngoài Steam &amp; Epic có thể không quét được sẵn nhưng sẽ tự động phát hiện khi bạn mở game (như Discord).
+                    {hasCloudGames
+                      ? 'Tài khoản này đã có sẵn thư viện trên Cloud nên mặc định TẮT để tránh trộn game của máy khác. Bật nếu muốn quét và chọn thêm game từ máy này.'
+                      : 'Quét nhanh game từ Steam, Epic, GOG, Riot, Xbox & Windows/GPU rồi hiện danh sách để bạn chọn giữ hoặc bỏ qua (giờ tính top vẫn chỉ tính khi app theo dõi).'}
                   </p>
                 </div>
               </div>

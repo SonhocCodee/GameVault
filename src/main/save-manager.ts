@@ -23,6 +23,19 @@ import {
 } from './db.ts';
 import { sanitizeTitleForFolder, normalizeForMatch, levenshteinDistance, FOLDER_ALIASES } from './media.ts';
 import { searchSaveLocationsWeb } from './save-lookup-web.ts';
+import { findNonSteamIdentityByTitle } from '../shared/game-identity.ts';
+
+const ONLINE_ONLY_GAME_KEYS = new Set([
+  't_leagueoflegends',
+  't_valorant',
+  't_roblox',
+  't_fconline',
+]);
+
+export function isOnlineOnlyGameTitle(title: string): boolean {
+  const identity = findNonSteamIdentityByTitle(title);
+  return Boolean(identity && ONLINE_ONLY_GAME_KEYS.has(identity.gameKey));
+}
 import type {
   ActiveSaveProfile,
   Game,
@@ -1797,7 +1810,7 @@ export async function autoBackupAfterSession(
 ): Promise<AutoBackupSessionResult> {
   try {
     const game = getGameById(gameId);
-    if (!game) {
+    if (!game || isOnlineOnlyGameTitle(game.title)) {
       return { status: 'no_paths' };
     }
 

@@ -6,6 +6,34 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-03 09:35] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Đồng bộ tất cả thay đổi (Delta Sync Thư viện + Save Game + Media) & bỏ qua game online khi auto-backup save**:
+  - Thêm cột `drive_synced_at` vào `save_backups` (`src/main/db.ts`), `getLatestUnsyncedSaveBackups()` chỉ lấy tối đa 1 bản save mới nhất chưa đẩy Drive của mỗi game, và `syncUnsyncedSaveBackupsToDrive()` trong `src/main/drive.ts` (0 request khi đã đồng bộ, không ghi lên D1).
+  - Bỏ qua các game online (`t_leagueoflegends`, `t_valorant`, `t_roblox`, `t_fconline`) trong `autoBackupAfterSession()` (`src/main/save-manager.ts`) và `syncUnsyncedSaveBackupsToDrive()`.
+  - Cập nhật `SyncModal.tsx` để nút đồng bộ chạy trọn bộ Delta Sync (Cloudflare D1 Library + Google Drive Save Game + Google Drive Media).
+- **Chống x2 game, đồng bộ tombstone đã xóa từ Cloud & thêm màn hình xác nhận khi quét game trên máy**:
+  - Cập nhật `runSyncLibraryWithCloud()` (`src/main/cloud-db.ts`) lưu `isDeleted` tombstone từ Cloud vào bảng `deleted_games` local ngay cả ở lần kéo đầu trên máy mới.
+  - Chuẩn hóa khớp trùng theo danh tính non-Steam (`isSameNonSteamIdentity` trong `src/shared/game-identity.ts`, ví dụ `Liên Minh Huyền Thoại` ↔ `League of Legends`) và hậu tố `- Shortcut` (`Sekiro: Shadows Die Twice` ↔ `sekiro - Shortcut`) trên `local-game-scanner.ts`, `importer.ts` và `tracker.ts`.
+  - Tài khoản đã có sẵn game trên Cloud mặc định tắt tự quét trong `FirstRunSetupModal.tsx` / `App.tsx`.
+  - Thêm `previewLocalGames()` / `importScannedCandidates()` và `ScanReviewModal.tsx` để hiển thị danh sách game + giờ chơi vừa quét được cho người dùng chọn giữ hoặc bấm **Bỏ qua** (tùy chọn không gợi ý lại).
+
+### File chính đã thay đổi
+- `src/main/db.ts`, `src/main/drive.ts`, `src/main/save-manager.ts`, `src/main/cloud-db.ts`, `src/main/local-game-scanner.ts`, `src/main/importer.ts`, `src/main/tracker.ts`, `src/main/main.ts`
+- `src/preload/preload.ts`, `src/shared/game-identity.ts`, `src/shared/types.ts`
+- `src/renderer/App.tsx`, `src/renderer/components/FirstRunSetupModal.tsx`, `src/renderer/components/SyncModal.tsx`, `src/renderer/components/ScanReviewModal.tsx`
+- `tests/local-game-scanner.test.js`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npx cross-env ELECTRON_RUN_AS_NODE=1 electron --test tests/local-game-scanner.test.js tests/save-manager.test.js tests/importer.test.js tests/tracker.test.js tests/library-sync.test.js`: Pass (84/84).
+- `npm run build`: Pass.
+- Đã chạy đồng bộ save lên Google Drive cho tài khoản `son6232000@gmail.com`: upload thành công 1 bản backup (`The Last of Us Part I`, 37 file, 76.7 MB, 0 lỗi).
+
+### Bàn giao cho máy kia (Notes / Next)
+- Không có (đã đẩy code lên `main`; lưu ý cần build release mới nếu muốn đóng gói cho bản cài đặt Windows).
+
 ## [2026-12-03 09:07] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc

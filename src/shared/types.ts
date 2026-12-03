@@ -15,6 +15,25 @@ export interface LocalGameScanSummary {
   importedTitles: string[];
 }
 
+export interface ScannedGameCandidate {
+  title: string;
+  exeName?: string | null;
+  exePath?: string | null;
+  steamId?: number | null;
+  playtimeMinutes: number;
+  lastPlayedAt?: string | null;
+  lastPlayedPriority?: number;
+  sources: LocalGameScanSource[];
+}
+
+export interface LocalGameScanPreview {
+  scannedSources: LocalGameScanSource[];
+  detectedCount: number;
+  existingMatchedCount: number;
+  skippedDeletedCount: number;
+  candidates: ScannedGameCandidate[];
+}
+
 export interface Game {
   id: number;
   title: string;
@@ -732,6 +751,7 @@ export interface ElectronAPI {
   getVaultInfo(): Promise<VaultInfo>;
   setVaultRoot(rootPath: string): Promise<VaultInfo>;
   uploadBackupToDrive?(backupId: number): Promise<{ drivePath: string; filesUploaded: number; bytesUploaded: number }>;
+  syncUnsyncedSaveBackupsToDrive?(): Promise<{ backupsUploaded: number; filesUploaded: number; bytesUploaded: number; errors: string[] }>;
   listDriveGameBackups?(gameTitle: string): Promise<DriveGameBackup[]>;
   downloadCloudBackup?(gameId: number, drivePath: string): Promise<SaveBackup>;
   switchToMySave?(gameId: number, options?: { targetBackupId?: number }): Promise<SaveProfileSwapResult>;
@@ -806,6 +826,13 @@ export interface ElectronAPI {
   sendDiagnosticLog?(note?: string): Promise<{ ok: boolean; id?: number; error?: string }>;
   openLogFolder?(): Promise<string>;
   scanLocalGames?(): Promise<LocalGameScanSummary>;
+  previewLocalGames?(): Promise<LocalGameScanPreview>;
+  importScannedGames?(payload: {
+    selected: ScannedGameCandidate[];
+    dismissed?: ScannedGameCandidate[];
+    scannedSources?: LocalGameScanSource[];
+    detectedCount?: number;
+  }): Promise<LocalGameScanSummary>;
 
   // Interactive Feature Tour (per-account local + cloud D1)
   getTourStatus?(): Promise<{ completed: boolean }>;

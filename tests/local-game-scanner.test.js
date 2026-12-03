@@ -7,7 +7,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { closeDb, createGame, deleteGame, getDb, getGames, initDb } from '../src/main/db.ts';
 import { openAccountLibrary } from '../src/main/account-library.ts';
 import {
+  importScannedCandidates,
   parseVdfText,
+  previewLocalGames,
   scanAmdInstalledGames,
   scanAndImportLocalGames,
   scanEpicGames,
@@ -313,5 +315,61 @@ describe('Local PC Game & Playtime Scanner', () => {
     const guestSummary = await scanAndImportLocalGames({ ...scanOpts, targetDb: guestDb });
     assert.equal(guestSummary.importedGames, 0);
     assert.deepEqual(getGames(), []);
+  });
+
+  test('deduplicates canonical aliases (Lien Minh <-> League of Legends), shortcut titles, and supports preview/dismiss review', async () => {
+    const dbDir = path.join(rootDir, 'UserDataReview');
+    const db = openAccountLibrary('user-review', dbDir);
+
+    // Existing cloud-pulled library without exe_name / exe_path
+    createGame({ title: 'Liên Minh Huyền Thoại', steam_id: -1, playtime_minutes: 4722, status: 'playing' });
+    createGame({ title: 'Sekiro: Shadows Die Twice', steam_id: 814380, playtime_minutes: 6265, status: 'playing' });
+    createGame({ title: 'Outlast 2', steam_id: 414700, playtime_minutes: 0, status: 'backlog' });
+
+    const amdDbPath = path.join(rootDir, 'RGStats_review.db');
+    const amdDb = new DatabaseSync(amdDbPath);
+    amdDb.exec(`
+      CREATE TABLE InstalledGames(GameID INTEGER, Title TEXT, ExePath TEXT, SteamID INTEGER, PlayTotal INTEGER);
+      INSERT INTO InstalledGames VALUES (1, 'League of Legends', 'C:\\Riot Games\\League of Legends\\League of Legends.exe', -1, 4567);
+      INSERT INTO InstalledGames VALUES (2, 'sekiro - Shortcut', 'D:\\Games\\Sekiro\\sekiro.exe', -1, 6264);
+      INSERT INTO InstalledGames VALUES (3, 'Outlast', 'D:\\Games\\Outlast\\OLGame.exe', 238320, 120);
+      INSERT INTO InstalledGames VALUES (4, 'Foreign PC Game', 'D:\\Games\\Foreign\\Foreign.exe', 999999, 300);
+    `);
+    amdDb.close();
+
+    const scanOpts = {
+      targetDb: db,
+      steamRoot: path.join(rootDir, 'no-steam'),
+      epicManifestsDir: path.join(rootDir, 'no-epic'),
+      gogDbPath: path.join(rootDir, 'no-gog.db'),
+      riotInstallsPath: path.join(rootDir, 'no-riot.json'),
+      xboxDirs: [],
+      amdDbPath,
+      includeWindowsGameConfigStore: false,
+      enrichCovers: false,
+    };
+
+    const preview = await previewLocalGames(scanOpts);
+    // 'League of Legends' matched 'Liên Minh Huyền Thoại' and 'sekiro - Shortcut' matched 'Sekiro: Shadows Die Twice'
+    // 'Outlast' was NOT conflated with 'Outlast 2'
+    assert.equal(preview.existingMatchedCount, 2);
+    assert.deepEqual(preview.candidates.map((c) => c.title).sort(), ['Foreign PC Game', 'Outlast']);
+    // Preview must not insert into DB
+    assert.equal(getGames().length, 3);
+
+    // User chooses to import Outlast and dismiss Foreign PC Game
+    const outlast = preview.candidates.find((c) => c.title === 'Outlast');
+    const foreign = preview.candidates.find((c) => c.title === 'Foreign PC Game');
+    const importRes = await importScannedCandidates([outlast], {
+      ...scanOpts,
+      dismissed: [foreign],
+    });
+    assert.equal(importRes.importedGames, 1);
+    assert.equal(getGames().length, 4);
+
+    // Dismissed game is remembered in deleted_games and never reappears
+    const preview2 = await previewLocalGames(scanOpts);
+    assert.deepEqual(preview2.candidates, []);
+    assert.equal(preview2.skippedDeletedCount, 1);
   });
 });

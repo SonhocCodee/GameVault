@@ -7,6 +7,7 @@ import { extractTitleFromExe } from './importer.ts';
 import { ensureGameFolder, normalizeForMatch, sanitizeTitleForFolder } from './media.ts';
 import { searchSteamCovers, detectSteamAppIdFromExe, resolveSteamAppId, CURATED_STEAM_APP_IDS, resolveWebCoversForGame } from './covers.ts';
 import { matchDiscordDetectableGame } from './discord-detectable.ts';
+import { canonicalNonSteamGameKey, findNonSteamIdentityByTitle } from '../shared/game-identity.ts';
 import type { TrackerStatus, Game } from '../shared/types.js';
 
 // Native Win32 API binding via koffi for zero-impact polling (0.0001ms / 0.000004% CPU)
@@ -721,7 +722,8 @@ export class PlaytimeTracker {
         detectedSteamId = discordMatch.steamId;
       }
 
-      // Check if user previously deleted or dismissed this game
+      // Check if user previously deleted or dismissed this game (including canonical non-Steam aliases)
+      const canonicalIdentity = findNonSteamIdentityByTitle(cleanTitle);
       try {
         const deleted = detectedSteamId > 0
           ? this.db
@@ -733,9 +735,17 @@ export class PlaytimeTracker {
         if (deleted) {
           return null;
         }
+        if (canonicalIdentity) {
+          const deletedRows = this.db.prepare('SELECT title, game_key FROM deleted_games').all() as Array<{ title?: string; game_key?: string }>;
+          const matchesAlias = deletedRows.some((row) =>
+            (row.game_key && canonicalNonSteamGameKey(row.game_key) === canonicalIdentity.gameKey) ||
+            (row.title && findNonSteamIdentityByTitle(row.title)?.gameKey === canonicalIdentity.gameKey)
+          );
+          if (matchesAlias) return null;
+        }
       } catch {}
 
-      // Check if game already exists by exact title, steam_id, or normalized title
+      // Check if game already exists by exact title, steam_id, normalized title, or canonical identity
       let existing = this.db
         .prepare('SELECT * FROM games WHERE title = ? COLLATE NOCASE')
         .get(cleanTitle) as unknown as Game | undefined;
@@ -748,10 +758,11 @@ export class PlaytimeTracker {
 
       if (!existing) {
         const normTarget = normalizeForMatch(cleanTitle);
-        if (normTarget.length >= 3) {
-          const allRows = this.db.prepare('SELECT * FROM games').all() as unknown as Game[];
-          existing = allRows.find((row) => normalizeForMatch(row.title) === normTarget);
-        }
+        const allRows = this.db.prepare('SELECT * FROM games').all() as unknown as Game[];
+        existing = allRows.find((row) =>
+          (normTarget.length >= 3 && normalizeForMatch(row.title) === normTarget) ||
+          (canonicalIdentity !== null && findNonSteamIdentityByTitle(row.title)?.gameKey === canonicalIdentity.gameKey)
+        );
       }
 
       if (existing) {

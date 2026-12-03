@@ -13,6 +13,7 @@ import { canImportDeviceHistory } from './account-library.ts';
 import { autoEnrichAllGameCovers, detectSteamAppIdCached } from './covers.ts';
 import { matchDiscordDetectableGame } from './discord-detectable.ts';
 import { DEFAULT_AMD_DB_PATH, extractTitleFromExe } from './importer.ts';
+import { canonicalNonSteamGameKey, findNonSteamIdentityByTitle } from '../shared/game-identity.ts';
 import {
   INSTALLER_OR_TOOL_EXE_REGEX,
   KNOWN_LAUNCHER_OR_CLIENT_REGEX,
@@ -103,14 +104,14 @@ const SKIP_STEAM_APP_IDS = new Set<number>([
 
 const SKIP_STEAM_TITLE_REGEX = /^(?:steamworks\s+common|proton\s|steam\s+linux\s+runtime|steamvr\b|source\s+sdk)/i;
 
-function normalizeTitleKey(title: string): string {
+export function normalizeTitleKey(title: string): string {
   return String(title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
 const EDITION_SUFFIX_REGEX =
-  /(?:\s*[-–—:]\s*|\s+)(?:tarnished\s+edition|retail|demo|open\s+beta|closed\s+beta|beta|playtest|goty|game\s+of\s+the\s+year(?:\s+edition)?|deluxe(?:\s+edition)?|ultimate(?:\s+edition)?|definitive(?:\s+edition)?|complete(?:\s+edition)?|enhanced(?:\s+edition)?|collector'?s?(?:\s+edition)?|director'?s?\s+cut|remastered|hd)\s*$/i;
+  /(?:\s*[-–—:]\s*|\s+)(?:tarnished\s+edition|retail|demo|open\s+beta|closed\s+beta|beta|playtest|shortcut|goty|game\s+of\s+the\s+year(?:\s+edition)?|deluxe(?:\s+edition)?|ultimate(?:\s+edition)?|definitive(?:\s+edition)?|complete(?:\s+edition)?|enhanced(?:\s+edition)?|collector'?s?(?:\s+edition)?|director'?s?\s+cut|remastered|hd)\s*$/i;
 
-function normalizeBaseTitleKey(title: string): string {
+export function normalizeBaseTitleKey(title: string): string {
   let clean = String(title || '')
     .replace(/\([^)]*\)/g, ' ')
     .replace(/\[[^\]]*\]/g, ' ')
@@ -943,16 +944,19 @@ export function mergeScannedCandidates(candidates: ScannedGameCandidate[]): Scan
   const bySteamId = new Map<number, ScannedGameCandidate>();
   const byExePath = new Map<string, ScannedGameCandidate>();
   const byTitleKey = new Map<string, ScannedGameCandidate>();
+  const byCanonicalKey = new Map<string, ScannedGameCandidate>();
 
   for (const item of candidates) {
     const titleKey = normalizeTitleKey(item.title);
+    const canonicalKey = findNonSteamIdentityByTitle(item.title)?.gameKey || '';
     const exeKey = item.exePath ? path.normalize(item.exePath).toLowerCase() : '';
     const steamId = item.steamId && item.steamId > 0 ? item.steamId : null;
 
     const existing =
       (steamId ? bySteamId.get(steamId) : undefined) ||
       (exeKey ? byExePath.get(exeKey) : undefined) ||
-      (titleKey ? byTitleKey.get(titleKey) : undefined);
+      (titleKey ? byTitleKey.get(titleKey) : undefined) ||
+      (canonicalKey ? byCanonicalKey.get(canonicalKey) : undefined);
 
     if (!existing) {
       const clone: ScannedGameCandidate = {
@@ -964,6 +968,7 @@ export function mergeScannedCandidates(candidates: ScannedGameCandidate[]): Scan
       if (steamId) bySteamId.set(steamId, clone);
       if (exeKey) byExePath.set(exeKey, clone);
       if (titleKey) byTitleKey.set(titleKey, clone);
+      if (canonicalKey) byCanonicalKey.set(canonicalKey, clone);
       continue;
     }
 
@@ -1000,30 +1005,122 @@ export function mergeScannedCandidates(candidates: ScannedGameCandidate[]): Scan
   return merged;
 }
 
-/**
- * Scans the PC for installed games across Steam, Epic, GOG, Riot, Xbox,
- * AMD Adrenalin, and Windows GameConfigStore, then imports newly discovered
- * titles and baseline personal playtime (recorded_playtime_minutes = 0).
- */
-export async function scanAndImportLocalGames(
-  options: LocalGameScanOptions = {}
-): Promise<LocalGameScanSummary> {
-  const db = options.targetDb || getDb();
-  const emptySummary: LocalGameScanSummary = {
-    scannedSources: [],
-    detectedCount: 0,
-    importedGames: 0,
-    updatedGames: 0,
-    skippedGames: 0,
-    gamesWithPlaytime: 0,
-    totalPlaytimeMinutes: 0,
-    importedTitles: [],
+const GENERIC_EXE_NAMES = new Set([
+  'game.exe',
+  'shipping.exe',
+  'launcher.exe',
+  'start.exe',
+  'client.exe',
+  'bootstrap.exe',
+]);
+const SEQUEL_SUFFIX_REGEX = /^(?:\d+|ii|iii|iv|v|vi|vii|viii|ix|x)$/;
+
+function buildLibraryMatchContext(db: DatabaseSync) {
+  const deletedTitles = new Set<string>();
+  const deletedBaseTitles = new Set<string>();
+  const deletedExes = new Set<string>();
+  const deletedSteamIds = new Set<number>();
+  const deletedCanonicalKeys = new Set<string>();
+  try {
+    const deletedRows = db.prepare('SELECT title, exe_name, steam_id, game_key FROM deleted_games').all() as any[];
+    for (const row of deletedRows) {
+      if (row.title) {
+        deletedTitles.add(normalizeTitleKey(String(row.title)));
+        const base = normalizeBaseTitleKey(String(row.title));
+        if (base) deletedBaseTitles.add(base);
+        const identity = findNonSteamIdentityByTitle(String(row.title));
+        if (identity) deletedCanonicalKeys.add(identity.gameKey);
+      }
+      if (row.exe_name) deletedExes.add(String(row.exe_name).toLowerCase());
+      if (typeof row.steam_id === 'number' && row.steam_id > 0) deletedSteamIds.add(row.steam_id);
+      if (row.game_key) {
+        deletedCanonicalKeys.add(canonicalNonSteamGameKey(String(row.game_key)));
+      }
+    }
+  } catch {}
+
+  const existingGames = db.prepare('SELECT * FROM games').all() as unknown as Game[];
+  const bySteam = new Map<number, Game>();
+  const byExePath = new Map<string, Game>();
+  const byExeName = new Map<string, Game>();
+  const byTitle = new Map<string, Game>();
+  const byBaseTitle = new Map<string, Game>();
+  const byCanonicalKey = new Map<string, Game>();
+  const baseTitleEntries: Array<{ baseKey: string; game: Game }> = [];
+
+  const indexGame = (g: Game) => {
+    if (g.steam_id && g.steam_id > 0) bySteam.set(Number(g.steam_id), g);
+    if (g.exe_path) byExePath.set(path.normalize(g.exe_path).toLowerCase(), g);
+    if (g.exe_name) {
+      const exeLower = g.exe_name.toLowerCase();
+      if (!GENERIC_EXE_NAMES.has(exeLower)) byExeName.set(exeLower, g);
+    }
+    if (g.title) {
+      byTitle.set(normalizeTitleKey(g.title), g);
+      const baseKey = normalizeBaseTitleKey(g.title);
+      if (baseKey) {
+        if (!byBaseTitle.has(baseKey)) byBaseTitle.set(baseKey, g);
+        baseTitleEntries.push({ baseKey, game: g });
+      }
+      const identity = findNonSteamIdentityByTitle(g.title);
+      if (identity && !byCanonicalKey.has(identity.gameKey)) {
+        byCanonicalKey.set(identity.gameKey, g);
+      }
+    }
+  };
+  for (const g of existingGames) indexGame(g);
+
+  const isDeleted = (candidate: Pick<ScannedGameCandidate, 'title' | 'exeName' | 'steamId'>) => {
+    const titleKey = normalizeTitleKey(candidate.title);
+    const baseTitleKey = normalizeBaseTitleKey(candidate.title);
+    const exeNameLower = candidate.exeName ? candidate.exeName.toLowerCase() : '';
+    const steamId = candidate.steamId && candidate.steamId > 0 ? candidate.steamId : null;
+    const identity = findNonSteamIdentityByTitle(candidate.title);
+    return (
+      (Boolean(titleKey) && deletedTitles.has(titleKey)) ||
+      (Boolean(baseTitleKey) && deletedBaseTitles.has(baseTitleKey)) ||
+      (Boolean(exeNameLower) && deletedExes.has(exeNameLower)) ||
+      (steamId !== null && deletedSteamIds.has(steamId)) ||
+      (Boolean(identity) && deletedCanonicalKeys.has(identity!.gameKey))
+    );
   };
 
-  if (!canImportDeviceHistory(db)) {
-    return emptySummary;
-  }
+  const findExisting = (candidate: Pick<ScannedGameCandidate, 'title' | 'exeName' | 'exePath' | 'steamId'>): Game | undefined => {
+    const titleKey = normalizeTitleKey(candidate.title);
+    const baseTitleKey = normalizeBaseTitleKey(candidate.title);
+    const exeNameLower = candidate.exeName ? candidate.exeName.toLowerCase() : '';
+    const exePathKey = candidate.exePath ? path.normalize(candidate.exePath).toLowerCase() : '';
+    const steamId = candidate.steamId && candidate.steamId > 0 ? candidate.steamId : null;
+    const identity = findNonSteamIdentityByTitle(candidate.title);
 
+    const direct =
+      (steamId ? bySteam.get(steamId) : undefined) ||
+      (exePathKey ? byExePath.get(exePathKey) : undefined) ||
+      (exeNameLower && !GENERIC_EXE_NAMES.has(exeNameLower) ? byExeName.get(exeNameLower) : undefined) ||
+      (titleKey ? byTitle.get(titleKey) : undefined) ||
+      (identity ? byCanonicalKey.get(identity.gameKey) : undefined) ||
+      (baseTitleKey ? byBaseTitle.get(baseTitleKey) : undefined);
+    if (direct) return direct;
+
+    // Unambiguous base-title prefix match (e.g. "sekiro - Shortcut" -> "Sekiro: Shadows Die Twice")
+    if (baseTitleKey.length >= 5) {
+      const prefixMatches = baseTitleEntries.filter(({ baseKey }) => {
+        if (!baseKey.startsWith(baseTitleKey) || baseKey.length <= baseTitleKey.length) return false;
+        const suffix = baseKey.slice(baseTitleKey.length);
+        return !SEQUEL_SUFFIX_REGEX.test(suffix);
+      });
+      if (prefixMatches.length === 1) return prefixMatches[0].game;
+    }
+    return undefined;
+  };
+
+  return { isDeleted, findExisting, indexGame };
+}
+
+async function collectMergedCandidates(
+  options: LocalGameScanOptions,
+  db: DatabaseSync
+): Promise<{ allCandidates: ScannedGameCandidate[]; scannedSources: LocalGameScanSource[] }> {
   const [steamGames, windowsGames] = await Promise.all([
     scanSteamGames(options),
     scanWindowsGameConfigStore(options, db),
@@ -1043,40 +1140,119 @@ export async function scanAndImportLocalGames(
     ...amdGames,
     ...windowsGames,
   ]);
-
   const scannedSources = Array.from(
     new Set(allCandidates.flatMap((c) => c.sources))
   ) as LocalGameScanSource[];
 
-  const deletedTitles = new Set<string>();
-  const deletedExes = new Set<string>();
-  const deletedSteamIds = new Set<number>();
-  try {
-    const deletedRows = db.prepare('SELECT title, exe_name, steam_id FROM deleted_games').all() as any[];
-    for (const row of deletedRows) {
-      if (row.title) deletedTitles.add(normalizeTitleKey(String(row.title)));
-      if (row.exe_name) deletedExes.add(String(row.exe_name).toLowerCase());
-      if (typeof row.steam_id === 'number' && row.steam_id > 0) deletedSteamIds.add(row.steam_id);
-    }
-  } catch {}
+  return { allCandidates, scannedSources };
+}
 
-  const existingGames = db.prepare('SELECT * FROM games').all() as unknown as Game[];
-  const bySteam = new Map<number, Game>();
-  const byExePath = new Map<string, Game>();
-  const byExeName = new Map<string, Game>();
-  const byTitle = new Map<string, Game>();
-  const byBaseTitle = new Map<string, Game>();
-  for (const g of existingGames) {
-    if (g.steam_id && g.steam_id > 0) bySteam.set(Number(g.steam_id), g);
-    if (g.exe_path) byExePath.set(path.normalize(g.exe_path).toLowerCase(), g);
-    if (g.exe_name) byExeName.set(g.exe_name.toLowerCase(), g);
-    if (g.title) {
-      byTitle.set(normalizeTitleKey(g.title), g);
-      const baseKey = normalizeBaseTitleKey(g.title);
-      if (baseKey && !byBaseTitle.has(baseKey)) byBaseTitle.set(baseKey, g);
-    }
+export interface LocalGameScanPreview {
+  scannedSources: LocalGameScanSource[];
+  detectedCount: number;
+  existingMatchedCount: number;
+  skippedDeletedCount: number;
+  candidates: ScannedGameCandidate[];
+}
+
+/**
+ * Scans the PC for games WITHOUT inserting anything into SQLite.
+ * Filters out deleted games and games already matched in the active account's library.
+ */
+export async function previewLocalGames(
+  options: LocalGameScanOptions = {}
+): Promise<LocalGameScanPreview> {
+  const db = options.targetDb || getDb();
+  if (!canImportDeviceHistory(db)) {
+    return {
+      scannedSources: [],
+      detectedCount: 0,
+      existingMatchedCount: 0,
+      skippedDeletedCount: 0,
+      candidates: [],
+    };
   }
 
+  const { allCandidates, scannedSources } = await collectMergedCandidates(options, db);
+  const ctx = buildLibraryMatchContext(db);
+  const candidates: ScannedGameCandidate[] = [];
+  let existingMatchedCount = 0;
+  let skippedDeletedCount = 0;
+
+  for (const candidate of allCandidates) {
+    if (ctx.isDeleted(candidate)) {
+      skippedDeletedCount++;
+      continue;
+    }
+    if (ctx.findExisting(candidate)) {
+      existingMatchedCount++;
+      continue;
+    }
+    candidates.push(candidate);
+  }
+
+  return {
+    scannedSources,
+    detectedCount: allCandidates.length,
+    existingMatchedCount,
+    skippedDeletedCount,
+    candidates,
+  };
+}
+
+function recordDismissedCandidates(db: DatabaseSync, dismissed: ScannedGameCandidate[]): void {
+  if (!dismissed.length) return;
+  const stmt = db.prepare(`
+    INSERT INTO deleted_games (title, exe_name, steam_id, game_key)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(title) DO UPDATE SET
+      exe_name = COALESCE(excluded.exe_name, deleted_games.exe_name),
+      steam_id = COALESCE(excluded.steam_id, deleted_games.steam_id),
+      game_key = COALESCE(excluded.game_key, deleted_games.game_key)
+  `);
+  for (const item of dismissed) {
+    const cleanTitle = String(item.title || '').trim();
+    if (!cleanTitle) continue;
+    const steamId = item.steamId && item.steamId > 0 ? item.steamId : null;
+    const identity = findNonSteamIdentityByTitle(cleanTitle);
+    const gameKey = steamId
+      ? String(steamId)
+      : (identity?.gameKey || `t_${normalizeTitleKey(cleanTitle)}`);
+    try {
+      stmt.run(cleanTitle, item.exeName || null, steamId, gameKey);
+    } catch {}
+  }
+}
+
+export async function importScannedCandidates(
+  candidates: ScannedGameCandidate[],
+  options: LocalGameScanOptions & {
+    dismissed?: ScannedGameCandidate[];
+    scannedSources?: LocalGameScanSource[];
+    detectedCount?: number;
+  } = {}
+): Promise<LocalGameScanSummary> {
+  const db = options.targetDb || getDb();
+  const emptySummary: LocalGameScanSummary = {
+    scannedSources: options.scannedSources || [],
+    detectedCount: options.detectedCount ?? candidates.length,
+    importedGames: 0,
+    updatedGames: 0,
+    skippedGames: 0,
+    gamesWithPlaytime: 0,
+    totalPlaytimeMinutes: 0,
+    importedTitles: [],
+  };
+
+  if (!canImportDeviceHistory(db)) {
+    return emptySummary;
+  }
+
+  if (options.dismissed?.length) {
+    recordDismissedCandidates(db, options.dismissed);
+  }
+
+  const ctx = buildLibraryMatchContext(db);
   let importedGames = 0;
   let updatedGames = 0;
   let skippedGames = 0;
@@ -1084,29 +1260,14 @@ export async function scanAndImportLocalGames(
   let totalPlaytimeMinutes = 0;
   const importedTitles: string[] = [];
 
-  for (const candidate of allCandidates) {
-    const titleKey = normalizeTitleKey(candidate.title);
-    const baseTitleKey = normalizeBaseTitleKey(candidate.title);
-    const exeNameLower = candidate.exeName ? candidate.exeName.toLowerCase() : '';
-    const exePathKey = candidate.exePath ? path.normalize(candidate.exePath).toLowerCase() : '';
-    const steamId = candidate.steamId && candidate.steamId > 0 ? candidate.steamId : null;
-
-    if (
-      (titleKey && deletedTitles.has(titleKey)) ||
-      (exeNameLower && deletedExes.has(exeNameLower)) ||
-      (steamId && deletedSteamIds.has(steamId))
-    ) {
+  for (const candidate of candidates) {
+    if (ctx.isDeleted(candidate)) {
       skippedGames++;
       continue;
     }
 
-    const existing =
-      (steamId ? bySteam.get(steamId) : undefined) ||
-      (exePathKey ? byExePath.get(exePathKey) : undefined) ||
-      (exeNameLower ? byExeName.get(exeNameLower) : undefined) ||
-      (titleKey ? byTitle.get(titleKey) : undefined) ||
-      (baseTitleKey ? byBaseTitle.get(baseTitleKey) : undefined);
-
+    const steamId = candidate.steamId && candidate.steamId > 0 ? candidate.steamId : null;
+    const existing = ctx.findExisting(candidate);
     if (existing) {
       let didUpdate = false;
       const patch: Partial<Game> = {};
@@ -1149,11 +1310,7 @@ export async function scanAndImportLocalGames(
       recorded_playtime_minutes: 0,
     });
 
-    if (created.steam_id && created.steam_id > 0) bySteam.set(Number(created.steam_id), created);
-    if (created.exe_path) byExePath.set(path.normalize(created.exe_path).toLowerCase(), created);
-    if (created.exe_name) byExeName.set(created.exe_name.toLowerCase(), created);
-    byTitle.set(titleKey, created);
-
+    ctx.indexGame(created);
     importedGames++;
     importedTitles.push(created.title);
     if (candidate.playtimeMinutes > 0) {
@@ -1169,8 +1326,8 @@ export async function scanAndImportLocalGames(
   }
 
   return {
-    scannedSources,
-    detectedCount: allCandidates.length,
+    scannedSources: options.scannedSources || [],
+    detectedCount: options.detectedCount ?? candidates.length,
     importedGames,
     updatedGames,
     skippedGames,
@@ -1178,4 +1335,34 @@ export async function scanAndImportLocalGames(
     totalPlaytimeMinutes,
     importedTitles,
   };
+}
+
+/**
+ * Scans the PC for installed games across Steam, Epic, GOG, Riot, Xbox,
+ * AMD Adrenalin, and Windows GameConfigStore, then imports newly discovered
+ * titles and baseline personal playtime (recorded_playtime_minutes = 0).
+ */
+export async function scanAndImportLocalGames(
+  options: LocalGameScanOptions = {}
+): Promise<LocalGameScanSummary> {
+  const db = options.targetDb || getDb();
+  if (!canImportDeviceHistory(db)) {
+    return {
+      scannedSources: [],
+      detectedCount: 0,
+      importedGames: 0,
+      updatedGames: 0,
+      skippedGames: 0,
+      gamesWithPlaytime: 0,
+      totalPlaytimeMinutes: 0,
+      importedTitles: [],
+    };
+  }
+
+  const { allCandidates, scannedSources } = await collectMergedCandidates(options, db);
+  return importScannedCandidates(allCandidates, {
+    ...options,
+    scannedSources,
+    detectedCount: allCandidates.length,
+  });
 }

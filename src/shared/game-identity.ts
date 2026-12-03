@@ -91,6 +91,12 @@ export function findNonSteamIdentityByTitle(title: string): NonSteamGameIdentity
   return identityByKey.get(legacy) || identityByKey.get(unicode) || null;
 }
 
+export function isSameNonSteamIdentity(titleA: string, titleB: string): boolean {
+  const idA = findNonSteamIdentityByTitle(titleA);
+  const idB = findNonSteamIdentityByTitle(titleB);
+  return Boolean(idA && idB && idA.gameKey === idB.gameKey);
+}
+
 /** Build the matching CASE expression used by D1 grouping and joins. */
 export function canonicalNonSteamGameKeySql(expression: string): string {
   const aliases = [...identityByKey.entries()]

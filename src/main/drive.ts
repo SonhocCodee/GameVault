@@ -1,6 +1,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
-import { getSaveBackupById } from './db.ts';
+import { getGameById, getLatestUnsyncedSaveBackups, getSaveBackupById, markSaveBackupDriveSynced } from './db.ts';
+import { isOnlineOnlyGameTitle } from './save-manager.ts';
 import { getValidGoogleAccessToken, type FetchLike } from './auth.ts';
 import { loadAppSettings } from './settings.ts';
 import { sanitizeTitleForFolder } from './media.ts';
@@ -200,8 +201,50 @@ export async function uploadBackupToDrive(backupId: number, localBaseDir?: strin
     }
   };
   await walk(backupDir, rootId);
+  try {
+    markSaveBackupDriveSynced(backupId);
+  } catch {}
 
   return { drivePath: `GameVault/Save Game/${relative.join('/')}`, filesUploaded, bytesUploaded };
+}
+
+export interface DriveSaveSyncResult {
+  backupsUploaded: number;
+  filesUploaded: number;
+  bytesUploaded: number;
+  errors: string[];
+}
+
+/**
+ * Delta-syncs only the latest unsynced save backup per game to Google Drive.
+ * Performs zero network requests when all latest backups are already synced.
+ */
+export async function syncUnsyncedSaveBackupsToDrive(): Promise<DriveSaveSyncResult> {
+  const pending = getLatestUnsyncedSaveBackups();
+  if (pending.length === 0) {
+    return { backupsUploaded: 0, filesUploaded: 0, bytesUploaded: 0, errors: [] };
+  }
+
+  let backupsUploaded = 0;
+  let filesUploaded = 0;
+  let bytesUploaded = 0;
+  const errors: string[] = [];
+
+  for (const backup of pending) {
+    if (!fs.existsSync(backup.backup_dir)) continue;
+    const game = getGameById(backup.game_id);
+    if (game && isOnlineOnlyGameTitle(game.title)) continue;
+    try {
+      const res = await uploadBackupToDrive(backup.id);
+      backupsUploaded++;
+      filesUploaded += res.filesUploaded;
+      bytesUploaded += res.bytesUploaded;
+    } catch (err: any) {
+      errors.push(err?.message || `Không thể upload backup #${backup.id}`);
+    }
+  }
+
+  return { backupsUploaded, filesUploaded, bytesUploaded, errors };
 }
 
 export interface DriveRestoreResult {

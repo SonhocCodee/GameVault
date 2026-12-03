@@ -1,5 +1,14 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import type { AuthStatus, Game, HighlightPromptPayload, PostUpdateInfo, TrackerStatus, WishlistSearchResult } from '../shared/types.js';
+import type {
+  AuthStatus,
+  Game,
+  HighlightPromptPayload,
+  LocalGameScanPreview,
+  PostUpdateInfo,
+  ScannedGameCandidate,
+  TrackerStatus,
+  WishlistSearchResult,
+} from '../shared/types.js';
 import type { PublicGame, CommunitySearchRequest } from '../shared/community.ts';
 import { Navbar } from './components/Navbar.js';
 import { GameCard } from './components/GameCard.js';
@@ -13,6 +22,7 @@ import { AddGameDetailsModal, type PendingAddGame } from './components/AddGameDe
 import { AddGameModal } from './components/AddGameModal.js';
 import { GameRowSection } from './components/GameRowSection.js';
 import { ConfirmModal } from './components/ConfirmModal.js';
+import { ScanReviewModal } from './components/ScanReviewModal.js';
 import { BugAndUpdateModal } from './components/BugAndUpdateModal.js';
 import { FeatureTourOverlay, FEATURE_TOUR_STORAGE_KEY } from './components/FeatureTourOverlay.js';
 import {
@@ -141,24 +151,71 @@ export default function App() {
   }, []);
 
   const [scanningLocalGames, setScanningLocalGames] = useState<boolean>(false);
+  const [scanPreview, setScanPreview] = useState<LocalGameScanPreview | null>(null);
+  const [scanReviewBusy, setScanReviewBusy] = useState<boolean>(false);
+
+  const handleConfirmScanReview = async (
+    selected: ScannedGameCandidate[],
+    dismissed: ScannedGameCandidate[]
+  ) => {
+    if (!scanPreview || !window.electronAPI?.importScannedGames || scanReviewBusy) return;
+    setScanReviewBusy(true);
+    try {
+      const summary = await window.electronAPI.importScannedGames({
+        selected,
+        dismissed,
+        scannedSources: scanPreview.scannedSources,
+        detectedCount: scanPreview.detectedCount,
+      });
+      setScanPreview(null);
+      await fetchGames();
+      if (summary.importedGames > 0) {
+        const hoursNote = summary.gamesWithPlaytime > 0
+          ? ` (kèm ${Math.round(summary.totalPlaytimeMinutes / 60)}h giờ chơi cá nhân)`
+          : '';
+        showToast(`🎮 Đã thêm ${summary.importedGames} game đã chọn${hoursNote}!`);
+      } else if (dismissed.length > 0) {
+        showToast(`👌 Đã bỏ qua ${dismissed.length} game trên máy này.`);
+      }
+    } catch (err: any) {
+      showToast(`❌ Lỗi lưu danh sách game: ${err?.message || 'Không xác định'}`);
+    } finally {
+      setScanReviewBusy(false);
+    }
+  };
 
   const handleScanLocalGames = async () => {
-    if (scanningLocalGames || !window.electronAPI?.scanLocalGames) return;
+    if (scanningLocalGames) return;
     setScanningLocalGames(true);
     try {
+      if (window.electronAPI?.previewLocalGames) {
+        const preview = await window.electronAPI.previewLocalGames();
+        if (preview.candidates.length > 0) {
+          setScanPreview(preview);
+          return;
+        }
+        if (preview.existingMatchedCount > 0) {
+          showToast(`✅ Toàn bộ ${preview.existingMatchedCount} game quét được đã có trong thư viện.`);
+        } else {
+          showToast('🔍 Không có game mới ngoài thư viện hiện tại. Game ngoài Steam & Epic sẽ tự động phát hiện khi mở game.');
+        }
+        return;
+      }
+
+      if (!window.electronAPI?.scanLocalGames) return;
       const summary = await window.electronAPI.scanLocalGames();
       await fetchGames();
       if (summary.importedGames > 0) {
         const hoursNote = summary.gamesWithPlaytime > 0
           ? ` (kèm ${Math.round(summary.totalPlaytimeMinutes / 60)}h giờ chơi cá nhân)`
           : '';
-        showToast(`🎮 Đã quét và thêm ${summary.importedGames} game${hoursNote}! Game ngoài Steam & Epic có thể không quét được sẵn và sẽ tự động phát hiện khi mở game.`);
+        showToast(`🎮 Đã quét và thêm ${summary.importedGames} game${hoursNote}!`);
       } else if (summary.updatedGames > 0) {
-        showToast(`✨ Đã cập nhật thông tin cho ${summary.updatedGames} game. Game ngoài Steam & Epic sẽ tự động phát hiện khi mở game.`);
+        showToast(`✨ Đã cập nhật thông tin cho ${summary.updatedGames} game.`);
       } else if (summary.detectedCount > 0) {
-        showToast(`✅ Toàn bộ ${summary.detectedCount} game quét được đã có trong thư viện. Game ngoài Steam & Epic sẽ tự động phát hiện khi mở game.`);
+        showToast(`✅ Toàn bộ ${summary.detectedCount} game quét được đã có trong thư viện.`);
       } else {
-        showToast('🔍 Chưa tìm thấy game cài sẵn mới. Game ngoài Steam & Epic có thể không quét được sẵn — hãy mở game, app sẽ tự động phát hiện như Discord.');
+        showToast('🔍 Chưa tìm thấy game cài sẵn mới.');
       }
     } catch (err: any) {
       showToast(`❌ Lỗi quét game trên máy: ${err?.message || 'Không xác định'}`);
@@ -290,10 +347,11 @@ export default function App() {
     appStartupEnabled: true,
     fpsAutoCaptureEnabled: true,
     fpsAutoShareEnabled: true,
-    autoScanGames: true,
+    autoScanGames: false,
   });
+  const [hasCloudGames, setHasCloudGames] = useState<boolean>(false);
 
-  const refreshOnboardingState = useCallback(async () => {
+  const refreshOnboardingState = useCallback(async (knownHasGames?: boolean) => {
     try {
       const auth = window.electronAPI?.getAuthStatus
         ? await window.electronAPI.getAuthStatus()
@@ -307,6 +365,15 @@ export default function App() {
 
       if (window.electronAPI?.getSettings) {
         const s = await window.electronAPI.getSettings();
+        let accountHasGames = Boolean(knownHasGames);
+        if (!accountHasGames && window.electronAPI?.getGames) {
+          try {
+            const existing = await window.electronAPI.getGames({});
+            accountHasGames = Array.isArray(existing) && existing.length > 0;
+          } catch {}
+        }
+        setHasCloudGames(accountHasGames);
+
         if (!s.setupCompleted) {
           setFirstRunPaths({
             mediaBaseDir: s.mediaBaseDir || '',
@@ -318,7 +385,9 @@ export default function App() {
             appStartupEnabled: s.appStartupEnabled !== undefined ? s.appStartupEnabled : false,
             fpsAutoCaptureEnabled: s.fpsAutoCaptureEnabled !== undefined ? s.fpsAutoCaptureEnabled : true,
             fpsAutoShareEnabled: s.fpsAutoShareEnabled !== undefined ? s.fpsAutoShareEnabled : true,
-            autoScanGames: true,
+            // Only auto-scan by default for brand-new empty accounts; existing
+            // accounts on a new PC or after re-login must not mix local games in.
+            autoScanGames: !accountHasGames,
           });
           setFirstRunOpen(true);
         } else {
@@ -373,13 +442,15 @@ export default function App() {
       configPresent: authStatus?.configPresent ?? true,
     };
     setAuthStatus(nextAuth);
+    let syncedHasGames = false;
     try {
       if (window.electronAPI?.syncLibrary) {
-        await window.electronAPI.syncLibrary();
+        const syncRes = await window.electronAPI.syncLibrary();
+        syncedHasGames = Boolean(syncRes && (syncRes.totalCount > 0 || syncRes.pulled > 0));
       }
     } catch {}
     await fetchGames();
-    await refreshOnboardingState();
+    await refreshOnboardingState(syncedHasGames);
   };
 
   const handleFirstRunBrowse = async (field: 'media' | 'screenshots' | 'vault') => {
@@ -442,22 +513,22 @@ export default function App() {
       }
     }
 
-    let scanSummary: Awaited<ReturnType<NonNullable<typeof window.electronAPI.scanLocalGames>>> | null = null;
-    if (firstRunPaths.autoScanGames && window.electronAPI?.scanLocalGames) {
+    let pendingScanPreview: LocalGameScanPreview | null = null;
+    if (firstRunPaths.autoScanGames && window.electronAPI?.previewLocalGames) {
       try {
-        scanSummary = await window.electronAPI.scanLocalGames();
+        const preview = await window.electronAPI.previewLocalGames();
+        if (preview.candidates.length > 0) {
+          pendingScanPreview = preview;
+        }
       } catch (error) {
-        console.warn('[scanner] First-run local game scan failed:', error);
+        console.warn('[scanner] First-run local game preview failed:', error);
       }
     }
 
     setFirstRunOpen(false);
     fetchGames();
-    if (scanSummary && scanSummary.importedGames > 0) {
-      const hoursNote = scanSummary.gamesWithPlaytime > 0
-        ? ` (kèm ${Math.round(scanSummary.totalPlaytimeMinutes / 60)}h giờ chơi cá nhân)`
-        : '';
-      showToast(`🎮 Đã quét sẵn ${scanSummary.importedGames} game trên máy${hoursNote}!`);
+    if (pendingScanPreview) {
+      setScanPreview(pendingScanPreview);
     } else if (fpsAutoCaptureEnabled) {
       showToast(
         fpsSetupOk
@@ -1464,6 +1535,14 @@ export default function App() {
         onCancel={() => setPendingDeleteCard(null)}
       />
 
+      <ScanReviewModal
+        isOpen={Boolean(scanPreview)}
+        preview={scanPreview}
+        busy={scanReviewBusy}
+        onConfirm={handleConfirmScanReview}
+        onCancel={() => !scanReviewBusy && setScanPreview(null)}
+      />
+
       {/* Wishlist Search Modal ('Chờ chơi') */}
       <WishlistModal
         isOpen={wishlistModalOpen}
@@ -1521,6 +1600,7 @@ export default function App() {
           fpsAutoCaptureEnabled={firstRunPaths.fpsAutoCaptureEnabled}
           fpsAutoShareEnabled={firstRunPaths.fpsAutoShareEnabled}
           autoScanGames={firstRunPaths.autoScanGames}
+          hasCloudGames={hasCloudGames}
           onHddModeChange={(enabled) => setFirstRunPaths((p) => ({ ...p, hddMode: enabled }))}
           onScreenshotEnabledChange={(enabled) => setFirstRunPaths((p) => ({ ...p, screenshotEnabled: enabled }))}
           onScreenshotHotkeyChange={(hotkey) => setFirstRunPaths((p) => ({ ...p, screenshotHotkey: hotkey }))}
