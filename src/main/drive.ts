@@ -184,24 +184,56 @@ export async function uploadBackupToDrive(backupId: number, localBaseDir?: strin
 
   let filesUploaded = 0;
   let bytesUploaded = 0;
+  const uploadTasks: Array<{ name: string; parentId: string; fullPath: string }> = [];
 
-  const walk = async (dir: string, parentId: string) => {
+  const collect = async (dir: string, parentId: string) => {
+    const existingEntries = await listFolder(parentId);
+    const existingFolders = new Map<string, string>();
+    const existingFiles = new Map<string, number>();
+    for (const item of existingEntries) {
+      if (item.mimeType === FOLDER_MIME) {
+        existingFolders.set(item.name, item.id);
+      } else {
+        existingFiles.set(item.name, Number(item.size || 0));
+      }
+    }
+
     const entries = fs.readdirSync(dir, { withFileTypes: true });
     for (const entry of entries) {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        const subId = await findChild(parentId, entry.name);
-        const id = subId ?? (await createFolder(entry.name, parentId));
-        await walk(full, id);
+        const subId = existingFolders.get(entry.name) ?? (await createFolder(entry.name, parentId));
+        await collect(full, subId);
       } else if (entry.isFile()) {
-        const content = fs.readFileSync(full);
-        await uploadFile(entry.name, parentId, content);
-        filesUploaded++;
-        bytesUploaded += content.length;
+        const statSize = fs.statSync(full).size;
+        const remoteSize = existingFiles.get(entry.name);
+        if (remoteSize !== undefined && remoteSize === statSize) {
+          continue;
+        }
+        uploadTasks.push({ name: entry.name, parentId, fullPath: full });
       }
     }
   };
-  await walk(backupDir, rootId);
+  await collect(backupDir, rootId);
+
+  const UPLOAD_CONCURRENCY = 6;
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < uploadTasks.length) {
+      const idx = cursor++;
+      const task = uploadTasks[idx];
+      const content = fs.readFileSync(task.fullPath);
+      await uploadFile(task.name, task.parentId, content);
+      filesUploaded++;
+      bytesUploaded += content.length;
+    }
+  };
+  const workers = Array.from(
+    { length: Math.min(UPLOAD_CONCURRENCY, Math.max(1, uploadTasks.length)) },
+    () => worker()
+  );
+  await Promise.all(workers);
+
   try {
     markSaveBackupDriveSynced(backupId);
   } catch {}

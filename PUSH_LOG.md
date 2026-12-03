@@ -6,6 +6,23 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-03 10:46] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Upload song song (6 luồng) & bỏ qua file đã có khi đẩy Save Backup lên Google Drive**:
+  - Cập nhật `uploadBackupToDrive()` trong `src/main/drive.ts` để quét danh sách thư mục/file hiện có trên Drive (bỏ qua file trùng kích thước đã tải lên trước đó) và upload song song `UPLOAD_CONCURRENCY = 6` luồng thay vì tuần tự từng file.
+
+### File chính đã thay đổi
+- `src/main/drive.ts`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npm run build`: Pass.
+- Đã chạy thực tế đẩy nốt 4 game cuối (*Forza Horizon 5*, *Crimson Desert*, *Red Dead Redemption 2*, *FINAL FANTASY VII REBIRTH*): 506 file (~854 MB), **0 lỗi** (tổng cộng toàn bộ 22/22 game mới quét + *The Last of Us Part I* đã lên Drive).
+
+### Bàn giao cho máy kia (Notes / Next)
+- Không có (đã đẩy code lên `main`).
+
 ## [2026-12-03 10:15] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc
