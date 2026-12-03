@@ -81,7 +81,7 @@ export function MonthlyRankings({ api, onGame, month, onMonthChange }: {
       ? qualifyCommunityUrl(api.publicBase, game.coverUrl)
       : "";
     const score = game.averageScore;
-    const value = online ? decimal(game.totalMinutes / 60) : decimal(score!);
+    const value = online ? decimal(game.totalMinutes / 60) : (score === null ? "—" : decimal(score));
     return (
       <li key={game.gameKey}>
         <button
@@ -108,6 +108,8 @@ export function MonthlyRankings({ api, onGame, month, onMonthChange }: {
                   )}
                   {game.players} người chơi
                 </>
+              ) : score === null ? (
+                <>Chưa có đánh giá · {game.players} người chơi</>
               ) : (
                 <>
                   {game.reviewCount} đánh giá · Bấm để xem chi tiết
@@ -121,7 +123,7 @@ export function MonthlyRankings({ api, onGame, month, onMonthChange }: {
               {online && <span className="gv-monthly-metric-unit">giờ</span>}
             </span>
             <span className="gv-monthly-metric-label">
-              {online ? "trong tháng" : "điểm trung bình"}
+              {online ? "trong tháng" : (score === null ? "chưa đánh giá" : "điểm trung bình")}
             </span>
           </span>
         </button>
@@ -165,8 +167,8 @@ export function MonthlyRankings({ api, onGame, month, onMonthChange }: {
               <section className="gv-monthly-board" aria-labelledby="gv-monthly-solo-title">
                 <header><h3 id="gv-monthly-solo-title"><Star size={17} /> Top Chơi đơn</h3><p className="gv-muted">Điểm cao, có xét số người chấm. Giờ chơi không ảnh hưởng thứ hạng.</p></header>
                 {data.singlePlayer.length ? <ol>{data.singlePlayer.map((game, i) => renderGame(game, i, false))}</ol> :
-                  <p className="gv-monthly-empty">Chưa có đánh giá hợp lệ cho game chơi đơn trong tháng này.</p>}
-                <footer>{data.singlePlayerCount} game có đánh giá · Gồm game chơi đơn và game có cả chơi đơn/online.</footer>
+                  <p className="gv-monthly-empty">Chưa có phiên chơi được đồng bộ cho game chơi đơn trong tháng này.</p>}
+                <footer>{data.singlePlayerCount} game có phiên chơi · Gồm game chơi đơn và game có cả chơi đơn/online.</footer>
               </section>
               <section className="gv-monthly-board" aria-labelledby="gv-monthly-online-title">
                 <header><h3 id="gv-monthly-online-title"><Clock size={17} /> Top Online</h3><p className="gv-muted">Cộng giờ app ghi nhận trong tháng. Giờ nhập tay không được tính.</p></header>

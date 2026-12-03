@@ -6,6 +6,26 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-03 08:41] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Cho phép game chưa có đánh giá vẫn lên bảng xếp hạng Top Chơi đơn**:
+  - Cập nhật `getMonthlyRankings()` trong `worker/src/monthly-rankings.ts` bỏ điều kiện bắt buộc `reviewCount > 0` đối với `singlePlayer`; game đã có đánh giá vẫn xếp trước theo điểm trung bình → số lượt đánh giá → tên game, game chưa có đánh giá (`averageScore === null`) xếp sau theo giờ chơi trong tháng → số người chơi → tên game.
+  - Cập nhật `MonthlyRankings.tsx` để hiển thị `—` / `chưa đánh giá` và số người chơi cho game chưa có điểm, đồng thời sửa text footer/trạng thái trống.
+  - Cập nhật unit tests trong `tests/monthly-rankings.test.js` và deploy Cloudflare Worker (`game-vault-worker`).
+
+### File chính đã thay đổi
+- `worker/src/monthly-rankings.ts`, `src/renderer/community/MonthlyRankings.tsx`, `tests/monthly-rankings.test.js`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx cross-env ELECTRON_RUN_AS_NODE=1 electron --test tests/monthly-rankings.test.js`: Pass (19/19).
+- `npx tsc --noEmit` & `npx tsc --noEmit -p worker/tsconfig.json`: Pass.
+- `npm run build`: Pass.
+- `npm run deploy:worker`: Pass.
+
+### Bàn giao cho máy kia (Notes / Next)
+- Không có (đã deploy Worker và đẩy code lên `main`).
+
 ## [2026-12-02 16:46] — Machine: undefined — Branch: main
 
 ### Release

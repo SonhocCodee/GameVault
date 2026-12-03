@@ -193,8 +193,16 @@ export async function getMonthlyRankings(env: Env, month: string, limit = 20, no
     a.title.localeCompare(b.title, "vi") || a.gameKey.localeCompare(b.gameKey);
   const online = candidates.filter(g => g.classification === "online" && g.totalMinutes > 0)
     .sort((a, b) => b.totalMinutes - a.totalMinutes || b.players - a.players || titleOrder(a, b));
-  const singlePlayer = candidates.filter(g => (g.classification === "offline" || g.classification === "hybrid") && g.totalMinutes > 0 && g.reviewCount > 0)
-    .sort((a, b) => b.averageScore! - a.averageScore! || b.reviewCount - a.reviewCount || titleOrder(a, b));
+  const singlePlayer = candidates.filter(g => (g.classification === "offline" || g.classification === "hybrid") && g.totalMinutes > 0)
+    .sort((a, b) => {
+      const aHasScore = a.averageScore !== null;
+      const bHasScore = b.averageScore !== null;
+      if (aHasScore !== bHasScore) return bHasScore ? 1 : -1;
+      if (aHasScore && bHasScore) {
+        return b.averageScore! - a.averageScore! || b.reviewCount - a.reviewCount || titleOrder(a, b);
+      }
+      return b.totalMinutes - a.totalMinutes || b.players - a.players || titleOrder(a, b);
+    });
   return {
     month, currentMonth, firstMonth: FIRST_RANKING_MONTH, timezone: MONTHLY_TIMEZONE,
     state: month === currentMonth ? "live" : "ended", updatedAt: now.toISOString(),

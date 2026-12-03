@@ -132,19 +132,23 @@ test("cross-month sessions split at GMT+7 and overlapping sources and aliases co
   assert.equal(mergedMinutes([[0, 60000], [30000, 90000], [120000, 180000]]), 2.5);
 });
 
-test("single-player ratings ignore hours and include one valid review", async () => {
+test("single-player ratings ignore hours and place unrated games after rated ones", async () => {
   const f = await fixture();
   f.user("a");
-  for (const key of ["10", "20", "30"]) { f.game(key, "offline"); f.library("a", key); }
+  for (const key of ["10", "20", "30", "40"]) { f.game(key, "offline"); f.library("a", key); }
   f.rating("a", "10", 8); f.rating("a", "20", 10);
   f.session("a", "10", "2026-11-02T00:00:00", 4800);
   f.session("a", "20", "2026-11-02T00:00:00", 1200);
   f.session("a", "30", "2026-11-02T00:00:00", 12000);
+  f.session("a", "40", "2026-11-02T00:00:00", 15000);
   const result = await f.board();
-  assert.deepEqual(result.singlePlayer.map(g => g.gameKey), ["20", "10"]);
+  assert.deepEqual(result.singlePlayer.map(g => g.gameKey), ["20", "10", "40", "30"]);
   assert.equal(result.singlePlayer[0].rankingScore, 7.5);
   assert.equal(result.singlePlayer[0].reviewCount, 1);
   assert.equal(result.singlePlayer[0].averageScore, 10);
+  assert.equal(result.singlePlayer[2].reviewCount, 0);
+  assert.equal(result.singlePlayer[2].averageScore, null);
+  assert.equal(result.singlePlayer[2].rankingScore, null);
 });
 
 test("single-player ranks by average score first then review count, and requires monthly playtime", async () => {
@@ -172,7 +176,9 @@ test("one player has one vote across Steam aliases and hidden alias reviews cann
   assert.equal(result.singlePlayer[0].averageScore, 9);
   f.db.prepare("INSERT INTO community_review_meta(uid,game_key,hidden) VALUES ('a','10',1)").run();
   result = await f.board();
-  assert.equal(result.singlePlayer.length, 0);
+  assert.equal(result.singlePlayer.length, 1);
+  assert.equal(result.singlePlayer[0].reviewCount, 0);
+  assert.equal(result.singlePlayer[0].averageScore, null);
 });
 
 test("historical months use the rating before month end, including late synced activity", async () => {
