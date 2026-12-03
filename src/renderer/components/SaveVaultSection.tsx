@@ -101,9 +101,33 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
 
   // Profile Swapper & Cloud State
   const [cloudBackups, setCloudBackups] = useState<DriveGameBackup[] | null>(null);
+  const [cloudLoading, setCloudLoading] = useState<boolean>(false);
+  const [cloudError, setCloudError] = useState<string | null>(null);
   const [showCloudModal, setShowCloudModal] = useState<boolean>(false);
   const [swapResult, setSwapResult] = useState<SaveProfileSwapResult | null>(null);
   const [tagModalBackup, setTagModalBackup] = useState<SaveBackup | null>(null);
+
+  const loadCloudBackups = useCallback(async (openModal = false) => {
+    if (!window.electronAPI?.listDriveGameBackups) return;
+    setCloudLoading(true);
+    setCloudError(null);
+    if (openModal) setShowCloudModal(true);
+    try {
+      const g = await window.electronAPI.getGameById(gameId);
+      const title = g?.title || '';
+      if (!title) {
+        setCloudBackups([]);
+        return;
+      }
+      const cloudSlots = (await window.electronAPI.listDriveGameBackups(title)) || [];
+      setCloudBackups(cloudSlots);
+    } catch (err: any) {
+      setCloudBackups([]);
+      setCloudError(String(err?.message || err).replace(/^Error invoking remote method '[^']*': Error: /, ''));
+    } finally {
+      setCloudLoading(false);
+    }
+  }, [gameId]);
 
   const refresh = useCallback(async () => {
     try {
@@ -122,8 +146,11 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
     setLastBackupResult(null);
     setCandidates(null);
     setWebCandidates(null);
-    refresh();
-  }, [refresh]);
+    setCloudBackups(null);
+    setCloudError(null);
+    void refresh();
+    void loadCloudBackups(false);
+  }, [refresh, loadCloudBackups]);
 
   useEffect(() => {
     const unsub = window.electronAPI?.onSaveAutoBackedUp?.((info) => {
@@ -259,8 +286,10 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
       const result = await window.electronAPI.uploadBackupToDrive?.(backup.id);
       if (result) {
         setDriveMsg(
-          `Đã upload ${result.filesUploaded} file lên Drive: ${result.drivePath} (${formatBytes(result.bytesUploaded)})`
+          `Đã đẩy ${result.filesUploaded} file lên Google Drive: ${result.drivePath} (${formatBytes(result.bytesUploaded)})`
         );
+        await refresh();
+        await loadCloudBackups(false);
       }
     });
 
@@ -269,6 +298,9 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
   const backups = list?.backups ?? [];
   const profileInfo: SaveProfileInfo | null = list?.profileInfo ?? null;
   const isGameRunning = profileInfo?.isGameRunning ?? false;
+  const cloudSlotSet = new Set((cloudBackups || []).map((cb) => cb.slotTime));
+  const localSlotSet = new Set(backups.map((b) => b.slot_time));
+  const remoteOnlyCloudBackups = (cloudBackups || []).filter((cb) => !localSlotSet.has(cb.slotTime));
 
   const handleSwitchToMySave = () => {
     if (isGameRunning) {
@@ -327,20 +359,14 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
     });
   };
 
-  const handleFetchCloudBackups = () =>
-    run('cloudBackups', async () => {
-      const g = await window.electronAPI.getGameById(gameId);
-      const title = g?.title || '';
-      const cloudSlots = (await window.electronAPI.listDriveGameBackups?.(title)) || [];
-      setCloudBackups(cloudSlots);
-      setShowCloudModal(true);
-    });
+  const handleFetchCloudBackups = () => loadCloudBackups(true);
 
   const handleDownloadCloudBackup = (drivePath: string) =>
     run(`dlCloud-${drivePath}`, async () => {
       await window.electronAPI.downloadCloudBackup?.(gameId, drivePath);
       await refresh();
-      setDriveMsg('Đã tải thành công bản save từ Google Drive vào Vault! Bạn có thể kích hoạt để chơi ngay.');
+      await loadCloudBackups(false);
+      setDriveMsg('Đã tải thành công bản save từ Google Drive về máy! Bạn có thể bấm Phục hồi để nạp vào game.');
       setShowCloudModal(false);
     });
 
@@ -373,24 +399,42 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
 
   return (
     <div className="space-y-5">
-      {/* Top Bar: Title, Vault Location Pill, Cloud & Primary Backup CTA */}
+      {/* Top Bar: Plain-language summary, local path, Google Drive status & Backup CTA */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amd-border bg-amd-card px-5 py-4">
-        <div className="min-w-0 space-y-1">
+        <div className="min-w-0 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2.5">
             <HardDrive className="h-5 w-5 text-amber-400 shrink-0" />
-            <h2 className="text-base font-bold text-white">Lưu trữ Save</h2>
-            {backups.length > 0 && (
-              <span className="rounded-full bg-amd-border px-2.5 py-0.5 text-[11px] font-mono font-semibold text-amd-text">
-                {backups.length} bản backup
+            <h2 className="text-base font-bold text-white">Sao lưu &amp; Phục hồi Save Game</h2>
+            <span className="rounded-full bg-amd-border px-2.5 py-0.5 text-[11px] font-mono font-semibold text-amd-text">
+              Trên máy: {backups.length} bản
+            </span>
+            {cloudLoading ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-sky-300">
+                <Loader2 className="h-3 w-3 animate-spin" /> Đang kiểm tra Google Drive...
+              </span>
+            ) : cloudBackups && cloudBackups.length > 0 ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-sky-300">
+                <CloudDownload className="h-3 w-3" /> Google Drive: {cloudBackups.length} bản
+              </span>
+            ) : cloudError ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] text-amber-300" title={cloudError}>
+                <AlertCircle className="h-3 w-3" /> Chưa đọc được Drive
+              </span>
+            ) : (
+              <span className="rounded-full border border-amd-border bg-amd-dark px-2.5 py-0.5 text-[11px] text-amd-muted">
+                Google Drive: 0 bản
               </span>
             )}
           </div>
+          <p className="text-[11px] text-amd-muted">
+            Game offline tự sao lưu sau khi chơi xong và đẩy lên Google Drive (<span className="font-mono text-amd-text">GameVault/Save Game</span>). Nếu chưa nhận ra thư mục save, chọn thủ công ở Bước 1 bên dưới.
+          </p>
           {vault && (
             <div className="flex flex-wrap items-center gap-2 text-[11px] text-amd-muted">
-              <span>Nơi lưu Vault:</span>
+              <span>Thư mục sao lưu trên máy:</span>
               <span
                 className="truncate max-w-xs sm:max-w-md font-mono text-amd-text"
-                title={`${vault.root}\nMẹo: trỏ vault vào folder Google Drive / OneDrive để tự động đồng bộ cloud.`}
+                title={vault.root}
               >
                 {vault.root}
               </span>
@@ -400,17 +444,17 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-400">
-                  <AlertCircle className="h-3 w-3" /> {vault.isDirectory ? 'Chưa có backup' : 'Folder chưa tạo'}
+                  <AlertCircle className="h-3 w-3" /> {vault.isDirectory ? 'Chưa có bản nào' : 'Folder chưa tạo'}
                 </span>
               )}
               <button
                 onClick={handleChangeVaultRoot}
                 disabled={busy !== null}
                 className="inline-flex items-center gap-1 rounded-md border border-amd-border bg-amd-dark px-2 py-0.5 text-[10px] font-semibold text-amd-muted transition hover:border-amd-red hover:text-white disabled:opacity-50"
-                title="Đổi thư mục lưu trữ Vault (có thể trỏ vào Google Drive / OneDrive)"
+                title="Đổi thư mục lưu trữ save trên máy này"
               >
                 {busy === 'vaultRoot' ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : <RefreshCw className="h-2.5 w-2.5" />}
-                <span>Đổi nơi lưu</span>
+                <span>Đổi thư mục lưu</span>
               </button>
             </div>
           )}
@@ -419,16 +463,16 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             onClick={handleFetchCloudBackups}
-            disabled={busy !== null}
-            className="flex items-center gap-1.5 rounded-xl border border-amd-border bg-amd-dark px-3.5 py-2 text-xs font-semibold text-amd-muted transition hover:border-sky-400 hover:text-white disabled:opacity-50"
-            title="Quét các bản save của bạn đã lưu trên Google Drive"
+            disabled={busy !== null || cloudLoading}
+            className="flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3.5 py-2 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/20 hover:text-white disabled:opacity-50"
+            title="Kiểm tra và tải các bản save đang có trên Google Drive"
           >
-            {busy === 'cloudBackups' ? (
+            {cloudLoading || busy === 'cloudBackups' ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
             ) : (
               <CloudDownload className="h-3.5 w-3.5 text-sky-400" />
             )}
-            <span>Tải từ Google Drive</span>
+            <span>Quét Google Drive</span>
           </button>
 
           <button
@@ -437,8 +481,8 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
             className="flex items-center gap-2 rounded-xl bg-amd-red px-4 py-2 text-xs font-bold text-white shadow-md shadow-amd-red/25 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
             title={
               paths.filter((p) => p.enabled === 1).length === 0
-                ? 'Hãy chọn ít nhất 1 thư mục save bên dưới trước khi backup'
-                : 'Sao chép toàn bộ thư mục save hiện tại vào Vault'
+                ? 'Hãy chọn ít nhất 1 thư mục save ở Bước 1 trước khi backup'
+                : 'Sao lưu toàn bộ thư mục save hiện tại ngay'
             }
           >
             {busy === 'backup' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
@@ -571,9 +615,9 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
             <button
               onClick={handleAddManual}
               disabled={busy !== null}
-              className="flex flex-col items-start gap-1.5 rounded-xl border border-amd-border bg-amd-dark p-3.5 text-left transition hover:border-emerald-400 hover:bg-[#1a1d28] disabled:opacity-50"
+              className="flex flex-col items-start gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-left transition hover:border-emerald-400 hover:bg-emerald-500/15 disabled:opacity-50"
             >
-              <div className="flex items-center gap-2 text-xs font-bold text-white">
+              <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
                 {busy === 'addManual' ? (
                   <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
                 ) : (
@@ -581,8 +625,8 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                 )}
                 <span>Chọn thư mục thủ công</span>
               </div>
-              <p className="text-[11px] text-amd-muted leading-relaxed">
-                Tự mở File Explorer và trỏ trực tiếp vào thư mục chứa file save.
+              <p className="text-[11px] text-emerald-100/75 leading-relaxed">
+                Tự chọn trực tiếp thư mục chứa file save trên máy để app tự động backup giúp bạn.
               </p>
             </button>
           </div>
@@ -788,26 +832,69 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
         )}
       </div>
 
-      {/* Step 2: Backup History */}
-      <div className="rounded-2xl border border-amd-border bg-amd-card p-5">
-        <div className="mb-3 flex items-center justify-between">
+      {/* Step 2: Backup History (Local + Inline Google Drive Backups) */}
+      <div className="rounded-2xl border border-amd-border bg-amd-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-xs font-bold uppercase tracking-wider text-white">
-              2. Lịch sử các bản Backup ({backups.length})
+              2. Các bản Backup ({backups.length} trên máy{cloudBackups && cloudBackups.length > 0 ? ` · ${cloudBackups.length} trên Google Drive` : ''})
             </h3>
             <p className="mt-0.5 text-[11px] text-amd-muted">
-              Bấm <span className="font-semibold text-white">Phục hồi</span> để đưa save quay lại trạng thái đã lưu (luôn tự động sao lưu an toàn trước khi ghi đè).
+              Bấm <span className="font-semibold text-white">Phục hồi</span> để đưa save quay lại trạng thái đã lưu, hoặc <span className="font-semibold text-sky-300">Tải về máy</span> nếu bản save đang ở trên Google Drive.
             </p>
           </div>
         </div>
 
+        {/* Inline Google Drive Backups not yet on this machine */}
+        {remoteOnlyCloudBackups.length > 0 && (
+          <div className="rounded-xl border border-sky-500/35 bg-sky-500/10 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 text-xs font-bold text-sky-300">
+              <span className="flex items-center gap-2">
+                <CloudDownload className="h-4 w-4 text-sky-400" />
+                <span>Đang có {remoteOnlyCloudBackups.length} bản save trên Google Drive (chưa tải về máy này)</span>
+              </span>
+            </div>
+            <div className="space-y-2">
+              {remoteOnlyCloudBackups.map((cb) => (
+                <div
+                  key={cb.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-500/25 bg-amd-dark px-3.5 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="font-mono text-xs font-bold text-white">{cb.slotTime.replace('_', ' ')}</div>
+                    <div className="truncate font-mono text-[10px] text-amd-muted" title={cb.drivePath}>
+                      ☁️ {cb.drivePath}
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => handleDownloadCloudBackup(cb.drivePath)}
+                    disabled={busy !== null}
+                    className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-[11px] font-bold text-white shadow hover:bg-sky-500 disabled:opacity-50 transition"
+                  >
+                    {busy === `dlCloud-${cb.drivePath}` ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <CloudDownload className="h-3.5 w-3.5" />
+                    )}
+                    <span>Tải về máy</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {backups.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-amd-border bg-amd-dark/60 px-4 py-5 text-center text-xs text-amd-muted">
-            Chưa có bản backup nào. Sau khi thêm thư mục save ở bước 1, hãy bấm <span className="font-semibold text-white">Backup ngay</span>.
-          </p>
+          remoteOnlyCloudBackups.length === 0 && (
+            <p className="rounded-xl border border-dashed border-amd-border bg-amd-dark/60 px-4 py-5 text-center text-xs text-amd-muted">
+              Chưa có bản backup nào trên máy{cloudBackups && cloudBackups.length === 0 ? ' và Google Drive' : ''}. Hãy chọn thư mục save ở Bước 1 rồi bấm <span className="font-semibold text-white">Backup ngay</span> (hoặc chơi xong 1 phiên để app tự sao lưu).
+            </p>
+          )
         ) : (
           <div className="max-h-96 space-y-2 overflow-y-auto pr-1">
-            {backups.map((b) => (
+            {backups.map((b) => {
+              const onDrive = Boolean(b.drive_synced_at) || cloudSlotSet.has(b.slot_time);
+              return (
               <div
                 key={b.id}
                 className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amd-dark px-3.5 py-2.5 border border-amd-border/60 hover:border-[#373c4e] transition"
@@ -823,6 +910,11 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                   >
                     {TRIGGER_LABEL[b.trigger] || b.trigger}
                   </span>
+                  {onDrive && (
+                    <span className="shrink-0 rounded border border-sky-500/35 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-300" title={b.drive_synced_at ? `Đã đẩy lên Drive lúc ${b.drive_synced_at}` : 'Đã có trên Google Drive'}>
+                      ☁️ Đã lên Drive
+                    </span>
+                  )}
                   {b.id === profileInfo?.hostBackupId && (
                     <span className="shrink-0 rounded border border-indigo-500/40 bg-indigo-500/10 px-1.5 py-0.5 text-[9px] font-bold text-indigo-400" title="Bản snapshot gốc của máy này">
                       Gốc máy
@@ -860,14 +952,19 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                   <button
                     onClick={() => handleUploadToDrive(b)}
                     disabled={busy !== null}
-                    className="rounded-lg p-1.5 text-amd-muted transition hover:bg-sky-500/10 hover:text-sky-400 disabled:opacity-50"
-                    title="Upload bản backup này lên Google Drive"
+                    className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition disabled:opacity-50 ${
+                      onDrive
+                        ? 'border-amd-border bg-amd-card text-amd-muted hover:border-sky-500/40 hover:text-sky-300'
+                        : 'border-sky-500/40 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25'
+                    }`}
+                    title={onDrive ? 'Đẩy lại bản backup này lên Google Drive' : 'Đẩy bản backup này lên Google Drive'}
                   >
                     {busy === `drive-${b.id}` ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
                       <HardDriveUpload className="h-3.5 w-3.5" />
                     )}
+                    <span>{onDrive ? 'Đẩy lại' : 'Đẩy lên Drive'}</span>
                   </button>
 
                   {/* Change Tag */}
@@ -894,13 +991,14 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
                     onClick={() => handleDeleteBackup(b)}
                     disabled={busy !== null}
                     className="rounded-lg p-1.5 text-amd-muted transition hover:bg-red-500/10 hover:text-red-400 disabled:opacity-50"
-                    title="Xóa bản backup khỏi vault"
+                    title="Xóa bản backup khỏi máy"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

@@ -223,6 +223,7 @@ export interface SaveBackup {
   trigger: SaveBackupTrigger;
   note?: string | null;
   created_at: string;
+  drive_synced_at?: string | null;
 }
 
 /** Folder save nghi vấn tìm thấy khi quét tự động. */

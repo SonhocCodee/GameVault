@@ -6,6 +6,24 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-03 09:40] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Cải thiện UI Lưu trữ Save (`SaveVaultSection.tsx`) hiển thị trực tiếp bản save Google Drive & trạng thái đồng bộ**:
+  - Tự động gọi `listDriveGameBackups()` khi mở tab Save của game, hiển thị rõ số bản trên máy và số bản trên Google Drive ngay ở thanh tiêu đề.
+  - Hiển thị trực tiếp các bản save trên Google Drive chưa có trên máy ngay trong Bước 2 kèm nút **Tải về máy** (không cần bấm nút ẩn).
+  - Thêm badge `☁️ Đã lên Drive` (dựa trên `drive_synced_at` trong `SaveBackup` hoặc danh sách Drive) và nút có chữ `Đẩy lên Drive` / `Đẩy lại` rõ ràng; làm nổi bật tùy chọn **Chọn thư mục thủ công** ở Bước 1.
+
+### File chính đã thay đổi
+- `src/renderer/components/SaveVaultSection.tsx`, `src/shared/types.ts`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npm run build`: Pass (`dist-electron` + `dist` built).
+
+### Bàn giao cho máy kia (Notes / Next)
+- Không có (đã đẩy code lên `main`).
+
 ## [2026-12-03 09:35] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc
