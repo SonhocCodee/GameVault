@@ -151,6 +151,7 @@ import {
   downloadAndAdoptDriveBackup,
   isGameRunning,
   autoBackupAfterSession,
+  scanAndBackupAllGames,
 } from './save-manager.js';
 import { searchSaveLocationsWeb } from './save-lookup-web.js';
 import {
@@ -1103,6 +1104,19 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   ipcMain.handle('drive:syncUnsyncedBackups', async () => {
     ensureSaveVault();
     return syncUnsyncedSaveBackupsToDrive();
+  });
+
+  ipcMain.handle('saves:scanAndBackupAll', async () => {
+    ensureSaveVault();
+    const res = await scanAndBackupAllGames();
+    let driveUploaded = 0;
+    if (!changingAccount && getAuthStatus().loggedIn) {
+      try {
+        const driveRes = await syncUnsyncedSaveBackupsToDrive();
+        driveUploaded = driveRes.backupsUploaded;
+      } catch {}
+    }
+    return { ...res, driveUploaded };
   });
 
   ipcMain.handle('drive:listGameBackups', async (_event, gameTitle: string) => {

@@ -6,6 +6,27 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-03 10:15] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Quét & Backup Save toàn bộ game offline + giới hạn giữ 1 bản auto-backup + timeout Drive upload**:
+  - Thêm `scanAndBackupAllGames()` trong `src/main/save-manager.ts` và IPC `saves:scanAndBackupAll` (`src/main/main.ts`, `src/preload/preload.ts`, `src/shared/types.ts`) để tự quét thư mục save cho toàn bộ game offline trong tài khoản (bỏ qua game online & Wishlist), backup và đẩy lên Google Drive.
+  - Thêm nút **Quét & Backup Save** trên thanh công cụ Thư viện (`src/renderer/App.tsx`).
+  - Giảm `MAX_AUTO_SESSION_BACKUPS` từ `10` xuống `1` trong `src/main/save-manager.ts` để tránh nhân nhiều lần dung lượng với các game save nặng (như *FF7 Rebirth*, *Elden Ring*).
+  - Thêm `AbortSignal.timeout(120_000)` cho `uploadFile()` và sắp xếp ưu tiên upload từ bản nhỏ đến lớn trong `syncUnsyncedSaveBackupsToDrive()` (`src/main/drive.ts`).
+
+### File chính đã thay đổi
+- `src/main/save-manager.ts`, `src/main/drive.ts`, `src/main/main.ts`, `src/preload/preload.ts`, `src/shared/types.ts`, `src/renderer/App.tsx`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: Pass.
+- `npx cross-env ELECTRON_RUN_AS_NODE=1 electron --test tests/save-manager.test.js`: Pass (21/21).
+- `npm run build`: Pass.
+- Đã chạy `scanAndBackupAllGames()` trên máy: quét 45 game offline, backup được 23 game (~1.85 GB), đang tiếp tục đẩy nốt lên Google Drive.
+
+### Bàn giao cho máy kia (Notes / Next)
+- Không có (đã đẩy code lên `main`).
+
 ## [2026-12-03 09:40] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc

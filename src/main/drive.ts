@@ -137,6 +137,7 @@ async function uploadFile(name: string, parentId: string, content: Buffer, mimeT
     method: 'POST',
     headers: reqHeaders,
     body: body,
+    signal: AbortSignal.timeout(120_000),
   });
   if (!resp.ok) {
     const errorText = await resp.text().catch(() => '');
@@ -220,7 +221,7 @@ export interface DriveSaveSyncResult {
  * Performs zero network requests when all latest backups are already synced.
  */
 export async function syncUnsyncedSaveBackupsToDrive(): Promise<DriveSaveSyncResult> {
-  const pending = getLatestUnsyncedSaveBackups();
+  const pending = [...getLatestUnsyncedSaveBackups()].sort((a, b) => (a.size_bytes || 0) - (b.size_bytes || 0));
   if (pending.length === 0) {
     return { backupsUploaded: 0, filesUploaded: 0, bytesUploaded: 0, errors: [] };
   }

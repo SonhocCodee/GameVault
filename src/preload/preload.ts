@@ -240,6 +240,9 @@ const electronAPI: ElectronAPI = {
   syncUnsyncedSaveBackupsToDrive: (): Promise<{ backupsUploaded: number; filesUploaded: number; bytesUploaded: number; errors: string[] }> => {
     return ipcRenderer.invoke('drive:syncUnsyncedBackups');
   },
+  scanAndBackupAllSaves: (): Promise<any> => {
+    return ipcRenderer.invoke('saves:scanAndBackupAll');
+  },
   listDriveGameBackups: (gameTitle: string): Promise<DriveGameBackup[]> => {
     return ipcRenderer.invoke('drive:listGameBackups', gameTitle);
   },

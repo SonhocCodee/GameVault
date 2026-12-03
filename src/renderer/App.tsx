@@ -28,6 +28,7 @@ import { FeatureTourOverlay, FEATURE_TOUR_STORAGE_KEY } from './components/Featu
 import {
   Plus,
   Gamepad2,
+  HardDrive,
   Zap,
   X,
   AlertCircle,
@@ -151,8 +152,27 @@ export default function App() {
   }, []);
 
   const [scanningLocalGames, setScanningLocalGames] = useState<boolean>(false);
+  const [scanningAllSaves, setScanningAllSaves] = useState<boolean>(false);
   const [scanPreview, setScanPreview] = useState<LocalGameScanPreview | null>(null);
   const [scanReviewBusy, setScanReviewBusy] = useState<boolean>(false);
+
+  const handleScanAndBackupAllSaves = async () => {
+    if (scanningAllSaves || !window.electronAPI?.scanAndBackupAllSaves) return;
+    setScanningAllSaves(true);
+    try {
+      const res = await window.electronAPI.scanAndBackupAllSaves();
+      const parts: string[] = [];
+      if (res.backedUpGames > 0) parts.push(`đã backup ${res.backedUpGames} game (${res.backedUpTitles.join(', ')})`);
+      if (res.driveUploaded > 0) parts.push(`đẩy ${res.driveUploaded} bản lên Google Drive`);
+      if (res.alreadyUpToDate > 0) parts.push(`${res.alreadyUpToDate} game đã có bản mới nhất`);
+      if (res.noPathsFound > 0) parts.push(`${res.noPathsFound} game chưa nhận ra save (có thể chọn thủ công trong chi tiết game)`);
+      showToast(`💾 Quét xong ${res.scannedGames} game offline: ${parts.join(' · ') || 'hoàn tất'}.`);
+    } catch (err: any) {
+      showToast(`❌ Lỗi quét & backup save: ${err?.message || 'Không xác định'}`);
+    } finally {
+      setScanningAllSaves(false);
+    }
+  };
 
   const handleConfirmScanReview = async (
     selected: ScannedGameCandidate[],
@@ -1357,6 +1377,21 @@ export default function App() {
                               <Search className="h-3.5 w-3.5 text-emerald-400" />
                             )}
                             <span>{scanningLocalGames ? 'Đang quét...' : 'Quét game trên máy'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={scanningAllSaves}
+                            onClick={handleScanAndBackupAllSaves}
+                            className="flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-300 transition-all hover:border-sky-400 hover:bg-sky-500/20 disabled:opacity-50"
+                            title="Tự quét thư mục save cho toàn bộ game offline trong thư viện, backup những game tìm thấy và đẩy lên Google Drive (game nào không tìm thấy có thể chọn thủ công sau)."
+                          >
+                            {scanningAllSaves ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
+                            ) : (
+                              <HardDrive className="h-3.5 w-3.5 text-sky-400" />
+                            )}
+                            <span>{scanningAllSaves ? 'Đang quét save...' : 'Quét & Backup Save'}</span>
                           </button>
                         </div>
                       </div>

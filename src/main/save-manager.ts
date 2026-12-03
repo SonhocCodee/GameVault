@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import electronModule from 'electron';
 import {
   getGameById,
+  getGames,
   getGameByTitle,
   getGameByExeName,
   createGame,
@@ -63,7 +64,7 @@ const shell = electron.shell || {
 
 export const SETTING_VAULT_ROOT = 'save_vault_root';
 export const DEFAULT_VAULT_ROOT = 'E:\\SaveVault';
-export const MAX_AUTO_SESSION_BACKUPS = 10;
+export const MAX_AUTO_SESSION_BACKUPS = 1;
 const VAULT_MARKER_FILE = 'gamevault.vault.json';
 const POINTER_REL_PATH = path.join('GameVault', 'savevault.json');
 const MANIFEST_FILE = 'manifest.json';
@@ -1916,6 +1917,64 @@ export async function autoBackupAfterSession(
       error: String(err?.message || err),
     };
   }
+}
+
+export interface BatchSaveScanSummary {
+  scannedGames: number;
+  backedUpGames: number;
+  alreadyUpToDate: number;
+  noPathsFound: number;
+  skippedOnlineOrBacklog: number;
+  backedUpTitles: string[];
+  errors: string[];
+}
+
+/**
+ * Scans all non-backlog, non-online games in the active account's library:
+ * auto-detects save folders where possible, creates a backup if new/changed,
+ * and skips games with no detectable local save (so the user can add manually).
+ */
+export async function scanAndBackupAllGames(
+  options: SaveManagerOptions &
+    DetectOptions & {
+      enableWebLookup?: boolean;
+      fetchImpl?: any;
+    } = {}
+): Promise<BatchSaveScanSummary> {
+  const games = getGames({});
+  const summary: BatchSaveScanSummary = {
+    scannedGames: 0,
+    backedUpGames: 0,
+    alreadyUpToDate: 0,
+    noPathsFound: 0,
+    skippedOnlineOrBacklog: 0,
+    backedUpTitles: [],
+    errors: [],
+  };
+
+  for (const game of games) {
+    if (game.status === 'backlog' || isOnlineOnlyGameTitle(game.title)) {
+      summary.skippedOnlineOrBacklog++;
+      continue;
+    }
+    summary.scannedGames++;
+    const res = await autoBackupAfterSession(game.id, {
+      ...options,
+      enableWebLookup: options.enableWebLookup ?? true,
+    });
+    if (res.status === 'backed_up') {
+      summary.backedUpGames++;
+      summary.backedUpTitles.push(game.title);
+    } else if (res.status === 'unchanged') {
+      summary.alreadyUpToDate++;
+    } else if (res.status === 'no_paths') {
+      summary.noPathsFound++;
+    } else if (res.status === 'skipped_error' && res.error) {
+      summary.errors.push(`${game.title}: ${res.error}`);
+    }
+  }
+
+  return summary;
 }
 
 // ==========================================

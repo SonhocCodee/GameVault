@@ -834,6 +834,16 @@ export interface ElectronAPI {
     scannedSources?: LocalGameScanSource[];
     detectedCount?: number;
   }): Promise<LocalGameScanSummary>;
+  scanAndBackupAllSaves?(): Promise<{
+    scannedGames: number;
+    backedUpGames: number;
+    alreadyUpToDate: number;
+    noPathsFound: number;
+    skippedOnlineOrBacklog: number;
+    backedUpTitles: string[];
+    errors: string[];
+    driveUploaded: number;
+  }>;
 
   // Interactive Feature Tour (per-account local + cloud D1)
   getTourStatus?(): Promise<{ completed: boolean }>;
