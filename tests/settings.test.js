@@ -34,7 +34,18 @@ describe('Settings & Customizable Screenshot Hotkey Suite', () => {
     assert.equal(s.pollIntervalSeconds, 5);
     assert.equal(s.hddMode, true);
     assert.equal(s.autoBackupSaves, true);
+    assert.equal(s.appStartupEnabled, true);
     assert.equal(s.vaultRoot, path.resolve('E:\\SaveVault'));
+  });
+
+  it('keeps auto-start on by default and honours an explicit opt-out', () => {
+    assert.equal(loadAppSettings(db).appStartupEnabled, true);
+
+    saveAppSettings({ appStartupEnabled: false }, db);
+    assert.equal(loadAppSettings(db).appStartupEnabled, false);
+
+    saveAppSettings({ appStartupEnabled: true }, db);
+    assert.equal(loadAppSettings(db).appStartupEnabled, true);
   });
 
   it('keeps vaultRoot alongside mediaBaseDir when mediaBaseDir changes unless customized', () => {

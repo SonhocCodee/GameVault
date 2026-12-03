@@ -107,7 +107,7 @@ export function loadAppSettings(customDb?: DatabaseSync): AppSettings {
     // Close-to-tray defaults ON: the tracker only records while the app runs,
     // so silently quitting on window close would silently drop playtime
     closeToTray: closeToTrayStr === null ? true : closeToTrayStr === 'true',
-    appStartupEnabled: appStartupStr === null ? false : appStartupStr === 'true',
+    appStartupEnabled: appStartupStr === null ? true : appStartupStr === 'true',
     setupCompleted: setupCompletedStr === null ? false : setupCompletedStr === 'true',
     fpsAutoCaptureEnabled: fpsAutoCaptureStr === null ? true : fpsAutoCaptureStr === 'true',
     fpsAutoShareEnabled: fpsAutoShareStr === null ? true : fpsAutoShareStr === 'true',
@@ -399,6 +399,29 @@ export async function toggleAppStartup(enable: boolean, launch?: AppStartupLaunc
     console.error('[settings] Failed to toggle app startup shortcut:', err);
     return false;
   }
+}
+
+export const APP_STARTUP_DEFAULT_KEY = 'app_startup_default_v1';
+
+/**
+ * One-time upgrade step: auto-start stays on for every install, including
+ * users who had turned it off in an older build. Users can still switch it
+ * off afterwards; the marker prevents the app from forcing it back on.
+ */
+export function applyDefaultAppStartup(launch?: AppStartupLaunchInfo): boolean {
+  if (process.platform !== 'win32') return false;
+  if (getSetting(APP_STARTUP_DEFAULT_KEY) === 'done') return false;
+  setSetting('app_startup_enabled', 'true');
+  toggleAppStartup(true, launch)
+    .then((ok) => {
+      if (!ok) {
+        console.warn('[settings] Startup shortcut was not created');
+        return;
+      }
+      setSetting(APP_STARTUP_DEFAULT_KEY, 'done');
+    })
+    .catch((err) => console.warn('[settings] Startup shortcut failed:', err));
+  return true;
 }
 
 // ==========================================

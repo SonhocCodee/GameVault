@@ -14,6 +14,19 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.30',
+    date: '2026-12-03',
+    summary:
+      'GameVault tự khởi động cùng Windows và chạy ngầm trong khay để không sót phút chơi nào.',
+    improvements: [
+      'Bật sẵn "Khởi động cùng Windows": app tự chạy ngầm ngay khi mở máy.',
+      'Áp dụng cho mọi tài khoản sau khi cập nhật, kể cả máy từng tắt; vẫn tắt lại được trong Cài đặt.',
+    ],
+    fixes: [
+      'Shortcut khởi động được tạo lại tự động nếu bị xóa khỏi thư mục Startup.',
+    ],
+  },
+  {
     version: '1.0.29',
     date: '2026-12-03',
     summary:

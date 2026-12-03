@@ -161,6 +161,7 @@ import {
   MASK_SECRET,
   testStorageConnection,
   toggleAppStartup,
+  applyDefaultAppStartup,
   getPlaytimeWatchStatus,
   togglePlaytimeWatch,
   ensurePlaytimeWatch,
@@ -1370,6 +1371,9 @@ app.whenReady().then(() => {
   // Settings must be known before the window exists: auto-start launches
   // with --hidden and the window then opens straight into the tray
   const appSettings = loadAppSettings();
+  if (applyDefaultAppStartup(getAppStartupLaunchInfo())) {
+    appSettings.appStartupEnabled = true;
+  }
   closeToTrayEnabled = appSettings.closeToTray;
   // Route every media resolver through the user's chosen storage drive
   setMediaBaseDir(appSettings.mediaBaseDir);

@@ -6,6 +6,34 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-03 11:52] - Machine: CNTT-PM6 - Branch: main
+
+### Work summary
+- Windows auto-start is now on by default: `loadAppSettings` returns
+  `appStartupEnabled: true` when nothing is stored, and the new one-time
+  `applyDefaultAppStartup()` step re-enables it for existing installs
+  (marker `app_startup_default_v1`) and creates the `GameVault.lnk` Startup
+  shortcut with `--hidden`, so the app starts in the tray.
+- The Settings toggle and the first-run wizard keep working; choosing off
+  persists, and the marker stops the app from forcing it back on.
+- Bumped `version` `1.0.29` -> `1.0.30` and added the matching changelog
+  entry.
+
+### Main changed files
+- `src/main/settings.ts`, `src/main/main.ts`, `src/shared/changelog.ts`,
+  `tests/settings.test.js`, `package.json`, `package-lock.json`,
+  `PUSH_LOG.md`
+
+### Verification
+- `npx tsc --noEmit`: PASS
+- `npx tsc --noEmit -p worker/tsconfig.json`: PASS
+- `npm run build`: PASS (chunk-size warning only)
+- `npm test`: PASS (656 tests, 652 pass, 4 skipped, 0 fail)
+
+### Handoff notes for the other machine
+- No Worker change; the tag `v1.0.30` releases the desktop app and every
+  updated install turns auto-start on once.
+
 ## [2026-12-03 11:16] - Machine: CNTT-PM6 - Branch: main
 
 ### Work summary
