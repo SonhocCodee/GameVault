@@ -1444,7 +1444,7 @@ async function runSyncLibraryWithCloud(options?: LibrarySyncOptions): Promise<Li
   await syncLocalReviews();
   assertContext();
   try {
-    await syncLocalPerformanceToCommunity({ maxUploads: 4 });
+    await syncLocalPerformanceToCommunity({ maxUploads: 15 });
   } catch (err) {
     console.warn('Auto performance sync warning:', err);
   }
@@ -1584,7 +1584,7 @@ export async function syncLocalPerformanceToCommunity(options?: {
     hashes = {};
   }
 
-  const maxUploads = Math.max(1, options?.maxUploads ?? 4);
+  const maxUploads = Math.max(1, options?.maxUploads ?? 15);
   let synced = 0;
 
   for (const gameId of targetGameIds) {

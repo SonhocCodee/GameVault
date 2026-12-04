@@ -1,6 +1,6 @@
 import test, { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePresentMonCsv, percentileSorted, FpsMonitor } from '../src/main/fps-monitor.ts';
+import { parsePresentMonCsv, percentileSorted, FpsMonitor, buildElevatedSetupEncodedCommand } from '../src/main/fps-monitor.ts';
 import {
   initDb,
   closeDb,
@@ -236,5 +236,35 @@ describe('FpsMonitor lifecycle helpers', () => {
   it('finishCapture without an active capture is a no-op', async () => {
     const monitor = new FpsMonitor();
     await assert.doesNotReject(() => monitor.finishCapture({ sessionId: 1 }));
+  });
+
+  it('startCapture refuses to overwrite an already active capture', async () => {
+    const monitor = new FpsMonitor();
+    assert.equal(monitor.hasActiveCapture(), false);
+    monitor.activeCapture = {
+      sessionId: 101,
+      csvPath: 'dummy.csv',
+      stopPath: 'dummy.stop',
+      donePath: 'dummy.done',
+      startedAt: new Date(),
+      exeName: 'gameA.exe',
+    };
+    assert.equal(monitor.hasActiveCapture(), true);
+    const startedSecond = await monitor.startCapture({
+      sessionId: 102,
+      exeName: 'gameB.exe',
+      processId: 9999,
+    });
+    assert.equal(startedSecond, false);
+    assert.equal(monitor.activeCapture.sessionId, 101);
+  });
+
+  it('buildElevatedSetupEncodedCommand preserves spaces and Vietnamese Unicode paths', () => {
+    const scriptPath = 'C:\\Users\\Đạt Vũ\\AppData\\Roaming\\game-vault\\fps-task-setup.ps1';
+    const { script, encoded } = buildElevatedSetupEncodedCommand(scriptPath);
+    const decoded = Buffer.from(encoded, 'base64').toString('utf16le');
+    assert.equal(decoded, script);
+    assert.ok(decoded.includes(scriptPath));
+    assert.ok(decoded.includes('-File "\' + $scriptPath + \'"'));
   });
 });

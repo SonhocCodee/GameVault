@@ -6,6 +6,37 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-04 21:27] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Release `v1.0.32` — Sửa triệt để đo FPS tự động & chia sẻ FPS công khai cho mọi máy + theo dõi song song nhiều game**:
+  - Sửa lỗi đăng ký Scheduled Task `GameVaultFPS` qua UAC và chạy `PresentMon.exe` trên máy Windows có tên người dùng chứa khoảng trắng hoặc tiếng Việt có dấu (`buildElevatedSetupEncodedCommand` UTF-16LE `-EncodedCommand` & UTF-8 BOM cho `fps-task-setup.ps1` trong `src/main/fps-monitor.ts`; `Encode-PsCommand` trong `resources/fps-helper.ps1`; ưu tiên `process.resourcesPath` và dùng `import.meta.url` fallback khi không có `__dirname`).
+  - Chống race condition khi tải `PresentMon.exe` song song bằng `inFlightDownload` và file `.tmp` theo PID/timestamp (`src/main/presentmon.ts`).
+  - Thêm migration một lần `applyDefaultFpsPublicSharing()` (`fps_public_default_v1` trong `src/main/settings.ts`, gọi ở startup & `changeAccount()` trong `src/main/main.ts`) để tự bật `fps_auto_capture_enabled` và `fps_auto_share_enabled` cho tài khoản cũ nâng cấp, đồng thời tăng `maxUploads` mặc định lên `15` (`src/main/cloud-db.ts`, `src/main/main.ts`).
+  - Thêm banner nhắc kích hoạt đo FPS 1 chạm ngay trên giao diện chính (`src/renderer/App.tsx`) khi Windows chưa cài hoặc task bị stale, tự gọi `setupFpsCapture()`, bật chia sẻ công khai và đồng bộ ngay các phiên FPS hiện có.
+  - Tăng giới hạn body cho `POST /api/community/games/:gameKey/performance` từ `16 KB` lên `200 KB` (`worker/src/community-common.ts`, `worker/src/routes/discovery.ts`) để không bị `413` khi gửi kèm `configFiles`.
+  - Gộp sẵn tính năng theo dõi song song nhiều game đang chạy cùng lúc (`src/main/tracker.ts`, `src/main/save-manager.ts`, `src/main/main.ts`, `src/renderer/App.tsx`, `Navbar.tsx`, `GameRowSection.tsx`, `TimelineView.tsx`, `src/shared/types.ts`).
+  - Nâng `version` `1.0.31` -> `1.0.32` trong `package.json`, `package-lock.json` và cập nhật `src/shared/changelog.ts`.
+
+### File chính đã thay đổi
+- `src/main/fps-monitor.ts`, `src/main/presentmon.ts`, `src/main/settings.ts`, `src/main/cloud-db.ts`, `src/main/main.ts`, `src/main/tracker.ts`, `src/main/save-manager.ts`, `resources/fps-helper.ps1`
+- `src/renderer/App.tsx`, `src/renderer/components/Navbar.tsx`, `src/renderer/components/GameRowSection.tsx`, `src/renderer/components/TimelineView.tsx`, `src/shared/types.ts`, `src/shared/changelog.ts`
+- `worker/src/community-common.ts`, `worker/src/routes/discovery.ts`
+- `tests/fps-monitor.test.js`, `tests/settings.test.js`, `tests/community.test.js`, `tests/tracker.test.js`
+- `package.json`, `package-lock.json`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS
+- `npx tsc --noEmit -p worker/tsconfig.json`: PASS
+- `npm run build`: PASS
+- `npm test`: PASS (**674/674** tests across 108 suites, 0 failed, 0 skipped)
+- `npx wrangler whoami`: Xác nhận đúng tài khoản `56aee61715618184fb5702ec502aa333` (`Son623200@gmail.com's Account`)
+- `npm run deploy:worker`: PASS (Version ID `50d6c37f-87a2-4eaa-abf7-7cbceed76281` trên `https://game-vault-worker.gamevault-son.workers.dev`)
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã deploy Worker và push commit + tag `v1.0.32` lên `origin/main` để GitHub Actions (`.github/workflows/release.yml`) build & phát hành bản cài đặt Windows auto-update.
+
+<!-- LATEST_FIRST -->
 ## [2026-12-03 17:27] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc

@@ -1,6 +1,7 @@
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { getDb, getDbDir, getSetting, updateSessionFps } from './db.ts';
 import { findPresentMon, downloadPresentMon, getManagedPresentMonPath } from './presentmon.ts';
 import type { FpsStatus } from '../shared/types.js';
@@ -10,6 +11,27 @@ const TASK_NAME = 'GameVaultFPS';
 /** Compares Windows paths the way schtasks reports them. */
 function normalizeActionPath(value: string): string {
   return value.toLowerCase().replace(/\//g, '\\');
+}
+
+/**
+ * Builds a UTF-16LE base64-encoded PowerShell command that runs `scriptPath`
+ * elevated via UAC without PowerShell 5.1 mangling spaces or Unicode paths.
+ */
+export function buildElevatedSetupEncodedCommand(scriptPath: string): {
+  script: string;
+  encoded: string;
+} {
+  const escaped = scriptPath.replace(/'/g, "''");
+  const script = [
+    `$scriptPath = '${escaped}'`,
+    `$argStr = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $scriptPath + '"'`,
+    `$p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -PassThru -ArgumentList $argStr`,
+    `if ($p) { exit $p.ExitCode } else { exit 1 }`,
+  ].join('\r\n');
+  return {
+    script,
+    encoded: Buffer.from(script, 'utf16le').toString('base64'),
+  };
 }
 
 export interface FpsMetrics {
@@ -222,7 +244,7 @@ export class FpsMonitor {
         '-ExecutionTimeLimit (New-TimeSpan -Hours 24)',
       `Register-ScheduledTask -TaskName '${TASK_NAME}' -Action $action -Principal $principal -Settings $settings -Force | Out-Null`,
     ].join('\r\n');
-    fs.writeFileSync(setupPath, setupScript, 'utf8');
+    fs.writeFileSync(setupPath, '\uFEFF' + setupScript, 'utf8');
 
     try {
       const exitCode = await this.runElevated(setupPath);
@@ -243,12 +265,19 @@ export class FpsMonitor {
     return { ok: created, taskCreated: created, error: created ? undefined : 'Scheduled task not found after setup' };
   }
 
+  public hasActiveCapture(): boolean {
+    return this.activeCapture !== null;
+  }
+
   /**
    * Starts PresentMon capture for a tracker session (non-blocking; failures
    * only mean "no FPS for this session", never break or freeze the tracker).
    */
   public async startCapture(target: CaptureTarget): Promise<boolean> {
     if (process.platform !== 'win32' || !target?.sessionId || !target.exeName) {
+      return false;
+    }
+    if (this.activeCapture !== null) {
       return false;
     }
     if (getSetting('fps_auto_capture_enabled') === 'false') return false;
@@ -420,12 +449,17 @@ export class FpsMonitor {
     return path.join(getDbDir(), 'fps-task.json');
   }
 
-  private resolveHelperPath(): string | null {
+  private resolveResourceFile(fileName: string): string | null {
+    const baseDir =
+      typeof __dirname !== 'undefined'
+        ? __dirname
+        : path.dirname(fileURLToPath(import.meta.url));
     const candidates = [
-      path.join(__dirname, '..', 'resources', 'fps-helper.ps1'),
-      path.join(__dirname, '..', '..', 'resources', 'fps-helper.ps1'),
-      path.join(__dirname, '..', '..', '..', 'resources', 'fps-helper.ps1'),
-    ];
+      process.resourcesPath ? path.join(process.resourcesPath, 'resources', fileName) : '',
+      path.join(baseDir, '..', 'resources', fileName),
+      path.join(baseDir, '..', '..', 'resources', fileName),
+      path.join(baseDir, '..', '..', '..', 'resources', fileName),
+    ].filter(Boolean);
     for (const candidate of candidates) {
       try {
         if (fs.existsSync(candidate)) return candidate;
@@ -434,18 +468,12 @@ export class FpsMonitor {
     return null;
   }
 
+  private resolveHelperPath(): string | null {
+    return this.resolveResourceFile('fps-helper.ps1');
+  }
+
   private resolveLauncherPath(): string | null {
-    const candidates = [
-      path.join(__dirname, '..', 'resources', 'fps-launcher.vbs'),
-      path.join(__dirname, '..', '..', 'resources', 'fps-launcher.vbs'),
-      path.join(__dirname, '..', '..', '..', 'resources', 'fps-launcher.vbs'),
-    ];
-    for (const candidate of candidates) {
-      try {
-        if (fs.existsSync(candidate)) return candidate;
-      } catch {}
-    }
-    return null;
+    return this.resolveResourceFile('fps-launcher.vbs');
   }
 
   private isTaskInstalled(): boolean {
@@ -499,13 +527,9 @@ export class FpsMonitor {
 
   /** Runs a .ps1 elevated (one UAC prompt) and resolves with its exit code. */
   private runElevated(scriptPath: string): Promise<number> {
-    const quoted = `'${scriptPath.replace(/'/g, "''")}'`;
-    const command =
-      `$p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru ` +
-      `-ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File', ${quoted}); ` +
-      `if ($p) { exit $p.ExitCode } else { exit 1 }`;
+    const { encoded } = buildElevatedSetupEncodedCommand(scriptPath);
     return new Promise((resolve, reject) => {
-      spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command], {
+      spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
         windowsHide: true,
         stdio: 'ignore',
       })

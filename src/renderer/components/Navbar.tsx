@@ -774,23 +774,43 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Right Section: Sort dropdown & Live Stats */}
             <div className="flex items-center gap-2.5 text-xs text-amd-muted shrink-0">
               {/* Active Process / Tracker Status */}
-              {trackerStatus?.activeGameTitle && (
-                <div
-                  className="hidden xl:flex items-center gap-1.5 border-r border-amd-border pr-3 shrink-0 whitespace-nowrap font-medium text-emerald-400"
-                  title={`Đang chơi: ${trackerStatus.activeGameTitle}`}
-                >
-                  <span className="relative flex h-2 w-2 shrink-0">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
-                    <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span>
-                  </span>
-                  <span className="truncate max-w-[120px] 2xl:max-w-[180px]">
-                    Đang chơi:{' '}
-                    <strong className="text-white font-semibold">
-                      {trackerStatus.activeGameTitle}
-                    </strong>
-                  </span>
-                </div>
-              )}
+              {(() => {
+                const activeGames = trackerStatus?.activeGames?.length
+                  ? trackerStatus.activeGames
+                  : trackerStatus?.activeGameTitle
+                  ? [{ gameId: 0, title: trackerStatus.activeGameTitle }]
+                  : [];
+                if (activeGames.length === 0) return null;
+                const primaryTitle = activeGames[0].title;
+                const extraCount = activeGames.length - 1;
+                const tooltip =
+                  activeGames.length > 1
+                    ? `Đang chơi (${activeGames.length} game): ${activeGames.map((g) => g.title).join(', ')}`
+                    : `Đang chơi: ${primaryTitle}`;
+
+                return (
+                  <div
+                    className="hidden xl:flex items-center gap-1.5 border-r border-amd-border pr-3 shrink-0 whitespace-nowrap font-medium text-emerald-400"
+                    title={tooltip}
+                  >
+                    <span className="relative flex h-2 w-2 shrink-0">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span>
+                    </span>
+                    <span className="truncate max-w-[120px] 2xl:max-w-[180px]">
+                      Đang chơi:{' '}
+                      <strong className="text-white font-semibold">
+                        {primaryTitle}
+                      </strong>
+                    </span>
+                    {extraCount > 0 && (
+                      <span className="rounded-full bg-emerald-500/20 border border-emerald-500/40 px-1.5 py-0.5 text-[10px] font-bold leading-none text-emerald-300">
+                        +{extraCount}
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* View Mode Switcher: Grid vs Timeline Tree */}
               {onLibraryLayoutChange && (

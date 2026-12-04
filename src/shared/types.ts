@@ -484,11 +484,21 @@ export interface ActiveMediaSyncStatus {
   error?: string | null;
 }
 
+export interface ActiveTrackedGame {
+  gameId: number;
+  title: string;
+  processName?: string | null;
+  pid?: number | null;
+  sessionStartTime: string;
+  isFocused?: boolean;
+}
+
 export interface TrackerStatus {
   isTracking: boolean;
   activeGameTitle: string | null;
   activeProcessName?: string | null;
   sessionStartTime?: string | null;
+  activeGames?: ActiveTrackedGame[];
 }
 
 export interface SteamCoversResult {

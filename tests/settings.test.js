@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs';
 import { createTestDb, createTempDirectory, cleanupTempDirectory } from './test-helpers.js';
-import { loadAppSettings, saveAppSettings, VK_MAP } from '../src/main/settings.ts';
+import {
+  loadAppSettings,
+  saveAppSettings,
+  applyDefaultFpsPublicSharing,
+  FPS_PUBLIC_DEFAULT_KEY,
+  VK_MAP,
+} from '../src/main/settings.ts';
 import { F6CaptureManager } from '../src/main/f6-capture.ts';
 import { getSetting, setSetting } from '../src/main/db.ts';
 
@@ -134,5 +140,20 @@ describe('Settings & Customizable Screenshot Hotkey Suite', () => {
     assert.equal(VK_MAP['PrintScreen'], 0x2c);
     assert.equal(VK_MAP['ScrollLock'], 0x91);
     assert.equal(VK_MAP['Pause'], 0x13);
+  });
+
+  it('applyDefaultFpsPublicSharing migrates legacy false settings once and preserves subsequent opt-out', () => {
+    saveAppSettings({ fpsAutoCaptureEnabled: false, fpsAutoShareEnabled: false }, db);
+    assert.equal(loadAppSettings(db).fpsAutoCaptureEnabled, false);
+    assert.equal(loadAppSettings(db).fpsAutoShareEnabled, false);
+
+    assert.equal(applyDefaultFpsPublicSharing(db), true);
+    assert.equal(getSetting(FPS_PUBLIC_DEFAULT_KEY, db), 'done');
+    assert.equal(loadAppSettings(db).fpsAutoCaptureEnabled, true);
+    assert.equal(loadAppSettings(db).fpsAutoShareEnabled, true);
+
+    saveAppSettings({ fpsAutoShareEnabled: false }, db);
+    assert.equal(applyDefaultFpsPublicSharing(db), false);
+    assert.equal(loadAppSettings(db).fpsAutoShareEnabled, false);
   });
 });

@@ -740,7 +740,13 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                           {/* Games Grid in this Month */}
                           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 gap-3 sm:gap-3.5">
                             {monthGroup.games.map((item) => {
-                              const isActive = trackerStatus?.activeGameTitle
+                              const isActive = trackerStatus?.activeGames?.length
+                                ? trackerStatus.activeGames.some(
+                                    (active) =>
+                                      active.gameId === item.game.id ||
+                                      active.title.toLowerCase() === item.game.title.toLowerCase()
+                                  )
+                                : trackerStatus?.activeGameTitle
                                 ? item.game.title.toLowerCase() ===
                                   trackerStatus.activeGameTitle.toLowerCase()
                                 : false;

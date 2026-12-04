@@ -150,6 +150,8 @@ function fetchJson(url: string, timeoutMs: number): Promise<any> {
   });
 }
 
+let inFlightDownload: Promise<string | null> | null = null;
+
 /**
  * Returns a usable PresentMon path: an existing install if present, otherwise
  * downloads the official release (Intel's PresentMon — works on NVIDIA, AMD
@@ -162,34 +164,51 @@ export async function downloadPresentMon(force: boolean = false): Promise<string
   }
 
   const managed = getManagedPresentMonPath();
-  try {
-    if (fs.existsSync(managed) && !force) {
-      return managed;
-    }
-
-    const release = await fetchJson(RELEASE_API, 20000);
-    const asset = pickPresentMonAsset(release.assets || []);
-    if (!asset) {
-      throw new Error('No standalone .exe asset in the latest PresentMon release');
-    }
-
-    fs.mkdirSync(path.dirname(managed), { recursive: true });
-    const tmpPath = `${managed}.tmp`;
-    await downloadFile(asset.browser_download_url, tmpPath, 120000);
-
-    const stat = fs.statSync(tmpPath);
-    if (stat.size < MIN_EXE_BYTES) {
-      throw new Error(`Downloaded PresentMon looks corrupt (${stat.size} bytes)`);
-    }
-    fs.rmSync(managed, { force: true });
-    fs.renameSync(tmpPath, managed);
-    console.log(`[presentmon] Downloaded ${asset.name} -> ${managed}`);
+  if (fs.existsSync(managed) && !force) {
     return managed;
-  } catch (err) {
-    try { fs.rmSync(`${managed}.tmp`, { force: true }); } catch {}
-    console.warn('[presentmon] Failed to obtain PresentMon:', err);
-    return null;
   }
+
+  if (!force && inFlightDownload) {
+    return inFlightDownload;
+  }
+
+  const downloadTask = (async (): Promise<string | null> => {
+    const tmpPath = `${managed}.${process.pid}.${Date.now()}.tmp`;
+    try {
+      const release = await fetchJson(RELEASE_API, 20000);
+      const asset = pickPresentMonAsset(release.assets || []);
+      if (!asset) {
+        throw new Error('No standalone .exe asset in the latest PresentMon release');
+      }
+
+      fs.mkdirSync(path.dirname(managed), { recursive: true });
+      await downloadFile(asset.browser_download_url, tmpPath, 120000);
+
+      const stat = fs.statSync(tmpPath);
+      if (stat.size < MIN_EXE_BYTES) {
+        throw new Error(`Downloaded PresentMon looks corrupt (${stat.size} bytes)`);
+      }
+      fs.rmSync(managed, { force: true });
+      fs.renameSync(tmpPath, managed);
+      console.log(`[presentmon] Downloaded ${asset.name} -> ${managed}`);
+      return managed;
+    } catch (err) {
+      try { fs.rmSync(tmpPath, { force: true }); } catch {}
+      console.warn('[presentmon] Failed to obtain PresentMon:', err);
+      return null;
+    }
+  })();
+
+  if (!force) {
+    const tracked = downloadTask.finally(() => {
+      if (inFlightDownload === tracked) {
+        inFlightDownload = null;
+      }
+    });
+    inFlightDownload = tracked;
+    return tracked;
+  }
+  return downloadTask;
 }
 
 /**

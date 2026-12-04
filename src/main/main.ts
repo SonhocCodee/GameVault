@@ -162,6 +162,7 @@ import {
   testStorageConnection,
   toggleAppStartup,
   applyDefaultAppStartup,
+  applyDefaultFpsPublicSharing,
   getPlaytimeWatchStatus,
   togglePlaytimeWatch,
   ensurePlaytimeWatch,
@@ -226,6 +227,7 @@ async function changeAccount<T>(operation: () => Promise<T>): Promise<T> {
     persistDevicePreferences(app.getPath('userData'));
     const uid = getAuthStatus().profile?.uid || null;
     const db = openAccountLibrary(uid, app.getPath('userData'));
+    applyDefaultFpsPublicSharing(db);
     getTracker().useDatabase(db);
     setMediaBaseDir(loadAppSettings().mediaBaseDir);
     if (uid) {
@@ -505,7 +507,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   ipcMain.handle('performance:saveGraphics', (_event, gameId, graphics) => saveGameGraphics(gameId, graphics));
   ipcMain.handle('performance:prepareReport', (_event, gameId, sessionId) => prepareMeasuredReport(gameId, sessionId));
   ipcMain.handle('performance:syncGame', (_event, gameId: number) => syncSingleGamePerformanceToCommunity(gameId));
-  ipcMain.handle('performance:syncAll', () => syncLocalPerformanceToCommunity({ maxUploads: 4 }));
+  ipcMain.handle('performance:syncAll', () => syncLocalPerformanceToCommunity({ maxUploads: 15 }));
   ipcMain.handle('gameSettings:discover', (_event, gameId: number, forceRefresh?: boolean) => discoverGameConfigsAsync(gameId, { forceRefresh: !!forceRefresh }));
   ipcMain.handle('gameSettings:openFolder', (_event, folderHint: string, gameId?: number) => openConfigFolderHint(folderHint, gameId));
   ipcMain.handle('gameSettings:importShared', (_event, folderHint: string, fileName: string, content: string, gameId?: number) => importSharedConfigFile(folderHint, fileName, content, gameId));
@@ -1374,6 +1376,10 @@ app.whenReady().then(() => {
   if (applyDefaultAppStartup(getAppStartupLaunchInfo())) {
     appSettings.appStartupEnabled = true;
   }
+  if (applyDefaultFpsPublicSharing()) {
+    appSettings.fpsAutoCaptureEnabled = true;
+    appSettings.fpsAutoShareEnabled = true;
+  }
   closeToTrayEnabled = appSettings.closeToTray;
   // Route every media resolver through the user's chosen storage drive
   setMediaBaseDir(appSettings.mediaBaseDir);
@@ -1505,6 +1511,18 @@ app.whenReady().then(() => {
         await fpsMonitor.finishCapture(result);
       } catch (error) {
         console.warn('[fps] Session finalization failed:', error);
+      }
+      if (!fpsMonitor.hasActiveCapture()) {
+        const nextSession = tracker.getActiveSessions()[0];
+        if (nextSession?.processName) {
+          fpsMonitor
+            .startCapture({
+              sessionId: nextSession.sessionId,
+              exeName: nextSession.processName,
+              processId: nextSession.pid,
+            })
+            .catch(() => {});
+        }
       }
       if (result.discarded || !result.gameId || !result.sessionId) {
         return;

@@ -1453,13 +1453,28 @@ export function isGameRunning(gameId: number): boolean {
     return gameRunningCheckOverride(gameId);
   }
   try {
-    const game = getGameById(gameId);
-    if (!game) return false;
     const trackerModule = require('./tracker.ts');
     const getTracker = trackerModule?.getTracker;
     if (typeof getTracker === 'function') {
-      const status = getTracker().getStatus();
+      const tracker = getTracker();
+      if (typeof tracker?.isGameTracking === 'function' && tracker.isGameTracking(gameId)) {
+        return true;
+      }
+      const game = getGameById(gameId);
+      if (!game) return false;
+      const status = tracker.getStatus?.();
       if (status && status.isTracking) {
+        if (Array.isArray(status.activeGames)) {
+          const matched = status.activeGames.some(
+            (active: any) =>
+              active.gameId === gameId ||
+              (active.title && active.title === game.title) ||
+              (game.exe_name &&
+                active.processName &&
+                String(active.processName).toLowerCase() === game.exe_name.toLowerCase())
+          );
+          if (matched) return true;
+        }
         if (status.activeGameTitle === game.title) return true;
         if (
           game.exe_name &&

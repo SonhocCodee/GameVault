@@ -62,6 +62,11 @@ function Quote-Arg {
     return "'" + ($Value -replace "'", "''") + "'"
 }
 
+function Encode-PsCommand {
+    param([string]$Script)
+    return [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($Script))
+}
+
 function Write-DoneFile {
     param([string]$Path, [hashtable]$Data)
     try {
@@ -130,7 +135,7 @@ if ($cfg.pmExtraArgs) {
 $cmdLine = "& " + (Quote-Arg $cfg.presentMon) + " " + (($pmArgs | ForEach-Object { Quote-Arg $_ }) -join ' ')
 Write-HelperLog "Spawning PM host silently: $cmdLine"
 $pmHost = Start-SilentProcess -FilePath 'powershell.exe' `
-    -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $cmdLine)
+    -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', (Encode-PsCommand $cmdLine))
 
 if ($pmHost) {
     Write-HelperLog "PM host started with PID $($pmHost.Id)"
@@ -152,7 +157,7 @@ while (-not $pmHost.HasExited) {
             (Quote-Arg '--session_name') + " " + (Quote-Arg 'GameVaultFPS') + " " +
             (Quote-Arg '--no_console_stats')
         $term = Start-SilentProcess -FilePath 'powershell.exe' `
-            -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $termCmd)
+            -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', (Encode-PsCommand $termCmd))
         if ($term) { $term.WaitForExit(8000) | Out-Null }
         Start-Sleep -Milliseconds 1500
         if (-not $pmHost.HasExited) {

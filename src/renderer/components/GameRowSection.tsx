@@ -6,7 +6,7 @@ import {
   ChevronUp,
   ExternalLink,
 } from 'lucide-react';
-import type { Game } from '../../shared/types.js';
+import type { ActiveTrackedGame, Game } from '../../shared/types.js';
 import { GameCard } from './GameCard.js';
 
 export type RowExpansionStage = 'carousel' | 3 | 5 | 10 | 'all';
@@ -20,6 +20,7 @@ export interface GameRowSectionProps {
   badgeColorClass?: string;
   games: Game[];
   activeGameTitle?: string | null;
+  activeGames?: ActiveTrackedGame[];
   onSelectGame: (gameId: number) => void;
   onDeleteGame?: (gameId: number, gameTitle: string) => void;
   onFilterToThisStatus?: () => void;
@@ -45,6 +46,7 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
   badgeColorClass = 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400',
   games,
   activeGameTitle,
+  activeGames,
   onSelectGame,
   onDeleteGame,
   onFilterToThisStatus,
@@ -230,6 +232,12 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
   }
 
   const isGameActive = (game: Game) => {
+    if (activeGames && activeGames.length > 0) {
+      const lowerTitle = game.title.toLowerCase();
+      return activeGames.some(
+        (active) => active.gameId === game.id || active.title.toLowerCase() === lowerTitle
+      );
+    }
     if (!activeGameTitle) return false;
     return game.title.toLowerCase() === activeGameTitle.toLowerCase();
   };

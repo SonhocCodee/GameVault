@@ -239,12 +239,12 @@ export async function boundedBody(
   }
   return result;
 }
-export async function jsonBody(request: Request): Promise<any> {
+export async function jsonBody(request: Request, max = 16384): Promise<any> {
   try {
     const value = JSON.parse(
       new TextDecoder("utf-8", {
         fatal: true,
-      }).decode(await boundedBody(request)),
+      }).decode(await boundedBody(request, max)),
     );
     if (!value || typeof value !== "object" || Array.isArray(value))
       throw new CommunityError("JSON object is required");

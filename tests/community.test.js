@@ -1109,6 +1109,30 @@ test("performance reports accept played sessions and preserve unknown graphics c
       .length,
     0,
   );
+  // Reports carrying >16 KB of auto-discovered game config files should succeed
+  const largeConfigContent = "quality=ultra\n" + "setting=value\n".repeat(2200);
+  assert.ok(largeConfigContent.length > 25000);
+  const largeResp = await f.call(
+    "/games/814380/performance",
+    "POST",
+    {
+      ...performance,
+      graphics: {
+        ...performance.graphics,
+        configFiles: [
+          {
+            fileName: "GameUserSettings.ini",
+            folderHint: "%LOCALAPPDATA%\\Game\\Saved\\Config\\WindowsNoEditor",
+            adapter: "unreal",
+            content: largeConfigContent,
+            size: largeConfigContent.length,
+          },
+        ],
+      },
+    },
+    "alice",
+  );
+  assert.equal(largeResp.status, 200);
 });
 test("Steam requirements are safe text, retain source, and handle missing recommended data", async () => {
   const f = await fixture();

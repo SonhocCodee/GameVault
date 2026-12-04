@@ -1118,7 +1118,7 @@ export function registerDiscoveryRoutes(router: Router) {
     const user = await requireUser(request, env);
     await rateLimit(env, user.uid, "performance", 50, 300);
     await ensureProfile(env, user);
-    const input = await jsonBody(request),
+    const input = await jsonBody(request, 200000),
       rawGameKey = key(ctx.params?.gameKey);
     if (input.gameKey !== rawGameKey)
       throw new CommunityError("Game key does not match");

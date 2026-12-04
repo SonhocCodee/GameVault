@@ -717,4 +717,215 @@ describe('Zero-Impact Playtime Tracker Suite (R2)', () => {
       assert.equal(allRows[0].steam_id, 1091500);
     });
   });
+
+  describe('Concurrent Multi-Game Parallel Tracking', () => {
+    it('tracks multiple open games in parallel across focus switches and accrues independent playtime', () => {
+      const g1 = db
+        .prepare("INSERT INTO games (title, exe_name, status, playtime_minutes) VALUES ('Game Alpha', 'GameAlpha.exe', 'playing', 0)")
+        .run();
+      const g2 = db
+        .prepare("INSERT INTO games (title, exe_name, status, playtime_minutes) VALUES ('Game Beta', 'GameBeta.exe', 'playing', 0)")
+        .run();
+      const gameAId = Number(g1.lastInsertRowid);
+      const gameBId = Number(g2.lastInsertRowid);
+
+      let fg = { exeName: 'GameAlpha.exe', pid: 1001, exePath: 'D:\\Games\\Alpha\\GameAlpha.exe' };
+      let running = [
+        { exeName: 'GameAlpha.exe', pid: 1001 },
+        { exeName: 'GameBeta.exe', pid: 2002 },
+      ];
+
+      const tracker = new PlaytimeTracker(db, {
+        autoDetectNewGames: false,
+        maxMissingPollsBeforeClose: 2,
+        getForegroundProcess: () => fg,
+        getRunningProcesses: () => running,
+      });
+
+      const stepPolls = (fromIso, minutes, stepSec = 60) => {
+        const startMs = new Date(fromIso).getTime();
+        const totalSteps = Math.floor((minutes * 60) / stepSec);
+        for (let i = 1; i <= totalSteps; i++) {
+          tracker.pollOnce(new Date(startMs + i * stepSec * 1000));
+        }
+      };
+
+      const t0 = new Date('2026-11-20T10:00:00.000Z');
+      tracker.pollOnce(t0);
+      assert.equal(tracker.activeSessions.size, 2);
+      assert.equal(tracker.isGameTracking(gameAId), true);
+      assert.equal(tracker.isGameTracking(gameBId), true);
+
+      // Alt-tab to Game Beta for 10 min (polled every 60s < SLEEP_GAP_MS): Game Alpha must stay active
+      fg = { exeName: 'GameBeta.exe', pid: 2002, exePath: 'D:\\Games\\Beta\\GameBeta.exe' };
+      stepPolls('2026-11-20T10:00:00.000Z', 10);
+      assert.equal(tracker.activeSessions.size, 2);
+
+      // Alt-tab to Chrome for 10 min (10:10 -> 10:20): both games stay active while running in background
+      fg = { exeName: 'chrome.exe', pid: 3003, exePath: 'C:\\Program Files\\Google\\Chrome\\chrome.exe' };
+      stepPolls('2026-11-20T10:10:00.000Z', 10);
+      assert.equal(tracker.activeSessions.size, 2);
+
+      // Game Alpha closes at 10:20:05 (missing from running processes for 2 polls)
+      running = [{ exeName: 'GameBeta.exe', pid: 2002 }];
+      tracker.pollOnce(new Date('2026-11-20T10:20:05.000Z'));
+      assert.equal(tracker.activeSessions.size, 2, '1st missing poll keeps Alpha in grace');
+      tracker.pollOnce(new Date('2026-11-20T10:20:10.000Z'));
+      assert.equal(tracker.isGameTracking(gameAId), false, 'Alpha must close after 2 missing polls');
+      assert.equal(tracker.isGameTracking(gameBId), true, 'Beta must continue uninterrupted');
+
+      // Game Beta continues until 10:30:00, then closes
+      stepPolls('2026-11-20T10:20:00.000Z', 10);
+      running = [];
+      tracker.pollOnce(new Date('2026-11-20T10:30:05.000Z'));
+      tracker.pollOnce(new Date('2026-11-20T10:30:10.000Z'));
+      assert.equal(tracker.activeSessions.size, 0);
+
+      const alphaRow = db.prepare('SELECT playtime_minutes FROM games WHERE id = ?').get(gameAId);
+      const betaRow = db.prepare('SELECT playtime_minutes FROM games WHERE id = ?').get(gameBId);
+      assert.equal(alphaRow.playtime_minutes, 20, 'Alpha ended at its lastPollTime (10:20) -> 20 min');
+      assert.equal(betaRow.playtime_minutes, 30, 'Beta ended at its lastPollTime (10:30) -> 30 min');
+    });
+
+    it('deduplicates multiple OS processes sharing the same exe name into a single session', () => {
+      const g = db
+        .prepare("INSERT INTO games (title, exe_name, status, playtime_minutes) VALUES ('MultiProc Game', 'multiproc.exe', 'playing', 0)")
+        .run();
+      const gameId = Number(g.lastInsertRowid);
+
+      const tracker = new PlaytimeTracker(db, {
+        autoDetectNewGames: false,
+        getForegroundProcess: () => ({ exeName: 'multiproc.exe', pid: 4001, exePath: null }),
+        getRunningProcesses: () => [
+          { exeName: 'multiproc.exe', pid: 4001 },
+          { exeName: 'multiproc.exe', pid: 4002 },
+          { exeName: 'multiproc.exe', pid: 4003 },
+        ],
+      });
+
+      tracker.pollOnce(new Date('2026-11-20T11:00:00.000Z'));
+      assert.equal(tracker.activeSessions.size, 1);
+      const rows = db.prepare('SELECT * FROM sessions WHERE game_id = ?').all(gameId);
+      assert.equal(rows.length, 1);
+    });
+
+    it('orders getStatus().activeGames with the focused game first and lists all concurrent games', () => {
+      db.prepare("INSERT INTO games (title, exe_name, status) VALUES ('First Game', 'first.exe', 'playing')").run();
+      db.prepare("INSERT INTO games (title, exe_name, status) VALUES ('Second Game', 'second.exe', 'playing')").run();
+
+      let fg = { exeName: 'second.exe', pid: 5002, exePath: null };
+      const tracker = new PlaytimeTracker(db, {
+        autoDetectNewGames: false,
+        getForegroundProcess: () => fg,
+        getRunningProcesses: () => [
+          { exeName: 'first.exe', pid: 5001 },
+          { exeName: 'second.exe', pid: 5002 },
+        ],
+      });
+
+      tracker.pollOnce(new Date('2026-11-20T12:00:00.000Z'));
+      let status = tracker.getStatus();
+      assert.equal(status.isTracking, true);
+      assert.equal(status.activeGameTitle, 'Second Game');
+      assert.equal(status.activeGames.length, 2);
+      assert.equal(status.activeGames[0].title, 'Second Game');
+      assert.equal(status.activeGames[0].isFocused, true);
+      assert.equal(status.activeGames[1].title, 'First Game');
+      assert.equal(status.activeGames[1].isFocused, false);
+
+      // Focus shifts to First Game
+      fg = { exeName: 'first.exe', pid: 5001, exePath: null };
+      tracker.pollOnce(new Date('2026-11-20T12:01:00.000Z'));
+      status = tracker.getStatus();
+      assert.equal(status.activeGameTitle, 'First Game');
+      assert.equal(status.activeGames[0].title, 'First Game');
+      assert.equal(status.activeGames[0].isFocused, true);
+      assert.equal(status.activeGames[1].title, 'Second Game');
+      assert.equal(status.activeGames[1].isFocused, false);
+    });
+
+    it('fires onConfirmedPlay at most 1x wall-clock time when multiple games are open simultaneously', () => {
+      db.prepare("INSERT INTO games (title, exe_name, status) VALUES ('Shop A', 'shopA.exe', 'playing')").run();
+      db.prepare("INSERT INTO games (title, exe_name, status) VALUES ('Shop B', 'shopB.exe', 'playing')").run();
+
+      const confirmedIntervals = [];
+      const tracker = new PlaytimeTracker(db, {
+        autoDetectNewGames: false,
+        getForegroundProcess: () => ({ exeName: 'shopA.exe', pid: 6001, exePath: null }),
+        getRunningProcesses: () => [
+          { exeName: 'shopA.exe', pid: 6001 },
+          { exeName: 'shopB.exe', pid: 6002 },
+        ],
+      });
+      tracker.onConfirmedPlay = (start, end) => confirmedIntervals.push([start, end]);
+
+      const t0 = new Date('2026-11-20T13:00:00.000Z');
+      const t1 = new Date('2026-11-20T13:00:05.000Z');
+      tracker.pollOnce(t0);
+      tracker.pollOnce(t1);
+
+      assert.equal(confirmedIntervals.length, 1, 'Must credit 1x wall-clock interval, not 2x');
+      assert.deepEqual(confirmedIntervals[0], [t0.getTime(), t1.getTime()]);
+    });
+
+    it('caps and closes all concurrent active sessions at lastPollTime + 30s on sleep wake', () => {
+      const r1 = db.prepare("INSERT INTO games (title, exe_name, status, playtime_minutes) VALUES ('Sleep A', 'sleepA.exe', 'playing', 0)").run();
+      const r2 = db.prepare("INSERT INTO games (title, exe_name, status, playtime_minutes) VALUES ('Sleep B', 'sleepB.exe', 'playing', 0)").run();
+      const idA = Number(r1.lastInsertRowid);
+      const idB = Number(r2.lastInsertRowid);
+
+      let running = [
+        { exeName: 'sleepA.exe', pid: 7001 },
+        { exeName: 'sleepB.exe', pid: 7002 },
+      ];
+      let fg = { exeName: 'sleepA.exe', pid: 7001, exePath: null };
+
+      const tracker = new PlaytimeTracker(db, {
+        autoDetectNewGames: false,
+        getForegroundProcess: () => fg,
+        getRunningProcesses: () => running,
+      });
+
+      for (let m = 0; m <= 5; m++) {
+        tracker.pollOnce(new Date(Date.UTC(2026, 10, 20, 14, m, 0)));
+      }
+      assert.equal(tracker.activeSessions.size, 2);
+
+      // Wake 3 hours later with neither game running
+      running = [];
+      fg = { exeName: 'explorer.exe', pid: 100, exePath: null };
+      tracker.pollOnce(new Date('2026-11-20T17:05:00.000Z'));
+
+      assert.equal(tracker.activeSessions.size, 0);
+      assert.equal(db.prepare('SELECT playtime_minutes FROM games WHERE id = ?').get(idA).playtime_minutes, 6);
+      assert.equal(db.prepare('SELECT playtime_minutes FROM games WHERE id = ?').get(idB).playtime_minutes, 6);
+    });
+
+    it('stop() closes all concurrent active sessions and persists playtime for every game', () => {
+      const r1 = db.prepare("INSERT INTO games (title, exe_name, status, playtime_minutes) VALUES ('Stop A', 'stopA.exe', 'playing', 0)").run();
+      const r2 = db.prepare("INSERT INTO games (title, exe_name, status, playtime_minutes) VALUES ('Stop B', 'stopB.exe', 'playing', 0)").run();
+      const idA = Number(r1.lastInsertRowid);
+      const idB = Number(r2.lastInsertRowid);
+
+      const tracker = new PlaytimeTracker(db, {
+        autoDetectNewGames: false,
+        getForegroundProcess: () => ({ exeName: 'stopA.exe', pid: 8001, exePath: null }),
+        getRunningProcesses: () => [
+          { exeName: 'stopA.exe', pid: 8001 },
+          { exeName: 'stopB.exe', pid: 8002 },
+        ],
+      });
+
+      const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
+      tracker.pollOnce(tenMinutesAgo);
+      assert.equal(tracker.activeSessions.size, 2);
+
+      tracker.stop();
+      assert.equal(tracker.activeSessions.size, 0);
+      assert.equal(db.prepare('SELECT is_running FROM sessions WHERE game_id = ?').get(idA).is_running, 0);
+      assert.equal(db.prepare('SELECT is_running FROM sessions WHERE game_id = ?').get(idB).is_running, 0);
+      assert.equal(db.prepare('SELECT playtime_minutes FROM games WHERE id = ?').get(idA).playtime_minutes, 10);
+      assert.equal(db.prepare('SELECT playtime_minutes FROM games WHERE id = ?').get(idB).playtime_minutes, 10);
+    });
+  });
 });

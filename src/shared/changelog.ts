@@ -14,6 +14,24 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.32',
+    date: '2026-12-04',
+    summary:
+      'Bật đo FPS tự động và chia sẻ công khai ổn định trên mọi máy Windows, đồng thời hỗ trợ theo dõi song song nhiều game.',
+    features: [
+      'Thanh nhắc bật đo FPS 1 chạm ngay trên giao diện chính cho tài khoản cập nhật từ bản cũ hoặc chưa kích hoạt PresentMon.',
+      'Theo dõi song song nhiều game đang chạy cùng lúc (ưu tiên ghi nhận đúng game đang focus và tự chuyển phiên đo FPS khi tắt game chính).',
+    ],
+    improvements: [
+      'Tự động bật chế độ đo FPS và chia sẻ FPS công khai lên Cộng đồng một lần cho các tài khoản nâng cấp (vẫn có thể tắt lại trong Cài đặt).',
+      'Tăng giới hạn dung lượng báo cáo hiệu năng kèm file cấu hình game trên máy chủ Cộng đồng.',
+    ],
+    fixes: [
+      'Sửa lỗi đăng ký tác vụ đo FPS (UAC) thất bại trên máy có tên người dùng Windows chứa dấu cách hoặc tiếng Việt có dấu.',
+      'Chống xung đột tải trùng PresentMon.exe khi khởi động app và khi bấm kích hoạt cùng lúc.',
+    ],
+  },
+  {
     version: '1.0.31',
     date: '2026-12-03',
     summary:

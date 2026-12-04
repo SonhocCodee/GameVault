@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type {
   AuthStatus,
+  FpsStatus,
   Game,
   HighlightPromptPayload,
   LocalGameScanPreview,
@@ -50,6 +51,7 @@ import {
   SlidersHorizontal,
   Compass,
   Trash2,
+  Gauge,
 } from 'lucide-react';
 
 import { useShopTheme } from './shop-theme.ts';
@@ -102,6 +104,10 @@ export default function App() {
   const [highlightPrompt, setHighlightPrompt] = useState<{ key: number; payload: HighlightPromptPayload } | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const [fpsBannerStatus, setFpsBannerStatus] = useState<FpsStatus | null>(null);
+  const [fpsBannerDismissed, setFpsBannerDismissed] = useState<boolean>(false);
+  const [fpsBannerBusy, setFpsBannerBusy] = useState<boolean>(false);
+  const [fpsBannerError, setFpsBannerError] = useState<string>('');
   const [updateBanner, setUpdateBanner] = useState<{
     state: 'available' | 'downloading' | 'downloaded' | 'error';
     version?: string;
@@ -547,6 +553,7 @@ export default function App() {
 
     setFirstRunOpen(false);
     fetchGames();
+    void refreshFpsBannerStatus();
     if (pendingScanPreview) {
       setScanPreview(pendingScanPreview);
     } else if (fpsAutoCaptureEnabled) {
@@ -557,6 +564,62 @@ export default function App() {
             : 'Đã bật đo FPS tự động. Kết quả được lưu trên máy này.'
           : 'Thiết lập xong; đo FPS chưa bật. Bạn có thể thử lại trong Cài đặt → Hiệu năng & Phần cứng.',
       );
+    }
+  };
+
+  const refreshFpsBannerStatus = useCallback(async () => {
+    if (
+      !authStatus?.loggedIn ||
+      !onboardingChecked ||
+      firstRunOpen ||
+      !window.electronAPI?.getFpsStatus
+    ) {
+      setFpsBannerStatus(null);
+      return;
+    }
+    try {
+      const [status, settings] = await Promise.all([
+        window.electronAPI.getFpsStatus(),
+        window.electronAPI.getSettings ? window.electronAPI.getSettings().catch(() => null) : Promise.resolve(null),
+      ]);
+      if (status?.platformSupported && !status.ready && settings?.fpsAutoCaptureEnabled !== false) {
+        setFpsBannerStatus(status);
+      } else {
+        setFpsBannerStatus(null);
+      }
+    } catch {
+      setFpsBannerStatus(null);
+    }
+  }, [authStatus?.loggedIn, onboardingChecked, firstRunOpen]);
+
+  useEffect(() => {
+    void refreshFpsBannerStatus();
+  }, [refreshFpsBannerStatus]);
+
+  const handleEnableFpsFromBanner = async () => {
+    setFpsBannerBusy(true);
+    setFpsBannerError('');
+    try {
+      const res = await setupFpsCapture();
+      if (!res.ok) {
+        setFpsBannerError(
+          res.error || 'Không thể bật đo FPS. Hãy xác nhận quyền Windows (UAC) để kích hoạt.',
+        );
+        return;
+      }
+      await window.electronAPI?.saveSettings?.({
+        fpsAutoCaptureEnabled: true,
+        fpsAutoShareEnabled: true,
+      });
+      window.electronAPI?.syncAllPerformance?.().catch(() => {});
+      setFpsBannerStatus(null);
+      showToast('Đã bật đo FPS tự động! Kết quả FPS sẽ được chia sẻ công khai lên Cộng đồng sau mỗi phiên chơi.');
+    } catch (err: any) {
+      setFpsBannerError(
+        err?.message || 'Không thể bật đo FPS. Hãy xác nhận quyền Windows (UAC) để kích hoạt.',
+      );
+    } finally {
+      setFpsBannerBusy(false);
     }
   };
 
@@ -715,6 +778,44 @@ export default function App() {
     return games.find((g) => g.id === selectedGameId);
   }, [games, selectedGameId]);
 
+  const { activeGameIds, activeGameTitlesLower, focusedActiveGameId, focusedActiveTitleLower } = useMemo(() => {
+    const ids = new Set<number>();
+    const titles = new Set<string>();
+    let focusedId: number | null = null;
+    let focusedTitle: string | null = null;
+
+    if (trackerStatus?.activeGames && trackerStatus.activeGames.length > 0) {
+      for (const active of trackerStatus.activeGames) {
+        if (active.gameId > 0) ids.add(active.gameId);
+        if (active.title) titles.add(active.title.toLowerCase());
+      }
+      const primary =
+        trackerStatus.activeGames.find((g) => g.isFocused) || trackerStatus.activeGames[0];
+      if (primary) {
+        focusedId = primary.gameId > 0 ? primary.gameId : null;
+        focusedTitle = primary.title ? primary.title.toLowerCase() : null;
+      }
+    } else if (trackerStatus?.activeGameTitle) {
+      const lower = trackerStatus.activeGameTitle.toLowerCase();
+      titles.add(lower);
+      focusedTitle = lower;
+    }
+
+    return {
+      activeGameIds: ids,
+      activeGameTitlesLower: titles,
+      focusedActiveGameId: focusedId,
+      focusedActiveTitleLower: focusedTitle,
+    };
+  }, [trackerStatus?.activeGames, trackerStatus?.activeGameTitle]);
+
+  const isGameActive = useCallback(
+    (game: Game): boolean => {
+      return activeGameIds.has(game.id) || activeGameTitlesLower.has(game.title.toLowerCase());
+    },
+    [activeGameIds, activeGameTitlesLower]
+  );
+
   const playingGames = useMemo(() => {
     const recentTimeOf = (g: Game) => {
       if (g.last_played_at) {
@@ -732,21 +833,31 @@ export default function App() {
       return 0;
     };
 
+    const activeRank = (g: Game): number => {
+      const lower = g.title.toLowerCase();
+      if (
+        (focusedActiveGameId !== null && g.id === focusedActiveGameId) ||
+        (focusedActiveTitleLower !== null && lower === focusedActiveTitleLower)
+      ) {
+        return 2;
+      }
+      if (activeGameIds.has(g.id) || activeGameTitlesLower.has(lower)) {
+        return 1;
+      }
+      return 0;
+    };
+
     return games
       .filter((g) => g.status === 'playing')
       .sort((a, b) => {
-        // Active running game always first
-        if (trackerStatus?.activeGameTitle) {
-          const aActive = a.title.toLowerCase() === trackerStatus.activeGameTitle.toLowerCase();
-          const bActive = b.title.toLowerCase() === trackerStatus.activeGameTitle.toLowerCase();
-          if (aActive && !bActive) return -1;
-          if (!aActive && bActive) return 1;
-        }
+        // Active running games always first (focused game before background running games)
+        const rankDiff = activeRank(b) - activeRank(a);
+        if (rankDiff !== 0) return rankDiff;
         const timeDiff = recentTimeOf(b) - recentTimeOf(a);
         if (timeDiff !== 0) return timeDiff;
         return (b.playtime_minutes || 0) - (a.playtime_minutes || 0);
       });
-  }, [games, trackerStatus?.activeGameTitle]);
+  }, [games, activeGameIds, activeGameTitlesLower, focusedActiveGameId, focusedActiveTitleLower]);
 
   // Filtered & sorted list for the bottom "Tất cả game" section in the 'all' tab
   const filteredAllGames = useMemo(() => {
@@ -1054,6 +1165,55 @@ export default function App() {
         }}
       />
 
+      {/* One-click FPS Activation Banner for upgrading/non-ready Windows users */}
+      {fpsBannerStatus && !fpsBannerDismissed && (
+        <div className="mx-auto max-w-7xl px-6 pt-4">
+          <div className="flex flex-col gap-3 rounded-2xl border border-emerald-500/35 bg-emerald-950/35 px-4 py-3 text-xs text-white shadow-lg sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-emerald-400/30 bg-emerald-500/15 text-emerald-300">
+                <Gauge className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="font-bold text-white">
+                  {fpsBannerStatus.taskStale
+                    ? 'Tác vụ đo FPS cần cập nhật lại đường dẫn'
+                    : 'Kích hoạt đo FPS tự động & chia sẻ Cộng đồng'}
+                </p>
+                <p className="mt-0.5 text-[11px] text-emerald-100/80">
+                  {fpsBannerStatus.taskStale
+                    ? 'Bấm kích hoạt (xác nhận UAC 1 lần) để tiếp tục tự đo FPS và chia sẻ lên Cộng đồng.'
+                    : 'Hỗ trợ mọi GPU (NVIDIA / AMD / Intel). Chỉ cần xác nhận Windows UAC 1 lần duy nhất — các phiên chơi sau tự đo ngầm.'}
+                </p>
+                {fpsBannerError && (
+                  <p className="mt-1 text-[11px] font-medium text-rose-300" role="alert">
+                    {fpsBannerError}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                disabled={fpsBannerBusy}
+                onClick={() => void handleEnableFpsFromBanner()}
+                className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-md shadow-emerald-600/20 hover:bg-emerald-500 disabled:opacity-50 transition-all"
+              >
+                {fpsBannerBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Gauge className="h-3.5 w-3.5" />}
+                <span>{fpsBannerBusy ? 'Đang kích hoạt...' : 'Bật đo FPS ngay'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={fpsBannerBusy}
+                onClick={() => setFpsBannerDismissed(true)}
+                className="rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-amd-muted hover:text-white hover:bg-white/10 disabled:opacity-50 transition-colors"
+              >
+                Để sau
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Main View Router */}
       <main className="mx-auto max-w-7xl">
         <React.Suspense fallback={<div role="status" aria-busy="true" className="grid min-h-[50vh] place-items-center"><Loader2 className="h-8 w-8 animate-spin text-amd-red" /></div>}>
@@ -1188,11 +1348,7 @@ export default function App() {
                           <GameCard
                             key={game.id}
                             game={game}
-                            isActive={
-                              trackerStatus?.activeGameTitle
-                                ? game.title.toLowerCase() === trackerStatus.activeGameTitle.toLowerCase()
-                                : false
-                            }
+                            isActive={isGameActive(game)}
                             onSelect={handleSelectGame}
                             onDelete={handleDeleteGameCard}
                           />
@@ -1263,6 +1419,7 @@ export default function App() {
                         badgeColorClass="border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
                         games={playingGames}
                         activeGameTitle={trackerStatus?.activeGameTitle}
+                        activeGames={trackerStatus?.activeGames}
                         onSelectGame={handleSelectGame}
                         onDeleteGame={handleDeleteGameCard}
                         onFilterToThisStatus={() => setStatusFilter('playing')}
@@ -1402,11 +1559,7 @@ export default function App() {
                             <GameCard
                               key={game.id}
                               game={game}
-                              isActive={
-                                trackerStatus?.activeGameTitle
-                                  ? game.title.toLowerCase() === trackerStatus.activeGameTitle.toLowerCase()
-                                  : false
-                              }
+                              isActive={isGameActive(game)}
                               onSelect={handleSelectGame}
                               onDelete={handleDeleteGameCard}
                             />
@@ -1592,8 +1745,14 @@ export default function App() {
       {/* Settings & Hotkey Customization Modal */}
       <SettingsModal
         isOpen={settingsModalOpen}
-        onClose={() => setSettingsModalOpen(false)}
-        onSaved={() => fetchGames()}
+        onClose={() => {
+          setSettingsModalOpen(false);
+          void refreshFpsBannerStatus();
+        }}
+        onSaved={() => {
+          fetchGames();
+          void refreshFpsBannerStatus();
+        }}
         onOpenSyncCenter={() => {
           setSettingsModalOpen(false);
           setSyncModalOpen(true);

@@ -402,6 +402,7 @@ export async function toggleAppStartup(enable: boolean, launch?: AppStartupLaunc
 }
 
 export const APP_STARTUP_DEFAULT_KEY = 'app_startup_default_v1';
+export const FPS_PUBLIC_DEFAULT_KEY = 'fps_public_default_v1';
 
 /**
  * One-time upgrade step: auto-start stays on for every install, including
@@ -421,6 +422,19 @@ export function applyDefaultAppStartup(launch?: AppStartupLaunchInfo): boolean {
       setSetting(APP_STARTUP_DEFAULT_KEY, 'done');
     })
     .catch((err) => console.warn('[settings] Startup shortcut failed:', err));
+  return true;
+}
+
+/**
+ * One-time upgrade step: enables automatic FPS capture and public community
+ * sharing for upgrading accounts that previously stored 'false'. Users can
+ * still toggle either option off afterwards.
+ */
+export function applyDefaultFpsPublicSharing(customDb?: DatabaseSync): boolean {
+  if (getSetting(FPS_PUBLIC_DEFAULT_KEY, customDb) === 'done') return false;
+  setSetting('fps_auto_capture_enabled', 'true', customDb);
+  setSetting('fps_auto_share_enabled', 'true', customDb);
+  setSetting(FPS_PUBLIC_DEFAULT_KEY, 'done', customDb);
   return true;
 }
 
