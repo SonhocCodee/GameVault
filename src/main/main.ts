@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell, dialog, Tray, Menu, powerMonitor } from 'electron';
+import { app, BrowserWindow, ipcMain, shell, dialog, Tray, Menu, powerMonitor, nativeImage } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import { getRendererEntryUrl, isRendererDocument, trustedRendererIpc } from './renderer-security.ts';
@@ -163,6 +163,7 @@ import {
   toggleAppStartup,
   applyDefaultAppStartup,
   applyDefaultFpsPublicSharing,
+  repairWindowsAppShortcuts,
   getPlaytimeWatchStatus,
   togglePlaytimeWatch,
   ensurePlaytimeWatch,
@@ -255,8 +256,10 @@ if (!app.isPackaged) {
   app.setPath('userData', path.join(app.getPath('appData'), `${app.getName()}-dev`));
 }
 
+const WINDOWS_APP_USER_MODEL_ID = 'com.gamevault.app';
+
 if (process.platform === 'win32' && app.isPackaged) {
-  app.setAppUserModelId('com.gamevault.app');
+  app.setAppUserModelId(WINDOWS_APP_USER_MODEL_ID);
 }
 
 // Single instance: a second launch (double-clicking the exe while the app
@@ -316,14 +319,48 @@ function refreshTrayMenu(readyUpdateVersion?: string): void {
   tray.setContextMenu(Menu.buildFromTemplate(items));
 }
 
+function resolveAppIcon(): Electron.NativeImage | undefined {
+  const candidates =
+    process.platform === 'win32'
+      ? [path.join(__dirname, '../assets/icon.ico'), path.join(__dirname, '../assets/icon.png')]
+      : [path.join(__dirname, '../assets/icon.png')];
+  for (const candidate of candidates) {
+    try {
+      if (!fs.existsSync(candidate)) continue;
+      const img = nativeImage.createFromPath(candidate);
+      if (!img.isEmpty()) return img;
+    } catch {}
+  }
+  return undefined;
+}
+
+function repairPackagedWindowsShortcuts(): void {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  const appDataDir = process.env.APPDATA || '';
+  if (!appDataDir) return;
+  try {
+    repairWindowsAppShortcuts({
+      appDataDir,
+      exePath: app.getPath('exe'),
+      appUserModelId: WINDOWS_APP_USER_MODEL_ID,
+      readShortcutLink: (shortcutPath) => shell.readShortcutLink(shortcutPath),
+      writeShortcutLink: (shortcutPath, operation, options) =>
+        shell.writeShortcutLink(shortcutPath, operation, options),
+    });
+  } catch (err) {
+    console.warn('[main] Failed to repair Windows shortcuts:', err);
+  }
+}
+
 function createTray(): void {
   if (tray) return;
   if (process.platform !== 'win32') return;
+  const appIcon = resolveAppIcon();
   const iconPath = path.join(__dirname, '../assets/icon.ico');
-  if (!fs.existsSync(iconPath)) return;
+  if (!appIcon && !fs.existsSync(iconPath)) return;
 
   const devSuffix = app.isPackaged ? '' : ' [DEV]';
-  tray = new Tray(iconPath);
+  tray = new Tray(appIcon ?? iconPath);
   tray.setToolTip(
     `GameVault${devSuffix} — đang chạy ngầm, theo dõi giờ chơi`
   );
@@ -340,7 +377,7 @@ function getAppStartupLaunchInfo(): AppStartupLaunchInfo {
       targetPath: exePath,
       args: '--hidden',
       workingDir: path.dirname(exePath),
-      iconPath: fs.existsSync(iconPath) ? iconPath : undefined,
+      iconPath: exePath,
     };
   }
   // Dev: mirror the user's desktop shortcut (electron.exe <appDir> --hidden).
@@ -359,9 +396,7 @@ function createWindow(startHidden: boolean = false): BrowserWindow {
     ? path.join(__dirname, 'preload.cjs')
     : path.join(__dirname, 'preload.js');
 
-  const iconPath = process.platform === 'win32'
-    ? path.join(__dirname, '../assets/icon.ico')
-    : path.join(__dirname, '../assets/icon.png');
+  const appIcon = resolveAppIcon();
 
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -369,7 +404,7 @@ function createWindow(startHidden: boolean = false): BrowserWindow {
     minWidth: 1024,
     minHeight: 700,
     title: app.isPackaged ? 'GameVault' : 'GameVault [DEV]',
-    icon: fs.existsSync(iconPath) ? iconPath : undefined,
+    icon: appIcon,
     backgroundColor: '#0e1015',
     autoHideMenuBar: true,
     show: !startHidden,
@@ -380,6 +415,10 @@ function createWindow(startHidden: boolean = false): BrowserWindow {
       sandbox: true,
     },
   });
+
+  if (process.platform === 'win32' && appIcon) {
+    mainWindow.setIcon(appIcon);
+  }
 
   // Remove default classic menu bar (File / Edit / View / Window)
   mainWindow.removeMenu();
@@ -1388,6 +1427,10 @@ app.whenReady().then(() => {
   // Disable default application menu bar globally
   Menu.setApplicationMenu(null);
 
+  // Repair Windows Start Menu / Startup shortcuts before creating the window
+  // so taskbar icon resolution never falls back to a stale Electron.lnk
+  repairPackagedWindowsShortcuts();
+
   // Create Window immediately for instant UX
   createWindow(startHidden);
   createTray();
@@ -1406,7 +1449,10 @@ app.whenReady().then(() => {
   // Re-ensure the Startup shortcut exists (e.g. after a folder cleanup)
   if (appSettings.appStartupEnabled) {
     toggleAppStartup(true, getAppStartupLaunchInfo())
-      .then((ok) => console.log(`[main] Startup shortcut ensured: ${ok}`))
+      .then((ok) => {
+        console.log(`[main] Startup shortcut ensured: ${ok}`);
+        if (ok) repairPackagedWindowsShortcuts();
+      })
       .catch((err) => console.warn('[main] Startup ensure failed:', err));
   }
 

@@ -852,6 +852,60 @@ test("community images require ownership, become visible only on a live post, an
   assert.equal((await f.call(`/images/${key}`)).status, 404);
   assert.equal(f.r2._store.size, 0);
 });
+test("POST /posts succeeds when D1 counts trigger writes in meta.changes and still rejects 0-row inserts with 409", async () => {
+  const f = await fixture();
+  await f.call("/me", "GET", undefined, "alice");
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const upload = await worker.fetch(
+    new Request("https://example.com/api/community/uploads", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${f.tokens.alice}`,
+        "Content-Type": "image/png",
+      },
+      body: png,
+    }),
+    f.env,
+  );
+  assert.equal(upload.status, 201);
+  const { key } = await upload.json();
+
+  const originalBatch = f.env.DB.batch.bind(f.env.DB);
+  let mode = "trigger-count";
+  f.env.DB.batch = async (stmts) => {
+    if (mode === "zero-insert") {
+      return stmts.map(() => ({
+        results: [],
+        success: true,
+        meta: { changes: 0, last_row_id: 0 },
+      }));
+    }
+    const res = await originalBatch(stmts);
+    if (res[0]?.meta?.changes === 1) {
+      res[0] = { ...res[0], meta: { ...res[0].meta, changes: 2 } };
+    }
+    return res;
+  };
+
+  const created = await f.call("/posts", "POST", { ...post, imageKeys: [key] }, "alice");
+  assert.equal(created.status, 201);
+  const { id } = await created.json();
+  const postCount = f.d1.sqlite
+    .prepare("SELECT COUNT(*) AS n FROM community_posts WHERE uid='alice'")
+    .get().n;
+  assert.equal(postCount, 1);
+  const imageRow = f.d1.sqlite
+    .prepare("SELECT post_id FROM community_images WHERE key=?")
+    .get(key);
+  assert.equal(imageRow.post_id, id);
+
+  mode = "zero-insert";
+  const conflict = await f.call("/posts", "POST", post, "alice");
+  assert.equal(conflict.status, 409);
+});
 test("community images stored in D1 are served as original bytes, not a comma-separated array", async () => {
   const f = await fixture();
   delete f.env.IMAGES_BUCKET;

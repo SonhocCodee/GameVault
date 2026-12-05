@@ -7,6 +7,7 @@ import {
   loadAppSettings,
   saveAppSettings,
   applyDefaultFpsPublicSharing,
+  repairWindowsAppShortcuts,
   FPS_PUBLIC_DEFAULT_KEY,
   VK_MAP,
 } from '../src/main/settings.ts';
@@ -155,5 +156,130 @@ describe('Settings & Customizable Screenshot Hotkey Suite', () => {
     saveAppSettings({ fpsAutoShareEnabled: false }, db);
     assert.equal(applyDefaultFpsPublicSharing(db), false);
     assert.equal(loadAppSettings(db).fpsAutoShareEnabled, false);
+  });
+
+  it('repairWindowsAppShortcuts removes stale Electron.lnk with matching AUMID and repairs Start Menu & Startup shortcuts', () => {
+    const appDataDir = path.join('C:', 'Users', 'Test', 'AppData', 'Roaming');
+    const exePath = path.join('C:', 'Users', 'Test', 'GameVault', 'GameVault.exe');
+    const programsDir = path.join(appDataDir, 'Microsoft', 'Windows', 'Start Menu', 'Programs');
+    const electronLnk = path.join(programsDir, 'Electron.lnk');
+    const startMenuLnk = path.join(programsDir, 'GameVault.lnk');
+    const startupLnk = path.join(programsDir, 'Startup', 'GameVault.lnk');
+
+    const links = new Map([
+      [
+        electronLnk,
+        {
+          target: 'D:\\dev\\node_modules\\electron\\dist\\electron.exe',
+          appUserModelId: 'com.gamevault.app',
+          icon: '',
+        },
+      ],
+      [
+        startMenuLnk,
+        {
+          target: exePath,
+          appUserModelId: 'electron.app.GameVault',
+          icon: '',
+        },
+      ],
+      [
+        startupLnk,
+        {
+          target: exePath,
+          args: '--hidden',
+          appUserModelId: '',
+          icon: 'C:\\Users\\Test\\GameVault\\resources\\app.asar\\assets\\icon.ico',
+        },
+      ],
+    ]);
+    const writes = [];
+    const unlinked = [];
+
+    const first = repairWindowsAppShortcuts({
+      appDataDir,
+      exePath,
+      appUserModelId: 'com.gamevault.app',
+      existsSync: (p) => links.has(p),
+      unlinkSync: (p) => {
+        unlinked.push(p);
+        links.delete(p);
+      },
+      readShortcutLink: (p) => links.get(p),
+      writeShortcutLink: (p, op, opts) => {
+        writes.push({ p, op, opts });
+        links.set(p, { ...links.get(p), ...opts });
+        return true;
+      },
+    });
+
+    assert.deepEqual(first, {
+      removedStaleElectronLnk: true,
+      updatedStartMenuLnk: true,
+      updatedStartupLnk: true,
+    });
+    assert.deepEqual(unlinked, [electronLnk]);
+    assert.equal(writes.length, 2);
+    assert.deepEqual(writes[0], {
+      p: startMenuLnk,
+      op: 'update',
+      opts: {
+        target: exePath,
+        cwd: path.dirname(exePath),
+        icon: exePath,
+        iconIndex: 0,
+        appUserModelId: 'com.gamevault.app',
+      },
+    });
+    assert.deepEqual(writes[1], {
+      p: startupLnk,
+      op: 'update',
+      opts: {
+        target: exePath,
+        cwd: path.dirname(exePath),
+        args: '--hidden',
+        icon: exePath,
+        iconIndex: 0,
+        appUserModelId: 'com.gamevault.app',
+      },
+    });
+
+    // Subsequent run when shortcuts are already valid is a no-op
+    const second = repairWindowsAppShortcuts({
+      appDataDir,
+      exePath,
+      appUserModelId: 'com.gamevault.app',
+      existsSync: (p) => links.has(p),
+      unlinkSync: (p) => unlinked.push(p),
+      readShortcutLink: (p) => links.get(p),
+      writeShortcutLink: () => {
+        throw new Error('Should not rewrite valid shortcuts');
+      },
+    });
+    assert.deepEqual(second, {
+      removedStaleElectronLnk: false,
+      updatedStartMenuLnk: false,
+      updatedStartupLnk: false,
+    });
+
+    // Electron.lnk belonging to another AppUserModelID must be preserved
+    links.set(electronLnk, {
+      target: 'D:\\other\\electron.exe',
+      appUserModelId: 'electron.app.OtherTool',
+      icon: '',
+    });
+    const third = repairWindowsAppShortcuts({
+      appDataDir,
+      exePath,
+      appUserModelId: 'com.gamevault.app',
+      existsSync: (p) => links.has(p),
+      unlinkSync: () => {
+        throw new Error('Should not delete unrelated Electron.lnk');
+      },
+      readShortcutLink: (p) => links.get(p),
+      writeShortcutLink: () => true,
+    });
+    assert.equal(third.removedStaleElectronLnk, false);
+    assert.equal(links.has(electronLnk), true);
   });
 });

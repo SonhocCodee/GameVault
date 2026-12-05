@@ -6,6 +6,35 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-05 11:14] — Máy: CNTT-PM6 — Branch: main
+
+### Tóm tắt công việc
+- **Release `v1.0.33` — Sửa lỗi icon Electron trên thanh tác vụ Windows & sửa lỗi đăng trùng bài Cộng đồng đầu tiên trong ngày**:
+  - Sửa lỗi Windows taskbar và shortcut hiển thị icon Electron mặc định (`src/main/settings.ts`, `src/main/main.ts`, `tests/settings.test.js`):
+    - Thêm `repairWindowsAppShortcuts()` (chạy khi khởi động bản packaged trước `createWindow()` và sau `toggleAppStartup`) để xóa `Start Menu\Programs\Electron.lnk` cũ chiếm `AppUserModelID = com.gamevault.app`, cập nhật `Start Menu\Programs\GameVault.lnk` sang `com.gamevault.app` + icon `GameVault.exe`, và sửa `Startup\GameVault.lnk` khỏi đường dẫn icon trong `app.asar` sang `GameVault.exe`.
+    - Đổi `getAppStartupLaunchInfo()` bản packaged dùng `iconPath: exePath` thay vì path bên trong `app.asar`; thêm `resolveAppIcon()` nạp qua `nativeImage` và gọi `mainWindow.setIcon(appIcon)` trên Windows.
+  - Sửa lỗi đăng bài Cộng đồng đầu tiên trong ngày báo lỗi `409` dù đã lưu bài (gây đăng trùng 2 bài khi bấm lại) và deploy Cloudflare Worker (`worker/src/routes/community.ts`, `src/renderer/community/PostComposer.tsx`, `tests/community.test.js`):
+    - Đổi kiểm tra sau `env.DB.batch(stmts)` ở `POST /api/community/posts` từ `meta.changes !== 1` thành `(result[0].meta?.changes ?? 0) < 1` (vì D1 tính cả dòng ghi vào `shop_ledger` từ trigger `shop_post_reward`).
+    - Thêm `submittingRef` chống gửi trùng và chỉ auto-retry `409` khi có đính kèm ảnh (`keys.length > 0`).
+  - Nâng `version` `1.0.32` -> `1.0.33` trong `package.json`, `package-lock.json`, cập nhật `src/shared/changelog.ts`, và làm sạch `PENDING_PUSH.md`.
+
+### File chính đã thay đổi
+- `src/main/settings.ts`, `src/main/main.ts`, `src/renderer/community/PostComposer.tsx`, `src/shared/changelog.ts`
+- `worker/src/routes/community.ts`
+- `tests/settings.test.js`, `tests/community.test.js`
+- `package.json`, `package-lock.json`, `PUSH_LOG.md`, `PENDING_PUSH.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS
+- `npx tsc --noEmit -p worker/tsconfig.json`: PASS
+- `tests/settings.test.js` + `tests/community.test.js`: PASS (57/57)
+- `node scripts/build.js` + `npx vite build --target esnext --minify false`: PASS (dùng `--target esnext --minify false` do lỗi khóa file tạm `esbuild` trên `D:\Temp` máy `CNTT-PM6`)
+- `npm test`: 671 pass, 4 skipped, 1 fail cục bộ (`tests/security.test.js:35` do lỗi `esbuild`: `The service was stopped` trên `CNTT-PM6`)
+- `npm run deploy:worker` (`game-vault-worker` + `admin-web` + `community-web` với `--target esnext --minify false` cho `community-web`): PASS (Version ID `a8ed730c-6578-472f-b710-a17d8ef3c626` trên `https://game-vault-worker.gamevault-son.workers.dev`)
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã deploy Worker và push `main` + tag `v1.0.33` để GitHub Actions (`.github/workflows/release.yml`) build & phát hành bản cài đặt Windows auto-update.
+
 ## [2026-12-04 21:27] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc

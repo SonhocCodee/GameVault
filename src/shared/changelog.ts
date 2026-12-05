@@ -14,6 +14,16 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.33',
+    date: '2026-12-05',
+    summary:
+      'Sửa lỗi hiển thị nhầm icon Electron trên thanh tác vụ Windows và sửa lỗi đăng trùng bài viết Cộng đồng đầu tiên trong ngày.',
+    fixes: [
+      'Sửa lỗi thanh tác vụ (taskbar) và shortcut Windows hiển thị icon Electron mặc định (dọn shortcut Electron.lnk cũ, đồng bộ AppUserModelID và icon trên Start Menu & Startup GameVault.lnk, nạp icon cửa sổ qua nativeImage).',
+      'Sửa lỗi bấm đăng bài Cộng đồng lần đầu trong ngày báo lỗi nhưng thực tế đã đăng (gây trùng 2 bài), đồng thời chặn gửi trùng trên giao diện soạn bài.',
+    ],
+  },
+  {
     version: '1.0.32',
     date: '2026-12-04',
     summary:

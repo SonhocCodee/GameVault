@@ -401,6 +401,138 @@ export async function toggleAppStartup(enable: boolean, launch?: AppStartupLaunc
   }
 }
 
+export interface WindowsShortcutDetails {
+  target?: string;
+  cwd?: string;
+  args?: string;
+  description?: string;
+  icon?: string;
+  iconIndex?: number;
+  appUserModelId?: string;
+}
+
+export interface RepairWindowsShortcutsOptions {
+  appDataDir: string;
+  exePath: string;
+  appUserModelId: string;
+  readShortcutLink: (shortcutPath: string) => WindowsShortcutDetails;
+  writeShortcutLink: (
+    shortcutPath: string,
+    operation: 'create' | 'update' | 'replace',
+    options: WindowsShortcutDetails & { target: string },
+  ) => boolean;
+  existsSync?: (targetPath: string) => boolean;
+  unlinkSync?: (targetPath: string) => void;
+}
+
+export interface RepairWindowsShortcutsResult {
+  removedStaleElectronLnk: boolean;
+  updatedStartMenuLnk: boolean;
+  updatedStartupLnk: boolean;
+}
+
+function normalizeWinPath(value: string): string {
+  return value.replace(/\//g, '\\').toLowerCase();
+}
+
+/**
+ * Repairs Windows Start Menu & Startup shortcuts after auto-updates or older
+ * dev runs: deletes stale `Electron.lnk` entries that hijacked GameVault's
+ * AppUserModelID, syncs `Start Menu\Programs\GameVault.lnk` to the packaged
+ * AUMID/icon, and fixes `Startup\GameVault.lnk` icons that pointed inside
+ * `app.asar` (unreadable by Explorer).
+ */
+export function repairWindowsAppShortcuts(
+  options: RepairWindowsShortcutsOptions,
+): RepairWindowsShortcutsResult {
+  const result: RepairWindowsShortcutsResult = {
+    removedStaleElectronLnk: false,
+    updatedStartMenuLnk: false,
+    updatedStartupLnk: false,
+  };
+  if (!options.appDataDir || !options.exePath || !options.appUserModelId) {
+    return result;
+  }
+
+  const exists = options.existsSync ?? fs.existsSync;
+  const unlink = options.unlinkSync ?? fs.unlinkSync;
+  const programsDir = path.join(
+    options.appDataDir,
+    'Microsoft',
+    'Windows',
+    'Start Menu',
+    'Programs',
+  );
+  const normalizedExe = normalizeWinPath(options.exePath);
+
+  const electronLnk = path.join(programsDir, 'Electron.lnk');
+  try {
+    if (exists(electronLnk)) {
+      const info = options.readShortcutLink(electronLnk);
+      if (
+        info.appUserModelId === options.appUserModelId &&
+        /[\\/]electron\.exe$/i.test(info.target || '')
+      ) {
+        unlink(electronLnk);
+        result.removedStaleElectronLnk = true;
+      }
+    }
+  } catch (err) {
+    console.warn('[settings] Failed to clean stale Electron.lnk:', err);
+  }
+
+  const startMenuLnk = path.join(programsDir, 'GameVault.lnk');
+  try {
+    if (exists(startMenuLnk)) {
+      const info = options.readShortcutLink(startMenuLnk);
+      const targetMatches = normalizeWinPath(info.target || '') === normalizedExe;
+      const badIcon = !info.icon || /\.asar[\\/]/i.test(info.icon);
+      if (
+        targetMatches &&
+        (info.appUserModelId !== options.appUserModelId || badIcon)
+      ) {
+        options.writeShortcutLink(startMenuLnk, 'update', {
+          target: options.exePath,
+          cwd: path.dirname(options.exePath),
+          icon: options.exePath,
+          iconIndex: 0,
+          appUserModelId: options.appUserModelId,
+        });
+        result.updatedStartMenuLnk = true;
+      }
+    }
+  } catch (err) {
+    console.warn('[settings] Failed to repair Start Menu GameVault.lnk:', err);
+  }
+
+  const startupLnk = path.join(programsDir, 'Startup', 'GameVault.lnk');
+  try {
+    if (exists(startupLnk)) {
+      const info = options.readShortcutLink(startupLnk);
+      const targetMatches = normalizeWinPath(info.target || '') === normalizedExe;
+      const badIcon = !info.icon || /\.asar[\\/]/i.test(info.icon);
+      if (
+        targetMatches &&
+        (badIcon || info.appUserModelId !== options.appUserModelId)
+      ) {
+        options.writeShortcutLink(startupLnk, 'update', {
+          target: options.exePath,
+          cwd: path.dirname(options.exePath),
+          args: info.args || '--hidden',
+          icon: options.exePath,
+          iconIndex: 0,
+          appUserModelId: options.appUserModelId,
+        });
+        result.updatedStartupLnk = true;
+      }
+    }
+  } catch (err) {
+    console.warn('[settings] Failed to repair Startup GameVault.lnk:', err);
+  }
+
+  return result;
+}
+
 export const APP_STARTUP_DEFAULT_KEY = 'app_startup_default_v1';
 export const FPS_PUBLIC_DEFAULT_KEY = 'fps_public_default_v1';
 

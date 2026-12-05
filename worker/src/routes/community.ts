@@ -989,7 +989,10 @@ export function registerCommunityRoutes(router: Router) {
        LIMIT 500`,
     ).bind(id));
     const result = await env.DB.batch(stmts);
-    if (result[0].meta?.changes !== 1)
+    // Cloudflare D1 meta.changes includes rows written by AFTER INSERT triggers
+    // (e.g. shop_post_reward on the user's first post of the day), so a single
+    // inserted post can report changes >= 1.
+    if ((result[0].meta?.changes ?? 0) < 1)
       throw new CommunityError(
         "Selected uploads changed. Please retry the post.",
         409,

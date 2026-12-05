@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Camera,
   EyeOff,
@@ -73,6 +73,7 @@ export function PostComposer({
   const [spoiler, setSpoiler] = useState(false);
   const [files, setFiles] = useState<File[]>(initialFiles);
   const [busy, setBusy] = useState(false);
+  const submittingRef = useRef(false);
   const [error, setError] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [showSpoilerReminder, setShowSpoilerReminder] = useState(false);
@@ -159,7 +160,8 @@ export function PostComposer({
   const canSubmit = !busy && Boolean(body.trim()) && (!tourRequireTutorial || Boolean(selected));
 
   const publish = async () => {
-    if (!canSubmit) return;
+    if (!canSubmit || submittingRef.current) return;
+    submittingRef.current = true;
     setBusy(true);
     setError("");
     let keys: string[] = [];
@@ -177,7 +179,7 @@ export function PostComposer({
         res = await api.request<{ id: string }>("/posts", "POST", postPayload);
       } catch (firstErr) {
         const msg = String((firstErr as Error)?.message || firstErr);
-        if (!/Selected uploads changed|\b409\b/i.test(msg)) throw firstErr;
+        if (!keys.length || !/Selected uploads changed|\b409\b/i.test(msg)) throw firstErr;
         await new Promise((resolve) => setTimeout(resolve, 350));
         res = await api.request<{ id: string }>("/posts", "POST", postPayload);
       }
@@ -197,6 +199,7 @@ export function PostComposer({
       );
       setError(communityError(err));
     } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   };
