@@ -6,6 +6,29 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-05 13:45] — Máy: CNTT-PM6 — Branch: main
+
+### Tóm tắt công việc
+- **Thiết kế lại `/community/` thành trang Mạng xã hội Cộng đồng đồng bộ UI với `gametracking.id.vn` (xem trực tiếp, đăng bài trên App)**:
+  - Gỡ bỏ hero/tính năng/thư viện ảnh landing trùng lặp khỏi `community-web/src/` (thay `LandingHeader.tsx` bằng `CommunityHeader.tsx`, cập nhật `index.html`, `i18n.ts`, `main.tsx`, `index.css`).
+  - Dùng chung header/footer GameVault PRO (`#0c0e13`, `#13161f`, `#ff2a44`, font `Inter`, mobile nav, `VI/EN` switcher) đồng bộ với `https://gametracking.id.vn/`, hiển thị trực tiếp bảng tin bài viết, ảnh game, bình luận, đánh giá, Top game, Game tháng này, Top người chơi và hồ sơ công khai ngay trên web.
+  - Thêm chế độ `webReadOnly` (mặc định `false`, không ảnh hưởng app Electron) trong `src/renderer/community/CommunityHub.tsx`, `GameHub.tsx` và `PostCard.tsx`: ẩn các nút cần đăng nhập (`Đã lưu`, `Đang theo dõi`, `Lưu`, tab Hồ sơ/Thông báo/Cửa hàng), bỏ nút đăng nhập trùng bên trong, giữ các bộ lọc công khai và hiển thị modal hướng dẫn dùng/tải ứng dụng GameVault Windows (`/api/download/latest`) khi bấm đăng bài, thả tim, bình luận, theo dõi hay đánh giá.
+
+### File chính đã thay đổi
+- `src/renderer/community/CommunityHub.tsx`, `src/renderer/community/GameHub.tsx`, `src/renderer/community/PostCard.tsx`
+- `community-web/index.html`, `community-web/src/CommunityHeader.tsx`, `community-web/src/i18n.ts`, `community-web/src/main.tsx`, `community-web/src/index.css` (xóa `community-web/src/LandingHeader.tsx`)
+- `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit` & `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `npm run build:admin` + `npx vite build --config community-web/vite.config.ts --target esnext --minify false` + `node scripts/build.js` + `npx vite build --target esnext --minify false`: PASS
+- `npx cross-env ELECTRON_RUN_AS_NODE=1 electron --test tests/community.test.js tests/worker-public-hardening.test.js tests/status-worker.test.js`: PASS (59/59)
+- `npx wrangler deploy`: PASS lên `https://game-vault-worker.gamevault-son.workers.dev` (Version ID `a51fbd2a-1781-4ab9-814b-ec577056cb50`)
+- Live check `curl.exe`: `/community/` HTTP `200 OK` (bundle `index-BJo5kcpV.js`), `/community/screenshots/library.jpg` HTTP `200 OK`, `/api/community/posts?limit=2` HTTP `200 OK`
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã push lên `origin/main` (không tạo tag `v*` mới vì thay đổi chỉ dành cho web).
+
 ## [2026-12-05 13:38] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc

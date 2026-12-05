@@ -86,6 +86,7 @@ export function GameHub({
   localGame,
   onLocalGame,
   onToast,
+  webReadOnly = false,
 }: {
   api: CommunityAdapter;
   game: PublicGame;
@@ -98,6 +99,7 @@ export function GameHub({
   localGame?: SharedLibraryGame;
   onLocalGame?: (id: number) => void;
   onToast?: (msg: string) => void;
+  webReadOnly?: boolean;
 }) {
   const [hubTab, setHubTab] = useState<HubTab>("overview");
   const [requirements, setRequirements] = useState<SteamRequirements | null>(
@@ -1908,6 +1910,7 @@ export function GameHub({
                   onGame={onGame}
                   onProfile={onProfile}
                   onToast={onToast}
+                  webReadOnly={webReadOnly}
                 />
               ))}
             </div>

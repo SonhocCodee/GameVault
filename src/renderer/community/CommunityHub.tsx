@@ -128,6 +128,7 @@ export function CommunityHub({
   discoverRequest = 0,
   highlightPrompt,
   onLocalGame,
+  webReadOnly = false,
 }: {
   searchRequest?: CommunitySearchRequest;
   onBackToLibrary?: () => void;
@@ -142,6 +143,7 @@ export function CommunityHub({
   discoverRequest?: number;
   highlightPrompt?: { key: number; payload: import("../../shared/types.js").HighlightPromptPayload } | null;
   onLocalGame?: (id: number) => void;
+  webReadOnly?: boolean;
 }) {
   const [tab, setTab] = useState<Tab>(
     profileRequest
@@ -241,6 +243,13 @@ export function CommunityHub({
   const [identityExpired, setIdentityExpired] = useState(false);
 
   const loadMe = useCallback(async () => {
+    if (webReadOnly) {
+      setMe(null);
+      setIdentityUnavailable(false);
+      setIdentityExpired(false);
+      setChecking(false);
+      return;
+    }
     setChecking(true);
     const ticket = ++identitySequence.current;
     const identity = await loadCommunityIdentity(
@@ -255,7 +264,7 @@ export function CommunityHub({
     setIdentityUnavailable(identity.state === "unavailable");
     setIdentityExpired(!!identity.expired);
     setChecking(identity.state === "checking");
-  }, [api, embedded, shellAuth]);
+  }, [api, embedded, shellAuth, webReadOnly]);
 
   useEffect(() => {
     void loadMe();
@@ -266,7 +275,9 @@ export function CommunityHub({
     setShopCatalog(catalog.enabled && Array.isArray(catalog.items) ? catalog.items : []);
   }, [api]);
 
-  useEffect(() => { void loadShopCatalog().catch(() => {}); }, [loadShopCatalog]);
+  useEffect(() => {
+    if (!webReadOnly) void loadShopCatalog().catch(() => {});
+  }, [loadShopCatalog, webReadOnly]);
 
   const bannerFor = (person: PublicProfile) => {
     const equipped = shopItem(person.shopLook?.banner, 'banner');
@@ -1031,17 +1042,23 @@ export function CommunityHub({
       {/* Header Shell */}
       <header className="gv-header-shell">
         <nav className="gv-nav-bar" aria-label="Khu vực cộng đồng">
-          {(
-            [
-              ["feed", "Bảng tin", MessageCircle],
-              ["discover", "Top game", Compass],
-              ["players", "Top người chơi", Trophy],
-              ["profile", "Hồ sơ", UserRound],
-              ["notifications", "Thông báo", Bell],
-              ["monthly", "Game tháng này", CalendarDays],
-              ...(shopCatalog.length ? [["shop", "Cửa hàng", ShoppingBag]] : []),
-              ...(me?.isAdmin ? [["moderation", "Quản trị", Shield]] : []),
-            ] as const
+          {(webReadOnly
+            ? ([
+                ["feed", "Bảng tin", MessageCircle],
+                ["discover", "Top game", Compass],
+                ["monthly", "Game tháng này", CalendarDays],
+                ["players", "Top người chơi", Trophy],
+              ] as const)
+            : ([
+                ["feed", "Bảng tin", MessageCircle],
+                ["discover", "Top game", Compass],
+                ["players", "Top người chơi", Trophy],
+                ["profile", "Hồ sơ", UserRound],
+                ["notifications", "Thông báo", Bell],
+                ["monthly", "Game tháng này", CalendarDays],
+                ...(shopCatalog.length ? [["shop", "Cửa hàng", ShoppingBag]] : []),
+                ...(me?.isAdmin ? [["moderation", "Quản trị", Shield]] : []),
+              ] as const)
           ).map(([id, label, Icon]) => (
             <button
               type="button"
@@ -1189,7 +1206,7 @@ export function CommunityHub({
           )}
         </div>
 
-        {!embedded && (
+        {!embedded && !webReadOnly && (
           <div className="gv-actions">
             {checking ? (
               <span className="gv-muted">Đang kết nối…</span>
@@ -1267,6 +1284,7 @@ export function CommunityHub({
           localGame={games.find((g) => g.gameKey === route.game!.gameKey)}
           onLocalGame={onLocalGame}
           onToast={showToast}
+          webReadOnly={webReadOnly}
         />
       ) : route.profile ? (
         /* ROUTE: PUBLIC PROFILE (Discord / Threads / Facebook Style) */
@@ -1457,6 +1475,7 @@ export function CommunityHub({
                     onGame={onGame}
                     onProfile={onProfile}
                     onToast={showToast}
+                    webReadOnly={webReadOnly}
                   />
                 ))
               )}
@@ -1485,6 +1504,7 @@ export function CommunityHub({
                       onGame={onGame}
                       onProfile={onProfile}
                       onToast={showToast}
+                      webReadOnly={webReadOnly}
                     />
                   ))}
                 </div>
@@ -1678,7 +1698,9 @@ export function CommunityHub({
                   >
                     {me
                       ? `${me.nickname} ơi, bạn đang chơi game gì? Chia sẻ khoảnh khắc hoặc cảm nhận...`
-                      : "Đăng nhập để chia sẻ bài viết, ảnh chụp và thảo luận cùng cộng đồng..."}
+                      : webReadOnly
+                        ? "Muốn đăng bài, khoe ảnh game hay thảo luận? Mở ứng dụng GameVault trên Windows để đăng bài..."
+                        : "Đăng nhập để chia sẻ bài viết, ảnh chụp và thảo luận cùng cộng đồng..."}
                   </button>
                 </div>
                 <div className="gv-top" style={{ paddingTop: 8, borderTop: "1px solid rgba(42, 46, 61, 0.55)" }}>
@@ -1725,17 +1747,21 @@ export function CommunityHub({
                   >
                     <Sparkles size={12} /> Mới nhất
                   </button>
-                  <button
-                    type="button"
-                    className={`gv-chip ${saved ? "active" : ""}`}
-                    onClick={() => { if (!me) return void signIn(); setSaved(true); setFollowing(false); }}
-                  >
-                    <Bookmark size={12} /> Đã lưu
-                  </button>
-                  <button type="button" className={`gv-chip ${following ? "active" : ""}`}
-                    onClick={() => { if (!me) return void signIn(); setFollowing(true); setSaved(false); }}>
-                    <Users size={12} /> Đang theo dõi
-                  </button>
+                  {!webReadOnly && (
+                    <>
+                      <button
+                        type="button"
+                        className={`gv-chip ${saved ? "active" : ""}`}
+                        onClick={() => { if (!me) return void signIn(); setSaved(true); setFollowing(false); }}
+                      >
+                        <Bookmark size={12} /> Đã lưu
+                      </button>
+                      <button type="button" className={`gv-chip ${following ? "active" : ""}`}
+                        onClick={() => { if (!me) return void signIn(); setFollowing(true); setSaved(false); }}>
+                        <Users size={12} /> Đang theo dõi
+                      </button>
+                    </>
+                  )}
                 </div>
 
                 <div className="gv-chip-row">
@@ -1847,6 +1873,7 @@ export function CommunityHub({
                     onProfile={onProfile}
                     onToast={showToast}
                     expanded={!!route.post}
+                    webReadOnly={webReadOnly}
                   />
                 ))}
               </div>

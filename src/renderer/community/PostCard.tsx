@@ -61,6 +61,7 @@ export function PostCard({
   onToast,
   expanded = false,
   hideSave = false,
+  webReadOnly = false,
 }: {
   post: CommunityPost;
   api: CommunityAdapter;
@@ -71,6 +72,7 @@ export function PostCard({
   onToast?: (msg: string) => void;
   expanded?: boolean;
   hideSave?: boolean;
+  webReadOnly?: boolean;
 }) {
   const [revealed, setRevealed] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(expanded);
@@ -428,7 +430,7 @@ export function PostCard({
             {post.comments} bình luận
           </button>
 
-          {!hideSave && (
+          {!hideSave && !webReadOnly && (
             <button
               type="button"
               disabled={busy}
@@ -653,7 +655,7 @@ export function PostCard({
                   void api.signIn().catch((e) => setError(communityError(e)))
                 }
               >
-                Đăng nhập để bình luận
+                {webReadOnly ? "Mở ứng dụng GameVault để bình luận" : "Đăng nhập để bình luận"}
               </button>
             </div>
           )}
