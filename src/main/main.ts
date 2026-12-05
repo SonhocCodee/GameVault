@@ -89,7 +89,7 @@ import {
 } from './wishlist.js';
 import { getF6CaptureManager } from './f6-capture.js';
 import { getAMDWatcher } from './amd-watcher.js';
-import { getAuthStatus, login, logout, getValidSessionToken, getCloudConfig, getWorkerBaseUrl } from './auth.js';
+import { getAuthStatus, login, logout, getValidSessionToken, maybeRefreshSessionInBackground, getCloudConfig, getWorkerBaseUrl } from './auth.js';
 import { openAccountLibrary, persistDevicePreferences, assertLibraryAccount } from './account-library.ts';
 import {
   detectGoogleDriveDesktop,
@@ -1081,7 +1081,11 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   });
 
   ipcMain.handle('auth:login', async () => {
-    return changeAccount(() => login());
+    try {
+      return await changeAccount(() => login({ onCallbackReceived: () => showMainWindow() }));
+    } finally {
+      showMainWindow();
+    }
   });
 
   ipcMain.handle('auth:logout', async () => {
@@ -1506,7 +1510,17 @@ app.whenReady().then(() => {
     tracker.resetConfirmedPlay();
     try { persistShopPlay(); } catch (error) { console.warn('[shop] Play queue:', error); }
   });
-  powerMonitor.on('resume', () => tracker.resetConfirmedPlay());
+  powerMonitor.on('resume', () => {
+    tracker.resetConfirmedPlay();
+    if (!changingAccount && getAuthStatus().loggedIn) {
+      maybeRefreshSessionInBackground().catch(() => {});
+    }
+  });
+  setInterval(() => {
+    if (!changingAccount && getAuthStatus().loggedIn) {
+      maybeRefreshSessionInBackground().catch(() => {});
+    }
+  }, 12 * 60 * 60 * 1000).unref();
   setInterval(() => {
     if (!changingAccount) void synchronizeShopPlay();
   }, 180_000).unref();
@@ -1638,6 +1652,7 @@ app.whenReady().then(() => {
   };
   if (getAuthStatus().loggedIn) {
     tracker.start((appSettings.pollIntervalSeconds || 5) * 1000);
+    maybeRefreshSessionInBackground().catch(() => {});
     syncCurrentMachineHardwareProfile(false).catch(() => {});
     sendPresenceHeartbeat({ offline: false }).catch(() => {});
   }

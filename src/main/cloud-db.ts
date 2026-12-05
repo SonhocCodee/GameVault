@@ -117,7 +117,25 @@ async function apiFetch(path: string, init: RequestInit = {}, requiresAuth = fal
   const doFetch = await fetchImpl();
   if ((getCurrentSession()?.user.uid || '') !== uid) throw new Error('Account changed during request');
   if (requiresAuth) assertLibraryAccount(uid, db!);
-  const response = await doFetch(url, { ...init, headers });
+  let response = await doFetch(url, { ...init, headers });
+  if (
+    response.status === 401 &&
+    token &&
+    !(typeof ReadableStream !== 'undefined' && init.body instanceof ReadableStream)
+  ) {
+    if ((getCurrentSession()?.user.uid || '') !== uid) throw new Error('Account changed during request');
+    let refreshedToken: string | null = null;
+    try {
+      refreshedToken = await getValidSessionToken({ forceRefresh: true });
+    } catch {}
+    if (refreshedToken && refreshedToken !== token) {
+      if ((getCurrentSession()?.user.uid || '') !== uid) throw new Error('Account changed during request');
+      if (requiresAuth) assertLibraryAccount(uid, db!);
+      const retryHeaders = new Headers(headers);
+      retryHeaders.set('Authorization', `Bearer ${refreshedToken}`);
+      response = await doFetch(url, { ...init, headers: retryHeaders });
+    }
+  }
   if ((getCurrentSession()?.user.uid || '') !== uid) throw new Error('Account changed during request');
   if (requiresAuth) assertLibraryAccount(uid, db!);
   return response;

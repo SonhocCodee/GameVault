@@ -1,6 +1,7 @@
 import type { RouteHandler, HardwareProfile, HardwareMachineProfile } from '../types.ts';
 import { authenticate, isAdminUser } from '../auth.ts';
-import { jsonResponse, errorResponse } from '../utils.ts';
+import { checkRateLimit } from '../request-limits.ts';
+import { jsonResponse, errorResponse, readJsonBody, PayloadTooLargeError } from '../utils.ts';
 import { safeName } from '../community-common.ts';
 import { reconcileHardwareProfiles } from '../hardware-profiles.ts';
 
@@ -340,4 +341,131 @@ export const handleAdminGetUsers: RouteHandler = async (request, env, ctx) => {
     limit,
     offset,
   });
+};
+
+function isMissingTableError(error: unknown): boolean {
+  return /no such table/i.test(String((error as Error)?.message || error || ''));
+}
+
+async function runOptionalDelete(
+  env: Parameters<RouteHandler>[1],
+  sql: string,
+  ...bindings: unknown[]
+): Promise<void> {
+  try {
+    await env.DB.prepare(sql).bind(...bindings).run();
+  } catch (error) {
+    if (!isMissingTableError(error)) {
+      throw error;
+    }
+  }
+}
+
+export const handleDeleteAccount: RouteHandler = async (request, env) => {
+  const user = await authenticate(request, env);
+  if (!user) {
+    return errorResponse('Unauthorized', 401);
+  }
+
+  const limited = await checkRateLimit(env.ACCOUNT_WRITE_RATE_LIMITER, `delete-account:${user.uid}`);
+  if (limited) return limited;
+
+  let body: any;
+  try {
+    body = await readJsonBody(request, 4 * 1024);
+  } catch (error) {
+    if (error instanceof PayloadTooLargeError) return errorResponse(error.message, 413);
+    return errorResponse('Invalid JSON body', 400);
+  }
+
+  if (String(body?.confirm || '').trim().toUpperCase() !== 'DELETE') {
+    return errorResponse('Vui lòng xác nhận bằng chuỗi "DELETE" để xóa tài khoản vĩnh viễn.', 400);
+  }
+
+  const postRows = (
+    await env.DB.prepare('SELECT id FROM community_posts WHERE uid = ?')
+      .bind(user.uid)
+      .all<{ id: string }>()
+  ).results || [];
+  const postIds = postRows.map((row) => String(row.id)).filter(Boolean);
+
+  const imageKeys = new Set<string>();
+  const userImageRows = (
+    await env.DB.prepare('SELECT key FROM community_images WHERE uid = ?')
+      .bind(user.uid)
+      .all<{ key: string }>()
+  ).results || [];
+  for (const row of userImageRows) {
+    if (row?.key) imageKeys.add(String(row.key));
+  }
+
+  for (const postId of postIds) {
+    const postImageRows = (
+      await env.DB.prepare('SELECT key FROM community_images WHERE post_id = ?')
+        .bind(postId)
+        .all<{ key: string }>()
+    ).results || [];
+    for (const row of postImageRows) {
+      if (row?.key) imageKeys.add(String(row.key));
+    }
+  }
+
+  if (env.IMAGES_BUCKET && imageKeys.size > 0) {
+    await env.IMAGES_BUCKET.delete([...imageKeys].map((key) => `community/${key}`));
+  }
+
+  for (const postId of postIds) {
+    await runOptionalDelete(env, 'DELETE FROM shop_seen_likes WHERE post_id = ?', postId);
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM community_likes WHERE post_id = ?').bind(postId),
+      env.DB.prepare('DELETE FROM community_saved WHERE post_id = ?').bind(postId),
+      env.DB.prepare('DELETE FROM community_comments WHERE post_id = ?').bind(postId),
+      env.DB.prepare('DELETE FROM community_notifications WHERE post_id = ?').bind(postId),
+      env.DB.prepare('DELETE FROM community_images WHERE post_id = ?').bind(postId),
+      env.DB.prepare('DELETE FROM community_posts WHERE id = ?').bind(postId),
+    ]);
+  }
+
+  // Delete ratings BEFORE community_rating_history because monthly_rating_delete trigger inserts into history.
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM ratings WHERE uid = ?').bind(user.uid),
+    env.DB.prepare('DELETE FROM community_rating_history WHERE uid = ?').bind(user.uid),
+    env.DB.prepare('DELETE FROM community_votes WHERE uid = ?').bind(user.uid),
+    env.DB.prepare('DELETE FROM community_library WHERE uid = ?').bind(user.uid),
+    env.DB.prepare('DELETE FROM community_likes WHERE uid = ?').bind(user.uid),
+    env.DB.prepare('DELETE FROM community_saved WHERE uid = ?').bind(user.uid),
+    env.DB.prepare('DELETE FROM community_comments WHERE uid = ?').bind(user.uid),
+    env.DB.prepare('DELETE FROM community_review_meta WHERE uid = ?').bind(user.uid),
+    env.DB.prepare('DELETE FROM community_performance WHERE uid = ?').bind(user.uid),
+    env.DB.prepare('DELETE FROM community_images WHERE uid = ?').bind(user.uid),
+    env.DB.prepare('DELETE FROM community_notifications WHERE uid = ? OR actor_uid = ?').bind(user.uid, user.uid),
+    env.DB.prepare('DELETE FROM community_blocks WHERE uid = ? OR blocked_uid = ?').bind(user.uid, user.uid),
+    env.DB.prepare('DELETE FROM community_follows WHERE uid = ? OR followed_uid = ?').bind(user.uid, user.uid),
+    env.DB.prepare('DELETE FROM community_reports WHERE reporter_uid = ?').bind(user.uid),
+    env.DB.prepare('DELETE FROM community_rate_limits WHERE actor = ?').bind(user.uid),
+    env.DB.prepare('DELETE FROM community_profiles WHERE uid = ?').bind(user.uid),
+    env.DB.prepare('DELETE FROM user_library WHERE uid = ?').bind(user.uid),
+    env.DB.prepare('DELETE FROM user_sessions WHERE uid = ?').bind(user.uid),
+    env.DB.prepare('DELETE FROM user_sync_state WHERE uid = ?').bind(user.uid),
+    env.DB.prepare('DELETE FROM user_hardware_profiles WHERE uid = ?').bind(user.uid),
+    env.DB.prepare('DELETE FROM users WHERE uid = ?').bind(user.uid),
+  ]);
+
+  await runOptionalDelete(env, 'DELETE FROM client_logs WHERE uid = ?', user.uid);
+  await runOptionalDelete(env, 'DELETE FROM bug_reports WHERE uid = ?', user.uid);
+  await runOptionalDelete(env, 'DELETE FROM shop_ledger WHERE uid = ?', user.uid);
+  await runOptionalDelete(env, 'DELETE FROM shop_owned WHERE uid = ?', user.uid);
+  await runOptionalDelete(env, 'DELETE FROM shop_equipped WHERE uid = ?', user.uid);
+  await runOptionalDelete(env, 'DELETE FROM shop_play_windows WHERE uid = ?', user.uid);
+  await runOptionalDelete(env, 'DELETE FROM shop_seen_likes WHERE actor_uid = ?', user.uid);
+
+  return jsonResponse(
+    {
+      success: true,
+      deletedUid: user.uid,
+      deletedAt: new Date().toISOString(),
+    },
+    200,
+    { 'Cache-Control': 'no-store' },
+  );
 };

@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="vi" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GameVault - Thư viện Game &amp; Theo dõi Giờ chơi</title>
+  <meta name="description" content="GameVault giúp bạn tự động đếm giờ chơi, quản lý thư viện game, vẽ dòng thời gian phá đảo và kết nối cộng đồng game thủ.">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --gv-bg: #0c0e13;
+      --gv-surface: #13161f;
+      --gv-surface-2: #191d28;
+      --gv-accent: #ff2a44;
+      --gv-accent-hover: #e11d48;
+      --gv-border: rgba(255, 255, 255, 0.08);
+    }
+    html { color-scheme: dark; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-color: var(--gv-bg);
+      color: #f1f3f7;
+    }
+    .gv-glow {
+      background: radial-gradient(ellipse 75% 45% at 50% 0%, rgba(255, 42, 68, 0.16) 0%, rgba(14, 165, 233, 0.06) 45%, rgba(12, 14, 19, 0) 75%);
+    }
+    .gv-card {
+      background-color: var(--gv-surface);
+      border: 1px solid var(--gv-border);
+    }
+    .gv-card-hover:hover {
+      border-color: rgba(255, 42, 68, 0.4);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-[#ff2a44]/40 selection:text-white">
+
+  <!-- Header -->
+  <header class="border-b border-white/[0.08] bg-[#0c0e13]/85 backdrop-blur-md sticky top-0 z-50">
+    <div class="max-w-6xl mx-auto px-5 h-16 flex items-center justify-between gap-4">
+      <a href="/" class="flex items-center gap-3 group shrink-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#ff2a44] to-[#be123c] flex items-center justify-center font-black text-sm text-white shadow-lg shadow-[#ff2a44]/30">
+          GV
+        </div>
+        <div>
+          <div class="flex items-center gap-1.5">
+            <span class="font-extrabold text-base tracking-wide text-white">GAMEVAULT</span>
+            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#ff2a44]/15 text-[#ff5c70] border border-[#ff2a44]/35">PRO</span>
+          </div>
+          <div class="text-[11px] text-slate-400 hidden sm:block">Permanent Playtime &amp; Media</div>
+        </div>
+      </a>
+
+      <nav class="hidden md:flex items-center gap-1 text-sm font-semibold" aria-label="Primary">
+        <a href="/" aria-current="page" class="px-3 py-1.5 rounded-lg bg-white/[0.07] text-white transition-colors" data-i18n="navHome">Trang chủ</a>
+        <a href="https://game-vault-worker.gamevault-son.workers.dev/community/" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors" data-i18n="navCommunity">Cộng đồng ↗</a>
+        <a href="/privacy" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors" data-i18n="navPrivacy">Bảo mật</a>
+        <a href="/terms" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors" data-i18n="navTerms">Điều khoản</a>
+      </nav>
+
+      <div class="flex items-center gap-2">
+        <div class="inline-flex bg-[#13161f] border border-white/[0.08] rounded-lg p-0.5" role="group" aria-label="Language">
+          <button type="button" id="btn-lang-vi" onclick="setLang('vi')" class="px-2.5 py-1 rounded-md text-xs font-bold transition-all bg-[#191d28] text-white shadow-sm">
+            VI
+          </button>
+          <button type="button" id="btn-lang-en" onclick="setLang('en')" class="px-2.5 py-1 rounded-md text-xs font-bold transition-all text-slate-400 hover:text-white">
+            EN
+          </button>
+        </div>
+
+        <a href="/dashboard?tab=profile" class="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-white/10 bg-[#191d28] hover:bg-[#222736] text-slate-200 text-xs font-semibold transition-all">
+          <span data-i18n="navLogin">Đăng nhập / Hồ sơ</span>
+        </a>
+
+        <a href="#download" class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#ff2a44] hover:bg-[#e11d48] text-white font-bold text-xs sm:text-sm transition-all shadow-lg shadow-[#ff2a44]/30">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+          <span data-i18n="navDownload">Tải về</span>
+        </a>
+      </div>
+    </div>
+    <nav class="md:hidden border-t border-white/[0.06] bg-[#0c0e13]/95 px-5 py-2 flex items-center gap-2 overflow-x-auto text-xs font-semibold" aria-label="Mobile navigation">
+      <a href="/" aria-current="page" class="px-2.5 py-1 rounded-md bg-white/[0.07] text-white shrink-0" data-i18n="navHome">Trang chủ</a>
+      <a href="https://game-vault-worker.gamevault-son.workers.dev/community/" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0" data-i18n="navCommunity">Cộng đồng ↗</a>
+      <a href="/dashboard?tab=profile" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0" data-i18n="navProfileShort">Hồ sơ</a>
+      <a href="/privacy" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0" data-i18n="navPrivacy">Bảo mật</a>
+      <a href="/terms" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0" data-i18n="navTerms">Điều khoản</a>
+    </nav>
+  </header>
+
+  <main class="flex-1 gv-glow">
+    <!-- Hero Section -->
+    <section class="max-w-6xl mx-auto px-5 pt-14 pb-12 lg:pt-20 lg:pb-16">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        <div class="lg:col-span-6">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-[#ff2a44]/30 bg-[#ff2a44]/10 text-[#ff6b7d] text-xs font-bold mb-5">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span data-i18n="heroBadge">GameVault Desktop cho Windows</span>
+          </div>
+
+          <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-white mb-5 leading-[1.15]">
+            <span data-i18n="heroTitle1">Lưu giữ trọn vẹn</span><br>
+            <span class="bg-gradient-to-r from-[#ff2a44] via-[#fb7185] to-[#fda4af] bg-clip-text text-transparent" data-i18n="heroTitle2">
+              hành trình chơi game của bạn
+            </span>
+          </h1>
+
+          <p class="text-slate-400 text-base leading-relaxed mb-7 max-w-xl" data-i18n="heroDesc">
+            Tự động đếm giờ chơi chính xác, quản lý thư viện đa nền tảng, vẽ dòng thời gian phá đảo và kết nối cùng cộng đồng game thủ.
+          </p>
+
+          <div class="flex flex-wrap items-center gap-3 mb-7">
+            <a href="#download" class="px-6 py-3 rounded-xl bg-[#ff2a44] hover:bg-[#e11d48] text-white font-bold text-sm transition-all shadow-lg shadow-[#ff2a44]/30 flex items-center gap-2">
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+              <span data-i18n="heroDownload">Tải GameVault cho Windows</span>
+            </a>
+            <a href="#screenshots" class="px-5 py-3 rounded-xl bg-[#191d28] hover:bg-[#222736] border border-white/10 text-slate-200 font-semibold text-sm transition-all" data-i18n="heroPreviewBtn">
+              Xem giao diện App
+            </a>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-5 text-xs text-slate-400">
+            <div class="flex items-center gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-[#ff2a44]"></span>
+              <span data-i18n="stat1">Tự động đếm giờ chơi</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+              <span data-i18n="stat2">Dòng thời gian phá đảo</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
+              <span data-i18n="stat3">Đồng bộ đám mây</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-6">
+          <button type="button" onclick="openLightbox('https://game-vault-worker.gamevault-son.workers.dev/community/screenshots/library.jpg', currentLang === 'vi' ? 'Thư viện & Game chơi gần đây' : 'Library & Recent Games')" class="block w-full text-left rounded-2xl overflow-hidden border border-white/15 bg-[#13161f] shadow-2xl shadow-black/60 hover:border-[#ff2a44]/50 transition-all group">
+            <img src="https://game-vault-worker.gamevault-son.workers.dev/community/screenshots/library.jpg" alt="GameVault Desktop Library" class="w-full h-auto block group-hover:scale-[1.01] transition-transform duration-300">
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features Grid -->
+    <section id="features" class="max-w-6xl mx-auto px-5 py-12 border-t border-white/[0.06] scroll-mt-16">
+      <div class="mb-10">
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-white mb-2" data-i18n="featuresTitle">Mọi thứ bạn cần trong một ứng dụng</h2>
+        <p class="text-slate-400 text-sm" data-i18n="featuresSub">Thiết kế tối ưu cho game thủ PC: nhẹ, đẹp, không quảng cáo và đồng bộ tức thì.</p>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="p-5 rounded-2xl gv-card gv-card-hover transition-all">
+          <span class="inline-block text-[11px] font-bold px-2.5 py-1 rounded-md bg-[#ff2a44]/15 text-[#ff6b7d] mb-3">Tracker</span>
+          <h3 class="text-base font-bold text-white mb-1.5" data-i18n="f1Title">Theo dõi giờ chơi tự động</h3>
+          <p class="text-slate-400 text-xs sm:text-sm leading-relaxed" data-i18n="f1Desc">
+            Tự động nhận diện game đang chạy trên Windows và ghi nhận từng phút chơi thực tế.
+          </p>
+        </div>
+
+        <div class="p-5 rounded-2xl gv-card gv-card-hover transition-all">
+          <span class="inline-block text-[11px] font-bold px-2.5 py-1 rounded-md bg-amber-500/15 text-amber-400 mb-3">Timeline</span>
+          <h3 class="text-base font-bold text-white mb-1.5" data-i18n="f2Title">Dòng thời gian phá đảo</h3>
+          <p class="text-slate-400 text-xs sm:text-sm leading-relaxed" data-i18n="f2Desc">
+            Nhìn lại những tựa game đã chinh phục theo từng tháng, từng năm kèm điểm đánh giá.
+          </p>
+        </div>
+
+        <div class="p-5 rounded-2xl gv-card gv-card-hover transition-all">
+          <span class="inline-block text-[11px] font-bold px-2.5 py-1 rounded-md bg-emerald-500/15 text-emerald-400 mb-3">Library</span>
+          <h3 class="text-base font-bold text-white mb-1.5" data-i18n="f3Title">Thư viện &amp; Trạng thái</h3>
+          <p class="text-slate-400 text-xs sm:text-sm leading-relaxed" data-i18n="f3Desc">
+            Phân loại Đang chơi, Đã phá đảo, Chờ chơi, Tạm dừng hay Bỏ dở cực kỳ trực quan.
+          </p>
+        </div>
+
+        <div class="p-5 rounded-2xl gv-card gv-card-hover transition-all">
+          <span class="inline-block text-[11px] font-bold px-2.5 py-1 rounded-md bg-sky-500/15 text-sky-400 mb-3">Community</span>
+          <h3 class="text-base font-bold text-white mb-1.5" data-i18n="f4Title">Cộng đồng &amp; Bảng xếp hạng</h3>
+          <p class="text-slate-400 text-xs sm:text-sm leading-relaxed" data-i18n="f4Desc">
+            Chia sẻ khoảnh khắc, viết cảm nhận và so tài giờ chơi thực tế với mọi người.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- App Screenshots Showcase -->
+    <section id="screenshots" class="max-w-6xl mx-auto px-5 py-12 border-t border-white/[0.06] scroll-mt-16">
+      <div class="mb-10">
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-white mb-2" data-i18n="shotsTitle">Trải nghiệm thực tế trên GameVault</h2>
+        <p class="text-slate-400 text-sm" data-i18n="shotsSub">Nhấn vào từng ảnh để phóng to và xem chi tiết giao diện ứng dụng Desktop.</p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <button type="button" onclick="openLightbox('https://game-vault-worker.gamevault-son.workers.dev/community/screenshots/library.jpg', currentLang === 'vi' ? 'Thư viện & Game chơi gần đây' : 'Library & Recent Games')" class="text-left rounded-2xl gv-card gv-card-hover overflow-hidden transition-all group">
+          <div class="aspect-video overflow-hidden bg-[#090b10] border-b border-white/[0.08]">
+            <img src="https://game-vault-worker.gamevault-son.workers.dev/community/screenshots/library.jpg" alt="Library" loading="lazy" class="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300">
+          </div>
+          <div class="p-4">
+            <h3 class="text-sm sm:text-base font-bold text-white mb-1" data-i18n="s1Title">Thư viện &amp; Game chơi gần đây</h3>
+            <p class="text-xs sm:text-sm text-slate-400" data-i18n="s1Desc">Quản lý toàn bộ game với trạng thái, điểm đánh giá sao và tổng thời gian chơi.</p>
+          </div>
+        </button>
+
+        <button type="button" onclick="openLightbox('https://game-vault-worker.gamevault-son.workers.dev/community/screenshots/timeline.jpg', currentLang === 'vi' ? 'Dòng thời gian phá đảo' : 'Completion Timeline')" class="text-left rounded-2xl gv-card gv-card-hover overflow-hidden transition-all group">
+          <div class="aspect-video overflow-hidden bg-[#090b10] border-b border-white/[0.08]">
+            <img src="https://game-vault-worker.gamevault-son.workers.dev/community/screenshots/timeline.jpg" alt="Timeline" loading="lazy" class="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300">
+          </div>
+          <div class="p-4">
+            <h3 class="text-sm sm:text-base font-bold text-white mb-1" data-i18n="s2Title">Dòng thời gian phá đảo</h3>
+            <p class="text-xs sm:text-sm text-slate-400" data-i18n="s2Desc">Lưu dấu cột mốc phá đảo theo từng tháng/năm cùng tổng thời lượng.</p>
+          </div>
+        </button>
+
+        <button type="button" onclick="openLightbox('https://game-vault-worker.gamevault-son.workers.dev/community/screenshots/community.jpg', currentLang === 'vi' ? 'Bảng tin Cộng đồng' : 'Community Feed')" class="text-left rounded-2xl gv-card gv-card-hover overflow-hidden transition-all group">
+          <div class="aspect-video overflow-hidden bg-[#090b10] border-b border-white/[0.08]">
+            <img src="https://game-vault-worker.gamevault-son.workers.dev/community/screenshots/community.jpg" alt="Community" loading="lazy" class="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300">
+          </div>
+          <div class="p-4">
+            <h3 class="text-sm sm:text-base font-bold text-white mb-1" data-i18n="s3Title">Bảng tin Cộng đồng</h3>
+            <p class="text-xs sm:text-sm text-slate-400" data-i18n="s3Desc">Đăng ảnh game, chia sẻ cảm nhận, hỏi đáp và khoe thành tích vừa phá đảo.</p>
+          </div>
+        </button>
+
+        <button type="button" onclick="openLightbox('https://game-vault-worker.gamevault-son.workers.dev/community/screenshots/leaderboard.jpg', currentLang === 'vi' ? 'Top người chơi GameVault' : 'Top Players Leaderboard')" class="text-left rounded-2xl gv-card gv-card-hover overflow-hidden transition-all group">
+          <div class="aspect-video overflow-hidden bg-[#090b10] border-b border-white/[0.08]">
+            <img src="https://game-vault-worker.gamevault-son.workers.dev/community/screenshots/leaderboard.jpg" alt="Leaderboard" loading="lazy" class="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300">
+          </div>
+          <div class="p-4">
+            <h3 class="text-sm sm:text-base font-bold text-white mb-1" data-i18n="s4Title">Top người chơi GameVault</h3>
+            <p class="text-xs sm:text-sm text-slate-400" data-i18n="s4Desc">Xếp hạng minh bạch dựa trên số game phá đảo và giờ chơi app ghi nhận.</p>
+          </div>
+        </button>
+      </div>
+    </section>
+
+    <!-- Download Section -->
+    <section id="download" class="max-w-4xl mx-auto px-5 py-14 scroll-mt-16">
+      <div class="p-8 sm:p-12 rounded-3xl bg-gradient-to-b from-[#161923] to-[#13161f] border border-[#ff2a44]/30 text-center relative overflow-hidden shadow-2xl">
+        <div class="inline-block px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-xs font-bold mb-4" data-i18n="dlBadge">
+          Bản phát hành mới nhất · Tự động cập nhật
+        </div>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-white mb-3" data-i18n="dlTitle">Tải xuống GameVault Desktop</h2>
+        <p class="text-slate-400 text-sm sm:text-base max-w-xl mx-auto mb-8" data-i18n="dlDesc">
+          Hỗ trợ Windows 10 &amp; 11 (64-bit). Miễn phí, gọn nhẹ, không quảng cáo và luôn có thể dùng ngoại tuyến.
+        </p>
+
+        <div class="flex flex-col sm:flex-row items-center justify-center gap-3">
+          <a href="/downloads/latest" class="w-full sm:w-auto px-8 py-3.5 rounded-xl bg-[#ff2a44] hover:bg-[#e11d48] text-white font-bold text-sm transition-all shadow-lg shadow-[#ff2a44]/30 flex items-center justify-center gap-2">
+            <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+            <span data-i18n="dlBtn">Tải bản cài đặt mới nhất (.exe)</span>
+          </a>
+          <a href="/dashboard?tab=profile" class="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-[#191d28] hover:bg-[#222736] border border-white/10 text-slate-200 font-semibold text-sm transition-all" data-i18n="dlProfile">
+            Đăng nhập / Hồ sơ
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Privacy & Self-Service Account Control -->
+    <section class="max-w-4xl mx-auto px-5 pb-16">
+      <div class="p-6 sm:p-8 rounded-2xl gv-card flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+        <div>
+          <h3 class="text-base sm:text-lg font-bold text-white mb-1" data-i18n="supportTitle">Minh bạch dữ liệu &amp; Tự xóa tài khoản bất kỳ lúc nào</h3>
+          <p class="text-slate-400 text-xs sm:text-sm leading-relaxed" data-i18n="supportDesc">
+            Xem chi tiết dữ liệu ứng dụng đọc cục bộ và đồng bộ lên máy chủ, hoặc tự xóa vĩnh viễn tài khoản của bạn trực tiếp trên trang Hồ sơ.
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+          <a href="/dashboard?tab=profile#delete-account" class="px-4 py-2.5 rounded-xl bg-[#191d28] hover:bg-[#222736] border border-[#ff2a44]/35 text-[#ff6b7d] font-semibold text-xs sm:text-sm transition-all" data-i18n="supportDeleteBtn">
+            Quản lý / Xóa tài khoản
+          </a>
+          <a href="/privacy" class="px-4 py-2.5 rounded-xl bg-[#191d28] hover:bg-[#222736] border border-white/10 text-slate-200 font-semibold text-xs sm:text-sm transition-all" data-i18n="supportPrivacyBtn">
+            Chính sách bảo mật
+          </a>
+          <a href="mailto:son62320@gmail.com" class="px-4 py-2.5 rounded-xl bg-[#191d28] hover:bg-[#222736] border border-white/10 text-slate-300 font-semibold text-xs sm:text-sm transition-all">
+            son62320@gmail.com
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Lightbox Modal -->
+  <div id="lightbox" class="fixed inset-0 z-[100] hidden bg-black/85 backdrop-blur-sm items-center justify-center p-4" onclick="closeLightbox()">
+    <div class="max-w-5xl w-full rounded-2xl bg-[#13161f] border border-white/15 overflow-hidden shadow-2xl" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-white/10">
+        <strong id="lightbox-title" class="text-sm sm:text-base text-white"></strong>
+        <button type="button" onclick="closeLightbox()" class="px-3 py-1.5 rounded-lg bg-[#191d28] hover:bg-[#222736] border border-white/10 text-xs font-semibold text-slate-200" data-i18n="closeBtn">Đóng</button>
+      </div>
+      <img id="lightbox-img" src="" alt="" class="w-full max-h-[78vh] object-contain bg-[#080a0e]">
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <footer class="border-t border-white/[0.06] bg-[#0c0e13] py-8 text-slate-500 text-xs sm:text-sm">
+    <div class="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div data-i18n="footerCopy">© 2026 GameVault. Lưu giữ kỷ niệm &amp; thời gian chơi game bền vững.</div>
+      <div class="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
+        <a href="/" class="text-slate-300 transition-colors" data-i18n="navHome">Trang chủ</a>
+        <a href="/downloads/latest" class="hover:text-slate-300 transition-colors" data-i18n="navDownload">Tải về</a>
+        <a href="/dashboard?tab=profile#delete-account" class="hover:text-slate-300 transition-colors" data-i18n="footerAccount">Hồ sơ &amp; Xóa tài khoản</a>
+        <a href="https://game-vault-worker.gamevault-son.workers.dev/community/" target="_blank" rel="noopener noreferrer" class="hover:text-slate-300 transition-colors" data-i18n="navCommunity">Cộng đồng ↗</a>
+        <a href="/privacy" class="hover:text-slate-300 transition-colors" data-i18n="navPrivacy">Bảo mật</a>
+        <a href="/terms" class="hover:text-slate-300 transition-colors" data-i18n="navTerms">Điều khoản</a>
+        <a href="mailto:son62320@gmail.com" class="hover:text-slate-300 transition-colors" data-i18n="footerContact">Liên hệ</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const enDict = {
+      docTitle: 'GameVault - Game Library & Playtime Tracker',
+      navHome: 'Home',
+      navCommunity: 'Community ↗',
+      navProfileShort: 'Profile',
+      navPrivacy: 'Privacy',
+      navTerms: 'Terms',
+      navLogin: 'Sign in / Profile',
+      navDownload: 'Download',
+      heroBadge: 'GameVault Desktop for Windows',
+      heroTitle1: 'Preserve every moment',
+      heroTitle2: 'of your gaming journey',
+      heroDesc: 'Automatically track real playtime, organize your multi-platform library, visualize your completion timeline, and connect with fellow gamers.',
+      heroDownload: 'Download GameVault for Windows',
+      heroPreviewBtn: 'View App Screenshots',
+      stat1: 'Auto playtime tracking',
+      stat2: 'Completion timeline',
+      stat3: 'Cloud sync & backup',
+      featuresTitle: 'Everything you need in one place',
+      featuresSub: 'Built for PC gamers: fast, clean, ad-free, and seamlessly synced.',
+      f1Title: 'Auto Playtime Tracker',
+      f1Desc: 'Detects running games on Windows and records every minute of real gameplay.',
+      f2Title: 'Completion Timeline',
+      f2Desc: 'Relive every game you finished by month and year with your personal ratings.',
+      f3Title: 'Smart Game Library',
+      f3Desc: 'Organize games by Playing, Completed, Backlog, On Hold, or Dropped effortlessly.',
+      f4Title: 'Community & Leaderboard',
+      f4Desc: 'Share screenshots, write reviews, and compare verified playtime with others.',
+      shotsTitle: 'Inside GameVault Desktop',
+      shotsSub: 'Click any screenshot to inspect the full desktop interface.',
+      s1Title: 'Library & Recent Games',
+      s1Desc: 'Manage your entire collection with status badges, star ratings, and playtime.',
+      s2Title: 'Completion Timeline',
+      s2Desc: 'Track your finished games month by month with total hours played.',
+      s3Title: 'Community Feed',
+      s3Desc: 'Post screenshots, share reviews, ask questions, and celebrate completions.',
+      s4Title: 'Top Players Leaderboard',
+      s4Desc: 'Fair rankings based on completed games and verified app playtime.',
+      dlBadge: 'Latest Auto-Updating Release',
+      dlTitle: 'Download GameVault Desktop',
+      dlDesc: 'Compatible with Windows 10 & 11 (64-bit). Free, lightweight, ad-free, and fully usable offline.',
+      dlBtn: 'Download Latest Installer (.exe)',
+      dlProfile: 'Sign in / Profile',
+      supportTitle: 'Data Transparency & Self-Service Account Deletion',
+      supportDesc: 'Review exactly what the app reads locally vs. syncs to servers, or permanently delete your account yourself anytime from your Profile page.',
+      supportDeleteBtn: 'Manage / Delete Account',
+      supportPrivacyBtn: 'Privacy Policy',
+      closeBtn: 'Close',
+      footerCopy: '© 2026 GameVault. Permanent Playtime & Gaming Memories.',
+      footerAccount: 'Profile & Delete Account',
+      footerContact: 'Contact'
+    };
+
+    const viTitle = document.title;
+    let currentLang = localStorage.getItem('gamevault.web.lang') === 'en' ? 'en' : 'vi';
+
+    function setLang(lang) {
+      currentLang = lang;
+      localStorage.setItem('gamevault.web.lang', lang);
+      document.documentElement.lang = lang;
+      document.title = lang === 'en' ? enDict.docTitle : viTitle;
+      document.querySelectorAll('[data-i18n]').forEach((el) => {
+        if (el.dataset.gvVi === undefined) el.dataset.gvVi = el.textContent;
+        const key = el.getAttribute('data-i18n');
+        el.textContent = lang === 'en' ? (enDict[key] || el.dataset.gvVi) : el.dataset.gvVi;
+      });
+      const viBtn = document.getElementById('btn-lang-vi');
+      const enBtn = document.getElementById('btn-lang-en');
+      if (lang === 'vi') {
+        viBtn.className = 'px-2.5 py-1 rounded-md text-xs font-bold transition-all bg-[#191d28] text-white shadow-sm';
+        enBtn.className = 'px-2.5 py-1 rounded-md text-xs font-bold transition-all text-slate-400 hover:text-white';
+      } else {
+        enBtn.className = 'px-2.5 py-1 rounded-md text-xs font-bold transition-all bg-[#191d28] text-white shadow-sm';
+        viBtn.className = 'px-2.5 py-1 rounded-md text-xs font-bold transition-all text-slate-400 hover:text-white';
+      }
+    }
+
+    function openLightbox(src, title) {
+      const box = document.getElementById('lightbox');
+      document.getElementById('lightbox-img').src = src;
+      document.getElementById('lightbox-title').textContent = title;
+      box.classList.remove('hidden');
+      box.classList.add('flex');
+    }
+
+    function closeLightbox() {
+      const box = document.getElementById('lightbox');
+      box.classList.add('hidden');
+      box.classList.remove('flex');
+    }
+
+    setLang(currentLang);
+  </script>
+</body>
+</html>

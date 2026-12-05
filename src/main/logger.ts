@@ -128,20 +128,34 @@ export async function sendDiagnosticLogToServer(note?: string): Promise<{ ok: bo
 
   const logText = readRecentLogs();
   const baseUrl = getWorkerBaseUrl();
-  const res = await fetch(`${baseUrl}/api/logs`, {
+  const reqBody = JSON.stringify({
+    app_version: app.getVersion(),
+    platform: `${os.platform()} ${os.release()} (${os.arch()})`,
+    gpu_summary: gpuSummary,
+    note: (note || '').trim().slice(0, 500),
+    log_text: logText || '(empty log)',
+  });
+  let res = await fetch(`${baseUrl}/api/logs`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({
-      app_version: app.getVersion(),
-      platform: `${os.platform()} ${os.release()} (${os.arch()})`,
-      gpu_summary: gpuSummary,
-      note: (note || '').trim().slice(0, 500),
-      log_text: logText || '(empty log)',
-    }),
+    body: reqBody,
   });
+  if (res.status === 401) {
+    const refreshed = await getValidSessionToken({ forceRefresh: true }).catch(() => null);
+    if (refreshed && refreshed !== token) {
+      res = await fetch(`${baseUrl}/api/logs`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${refreshed}`,
+        },
+        body: reqBody,
+      });
+    }
+  }
 
   const data = (await res.json().catch(() => ({}))) as any;
   if (!res.ok) {

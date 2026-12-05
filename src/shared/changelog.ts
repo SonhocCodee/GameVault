@@ -14,6 +14,24 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.34',
+    date: '2026-12-05',
+    summary:
+      'Chống tự đăng xuất tài khoản Google OAuth (phiên 30 ngày tự gia hạn), đồng nhất giao diện web gametracking.id.vn, cập nhật Chính sách bảo mật/Điều khoản dịch vụ chuẩn codebase và hỗ trợ tự xóa tài khoản vĩnh viễn.',
+    features: [
+      'Hỗ trợ tự xóa tài khoản vĩnh viễn ngay trên trang Dashboard (https://gametracking.id.vn/dashboard?tab=profile#delete-account) thông qua API DELETE /api/users/me (xóa sạch dữ liệu D1 và ảnh R2).',
+      'Cập nhật Chính sách quyền riêng tư (/privacy) và Điều khoản dịch vụ (/terms) song ngữ VI/EN minh bạch 100% theo mã nguồn (Google OAuth/Drive, IGDB, Gemini BYOK, Cloudflare, dữ liệu phần cứng/FPS) và tuân thủ Nghị định 13/2023/NĐ-CP.',
+    ],
+    improvements: [
+      'Tăng thời hạn phiên đăng nhập Worker JWT từ 7 ngày lên 30 ngày, tự động gia hạn nền qua POST /api/auth/refresh và tự thử lại 1 lần khi gặp lỗi 401.',
+      'Tự động đưa cửa sổ GameVault lên trước khi hoàn tất đăng nhập Google OAuth và dọn sạch tham số callback trên trình duyệt.',
+      'Đồng nhất giao diện GameVault PRO trên toàn bộ website gametracking.id.vn và liên kết chân trang Community Web.',
+    ],
+    fixes: [
+      'Khắc phục race condition khi làm mới token song song và ghi đè file phiên local bằng khóa single-flight cùng tên file tạm duy nhất trong writePrivateFileAtomic.',
+    ],
+  },
+  {
     version: '1.0.33',
     date: '2026-12-05',
     summary:

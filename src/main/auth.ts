@@ -18,6 +18,7 @@ const electron = (typeof electronModule === 'object' && electronModule !== null 
 const SESSION_FILE = 'auth-session.json';
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 const TOKEN_EXPIRY_SLACK_MS = 60 * 1000;
+const SLIDING_REFRESH_THRESHOLD_MS = 15 * 24 * 60 * 60 * 1000;
 
 const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -229,6 +230,8 @@ export function persistSession(session: AuthSession, options?: AuthOptions): voi
 }
 
 export function clearSession(options?: AuthOptions): void {
+  inFlightSessionRefresh = null;
+  inFlightGoogleRefresh = null;
   try {
     fs.rmSync(sessionPath(options), { force: true });
   } catch {
@@ -367,6 +370,29 @@ export async function exchangeGoogleIdTokenForSession(
   };
 }
 
+export async function refreshWorkerSession(
+  config: CloudConfig,
+  currentSessionToken: string,
+  fetchImpl: FetchLike = defaultFetch()
+): Promise<{ token: string; expiresAt: number; user: UserProfile }> {
+  const baseUrl = getWorkerBaseUrl(config);
+  const resp = await fetchImpl(`${baseUrl}/api/auth/refresh`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${currentSessionToken}`,
+    },
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data?.token) {
+    throw new Error(`Worker session refresh failed: ${data?.error || resp.status}`);
+  }
+  return {
+    token: data.token,
+    expiresAt: Number(data.expiresAt),
+    user: data.user,
+  };
+}
+
 // ==========================================
 // Public API
 // ==========================================
@@ -379,9 +405,13 @@ export interface AuthOptions {
 }
 
 let authOptions: AuthOptions = {};
+let inFlightSessionRefresh: { key: string; promise: Promise<string> } | null = null;
+let inFlightGoogleRefresh: { key: string; promise: Promise<string> } | null = null;
 
 export function configureAuth(options: AuthOptions): void {
   authOptions = { ...authOptions, ...options };
+  inFlightSessionRefresh = null;
+  inFlightGoogleRefresh = null;
 }
 
 function getFetch(): FetchLike {
@@ -465,7 +495,8 @@ function buildSuccessHtml(): string {
       transition: all 0.2s;
     }
     .btn:hover { background: #ff475d; transform: translateY(-1px); }
-    .timer { font-size: 12px; color: #6b7280; margin-top: 18px; }
+    .hint { font-size: 12px; color: #8e95a5; margin-top: 16px; line-height: 1.5; }
+    .hidden { display: none; }
   </style>
 </head>
 <body>
@@ -475,21 +506,20 @@ function buildSuccessHtml(): string {
     </div>
     <div class="badge">GameVault Cloud ✓</div>
     <h1>Đăng nhập thành công!</h1>
-    <p>Tài khoản Google đã kết nối an toàn với GameVault.<br>Toàn bộ thư viện game và ảnh chụp sẵn sàng đồng bộ.</p>
-    <button class="btn" onclick="window.close()">Quay lại GameVault</button>
-    <div class="timer">Tab sẽ tự đóng sau <span id="sec">4</span> giây...</div>
+    <p>Tài khoản Google đã kết nối an toàn với GameVault.<br>Cửa sổ GameVault đã tự động mở lại — bạn có thể đóng tab trình duyệt này.</p>
+    <button class="btn" type="button" onclick="closeTab()">Đóng tab này</button>
+    <div id="close-hint" class="hint hidden">Trình duyệt chặn tự đóng tab — bạn có thể nhấn <strong>Ctrl+W</strong> hoặc đóng tab thủ công.</div>
   </div>
   <script>
-    let s = 4;
-    const interval = setInterval(() => {
-      s--;
-      const el = document.getElementById('sec');
-      if (el) el.innerText = s;
-      if (s <= 0) {
-        clearInterval(interval);
-        try { window.close(); } catch(e) {}
-      }
-    }, 1000);
+    try { window.history.replaceState(null, '', window.location.pathname); } catch (e) {}
+    function closeTab() {
+      try { window.close(); } catch (e) {}
+      setTimeout(function () {
+        var el = document.getElementById('close-hint');
+        if (el) el.classList.remove('hidden');
+      }, 150);
+    }
+    try { window.close(); } catch (e) {}
   </script>
 </body>
 </html>`;
@@ -534,6 +564,8 @@ function buildErrorHtml(errorMessage: string): string {
       border: 1px solid #2a2e3d; cursor: pointer; transition: all 0.2s;
     }
     .btn:hover { background: #2a2e3d; color: #ffffff; }
+    .hint { font-size: 12px; color: #8e95a5; margin-top: 16px; line-height: 1.5; }
+    .hidden { display: none; }
   </style>
 </head>
 <body>
@@ -544,8 +576,19 @@ function buildErrorHtml(errorMessage: string): string {
     <h1>Đăng nhập chưa hoàn tất</h1>
     <div class="err-box">${errorMessage.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
     <p>Bạn có thể đóng tab này và bấm nút <strong>Đăng nhập</strong> lại trong GameVault.</p>
-    <button class="btn" onclick="window.close()">Đóng tab</button>
+    <button class="btn" type="button" onclick="closeTab()">Đóng tab</button>
+    <div id="close-hint" class="hint hidden">Trình duyệt chặn tự đóng tab — bạn có thể nhấn <strong>Ctrl+W</strong> hoặc đóng tab thủ công.</div>
   </div>
+  <script>
+    try { window.history.replaceState(null, '', window.location.pathname); } catch (e) {}
+    function closeTab() {
+      try { window.close(); } catch (e) {}
+      setTimeout(function () {
+        var el = document.getElementById('close-hint');
+        if (el) el.classList.remove('hidden');
+      }, 150);
+    }
+  </script>
 </body>
 </html>`;
 }
@@ -554,7 +597,7 @@ function buildErrorHtml(errorMessage: string): string {
  * Full browser login: loopback HTTP server + system browser (PKCE). Resolves
  * with the signed-in profile once Google redirects back.
  */
-export async function login(): Promise<UserProfile> {
+export async function login(options?: { onCallbackReceived?: () => void }): Promise<UserProfile> {
   const config = requireConfig();
   if (loadSession(authOptions)) {
     const status = getAuthStatus();
@@ -609,17 +652,20 @@ export async function login(): Promise<UserProfile> {
             friendlyMsg = 'Tài khoản chưa được thêm vào Test Users trong Google Cloud Console (hoặc app chưa chuyển sang chế độ Publish/Production).';
           }
           res.end(buildErrorHtml(friendlyMsg));
+          try { options?.onCallbackReceived?.(); } catch {}
           reject(new Error(friendlyMsg));
           return;
         }
         if (!returnedCode || returnedState !== state) {
           res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
           res.end(buildErrorHtml('Mã xác thực OAuth không hợp lệ hoặc phiên đăng nhập đã hết hạn. Vui lòng thử lại.'));
+          try { options?.onCallbackReceived?.(); } catch {}
           reject(new Error('OAuth state không khớp (có thể do retry/CSRF)'));
           return;
         }
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(buildSuccessHtml());
+        try { options?.onCallbackReceived?.(); } catch {}
         const redirectUri = `http://127.0.0.1:${(server.address() as any)?.port}/callback`;
         resolve({ code: returnedCode, redirectUri });
       } catch (err) {
@@ -706,73 +752,186 @@ export async function login(): Promise<UserProfile> {
   return workerAuth.user;
 }
 
+function persistWorkerSessionRefresh(
+  session: AuthSession,
+  workerAuth: { token: string; expiresAt: number; user: UserProfile }
+): AuthSession {
+  assertSameSession(session);
+  if (workerAuth.user.uid !== session.user.uid) {
+    throw new Error('Token refresh returned a different account');
+  }
+  const mergedUser: UserProfile = {
+    ...session.user,
+    ...workerAuth.user,
+    photoUrl: workerAuth.user.photoUrl || session.user.photoUrl || '',
+  };
+  const updated: AuthSession = {
+    ...session,
+    sessionToken: workerAuth.token,
+    expiresAt: workerAuth.expiresAt,
+    user: mergedUser,
+    firebase: {
+      idToken: workerAuth.token,
+      refreshToken: session.google.refreshToken,
+      expiresAt: workerAuth.expiresAt,
+      localId: mergedUser.uid,
+      email: mergedUser.email,
+      displayName: mergedUser.displayName,
+      photoUrl: mergedUser.photoUrl,
+    },
+    updatedAt: new Date().toISOString(),
+  };
+  persistSession(updated, authOptions);
+  return updated;
+}
+
 /**
  * Returns a Worker session token that is guaranteed valid for the next minute,
- * refreshing it through Google's refresh endpoint and re-exchanging with Worker when needed.
+ * refreshing via Worker sliding refresh or Google's refresh endpoint when needed.
  */
-export async function getValidSessionToken(): Promise<string> {
+export async function getValidSessionToken(options?: { forceRefresh?: boolean }): Promise<string> {
+  const forceRefresh = Boolean(options?.forceRefresh);
   const config = requireConfig();
   const session = loadSession(authOptions);
   if (!session) {
     throw new Error('Chưa đăng nhập');
   }
-  if (session.expiresAt - TOKEN_EXPIRY_SLACK_MS > Date.now()) {
+  if (!forceRefresh && session.expiresAt - TOKEN_EXPIRY_SLACK_MS > Date.now()) {
     return session.sessionToken;
   }
 
-  const fetchImpl = getFetch();
-  let idToken = session.google.idToken;
-  let refreshedGoogle: { accessToken: string; expiresAt: number; idToken?: string } | null = null;
+  const refreshKey = `${session.user.uid}:${session.sessionToken}:${forceRefresh ? 'force' : 'normal'}`;
+  if (inFlightSessionRefresh && inFlightSessionRefresh.key === refreshKey) {
+    return inFlightSessionRefresh.promise;
+  }
 
-  if (session.google.refreshToken) {
-    try {
-      refreshedGoogle = await refreshGoogleTokens(config, session.google.refreshToken, fetchImpl);
-      if (refreshedGoogle.idToken) {
-        idToken = refreshedGoogle.idToken;
+  const fetchImpl = getFetch();
+  const refreshPromise = (async (): Promise<string> => {
+    if (!forceRefresh && session.expiresAt > Date.now()) {
+      try {
+        const workerAuth = await refreshWorkerSession(config, session.sessionToken, fetchImpl);
+        const updated = persistWorkerSessionRefresh(session, workerAuth);
+        return updated.sessionToken;
+      } catch (err) {
+        console.warn('[auth] Worker session refresh failed, falling back to Google refresh:', err);
       }
-    } catch (err) {
-      console.warn('[auth] Google token refresh failed during session refresh:', err);
+    }
+
+    let idToken = session.google.idToken;
+    let refreshedGoogle: { accessToken: string; expiresAt: number; idToken?: string } | null = null;
+
+    if (session.google.refreshToken) {
+      try {
+        refreshedGoogle = await refreshGoogleTokens(config, session.google.refreshToken, fetchImpl);
+        if (refreshedGoogle.idToken) {
+          idToken = refreshedGoogle.idToken;
+        }
+      } catch (err) {
+        console.warn('[auth] Google token refresh failed during session refresh:', err);
+      }
+    }
+
+    if (!idToken) {
+      throw new Error('Phiên đăng nhập đã hết hạn — vui lòng đăng nhập lại');
+    }
+
+    const workerAuth = await exchangeGoogleIdTokenForSession(config, idToken, fetchImpl);
+    assertSameSession(session);
+    if (workerAuth.user.uid !== session.user.uid) throw new Error('Token refresh returned a different account');
+    const mergedUser: UserProfile = {
+      ...session.user,
+      ...workerAuth.user,
+      photoUrl: workerAuth.user.photoUrl || session.user.photoUrl || '',
+    };
+    const updated: AuthSession = {
+      ...session,
+      sessionToken: workerAuth.token,
+      expiresAt: workerAuth.expiresAt,
+      user: mergedUser,
+      google: {
+        ...session.google,
+        ...(refreshedGoogle
+          ? {
+              accessToken: refreshedGoogle.accessToken,
+              expiresAt: refreshedGoogle.expiresAt,
+              idToken: refreshedGoogle.idToken || session.google.idToken,
+            }
+          : {}),
+      },
+      firebase: {
+        idToken: workerAuth.token,
+        refreshToken: session.google.refreshToken,
+        expiresAt: workerAuth.expiresAt,
+        localId: mergedUser.uid,
+        email: mergedUser.email,
+        displayName: mergedUser.displayName,
+        photoUrl: mergedUser.photoUrl,
+      },
+      updatedAt: new Date().toISOString(),
+    };
+    persistSession(updated, authOptions);
+    return updated.sessionToken;
+  })();
+
+  const entry = { key: refreshKey, promise: refreshPromise };
+  inFlightSessionRefresh = entry;
+  try {
+    return await refreshPromise;
+  } finally {
+    if (inFlightSessionRefresh === entry) {
+      inFlightSessionRefresh = null;
     }
   }
-
-  if (!idToken) {
-    throw new Error('Phiên đăng nhập đã hết hạn — vui lòng đăng nhập lại');
-  }
-
-  const workerAuth = await exchangeGoogleIdTokenForSession(config, idToken, fetchImpl);
-  assertSameSession(session);
-  if (workerAuth.user.uid !== session.user.uid) throw new Error('Token refresh returned a different account');
-  const updated: AuthSession = {
-    ...session,
-    sessionToken: workerAuth.token,
-    expiresAt: workerAuth.expiresAt,
-    user: workerAuth.user,
-    google: {
-      ...session.google,
-      ...(refreshedGoogle
-        ? {
-            accessToken: refreshedGoogle.accessToken,
-            expiresAt: refreshedGoogle.expiresAt,
-            idToken: refreshedGoogle.idToken || session.google.idToken,
-          }
-        : {}),
-    },
-    firebase: {
-      idToken: workerAuth.token,
-      refreshToken: session.google.refreshToken,
-      expiresAt: workerAuth.expiresAt,
-      localId: workerAuth.user.uid,
-      email: workerAuth.user.email,
-      displayName: workerAuth.user.displayName,
-      photoUrl: workerAuth.user.photoUrl,
-    },
-    updatedAt: new Date().toISOString(),
-  };
-  persistSession(updated, authOptions);
-  return updated.sessionToken;
 }
 
 export const getValidFirebaseToken = getValidSessionToken;
+
+/**
+ * Proactively extends the Worker session in the background when less than 15 days remain,
+ * keeping users signed in across 30-day sliding windows without relying on Google refresh tokens.
+ */
+export async function maybeRefreshSessionInBackground(): Promise<boolean> {
+  const config = getCloudConfig();
+  if (!config) return false;
+  const session = loadSession(authOptions);
+  if (!session) return false;
+
+  const remainingMs = session.expiresAt - Date.now();
+  if (remainingMs <= TOKEN_EXPIRY_SLACK_MS || remainingMs >= SLIDING_REFRESH_THRESHOLD_MS) {
+    return false;
+  }
+
+  const refreshKey = `${session.user.uid}:${session.sessionToken}:sliding`;
+  if (inFlightSessionRefresh && inFlightSessionRefresh.key === refreshKey) {
+    try {
+      await inFlightSessionRefresh.promise;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  const fetchImpl = getFetch();
+  const refreshPromise = (async (): Promise<string> => {
+    const workerAuth = await refreshWorkerSession(config, session.sessionToken, fetchImpl);
+    const updated = persistWorkerSessionRefresh(session, workerAuth);
+    return updated.sessionToken;
+  })();
+
+  const entry = { key: refreshKey, promise: refreshPromise };
+  inFlightSessionRefresh = entry;
+  try {
+    await refreshPromise;
+    return true;
+  } catch (err) {
+    console.warn('[auth] Background session refresh skipped:', err);
+    return false;
+  } finally {
+    if (inFlightSessionRefresh === entry) {
+      inFlightSessionRefresh = null;
+    }
+  }
+}
 
 /** Google access token for Drive and Google Photos API calls, refreshed on demand. */
 export async function getValidGoogleAccessToken(): Promise<string> {
@@ -787,21 +946,39 @@ export async function getValidGoogleAccessToken(): Promise<string> {
   if (!session.google.refreshToken) {
     throw new Error('Không có Google refresh token — đăng nhập lại để cấp quyền');
   }
+
+  const refreshKey = `${session.user.uid}:${session.google.refreshToken}`;
+  if (inFlightGoogleRefresh && inFlightGoogleRefresh.key === refreshKey) {
+    return inFlightGoogleRefresh.promise;
+  }
+
   const fetchImpl = getFetch();
-  const refreshed = await refreshGoogleTokens(config, session.google.refreshToken, fetchImpl);
-  assertSameSession(session);
-  const updated: AuthSession = {
-    ...session,
-    google: {
-      ...session.google,
-      accessToken: refreshed.accessToken,
-      expiresAt: refreshed.expiresAt,
-      ...(refreshed.idToken ? { idToken: refreshed.idToken } : {}),
-    },
-    updatedAt: new Date().toISOString(),
-  };
-  persistSession(updated, authOptions);
-  return updated.google.accessToken;
+  const refreshPromise = (async (): Promise<string> => {
+    const refreshed = await refreshGoogleTokens(config, session.google.refreshToken, fetchImpl);
+    assertSameSession(session);
+    const updated: AuthSession = {
+      ...session,
+      google: {
+        ...session.google,
+        accessToken: refreshed.accessToken,
+        expiresAt: refreshed.expiresAt,
+        ...(refreshed.idToken ? { idToken: refreshed.idToken } : {}),
+      },
+      updatedAt: new Date().toISOString(),
+    };
+    persistSession(updated, authOptions);
+    return updated.google.accessToken;
+  })();
+
+  const entry = { key: refreshKey, promise: refreshPromise };
+  inFlightGoogleRefresh = entry;
+  try {
+    return await refreshPromise;
+  } finally {
+    if (inFlightGoogleRefresh === entry) {
+      inFlightGoogleRefresh = null;
+    }
+  }
 }
 
 export async function logout(): Promise<void> {

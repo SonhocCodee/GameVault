@@ -390,4 +390,59 @@ describe('Cloud DB (Cloudflare Worker REST + D1 SQL leaderboard & picks)', () =>
       /Chưa đăng nhập/
     );
   });
+
+  test('apiFetch automatically refreshes session and retries once when Worker returns 401', async () => {
+    const staleToken = await createTestSessionToken(
+      { uid: 'me-uid', email: 'me@test.vn', displayName: 'Toi' },
+      'an-old-rotated-session-secret-key-32chars!'
+    );
+
+    const fetchWithGoogleMock = async (url, init = {}) => {
+      const urlStr = String(url);
+      if (urlStr.includes('oauth2.googleapis.com/token')) {
+        return new Response(
+          JSON.stringify({
+            access_token: 'g-new',
+            expires_in: 3600,
+            id_token: 'mock:{"uid":"me-uid","email":"me@test.vn","displayName":"Toi","photoUrl":"https://photo/me"}',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      calls.push({ url: urlStr, method: (init.method || 'GET').toUpperCase() });
+      return worker.fetch(new Request(url, init), env);
+    };
+
+    const config = {
+      oauthClientId: 'cid',
+      oauthClientSecret: 'cs',
+      workerApiUrl: 'http://localhost',
+    };
+    configureAuth({ config, userDataDir, fetchImpl: fetchWithGoogleMock });
+    configureCloudDb({ workerApiUrl: 'http://localhost', fetchImpl: fetchWithGoogleMock, userDataDir });
+
+    persistSession(
+      {
+        sessionToken: staleToken,
+        expiresAt: Date.now() + 20 * 86400 * 1000,
+        user: {
+          uid: 'me-uid',
+          email: 'me@test.vn',
+          displayName: 'Toi',
+          photoUrl: 'https://photo/me',
+        },
+        google: { accessToken: 'g', refreshToken: 'g-r', expiresAt: Date.now() + 3600 * 1000, scope: 'x' },
+        updatedAt: new Date().toISOString(),
+      },
+      { userDataDir }
+    );
+
+    const saved = await setMyHardwareProfile({ gpu: 'RTX 4070 Super', cpu: 'Ryzen 7 7800X3D', ramGb: 32 });
+    assert.equal(saved.gpu, 'RTX 4070 Super');
+
+    const hwPutCalls = calls.filter((c) => c.url.includes('/api/users/me/hardware'));
+    const authGoogleCalls = calls.filter((c) => c.url.includes('/api/auth/google'));
+    assert.equal(hwPutCalls.length, 2, 'should retry once after 401');
+    assert.equal(authGoogleCalls.length, 1, 'should re-exchange session once');
+  });
 });

@@ -81,6 +81,10 @@ export const translations = {
       "Đăng nhập web chưa được cấu hình. Bạn vẫn có thể đọc nội dung và tương tác từ ứng dụng GameVault.",
     closePreview: "Đóng",
     footerText: "GameVault — Lưu giữ kỷ niệm & thời gian chơi game bền vững.",
+    footerHome: "Trang chủ",
+    footerAccount: "Hồ sơ & Xóa tài khoản",
+    footerPrivacy: "Bảo mật",
+    footerTerms: "Điều khoản",
   },
   en: {
     brandSubtitle: "Permanent Playtime & Media",
@@ -162,5 +166,9 @@ export const translations = {
       "Web sign-in is not configured yet. You can still browse or interact from the GameVault app.",
     closePreview: "Close",
     footerText: "GameVault — Permanent Playtime & Gaming Memories.",
+    footerHome: "Home",
+    footerAccount: "Profile & Delete Account",
+    footerPrivacy: "Privacy",
+    footerTerms: "Terms",
   },
 } as const;

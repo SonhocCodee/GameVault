@@ -18,6 +18,7 @@ import {
   getValidSessionToken,
   getValidFirebaseToken,
   getValidGoogleAccessToken,
+  maybeRefreshSessionInBackground,
   configureAuth,
   getAuthStatus,
   login,
@@ -466,5 +467,216 @@ describe('Cloud Auth (Google OAuth loopback + Cloudflare Worker Session)', () =>
       /ECONNREFUSED|fetch failed/,
       'server should close after callback processing'
     );
+  });
+
+  test('maybeRefreshSessionInBackground: skips >=15d and expired sessions, refreshes <15d via /api/auth/refresh', async () => {
+    const userDataDir = newTmp('sliding');
+    const { impl, calls } = recordingFetch([
+      {
+        match: '/api/auth/refresh',
+        response: () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            token: 'worker-token-extended',
+            expiresAt: Date.now() + 30 * 86400 * 1000,
+            user: {
+              uid: 'uid-s1',
+              email: 's1@test.com',
+              displayName: 'Sliding User',
+              photoUrl: 'https://photo/s1',
+            },
+          }),
+        }),
+      },
+    ]);
+    configureAuth({ config: CONFIG, userDataDir, fetchImpl: impl });
+
+    // Case 1: >= 15 days left -> skip
+    persistSession(
+      {
+        sessionToken: 'worker-token-20d',
+        expiresAt: Date.now() + 20 * 86400 * 1000,
+        user: { uid: 'uid-s1', email: 's1@test.com', displayName: 'Sliding User', photoUrl: '' },
+        google: { accessToken: 'g-at', refreshToken: 'g-rt', expiresAt: 1, scope: 'x' },
+        updatedAt: new Date().toISOString(),
+      },
+      { userDataDir }
+    );
+    assert.equal(await maybeRefreshSessionInBackground(), false);
+    assert.equal(calls.length, 0);
+
+    // Case 2: already expired -> skip (getValidSessionToken handles expired path)
+    persistSession(
+      {
+        sessionToken: 'worker-token-expired',
+        expiresAt: Date.now() - 1000,
+        user: { uid: 'uid-s1', email: 's1@test.com', displayName: 'Sliding User', photoUrl: '' },
+        google: { accessToken: 'g-at', refreshToken: 'g-rt', expiresAt: 1, scope: 'x' },
+        updatedAt: new Date().toISOString(),
+      },
+      { userDataDir }
+    );
+    assert.equal(await maybeRefreshSessionInBackground(), false);
+    assert.equal(calls.length, 0);
+
+    // Case 3: 5 days remaining -> refresh via /api/auth/refresh (no Google call!)
+    persistSession(
+      {
+        sessionToken: 'worker-token-5d',
+        expiresAt: Date.now() + 5 * 86400 * 1000,
+        user: { uid: 'uid-s1', email: 's1@test.com', displayName: 'Sliding User', photoUrl: '' },
+        google: { accessToken: 'g-at', refreshToken: '', expiresAt: 1, scope: 'x' },
+        updatedAt: new Date().toISOString(),
+      },
+      { userDataDir }
+    );
+    assert.equal(await maybeRefreshSessionInBackground(), true);
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].url.includes('/api/auth/refresh'));
+    assert.equal(loadSession({ userDataDir }).sessionToken, 'worker-token-extended');
+    assert.ok(loadSession({ userDataDir }).expiresAt > Date.now() + 29 * 86400 * 1000);
+  });
+
+  test('getValidSessionToken & getValidGoogleAccessToken: single-flight lock + forceRefresh', async () => {
+    const userDataDir = newTmp('singleflight');
+    let googleCalls = 0;
+    let workerExchangeCalls = 0;
+
+    const impl = async (url) => {
+      if (url.includes('oauth2.googleapis.com/token')) {
+        googleCalls++;
+        await new Promise((r) => setTimeout(r, 30));
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            access_token: `g-at-${googleCalls}`,
+            expires_in: 3600,
+            id_token: `g-id-${googleCalls}`,
+          }),
+        };
+      }
+      if (url.includes('/api/auth/google')) {
+        workerExchangeCalls++;
+        await new Promise((r) => setTimeout(r, 20));
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            token: `worker-fresh-${workerExchangeCalls}`,
+            expiresAt: Date.now() + 30 * 86400 * 1000,
+            user: { uid: 'uid-sf', email: 'sf@test.com', displayName: 'SF', photoUrl: '' },
+          }),
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    };
+
+    configureAuth({ config: CONFIG, userDataDir, fetchImpl: impl });
+    persistSession(
+      {
+        sessionToken: 'worker-old',
+        expiresAt: Date.now() - 5000,
+        user: { uid: 'uid-sf', email: 'sf@test.com', displayName: 'SF', photoUrl: '' },
+        google: { accessToken: 'g-old', refreshToken: 'g-rt-sf', expiresAt: Date.now() - 5000, scope: 'x', idToken: 'g-id-old' },
+        updatedAt: new Date().toISOString(),
+      },
+      { userDataDir }
+    );
+
+    const results = await Promise.all([
+      getValidSessionToken(),
+      getValidSessionToken(),
+      getValidSessionToken(),
+      getValidSessionToken(),
+      getValidSessionToken(),
+    ]);
+    assert.deepEqual(results, ['worker-fresh-1', 'worker-fresh-1', 'worker-fresh-1', 'worker-fresh-1', 'worker-fresh-1']);
+    assert.equal(googleCalls, 1);
+    assert.equal(workerExchangeCalls, 1);
+
+    // forceRefresh forces re-exchange even when expiresAt is far in the future
+    const forced = await getValidSessionToken({ forceRefresh: true });
+    assert.equal(forced, 'worker-fresh-2');
+    assert.equal(googleCalls, 2);
+    assert.equal(workerExchangeCalls, 2);
+
+    // Single-flight for Google access token as well
+    const cur = loadSession({ userDataDir });
+    cur.google.expiresAt = Date.now() - 5000;
+    persistSession(cur, { userDataDir });
+    const googleTokens = await Promise.all([
+      getValidGoogleAccessToken(),
+      getValidGoogleAccessToken(),
+      getValidGoogleAccessToken(),
+    ]);
+    assert.deepEqual(googleTokens, ['g-at-3', 'g-at-3', 'g-at-3']);
+    assert.equal(googleCalls, 3);
+  });
+
+  test('login invokes onCallbackReceived and success HTML scrubs OAuth query params cleanly', async () => {
+    const userDataDir = newTmp('callback-ux');
+    let capturedAuthUrl = null;
+    let callbackNotified = 0;
+
+    const { impl } = recordingFetch([
+      {
+        match: 'oauth2.googleapis.com/token',
+        response: () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            access_token: 'at-ux',
+            refresh_token: 'rt-ux',
+            expires_in: 3600,
+            scope: 'openid email profile',
+            id_token: 'jwt-ux',
+          }),
+        }),
+      },
+      {
+        match: '/api/auth/google',
+        response: () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            token: 'worker-ux',
+            expiresAt: Date.now() + 30 * 86400 * 1000,
+            user: { uid: 'uid-ux', email: 'ux@test.com', displayName: 'UX', photoUrl: '' },
+          }),
+        }),
+      },
+    ]);
+
+    configureAuth({
+      config: CONFIG,
+      userDataDir,
+      fetchImpl: impl,
+      openExternal: (url) => {
+        capturedAuthUrl = url;
+      },
+    });
+
+    const loginPromise = login({
+      onCallbackReceived: () => {
+        callbackNotified++;
+      },
+    });
+    while (!capturedAuthUrl) {
+      await new Promise((r) => setTimeout(r, 15));
+    }
+
+    const parsed = new URL(capturedAuthUrl);
+    const redirectUri = parsed.searchParams.get('redirect_uri');
+    const state = parsed.searchParams.get('state');
+    const cbRes = await fetch(`${redirectUri}?code=ux-code&state=${state}`);
+    assert.equal(cbRes.status, 200);
+    const html = await cbRes.text();
+    assert.ok(html.includes('history.replaceState'));
+    assert.ok(!html.includes('Tab sẽ tự đóng sau'));
+
+    await loginPromise;
+    assert.equal(callbackNotified, 1);
   });
 });

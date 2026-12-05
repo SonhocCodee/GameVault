@@ -6,6 +6,40 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-05 13:38] — Máy: CNTT-PM6 — Branch: main
+
+### Tóm tắt công việc
+- **Release `v1.0.34` — Chống tự logout Google OAuth, đồng nhất UI `gametracking.id.vn`, Privacy/Terms chuẩn codebase & pháp luật, tự xóa tài khoản (`DELETE /api/users/me`)**:
+  - **Chống tự đăng xuất & cải thiện UX OAuth (`src/main/auth.ts`, `src/main/secure-storage.ts`, `src/main/cloud-db.ts`, `src/main/bugs.ts`, `src/main/logger.ts`, `src/main/main.ts`, `worker/src/auth.ts`, `worker/src/index.ts`, `worker/src/request-limits.ts`)**:
+    - Tăng TTL JWT phiên Worker từ `7` ngày lên `30` ngày (`SESSION_TTL_SECONDS`) và bổ sung `POST /api/auth/refresh` (sliding session 0 D1 writes, rate-limit `LOGIN_RATE_LIMITER`, `Cache-Control: no-store`).
+    - Thêm `refreshWorkerSession()` & `maybeRefreshSessionInBackground()` tự gia hạn phiên còn dưới 15 ngày (khi khởi động, wake/resume, và mỗi 12h); thêm single-flight lock chống race condition cho `getValidSessionToken()` / `getValidGoogleAccessToken()`, tạo tên file `.tmp.<pid>.<hex>` duy nhất trong `writePrivateFileAtomic()`, và tự retry 1 lần với `forceRefresh: true` khi gặp HTTP `401` trong `apiFetch()`, `bugs.ts`, `logger.ts`.
+    - Bật/focus cửa sổ GameVault (`showMainWindow()`) khi nhận OAuth `/callback` và khi `auth:login` xong; dùng `history.replaceState` xóa query params trên trình duyệt và bỏ dòng đếm ngược tự đóng tab.
+  - **Đồng nhất UI `https://gametracking.id.vn/` + Privacy/Terms chuẩn codebase/pháp luật + Tự xóa tài khoản (`status-worker/pages/*`, `status-worker/bundle_worker.cjs`, `status-worker/index.js`, `worker/src/routes/users.ts`, `worker/src/index.ts`, `community-web/src/*`)**:
+    - Đồng nhất thiết kế GameVault PRO (`#0c0e13`, sticky header, mobile nav, `VI/EN` switcher `#btn-lang-vi`, footer thống nhất) cho `/`, `/privacy`, `/terms`, `/dashboard` (và `/profile`), giữ `LANDING_REBUILD` (`gv-rebuild-controls`) ở `/` và thêm header bảo mật (`X-Content-Type-Options: nosniff`, `Referrer-Policy`, `X-Frame-Options`).
+    - Viết lại `/privacy` và `/terms` song ngữ VI/EN đúng 100% theo mã nguồn (Google OAuth + Drive `drive.file`/`drive.appdata`, IGDB, Gemini BYOK, Cloudflare D1/R2, dữ liệu phần cứng/`GameVaultFPS`, logs) và tuân thủ Nghị định 13/2023/NĐ-CP cùng Google Limited Use.
+    - Thêm `DELETE /api/users/me` (`handleDeleteAccount`, yêu cầu `authenticate`, `ACCOUNT_WRITE_RATE_LIMITER`, `{ confirm: "DELETE" }`) xóa sạch R2 `community/${key}`, D1 (xóa `ratings` trước `community_rating_history` do trigger `monthly_rating_delete`, cùng các bảng phụ nếu có), và gắn UI `#delete-account` / `#delete-modal` trên `/dashboard` (cũng cập nhật link footer Community Web).
+  - Nâng `version` `1.0.33` -> `1.0.34` trong `package.json`, `package-lock.json`, cập nhật `src/shared/changelog.ts`, và làm sạch `PENDING_PUSH.md`.
+
+### File chính đã thay đổi
+- `src/main/auth.ts`, `src/main/bugs.ts`, `src/main/cloud-db.ts`, `src/main/logger.ts`, `src/main/main.ts`, `src/main/secure-storage.ts`, `src/shared/changelog.ts`
+- `worker/src/auth.ts`, `worker/src/index.ts`, `worker/src/request-limits.ts`, `worker/src/routes/users.ts`
+- `community-web/src/i18n.ts`, `community-web/src/index.css`, `community-web/src/main.tsx`
+- `status-worker/bundle_worker.cjs`, `status-worker/index.js`, `status-worker/pages/index.html`, `status-worker/pages/privacy.html`, `status-worker/pages/terms.html`
+- `tests/auth.test.js`, `tests/cloud-db.test.js`, `tests/worker-auth.test.js`, `tests/account-deletion.test.js`, `tests/status-worker.test.js`
+- `package.json`, `package-lock.json`, `PUSH_LOG.md`, `PENDING_PUSH.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS (exit 0)
+- `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `node scripts/build.js` + `npx vite build --target esnext --minify false`: PASS (dùng `--target esnext --minify false` do lỗi khóa `D:\Temp` `esbuild` cục bộ trên `CNTT-PM6`)
+- `npx cross-env ELECTRON_RUN_AS_NODE=1 electron --test tests/auth.test.js tests/cloud-db.test.js tests/worker-auth.test.js tests/account-deletion.test.js tests/worker-public-hardening.test.js tests/status-worker.test.js`: PASS (73/73)
+- `game-vault-worker` (account `56aee61715618184fb5702ec502aa333`): đã deploy sẵn `https://game-vault-worker.gamevault-son.workers.dev` (Version ID `8fd3ece2-f06d-4585-b488-052dd19a0f9d`)
+- `muddy-paper-5770` (`https://gametracking.id.vn/`, account `7b7f41e24c4ae11a418a9629fe7fd636`): đã deploy sẵn (`modified_on: 2026-12-05T05:08:45.424675Z`) + verified HTTP 200 & markers bằng `curl.exe`
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã push `main` và tag `v1.0.34` để kích hoạt `.github/workflows/release.yml` (tự động build & publish bản cài đặt Windows lên GitHub Releases). Kiểm tra tab Actions/Releases trên GitHub để xác nhận bản `v1.0.34` hoàn tất phát hành.
+- Trên Google Cloud Console: chuyển OAuth Consent Screen từ `Testing` sang `In production` (Publish App) khi sẵn sàng để `refresh_token` Google Drive không bị hủy sau 7 ngày.
+
 ## [2026-12-05 11:14] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc

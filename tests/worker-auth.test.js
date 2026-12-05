@@ -48,10 +48,73 @@ describe('Worker Auth & Google OAuth Test Suite', () => {
       assert.equal(res.status, 200);
       const data = await res.json();
       assert.ok(data.token, 'Response must contain session token');
-      assert.ok(data.expiresAt > Date.now(), 'expiresAt must be in the future');
+      assert.ok(data.expiresAt > Date.now() + 29 * 86400 * 1000, 'expiresAt must be ~30 days in the future');
+      assert.equal(res.headers.get('cache-control'), 'no-store');
       assert.equal(data.user.uid, 'google_alice_123');
       assert.equal(data.user.email, 'alice@gamevault.test');
       assert.equal(data.user.displayName, 'Alice Gamer');
+    });
+
+    test('T1-AUTH-08: Sliding session refresh extends valid token without Google call (POST /api/auth/refresh)', async () => {
+      await d1.prepare('INSERT INTO users (uid, email, display_name, photo_url, gpu, cpu, ram_gb) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .bind('refresh_uid', 'refresh@gamevault.test', 'Refresh Pro', 'https://photo/r.png', 'RTX 4070', 'i5-13600K', 32)
+        .run();
+
+      const oldToken = await createTestSessionToken(
+        { uid: 'refresh_uid', email: 'refresh@gamevault.test', displayName: 'Old Name' },
+        env.SESSION_SECRET,
+        3600
+      );
+
+      const res = await worker.fetch(
+        new Request('http://localhost/api/auth/refresh', {
+          method: 'POST',
+          headers: authHeader(oldToken),
+        }),
+        env
+      );
+
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('cache-control'), 'no-store');
+      const data = await res.json();
+      assert.ok(data.token);
+      assert.ok(data.expiresAt > Date.now() + 29 * 86400 * 1000);
+      assert.equal(data.user.uid, 'refresh_uid');
+      assert.equal(data.user.displayName, 'Refresh Pro');
+      assert.equal(data.user.photoUrl, 'https://photo/r.png');
+      assert.equal(data.user.gpu, 'RTX 4070');
+      assert.equal(data.user.cpu, 'i5-13600K');
+      assert.equal(data.user.ramGb, 32);
+
+      const payload = await verifyTestSessionToken(data.token, env.SESSION_SECRET);
+      assert.equal(payload.uid, 'refresh_uid');
+      assert.equal(payload.displayName, 'Refresh Pro');
+    });
+
+    test('T2-AUTH-12: Reject POST /api/auth/refresh with missing, invalid, wrong-secret, or expired tokens (401)', async () => {
+      const expiredToken = await createTestSessionToken(
+        { uid: 'exp_uid', email: 'exp@test.com' },
+        env.SESSION_SECRET,
+        -60
+      );
+      const foreignToken = await createTestSessionToken(
+        { uid: 'for_uid', email: 'for@test.com' },
+        'a-completely-different-hmac-secret-key!'
+      );
+
+      for (const headers of [
+        {},
+        { Authorization: 'Bearer bad.token.here' },
+        authHeader(expiredToken),
+        authHeader(foreignToken),
+      ]) {
+        const res = await worker.fetch(
+          new Request('http://localhost/api/auth/refresh', { method: 'POST', headers }),
+          env
+        );
+        assert.equal(res.status, 401);
+        assert.equal(res.headers.get('cache-control'), 'no-store');
+      }
     });
 
     test('T1-AUTH-02: User upserted in D1 users table upon successful authentication', async () => {

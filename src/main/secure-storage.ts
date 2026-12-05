@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import electronModule from 'electron';
 
 const electron = (typeof electronModule === 'object' && electronModule !== null ? electronModule : {}) as any;
@@ -91,7 +92,14 @@ export function isEncryptedSecret(value: unknown): boolean {
 /** Writes sensitive local state atomically with owner-only POSIX file permissions. */
 export function writePrivateFileAtomic(filePath: string, content: string): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
-  const tmp = `${filePath}.tmp.${process.pid}`;
-  fs.writeFileSync(tmp, content, { encoding: 'utf-8', mode: 0o600 });
-  fs.renameSync(tmp, filePath);
+  const tmp = `${filePath}.tmp.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
+  try {
+    fs.writeFileSync(tmp, content, { encoding: 'utf-8', mode: 0o600 });
+    fs.renameSync(tmp, filePath);
+  } catch (err) {
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {}
+    throw err;
+  }
 }

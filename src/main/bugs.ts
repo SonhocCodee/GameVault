@@ -9,6 +9,20 @@ import type {
   CreateBugReportResult,
 } from '../shared/types.js';
 
+async function fetchWithSessionRetry(url: string, init: RequestInit, token: string): Promise<Response> {
+  const headers = new Headers(init.headers || {});
+  headers.set('Authorization', `Bearer ${token}`);
+  let res = await fetch(url, { ...init, headers });
+  if (res.status === 401) {
+    const refreshed = await getValidSessionToken({ forceRefresh: true }).catch(() => null);
+    if (refreshed && refreshed !== token) {
+      headers.set('Authorization', `Bearer ${refreshed}`);
+      res = await fetch(url, { ...init, headers });
+    }
+  }
+  return res;
+}
+
 export async function submitBugReport(payload: CreateBugReportPayload): Promise<CreateBugReportResult> {
   const auth = getAuthStatus();
   if (!auth.loggedIn) {
@@ -46,24 +60,25 @@ export async function submitBugReport(payload: CreateBugReportPayload): Promise<
   }
 
   const baseUrl = getWorkerBaseUrl();
-  const res = await fetch(`${baseUrl}/api/bugs`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
+  const res = await fetchWithSessionRetry(
+    `${baseUrl}/api/bugs`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title,
+        category: payload.category || 'other',
+        severity: payload.severity || 'medium',
+        description,
+        screenshots: payload.screenshots || [],
+        app_version: app.getVersion(),
+        platform: `${os.platform()} ${os.release()} (${os.arch()})`,
+        gpu_summary: gpuSummary,
+        log_text: logText,
+      }),
     },
-    body: JSON.stringify({
-      title,
-      category: payload.category || 'other',
-      severity: payload.severity || 'medium',
-      description,
-      screenshots: payload.screenshots || [],
-      app_version: app.getVersion(),
-      platform: `${os.platform()} ${os.release()} (${os.arch()})`,
-      gpu_summary: gpuSummary,
-      log_text: logText,
-    }),
-  });
+    token
+  );
 
   const data = (await res.json().catch(() => ({}))) as any;
   if (!res.ok) {
@@ -87,11 +102,7 @@ export async function getBugReports(
 
   const baseUrl = getWorkerBaseUrl();
   const safeScope = scope === 'all' ? 'all' : 'mine';
-  const res = await fetch(`${baseUrl}/api/bugs?scope=${safeScope}&limit=40`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  });
+  const res = await fetchWithSessionRetry(`${baseUrl}/api/bugs?scope=${safeScope}&limit=40`, {}, token);
 
   const data = (await res.json().catch(() => ({}))) as any;
   if (!res.ok) {

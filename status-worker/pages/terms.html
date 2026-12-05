@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="vi" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Điều khoản dịch vụ - GameVault</title>
+  <meta name="description" content="Điều khoản dịch vụ chính xác theo mã nguồn thực tế của ứng dụng GameVault và website gametracking.id.vn.">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --gv-bg: #0c0e13;
+      --gv-surface: #13161f;
+      --gv-surface-2: #191d28;
+      --gv-accent: #ff2a44;
+      --gv-accent-hover: #e11d48;
+      --gv-border: rgba(255, 255, 255, 0.08);
+    }
+    html { color-scheme: dark; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-color: var(--gv-bg);
+      color: #f1f3f7;
+    }
+    .gv-glow {
+      background: radial-gradient(ellipse 75% 45% at 50% 0%, rgba(255, 42, 68, 0.16) 0%, rgba(14, 165, 233, 0.06) 45%, rgba(12, 14, 19, 0) 75%);
+    }
+    .gv-card {
+      background-color: var(--gv-surface);
+      border: 1px solid var(--gv-border);
+    }
+    code {
+      background: #090b10;
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-size: 0.85em;
+      color: #e2e8f0;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-[#ff2a44]/40 selection:text-white">
+
+  <!-- Header -->
+  <header class="border-b border-white/[0.08] bg-[#0c0e13]/85 backdrop-blur-md sticky top-0 z-50">
+    <div class="max-w-6xl mx-auto px-5 h-16 flex items-center justify-between gap-4">
+      <a href="/" class="flex items-center gap-3 group shrink-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#ff2a44] to-[#be123c] flex items-center justify-center font-black text-sm text-white shadow-lg shadow-[#ff2a44]/30">
+          GV
+        </div>
+        <div>
+          <div class="flex items-center gap-1.5">
+            <span class="font-extrabold text-base tracking-wide text-white">GAMEVAULT</span>
+            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#ff2a44]/15 text-[#ff5c70] border border-[#ff2a44]/35">PRO</span>
+          </div>
+          <div class="text-[11px] text-slate-400 hidden sm:block">Permanent Playtime &amp; Media</div>
+        </div>
+      </a>
+
+      <nav class="hidden md:flex items-center gap-1 text-sm font-semibold" aria-label="Primary">
+        <a href="/" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors" data-i18n="navHome">Trang chủ</a>
+        <a href="https://game-vault-worker.gamevault-son.workers.dev/community/" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors" data-i18n="navCommunity">Cộng đồng ↗</a>
+        <a href="/privacy" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors" data-i18n="navPrivacy">Bảo mật</a>
+        <a href="/terms" aria-current="page" class="px-3 py-1.5 rounded-lg bg-white/[0.07] text-white transition-colors" data-i18n="navTerms">Điều khoản</a>
+      </nav>
+
+      <div class="flex items-center gap-2">
+        <div class="inline-flex bg-[#13161f] border border-white/[0.08] rounded-lg p-0.5" role="group" aria-label="Language">
+          <button type="button" id="btn-lang-vi" onclick="setLang('vi')" class="px-2.5 py-1 rounded-md text-xs font-bold transition-all bg-[#191d28] text-white shadow-sm">
+            VI
+          </button>
+          <button type="button" id="btn-lang-en" onclick="setLang('en')" class="px-2.5 py-1 rounded-md text-xs font-bold transition-all text-slate-400 hover:text-white">
+            EN
+          </button>
+        </div>
+
+        <a href="/dashboard?tab=profile" class="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-white/10 bg-[#191d28] hover:bg-[#222736] text-slate-200 text-xs font-semibold transition-all">
+          <span data-i18n="navLogin">Đăng nhập / Hồ sơ</span>
+        </a>
+        <a href="/downloads/latest" class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#ff2a44] hover:bg-[#e11d48] text-white font-bold text-xs sm:text-sm transition-all shadow-lg shadow-[#ff2a44]/30">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+          <span data-i18n="navDownload">Tải về</span>
+        </a>
+      </div>
+    </div>
+    <nav class="md:hidden border-t border-white/[0.06] bg-[#0c0e13]/95 px-5 py-2 flex items-center gap-2 overflow-x-auto text-xs font-semibold" aria-label="Mobile navigation">
+      <a href="/" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0" data-i18n="navHome">Trang chủ</a>
+      <a href="https://game-vault-worker.gamevault-son.workers.dev/community/" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0" data-i18n="navCommunity">Cộng đồng ↗</a>
+      <a href="/dashboard?tab=profile" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0" data-i18n="navProfileShort">Hồ sơ</a>
+      <a href="/privacy" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0" data-i18n="navPrivacy">Bảo mật</a>
+      <a href="/terms" aria-current="page" class="px-2.5 py-1 rounded-md bg-white/[0.07] text-white shrink-0" data-i18n="navTerms">Điều khoản</a>
+    </nav>
+  </header>
+
+  <main class="flex-1 gv-glow">
+    <div class="max-w-4xl mx-auto px-5 py-10 sm:py-12">
+      <div class="mb-6">
+        <a href="/" onclick="if (window.history.length > 1) { window.history.back(); return false; }" class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-[#191d28] hover:bg-[#222736] text-slate-200 text-xs sm:text-sm font-semibold border border-white/10 transition-all">
+          <svg class="w-4 h-4 inline-block text-[#ff6b7d]" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+          <span data-i18n="backPrev">Quay lại trang trước</span>
+        </a>
+      </div>
+
+      <div class="mb-8 pb-6 border-b border-white/[0.08]">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#ff2a44]/10 border border-[#ff2a44]/30 text-[#ff6b7d] text-xs font-bold mb-3" data-i18n="docBadge">
+          Tài liệu pháp lý · Minh bạch tính năng
+        </div>
+        <h1 class="text-3xl sm:text-4xl font-extrabold text-white tracking-tight mb-2" data-i18n="pageTitle">Điều khoản dịch vụ</h1>
+        <p class="text-sm text-slate-400" data-i18n="effectiveDate">Ngày hiệu lực: 05/12/2026 | Cập nhật lần cuối: 05/12/2026</p>
+      </div>
+
+      <!-- Table of Contents -->
+      <nav class="p-4 rounded-2xl bg-[#13161f]/80 border border-white/[0.08] mb-8 text-xs sm:text-sm" aria-label="Table of contents">
+        <div class="font-bold text-white mb-2" data-i18n="tocTitle">Mục lục nhanh</div>
+        <div class="flex flex-wrap gap-x-4 gap-y-1.5 text-slate-400">
+          <a href="#t1" class="hover:text-[#ff6b7d]" data-i18n="toc1">1. Phạm vi &amp; Chấp thuận</a>
+          <a href="#t2" class="hover:text-[#ff6b7d]" data-i18n="toc2">2. Tài khoản &amp; Tự xóa tài khoản</a>
+          <a href="#t3" class="hover:text-[#ff6b7d]" data-i18n="toc3">3. Cơ chế hoạt động trên Windows</a>
+          <a href="#t4" class="hover:text-[#ff6b7d]" data-i18n="toc4">4. Nội dung &amp; Cộng đồng</a>
+          <a href="#t5" class="hover:text-[#ff6b7d]" data-i18n="toc5">5. Điểm thưởng &amp; Vật phẩm ảo</a>
+          <a href="#t6" class="hover:text-[#ff6b7d]" data-i18n="toc6">6. Sở hữu trí tuệ</a>
+          <a href="#t7" class="hover:text-[#ff6b7d]" data-i18n="toc7">7. Chấm dứt &amp; Miễn trừ</a>
+          <a href="#t8" class="hover:text-[#ff6b7d]" data-i18n="toc8">8. Luật áp dụng &amp; Liên hệ</a>
+        </div>
+      </nav>
+
+      <div class="space-y-6 text-slate-300 leading-relaxed text-sm sm:text-base">
+
+        <!-- Section 1 -->
+        <section id="t1" class="p-6 rounded-2xl gv-card scroll-mt-24">
+          <h2 class="text-xl font-bold text-white mb-3" data-i18n="s1Title">1. Chấp thuận điều khoản &amp; Phạm vi dịch vụ</h2>
+          <p data-i18n-html="s1P1">
+            Các Điều khoản dịch vụ này điều chỉnh việc bạn sử dụng ứng dụng Windows miễn phí <strong>GameVault Desktop</strong>, trang web <a href="https://gametracking.id.vn" class="text-[#ff6b7d] hover:text-[#ff8594] underline">https://gametracking.id.vn</a> và các tính năng đồng bộ / Cộng đồng đi kèm (gọi chung là <strong>"Dịch vụ"</strong>), do <strong>Đội ngũ phát triển GameVault</strong> vận hành.
+          </p>
+          <p class="mt-2.5" data-i18n="s1P2">
+            GameVault là phần mềm miễn phí, không thu phí thuê bao, không chứa quảng cáo và không thực hiện giao dịch thanh toán tiền thật. Bằng việc cài đặt hoặc sử dụng Dịch vụ, bạn đồng ý tuân thủ các Điều khoản này và Chính sách bảo mật của chúng tôi.
+          </p>
+        </section>
+
+        <!-- Section 2 -->
+        <section id="t2" class="p-6 rounded-2xl gv-card scroll-mt-24">
+          <h2 class="text-xl font-bold text-white mb-3" data-i18n="s2Title">2. Tài khoản Google, Chế độ Offline &amp; Quyền tự xóa tài khoản</h2>
+          <ul class="list-disc pl-6 space-y-2">
+            <li data-i18n="s2L1"><strong>Không bắt buộc đăng nhập:</strong> Bạn có thể dùng GameVault hoàn toàn ngoại tuyến để quản lý thư viện và đếm giờ chơi cục bộ trên PC mà không cần tài khoản Google.</li>
+            <li data-i18n-html="s2L2"><strong>Khi đăng nhập Google:</strong> Bạn sử dụng tài khoản Google hợp lệ của mình để đồng bộ thư viện, đăng bài cộng đồng, đánh giá game và (trên app Desktop) tùy chọn sao lưu file save/ảnh chụp lên Google Drive cá nhân thông qua quyền giới hạn <code>drive.file</code> và <code>drive.appdata</code>. Bạn chịu trách nhiệm bảo mật thiết bị và tài khoản Google của mình.</li>
+            <li data-i18n-html="s2L3"><strong>Quyền tự xóa tài khoản bất kỳ lúc nào:</strong> Bạn có quyền chấm dứt sử dụng và <strong>xóa vĩnh viễn tài khoản cùng toàn bộ dữ liệu trên máy chủ</strong> bất kỳ lúc nào trực tiếp tại <a href="/dashboard?tab=profile#delete-account" class="text-[#ff6b7d] hover:text-[#ff8594] font-semibold underline">Hồ sơ &amp; Xóa tài khoản</a> (hoặc gửi yêu cầu về <a href="mailto:son62320@gmail.com" class="text-[#ff6b7d] hover:text-[#ff8594] underline">son62320@gmail.com</a>). Chi tiết dữ liệu được xóa xem tại <a href="/privacy#rights-deletion" class="text-[#ff6b7d] hover:text-[#ff8594] underline">Chính sách bảo mật</a>.</li>
+          </ul>
+        </section>
+
+        <!-- Section 3 -->
+        <section id="t3" class="p-6 rounded-2xl gv-card scroll-mt-24">
+          <h2 class="text-xl font-bold text-white mb-3" data-i18n="s3Title">3. Cơ chế hoạt động thực tế trên Windows</h2>
+          <p class="mb-2.5 text-slate-400 text-sm" data-i18n="s3Intro">Để minh bạch kỹ thuật, bạn cần biết rõ các tác vụ GameVault thực hiện trên Windows khi bạn cho phép:</p>
+          <ul class="list-disc pl-6 space-y-2">
+            <li data-i18n-html="s3L1"><strong>Nhận diện game &amp; giờ chơi:</strong> Ứng dụng dùng Win32 API (<code>user32.dll</code>, <code>kernel32.dll</code>) để nhận diện cửa sổ game đang chạy và quét danh sách game cài sẵn từ launcher (Steam, Epic, GOG, Riot, Xbox). Đường dẫn ổ đĩa cục bộ không được gửi lên máy chủ.</li>
+            <li data-i18n="s3L2"><strong>Khởi động cùng Windows:</strong> Mặc định sau khi cài đặt, app có thể đăng ký shortcut tự khởi động ở chế độ ẩn khay hệ thống (<code>--hidden</code>) để tự đếm giờ chơi; bạn có thể bật/tắt tùy chọn này bất cứ lúc nào trong <em>Cài đặt</em>.</li>
+            <li data-i18n-html="s3L3"><strong>Đo FPS tùy chọn (PresentMon):</strong> Nếu bạn đồng ý qua hộp thoại UAC của Windows, app sẽ tải công cụ mã nguồn mở <strong>Intel PresentMon</strong> từ GitHub Releases và tạo tác vụ <code>GameVaultFPS</code>. Bạn có thể tắt đo FPS hoặc tắt chia sẻ FPS công khai bất cứ lúc nào trong <em>Cài đặt</em>.</li>
+            <li data-i18n="s3L4"><strong>Sao lưu &amp; Cập nhật:</strong> Save game và ảnh chụp (phím nóng <code>F6</code> hoặc thư mục NVIDIA/AMD/Xbox) sao lưu lên Google Drive của bạn hoặc S3/R2 do bạn tự cấu hình. App tự động kiểm tra bản phát hành mới trên GitHub Releases của dự án.</li>
+          </ul>
+        </section>
+
+        <!-- Section 4 -->
+        <section id="t4" class="p-6 rounded-2xl gv-card scroll-mt-24">
+          <h2 class="text-xl font-bold text-white mb-3" data-i18n="s4Title">4. Nội dung người dùng &amp; Quy tắc sử dụng hợp lệ</h2>
+          <p class="mb-2.5" data-i18n="s4Intro">
+            Bạn giữ toàn bộ quyền sở hữu đối với bài viết, đánh giá và ảnh chụp mà bạn đăng tải lên Cộng đồng GameVault, đồng thời cấp cho GameVault quyền lưu trữ và hiển thị nội dung đó trong Dịch vụ cho đến khi bạn xóa nội dung hoặc xóa tài khoản. Bạn cam kết <strong>không</strong> thực hiện:
+          </p>
+          <ul class="list-disc pl-6 space-y-1.5">
+            <li data-i18n="s4L1">Đăng tải nội dung vi phạm pháp luật Việt Nam, kích động thù hận, quấy rối, lăng mạ, khiêu dâm, vi phạm bản quyền hoặc chứa mã độc.</li>
+            <li data-i18n="s4L2">Gian lận, thao túng giả mạo giờ chơi, đánh giá, lượt thích hoặc thứ hạng bảng xếp hạng cộng đồng.</li>
+            <li data-i18n="s4L3">Tấn công từ chối dịch vụ, vượt giới hạn tần suất (rate limit), dò quét lỗ hổng hoặc dùng bot spam bình luận/bài viết/tải ảnh.</li>
+            <li data-i18n="s4L4">Mạo danh người dùng khác hoặc đội ngũ phát triển GameVault.</li>
+          </ul>
+          <p class="mt-2.5 text-slate-400 text-sm" data-i18n="s4Mod">
+            Chúng tôi có quyền ẩn hoặc gỡ bỏ nội dung vi phạm theo báo cáo cộng đồng và tạm ngưng quyền tương tác cộng đồng của tài khoản vi phạm.
+          </p>
+        </section>
+
+        <!-- Section 5 -->
+        <section id="t5" class="p-6 rounded-2xl gv-card scroll-mt-24">
+          <h2 class="text-xl font-bold text-white mb-3" data-i18n="s5Title">5. Điểm thưởng &amp; Vật phẩm ảo (GameVault Shop)</h2>
+          <p data-i18n="s5P1">
+            Điểm thưởng và vật phẩm trang trí hồ sơ (khung, ảnh đại diện, banner, hiệu ứng tên) kiếm được thông qua thời gian chơi game và hoạt động cộng đồng chỉ là tính năng giải trí nội bộ trong GameVault. Chúng <strong>không có giá trị quy đổi ra tiền mặt</strong>, không thể mua bán, trao đổi hoặc chuyển nhượng cho tài khoản khác, và sẽ bị xóa vĩnh viễn khi tài khoản bị xóa.
+          </p>
+        </section>
+
+        <!-- Section 6 -->
+        <section id="t6" class="p-6 rounded-2xl gv-card scroll-mt-24">
+          <h2 class="text-xl font-bold text-white mb-3" data-i18n="s6Title">6. Quyền sở hữu trí tuệ &amp; Nhãn hiệu bên thứ ba</h2>
+          <p data-i18n="s6P1">
+            Mã nguồn, giao diện và thương hiệu GameVault thuộc quyền sở hữu của Đội ngũ phát triển GameVault.
+          </p>
+          <p class="mt-2 text-slate-400 text-sm" data-i18n="s6P2">
+            Tên game, ảnh bìa và nhãn hiệu bên thứ ba hiển thị trong ứng dụng thuộc về các nhà phát hành/chủ sở hữu tương ứng. GameVault là dự án độc lập và không liên kết chính thức với Valve/Steam, Epic Games, GOG, Riot Games, Microsoft/Xbox, Intel, NVIDIA, AMD, IGDB, Discord, Google hay Cloudflare.
+          </p>
+        </section>
+
+        <!-- Section 7 -->
+        <section id="t7" class="p-6 rounded-2xl gv-card scroll-mt-24">
+          <h2 class="text-xl font-bold text-white mb-3" data-i18n="s7Title">7. Chấm dứt dịch vụ, Miễn trừ &amp; Giới hạn trách nhiệm</h2>
+          <ul class="list-disc pl-6 space-y-2">
+            <li data-i18n="s7L1"><strong>Chấm dứt:</strong> Bạn có thể tự xóa tài khoản và ngừng dùng Dịch vụ bất kỳ lúc nào. Chúng tôi có quyền tạm ngưng hoặc khóa quyền truy cập máy chủ đối với tài khoản vi phạm nghiêm trọng Điều khoản (không ảnh hưởng đến dữ liệu cục bộ đã lưu trên PC của bạn).</li>
+            <li data-i18n="s7L2"><strong>Nguyên trạng (AS-IS):</strong> Dịch vụ miễn phí được cung cấp trên cơ sở "NGUYÊN TRẠNG" và "THEO KHẢ NĂNG SẴN CÓ" (vận hành trên hạ tầng đám mây có giới hạn tài nguyên). Chúng tôi không bảo đảm Dịch vụ không bao giờ gián đoạn.</li>
+            <li data-i18n="s7L3"><strong>Trách nhiệm sao lưu:</strong> Người dùng nên giữ bản sao lưu độc lập cho các tệp save game quan trọng. Trong phạm vi tối đa pháp luật Việt Nam cho phép, Đội ngũ phát triển GameVault không chịu trách nhiệm đối với thiệt hại gián tiếp hoặc mất dữ liệu ngoài tầm kiểm soát phát sinh từ việc sử dụng phần mềm miễn phí này.</li>
+          </ul>
+        </section>
+
+        <!-- Section 8 -->
+        <section id="t8" class="p-6 rounded-2xl gv-card scroll-mt-24">
+          <h2 class="text-xl font-bold text-white mb-3" data-i18n="s8Title">8. Luật áp dụng, Thay đổi điều khoản &amp; Liên hệ</h2>
+          <p data-i18n="s8P1">
+            Các Điều khoản này được giải thích và điều chỉnh theo pháp luật nước Cộng hòa Xã hội Chủ nghĩa Việt Nam, mà không làm mất đi các quyền lợi bắt buộc của người tiêu dùng theo luật nơi bạn cư trú. Mọi tranh chấp phát sinh sẽ được ưu tiên giải quyết thông qua thương lượng thiện chí trước khi đưa ra cơ quan có thẩm quyền.
+          </p>
+          <p class="mt-2.5 text-slate-400 text-sm" data-i18n="s8P2">
+            Chúng tôi có thể cập nhật Điều khoản này để phản ánh thay đổi thực tế của ứng dụng hoặc quy định pháp luật và sẽ cập nhật ngày hiệu lực ở đầu trang.
+          </p>
+          <div class="mt-4 p-4 rounded-xl bg-[#191d28] border border-white/[0.08] text-sm">
+            <p class="text-white font-semibold" data-i18n="s8Team">Đội ngũ phát triển GameVault</p>
+            <p class="text-slate-400 mt-1">Email: <a href="mailto:son62320@gmail.com" class="text-[#ff6b7d] hover:text-[#ff8594] underline">son62320@gmail.com</a></p>
+            <p class="text-slate-400">Website: <a href="https://gametracking.id.vn" class="text-[#ff6b7d] hover:text-[#ff8594] underline">https://gametracking.id.vn</a></p>
+          </div>
+        </section>
+
+      </div>
+
+      <div class="mt-10 pt-6 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-4">
+        <a href="/privacy" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#191d28] hover:bg-[#222736] border border-white/10 text-slate-200 text-sm font-semibold transition-all" data-i18n="goPrivacy">
+          ← Xem Chính sách bảo mật
+        </a>
+        <a href="/dashboard?tab=profile#delete-account" class="text-sm text-[#ff6b7d] hover:text-[#ff8594] font-semibold transition-colors" data-i18n="goDelete">
+          Hồ sơ &amp; Xóa tài khoản →
+        </a>
+      </div>
+    </div>
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-white/[0.06] bg-[#0c0e13] py-8 text-slate-500 text-xs sm:text-sm">
+    <div class="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div data-i18n="footerCopy">© 2026 GameVault. Lưu giữ kỷ niệm &amp; thời gian chơi game bền vững.</div>
+      <div class="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
+        <a href="/" class="hover:text-slate-300 transition-colors" data-i18n="navHome">Trang chủ</a>
+        <a href="/downloads/latest" class="hover:text-slate-300 transition-colors" data-i18n="navDownload">Tải về</a>
+        <a href="/dashboard?tab=profile#delete-account" class="hover:text-slate-300 transition-colors" data-i18n="footerAccount">Hồ sơ &amp; Xóa tài khoản</a>
+        <a href="https://game-vault-worker.gamevault-son.workers.dev/community/" target="_blank" rel="noopener noreferrer" class="hover:text-slate-300 transition-colors" data-i18n="navCommunity">Cộng đồng ↗</a>
+        <a href="/privacy" class="hover:text-slate-300 transition-colors" data-i18n="navPrivacy">Bảo mật</a>
+        <a href="/terms" class="text-slate-300 transition-colors" data-i18n="navTerms">Điều khoản</a>
+        <a href="mailto:son62320@gmail.com" class="hover:text-slate-300 transition-colors" data-i18n="footerContact">Liên hệ</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const enDict = {
+      docTitle: 'Terms of Service - GameVault',
+      navHome: 'Home',
+      navCommunity: 'Community ↗',
+      navProfileShort: 'Profile',
+      navPrivacy: 'Privacy',
+      navTerms: 'Terms',
+      navLogin: 'Sign in / Profile',
+      navDownload: 'Download',
+      backPrev: 'Go back',
+      docBadge: 'Legal Document · Feature Transparency',
+      pageTitle: 'Terms of Service',
+      effectiveDate: 'Effective Date: December 5, 2026 | Last Updated: December 5, 2026',
+      tocTitle: 'Quick Contents',
+      toc1: '1. Scope & Acceptance',
+      toc2: '2. Accounts & Self-Deletion',
+      toc3: '3. Windows Behavior',
+      toc4: '4. Content & Community Rules',
+      toc5: '5. Virtual Shop & Points',
+      toc6: '6. Intellectual Property',
+      toc7: '7. Termination & Disclaimers',
+      toc8: '8. Governing Law & Contact',
+      s1Title: '1. Agreement to Terms & Service Scope',
+      s1P1: 'These Terms of Service govern your use of the free <strong>GameVault Desktop</strong> Windows application, <a href="https://gametracking.id.vn" class="text-[#ff6b7d] hover:text-[#ff8594] underline">https://gametracking.id.vn</a>, and the associated sync and Community services (collectively, the <strong>"Service"</strong>), operated by the <strong>GameVault Development Team</strong>.',
+      s1P2: 'GameVault is free software with no subscriptions, no advertisements, and no real-money payments. By installing or using the Service, you agree to these Terms and our Privacy Policy.',
+      s2Title: '2. Google Accounts, Offline Mode & Right to Delete Account',
+      s2L1: 'No account required: You may use GameVault completely offline to manage your library and track playtime locally on your PC without signing in with Google.',
+      s2L2: '<strong>When signing in with Google:</strong> You use your own Google Account for cloud sync, community posting/reviews, and (on Desktop) optional backups of game saves and screenshots to your own Google Drive via scoped <code>drive.file</code> and <code>drive.appdata</code> permissions. You are responsible for securing your device and account.',
+      s2L3: '<strong>Right to permanently delete your account anytime:</strong> You may stop using the Service and <strong>permanently delete your account and all server-side data</strong> anytime directly from <a href="/dashboard?tab=profile#delete-account" class="text-[#ff6b7d] hover:text-[#ff8594] font-semibold underline">Profile &amp; Account Deletion</a> (or by emailing <a href="mailto:son62320@gmail.com" class="text-[#ff6b7d] hover:text-[#ff8594] underline">son62320@gmail.com</a>). See our <a href="/privacy#rights-deletion" class="text-[#ff6b7d] hover:text-[#ff8594] underline">Privacy Policy</a> for exact deletion details.',
+      s3Title: '3. Actual Windows Application Behavior',
+      s3Intro: 'For technical transparency, here is how GameVault operates on Windows when enabled by you:',
+      s3L1: '<strong>Game &amp; playtime detection:</strong> Uses Win32 APIs (<code>user32.dll</code>, <code>kernel32.dll</code>) to detect running games and scans installed game manifests from launchers (Steam, Epic, GOG, Riot, Xbox). Local disk paths are never uploaded.',
+      s3L2: 'Windows auto-start: By default after install, the app may register a startup shortcut (--hidden tray mode) for automatic playtime tracking; you can toggle this off anytime in Settings.',
+      s3L3: '<strong>Optional FPS capture (PresentMon):</strong> If authorized by you via Windows UAC, the app downloads open-source <strong>Intel PresentMon</strong> from GitHub Releases and creates the <code>GameVaultFPS</code> scheduled task. Both FPS capture and public FPS sharing can be disabled anytime in <em>Settings</em>.',
+      s3L4: 'Backups & Updates: Saves and screenshots (F6 hotkey or NVIDIA/AMD/Xbox folders) back up only to your Google Drive or a custom S3/R2 bucket you configure. The app checks GitHub Releases for software updates.',
+      s4Title: '4. User Content & Acceptable Use',
+      s4Intro: 'You retain full ownership of posts, reviews, and screenshots you publish to the GameVault Community, and grant us a limited license to host and display them within the Service until you delete them or delete your account. You agree NOT to:',
+      s4L1: 'Post content violating Vietnamese law, or any harassing, abusive, hateful, obscene, copyright-infringing, or malicious content.',
+      s4L2: 'Fraudulently manipulate playtime statistics, ratings, likes, or community leaderboard standings.',
+      s4L3: 'Launch denial-of-service attacks, bypass rate limits, probe vulnerabilities, or use bots to spam posts, comments, or uploads.',
+      s4L4: 'Impersonate other users or the GameVault developers.',
+      s4Mod: 'We may hide or remove reported violating content and suspend community privileges for accounts that breach these rules.',
+      s5Title: '5. Virtual Shop Points & Cosmetics',
+      s5P1: 'Reward points and profile cosmetics (frames, avatars, banners, name styles) earned from gameplay or community activity are purely non-monetary in-app features. They have zero cash value, cannot be traded or transferred between accounts, and are permanently removed upon account deletion.',
+      s6Title: '6. Intellectual Property & Third-Party Trademarks',
+      s6P1: 'The GameVault software, UI design, and branding are owned by the GameVault Development Team.',
+      s6P2: 'Third-party game titles, cover art, and trademarks displayed in GameVault belong to their respective publishers and owners. GameVault is an independent project and is not officially affiliated with Valve/Steam, Epic Games, GOG, Riot Games, Microsoft/Xbox, Intel, NVIDIA, AMD, IGDB, Discord, Google, or Cloudflare.',
+      s7Title: '7. Termination, Disclaimers & Limitation of Liability',
+      s7L1: 'Termination: You may delete your account and stop using the Service at any time. We may suspend or terminate server access for severe violations of these Terms (without affecting data stored locally on your PC).',
+      s7L2: 'AS-IS Warranty Disclaimer: This free Service is provided "AS-IS" and "AS-AVAILABLE" on resource-bounded cloud infrastructure. We do not warrant uninterrupted or error-free availability.',
+      s7L3: 'Backup Responsibility: You should maintain independent backups of critical game save files. To the maximum extent permitted by Vietnamese law, GameVault and its developers are not liable for indirect, incidental, or consequential damages arising from your use of the free software.',
+      s8Title: '8. Governing Law, Changes & Contact',
+      s8P1: 'These Terms are governed by the laws of the Socialist Republic of Vietnam, without depriving you of mandatory consumer protections in your jurisdiction. Any dispute shall first be addressed through good-faith negotiation.',
+      s8P2: 'We may revise these Terms to reflect software or legal updates and will update the Effective Date at the top of this page.',
+      s8Team: 'GameVault Development Team',
+      goPrivacy: '← View Privacy Policy',
+      goDelete: 'Profile & Account Deletion →',
+      footerCopy: '© 2026 GameVault. Permanent Playtime & Gaming Memories.',
+      footerAccount: 'Profile & Delete Account',
+      footerContact: 'Contact'
+    };
+
+    const viTitle = document.title;
+    let currentLang = localStorage.getItem('gamevault.web.lang') === 'en' ? 'en' : 'vi';
+
+    function setLang(lang) {
+      currentLang = lang;
+      localStorage.setItem('gamevault.web.lang', lang);
+      document.documentElement.lang = lang;
+      document.title = lang === 'en' ? enDict.docTitle : viTitle;
+      document.querySelectorAll('[data-i18n]').forEach((el) => {
+        if (el.dataset.gvVi === undefined) el.dataset.gvVi = el.textContent;
+        const key = el.getAttribute('data-i18n');
+        el.textContent = lang === 'en' ? (enDict[key] || el.dataset.gvVi) : el.dataset.gvVi;
+      });
+      document.querySelectorAll('[data-i18n-html]').forEach((el) => {
+        if (el.dataset.gvVi === undefined) el.dataset.gvVi = el.innerHTML;
+        const key = el.getAttribute('data-i18n-html');
+        el.innerHTML = lang === 'en' ? (enDict[key] || el.dataset.gvVi) : el.dataset.gvVi;
+      });
+      const viBtn = document.getElementById('btn-lang-vi');
+      const enBtn = document.getElementById('btn-lang-en');
+      if (lang === 'vi') {
+        viBtn.className = 'px-2.5 py-1 rounded-md text-xs font-bold transition-all bg-[#191d28] text-white shadow-sm';
+        enBtn.className = 'px-2.5 py-1 rounded-md text-xs font-bold transition-all text-slate-400 hover:text-white';
+      } else {
+        enBtn.className = 'px-2.5 py-1 rounded-md text-xs font-bold transition-all bg-[#191d28] text-white shadow-sm';
+        viBtn.className = 'px-2.5 py-1 rounded-md text-xs font-bold transition-all text-slate-400 hover:text-white';
+      }
+    }
+
+    setLang(currentLang);
+  </script>
+</body>
+</html>

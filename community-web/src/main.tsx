@@ -241,7 +241,25 @@ function App() {
 
       <CommunityHub api={api} />
 
-      <footer className="gv-web-footer">{t.footerText}</footer>
+      <footer className="gv-web-footer">
+        <div className="gv-web-footer-inner">
+          <span>{t.footerText}</span>
+          <div className="gv-web-footer-links">
+            <a href="https://gametracking.id.vn/" target="_blank" rel="noopener noreferrer">
+              {t.footerHome}
+            </a>
+            <a href="https://gametracking.id.vn/dashboard?tab=profile#delete-account" target="_blank" rel="noopener noreferrer">
+              {t.footerAccount}
+            </a>
+            <a href="https://gametracking.id.vn/privacy" target="_blank" rel="noopener noreferrer">
+              {t.footerPrivacy}
+            </a>
+            <a href="https://gametracking.id.vn/terms" target="_blank" rel="noopener noreferrer">
+              {t.footerTerms}
+            </a>
+          </div>
+        </div>
+      </footer>
     </>
   );
 }

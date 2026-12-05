@@ -60,10 +60,12 @@ export function isValidSessionSecret(secret: unknown): secret is string {
   return trimmed.length >= 32 && !KNOWN_INSECURE_SECRETS.has(trimmed);
 }
 
+export const SESSION_TTL_SECONDS = 30 * 86400;
+
 export async function createSessionToken(
   payload: Omit<SessionPayload, 'iat' | 'exp'>,
   secret: string,
-  expiresInSeconds: number = 7 * 86400
+  expiresInSeconds: number = SESSION_TTL_SECONDS
 ): Promise<{ token: string; expiresAt: number }> {
   if (!isValidSessionSecret(secret)) {
     throw new Error('SESSION_SECRET is missing or insecure');
@@ -284,5 +286,56 @@ export async function handleGoogleAuth(request: Request, env: Env): Promise<Resp
     token,
     expiresAt,
     user,
-  });
+  }, 200, { 'Cache-Control': 'no-store' });
+}
+
+export async function handleRefreshSession(request: Request, env: Env): Promise<Response> {
+  if (!isValidSessionSecret(env.SESSION_SECRET)) {
+    return errorResponse('Authentication service misconfigured', 500);
+  }
+
+  const authUser = await authenticate(request, env);
+  if (!authUser) {
+    return errorResponse('Invalid or expired session token', 401, { 'Cache-Control': 'no-store' });
+  }
+
+  let userRow: Partial<UserProfile> | null = null;
+  try {
+    userRow = await env.DB.prepare(
+      `SELECT display_name AS displayName, photo_url AS photoUrl, gpu, cpu, ram_gb AS ramGb FROM users WHERE uid = ?`
+    )
+      .bind(authUser.uid)
+      .first<UserProfile>();
+  } catch {
+    // Best-effort profile enrichment; keep token refresh working even if profile row is missing
+  }
+
+  const user: UserProfile = {
+    uid: authUser.uid,
+    email: authUser.email,
+    displayName: userRow?.displayName || authUser.displayName || authUser.email,
+    photoUrl: userRow?.photoUrl || '',
+    gpu: userRow?.gpu || '',
+    cpu: userRow?.cpu || '',
+    ramGb: userRow?.ramGb || 0,
+  };
+
+  const { token, expiresAt } = await createSessionToken(
+    {
+      uid: user.uid,
+      email: user.email,
+      displayName: user.displayName,
+    },
+    env.SESSION_SECRET
+  );
+
+  return jsonResponse(
+    {
+      token,
+      expiresAt,
+      user,
+    },
+    200,
+    { 'Cache-Control': 'no-store' }
+  );
 }

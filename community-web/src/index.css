@@ -527,10 +527,35 @@ a {
 .gv-web-footer {
   border-top: 1px solid var(--gv-border);
   padding: 24px 20px;
-  text-align: center;
   color: var(--gv-muted);
   font-size: 13px;
   margin-top: 40px;
+}
+
+.gv-web-footer-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+
+.gv-web-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+
+.gv-web-footer-links a {
+  color: var(--gv-muted);
+  text-decoration: none;
+  transition: color 0.15s;
+}
+
+.gv-web-footer-links a:hover {
+  color: var(--gv-text);
 }
 
 @media (max-width: 960px) {

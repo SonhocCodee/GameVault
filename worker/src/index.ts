@@ -11,10 +11,10 @@ import { registerDiscoveryRoutes } from './routes/discovery.ts';
 
 // Routes
 import { handleHealth } from './routes/health.ts';
-import { handleGoogleAuth } from './auth.ts';
+import { handleGoogleAuth, handleRefreshSession } from './auth.ts';
 import { handleLeaderboard } from './routes/leaderboard.ts';
 import { handleGetReviews, handleSubmitReview, handleDeleteReview } from './routes/reviews.ts';
-import { handleGetUser, handleUpdateHardware, handleUserHeartbeat, handleAdminGetUsers } from './routes/users.ts';
+import { handleGetUser, handleUpdateHardware, handleUserHeartbeat, handleAdminGetUsers, handleDeleteAccount } from './routes/users.ts';
 import { handleGetCurrentPick, handleVotePick, handleUnvotePick } from './routes/picks.ts';
 import { handleImageUpload, handleImageGet } from './routes/images.ts';
 import { handleGetLibrary, handleSyncLibrary } from './routes/library.ts';
@@ -57,6 +57,7 @@ router.get('/api/health', handleHealth);
 
 // Auth
 router.post('/api/auth/google', handleGoogleAuth);
+router.post('/api/auth/refresh', handleRefreshSession);
 
 // Leaderboard
 router.get('/api/leaderboard', handleLeaderboard);
@@ -70,6 +71,7 @@ router.delete('/api/games/:gameKey/reviews', handleDeleteReview);
 router.get('/api/users/:uid', handleGetUser);
 router.put('/api/users/me/hardware', handleUpdateHardware);
 router.post('/api/users/me/heartbeat', handleUserHeartbeat);
+router.delete('/api/users/me', handleDeleteAccount);
 
 // Community picks & voting
 router.get('/api/picks/current', handleGetCurrentPick);
