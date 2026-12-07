@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Star, Clock, Trophy, PlayCircle, PauseCircle, XCircle, BookmarkCheck, Gamepad2, FolderOpen, Trash2, Gauge, Check } from 'lucide-react';
 import type { Game, GameStatus } from '../../shared/types.js';
 import { formatScore } from '../community/CommunityWidgets.tsx';
@@ -114,6 +114,9 @@ export const GameCard: React.FC<GameCardProps> = ({
   const [imageError, setImageError] = useState(false);
   const statusMeta = getStatusMeta(game.status);
   const coverSrc = formatDisplayUrl(game.cover_url, { thumb: true, width: 400 });
+  useEffect(() => {
+    setImageError(false);
+  }, [coverSrc]);
   const hasFps = game.fps_avg != null && game.fps_avg > 0;
   const displayPlaytime = formatCardPlaytime(game.playtime_minutes, hasFps);
 

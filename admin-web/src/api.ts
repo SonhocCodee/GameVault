@@ -285,11 +285,21 @@ export async function healthCheckCovers(params: {
 export async function batchIngestCovers(params: {
   gameKeys?: string[];
   limit?: number;
+  afterKey?: string;
+  forceRefresh?: boolean;
 } = {}): Promise<{
   success: boolean;
   processed: number;
   fixed: number;
   failed: number;
+  nextAfterKey?: string | null;
+  hasMore?: boolean;
+  details?: Array<{
+    gameKey: string;
+    fixed: boolean;
+    coverUrl: string | null;
+    bannerUrl: string | null;
+  }>;
 }> {
   return apiRequest('/api/admin/covers/batch-ingest', {
     method: 'POST',

@@ -15,6 +15,7 @@ import {
   clampPlaytimeMinutes,
   normalizePlaytimeTotal,
 } from '../../../src/shared/playtime.ts';
+import { isNonGameEntry, isNonGameKey } from '../../../src/shared/non-game-filter.ts';
 
 const VALID_STATUSES = new Set<GameLibraryStatus>([
   'playing',
@@ -551,6 +552,9 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
       rawGameKey.startsWith('t_') && steamId && steamId > 0 && steamId < 2147483647
         ? (existingByKey.has(String(steamId)) ? String(steamId) : `s_${steamId}`)
         : rawGameKey;
+    if (isNonGameEntry({ gameKey, title, steamId })) {
+      continue;
+    }
     const coverUrl = isValidStoredCoverUrl(item.coverUrl) ? item.coverUrl.trim() : null;
     const bannerUrl = isValidStoredCoverUrl(item.bannerUrl) ? item.bannerUrl.trim() : null;
     const status: GameLibraryStatus = VALID_STATUSES.has(item.status) ? item.status : 'backlog';
@@ -749,6 +753,7 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
       for (const s of rawSessions) {
         if (!s || typeof s.gameKey !== 'string' || !s.gameKey.trim()) continue;
         const gameKey = s.gameKey.trim();
+        if (isNonGameKey(gameKey)) continue;
         const source = typeof s.source === 'string' && s.source.trim() ? s.source.trim().slice(0, 32) : 'tracker';
         if (source === 'manual') continue;
         const startTime = typeof s.startTime === 'string' && s.startTime.trim() ? s.startTime.trim().slice(0, 48) : '';

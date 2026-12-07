@@ -14,6 +14,21 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.35',
+    date: '2026-12-07',
+    summary:
+      'Chặn triệt để tiến trình không phải game (anti-cheat, bootstrapper, crash reporter, launcher crack), tự dọn mục rác trong thư viện và tự sửa ảnh bìa Steam bị thiếu/placeholder qua IGDB.',
+    improvements: [
+      'Tự động phát hiện ảnh Steam placeholder/hỏng và dự phòng tìm ảnh bìa + banner chất lượng cao qua IGDB (/api/covers/igdb-fallback, Admin batch-ingest & nút sửa nhanh từng game).',
+      'Đồng bộ chặn mục không phải game ở cả Cloudflare Worker để thiết bị chạy bản cũ không đẩy ngược rác lên Cloud và bảng xếp hạng.',
+    ],
+    fixes: [
+      'Chặn theo dõi và nhân đôi giờ chơi từ các tiến trình phụ trợ (Easy Anti-Cheat Bootstrapper (EOS), start_protected_game.exe, *_eac_eos.exe, BootstrapPackagedGame, BsSndRpt.exe / Crash reporting Send Utility, CrashReportClient, LinkNeverDie.Com Launcher, __Start game + create shortcut) mà không bắt nhầm game thật (Fortnite, VALORANT, Crash Bandicoot, Crashlands, Delta Force Client, game NW.js/RPG Maker).',
+      'Tự động dọn các mục không phải game từng lọt vào thư viện khi mở ứng dụng và không ghi đè nw.exe vào danh sách chặn để vẫn nhận đúng game NW.js/RPG Maker theo tên thư mục game.',
+      'Sửa lỗi thẻ game (GameCard) không tải lại ảnh sau khi ảnh bìa được sửa/cập nhật URL mới.',
+    ],
+  },
+  {
     version: '1.0.34',
     date: '2026-12-05',
     summary:

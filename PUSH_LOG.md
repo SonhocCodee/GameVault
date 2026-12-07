@@ -6,6 +6,37 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-07 10:43] — Máy: CNTT-PM6 — Branch: main
+
+### Tóm tắt công việc
+- **Release `v1.0.35` — Chặn triệt để tiến trình không phải game (anti-cheat, bootstrapper, crash reporter, launcher crack), tự dọn mục rác, tự sửa ảnh bìa Steam placeholder qua IGDB & dọn D1**:
+  - **Chặn tiến trình phụ trợ / rác không phải game với 0% bắt nhầm game thật (`src/shared/non-game-filter.ts`, `src/main/tracker.ts`, `src/main/importer.ts`, `worker/src/routes/library.ts`, `worker/src/routes/covers.ts`)**:
+    - Tạo bộ lọc dùng chung (`NON_GAME_TITLE_REGEX`, `BLOCKED_NON_GAME_KEYS`, `isNonGameTitle`, `isNonGameKey`, `isNonGameEntry`) chặn `Easy Anti-Cheat*`, `BattlEye*`, `Riot Vanguard*`, `Ubisoft Anti-Cheat*`, `BootstrapPackagedGame`, `nwjs`, `Crash reporting*` / `BsSndRpt*` / `CrashReportClient*` / `UnityCrashHandler*` / `UnrealCrashReporter*` / `BugSplat*`, `*LinkNeverDie*`, `__Start game + create shortcut`, Office/Media; bỏ qua mọi mục có `steamId` hợp lệ và bảo vệ các game thật (`Crash Bandicoot`, `Crashlands`, `Delta Force Client`, `Fortnite`, `VALORANT`, `クロネのとなり`).
+    - Cập nhật `importer.ts` để `nw.exe` có `FileDescription = "nwjs"` tự lấy tên thư mục game (vd. `D:\Games\Omori\nw.exe` -> `Omori`); `tracker.ts` chặn thêm `start_protected_game.exe`, `*_eac_eos.exe`, `BsSndRpt*`, `CrashReportClient*`, `BootstrapPackagedGame.exe`, `*LinkNeverDie*` và cập nhật `cleanupNonGameEntries()` tự dọn rác local mà không ghi đè `exe_name` của các mục khớp theo tiêu đề (như `nwjs`/`nw.exe`) vào `deleted_games`.
+    - Chặn từ phía Worker trên `/api/library/sync`, `/api/covers/cache`, `/api/admin/covers/discover` để máy dùng bản cũ không đẩy ngược rác lên Cloud.
+  - **Sửa ảnh bìa Steam thiếu/placeholder qua IGDB & cập nhật Admin/GameCard (`src/main/covers.ts`, `src/main/cloud-db.ts`, `src/main/main.ts`, `src/renderer/components/GameCard.tsx`, `worker/src/index.ts`, `worker/src/request-limits.ts`, `worker/src/routes/covers.ts`, `admin-web/src/*`)**:
+    - Thêm `GET /api/covers/igdb-fallback` + `lookupCloudIgdbCover()` giúp `autoEnrichAllGameCovers(..., { includeRepaired: true })` tự thay thế ảnh Steam placeholder `<6KB` bằng ảnh IGDB; thêm nút sửa nhanh từng game và luồng batch-ingest mới trên `admin-web`; reset `imageError` trong `GameCard.tsx` khi `coverSrc` đổi.
+  - **Nâng `version` `1.0.34` -> `1.0.35` trong `package.json`, `package-lock.json`, cập nhật `src/shared/changelog.ts`, và làm sạch `PENDING_PUSH.md`.**
+
+### File chính đã thay đổi
+- `src/shared/non-game-filter.ts` (mới), `src/shared/changelog.ts`
+- `src/main/tracker.ts`, `src/main/importer.ts`, `src/main/covers.ts`, `src/main/cloud-db.ts`, `src/main/main.ts`
+- `src/renderer/components/GameCard.tsx`
+- `worker/src/index.ts`, `worker/src/request-limits.ts`, `worker/src/routes/library.ts`, `worker/src/routes/covers.ts`
+- `admin-web/src/App.tsx`, `admin-web/src/api.ts`, `admin-web/src/components/CoverEditorPanel.tsx`
+- `tests/tracker.test.js`, `tests/library-sync.test.js`, `tests/cloud-covers.test.js`, `tests/media.test.js`
+- `package.json`, `package-lock.json`, `PUSH_LOG.md`, `PENDING_PUSH.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit` & `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `node scripts/build.js` + `npx vite build --target esnext --minify false` (và xóa `dist-electron/cloud-config.json`, `dist-electron/*.map`): PASS
+- `npx cross-env ELECTRON_RUN_AS_NODE=1 electron --test tests/tracker.test.js tests/importer.test.js tests/local-game-scanner.test.js tests/library-sync.test.js tests/cloud-covers.test.js tests/media.test.js tests/monthly-rankings.test.js tests/worker-public-hardening.test.js`: PASS (`160/162` pass, `2` skipped, `0` fail)
+- Cloudflare Worker `game-vault-worker`: đã deploy sẵn lên `https://game-vault-worker.gamevault-son.workers.dev` (Version ID `07abb991-c734-4097-89d5-76f22daa43bf`, build `community-web` với `--target esnext --minify false`).
+- D1 `game-vault-d1`: đã dọn sạch 12 key rác (`community_library`: 3, `user_sessions`: 15, `user_library`: 12, `game_covers`: 9, `game_metadata`: 10; xác nhận còn `0` dòng rác).
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã push `main` và tag `v1.0.35` để kích hoạt `.github/workflows/release.yml` (tự động build & publish bản cài đặt Windows auto-update lên GitHub Releases). Kiểm tra tab Actions/Releases trên GitHub để xác nhận bản `v1.0.35` hoàn tất phát hành.
+
 ## [2026-12-05 13:45] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc

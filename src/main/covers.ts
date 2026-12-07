@@ -6,7 +6,7 @@ import type { SteamCoversResult } from '../shared/types.ts';
 import { updateGame, getDb } from './db.ts';
 import { normalizeForMatch, resolveFolderAlias, levenshteinDistance } from './media.ts';
 import { optimizeAndSaveCover } from './thumbnails.ts';
-import { getCloudGameCover, cacheCloudGameCover, uploadCloudGameCover } from './cloud-db.ts';
+import { getCloudGameCover, cacheCloudGameCover, uploadCloudGameCover, lookupCloudIgdbCover } from './cloud-db.ts';
 import { encryptSecretString, decryptSecretString, writePrivateFileAtomic } from './secure-storage.ts';
 import { canonicalNonSteamGameKeyFromTitle, findNonSteamIdentityByTitle } from '../shared/game-identity.ts';
 
@@ -1028,7 +1028,11 @@ export async function resolveVerifiedSteamUrls(
       } finally {
         clearTimeout(timer);
       }
-      return res && res.ok ? 'ok' : 'missing';
+      if (!res || !res.ok) return 'missing';
+      const ct = String(res.headers?.get?.('content-type') || '').toLowerCase();
+      const cl = Number(res.headers?.get?.('content-length') || 0);
+      if (ct.includes('jpeg') && cl > 0 && cl < 6000) return 'missing';
+      return 'ok';
     } catch {
       return 'error';
     }
@@ -1365,7 +1369,7 @@ export async function fetchIgdbPoster(
 
   if (appId !== null) {
     const rows = await igdbQuery(
-      `fields name, cover.image_id; where external_games.category = 1 & external_games.uid = "${appId}"; limit 1;`,
+      `fields name, cover.image_id; where (external_games.external_game_source = 1 | external_games.category = 1) & external_games.uid = "${appId}"; limit 1;`,
       opts
     );
     coverId = rows?.[0]?.cover?.image_id;
@@ -1603,22 +1607,48 @@ async function resolveSteamArtForTitle(
   let bannerUrl: string | undefined;
   let verified = true;
 
-  // Poster back-fill order: IGDB (guaranteed 2:3, user-configured) →
-  // Wikipedia (keyless) — used whenever Steam has no vertical art.
-  const backfillPoster = async (): Promise<void> => {
-    if (posterUrl) return;
-    const igdb = await fetchIgdbPoster(title, appId, opts);
-    if (igdb) {
-      posterUrl = igdb;
-      return;
+  // Art back-fill order: local IGDB (if user-configured) → Worker IGDB fallback
+  // (shared Twitch credentials, read-only, 7-day negative cache) → Wikipedia.
+  const backfillArtwork = async (): Promise<void> => {
+    const igdbAppId = appId ?? sid;
+    if (!posterUrl) {
+      const igdb = await fetchIgdbPoster(title, igdbAppId, opts);
+      if (igdb) {
+        posterUrl = igdb;
+      }
     }
-    const wiki = await fetchWikipediaPoster(title, opts);
-    if (wiki) posterUrl = wiki;
+    if (!posterUrl || !bannerUrl) {
+      const cacheDir = opts.cacheDir || app.getPath('userData');
+      const cache = loadAppIdCache(cacheDir);
+      const negMap: Record<string, number> = cache['#igdbFallbackNeg'] || {};
+      const normKey = normalizeForMatch(title) || title.toLowerCase();
+      const negKey = `${igdbAppId || 0}:${normKey}`;
+      const negAt = negMap[negKey];
+      const isNegCached = typeof negAt === 'number' && Date.now() - negAt < NEGATIVE_CACHE_TTL_MS;
+
+      if (!isNegCached) {
+        const cloudIgdb = await lookupCloudIgdbCover(title, igdbAppId, { fetchImpl: opts.fetchImpl });
+        if (cloudIgdb !== null) {
+          if (cloudIgdb.found && (cloudIgdb.posterUrl || cloudIgdb.bannerUrl)) {
+            if (!posterUrl && cloudIgdb.posterUrl) posterUrl = cloudIgdb.posterUrl;
+            if (!bannerUrl && cloudIgdb.bannerUrl) bannerUrl = cloudIgdb.bannerUrl;
+          } else if (!cloudIgdb.found) {
+            negMap[negKey] = Date.now();
+            cache['#igdbFallbackNeg'] = negMap;
+            scheduleAppIdCacheSave(cacheDir);
+          }
+        }
+      }
+    }
+    if (!posterUrl) {
+      const wiki = await fetchWikipediaPoster(title, opts);
+      if (wiki) posterUrl = wiki;
+    }
   };
 
   // Packages a Steam-art hit; when Steam has no vertical art (unreleased
-  // games, hash-only key art) the poster is back-filled from IGDB
-  // (guaranteed 2:3) then Wikipedia.
+  // games, hash-only key art) or missing banner, art is back-filled from IGDB
+  // then Wikipedia.
   const accept = async (
     id: number | null,
     p?: string,
@@ -1629,7 +1659,7 @@ async function resolveSteamArtForTitle(
     posterUrl = p;
     bannerUrl = b;
     verified = v;
-    await backfillPoster();
+    await backfillArtwork();
     return { appId, posterUrl, bannerUrl, verified };
   };
 
@@ -1668,9 +1698,9 @@ async function resolveSteamArtForTitle(
     appId = 883710;
   }
 
-  // 5. Poster back-fill (IGDB → Wikipedia) — keyless/official art for games
-  // Steam shows with hash-only assets, and for titles not on Steam at all.
-  await backfillPoster();
+  // 5. Art back-fill (IGDB → Worker IGDB fallback → Wikipedia) — covers titles
+  // missing from Steam or showing tiny placeholder JPEGs.
+  await backfillArtwork();
   return { appId, posterUrl, bannerUrl, verified };
 }
 
@@ -1716,13 +1746,23 @@ export async function searchSteamCovers(
   try {
     const cloudCover = await getCloudGameCover(gameKey);
     if (cloudCover && cloudCover.found && (cloudCover.coverUrl || cloudCover.bannerUrl)) {
-      return {
-        posterUrl: cloudCover.coverUrl || undefined,
-        bannerUrl: cloudCover.bannerUrl || undefined,
-        poster: cloudCover.coverUrl || undefined,
-        banner: cloudCover.bannerUrl || undefined,
-        appId: cloudCover.steamId ?? (validSteamId || undefined),
-      };
+      const coverHealthy =
+        !cloudCover.coverUrl ||
+        !isSteamStaticUrl(cloudCover.coverUrl) ||
+        (await isUrlHealthy(cloudCover.coverUrl, opts));
+      const bannerHealthy =
+        !cloudCover.bannerUrl ||
+        !isSteamStaticUrl(cloudCover.bannerUrl) ||
+        (await isUrlHealthy(cloudCover.bannerUrl, opts));
+      if (coverHealthy && bannerHealthy) {
+        return {
+          posterUrl: cloudCover.coverUrl || undefined,
+          bannerUrl: cloudCover.bannerUrl || undefined,
+          poster: cloudCover.coverUrl || undefined,
+          banner: cloudCover.bannerUrl || undefined,
+          appId: cloudCover.steamId ?? (validSteamId || undefined),
+        };
+      }
     }
   } catch {}
 
@@ -1931,16 +1971,27 @@ export async function resolveWebCoversForGame(
   try {
     const cloudCover = await getCloudGameCover(gameKey);
     if (cloudCover && cloudCover.found && (cloudCover.coverUrl || cloudCover.bannerUrl)) {
-      return {
-        poster: cloudCover.coverUrl || cloudCover.bannerUrl || undefined,
-        banner: cloudCover.bannerUrl || cloudCover.coverUrl || undefined,
-        verified: true,
-      };
+      const coverHealthy =
+        !cloudCover.coverUrl ||
+        !isSteamStaticUrl(cloudCover.coverUrl) ||
+        (await isUrlHealthy(cloudCover.coverUrl, opts));
+      const bannerHealthy =
+        !cloudCover.bannerUrl ||
+        !isSteamStaticUrl(cloudCover.bannerUrl) ||
+        (await isUrlHealthy(cloudCover.bannerUrl, opts));
+      if (coverHealthy && bannerHealthy) {
+        return {
+          poster: cloudCover.coverUrl || cloudCover.bannerUrl || undefined,
+          banner: cloudCover.bannerUrl || cloudCover.coverUrl || undefined,
+          verified: true,
+        };
+      }
     }
   } catch {}
 
   let resolvedPoster: string | undefined;
   let resolvedBanner: string | undefined;
+  let effectiveAppId: number | null = detectedAppId;
   let verified = true;
 
   // 3. Steam art via the shared chain (explicit id → dict → live, with
@@ -1954,19 +2005,23 @@ export async function resolveWebCoversForGame(
         db.prepare('UPDATE games SET steam_id = ? WHERE id = ?').run(art.appId, g.id);
       } catch {}
     }
+    effectiveAppId = art.appId || detectedAppId;
 
     resolvedPoster = art.posterUrl;
     resolvedBanner = art.bannerUrl || art.posterUrl;
     verified = art.verified;
   }
 
+  const effectiveGameKey =
+    effectiveAppId && effectiveAppId > 0 ? String(effectiveAppId) : gameKey;
+
   // 5. Ingest and save to Cloud! (One person plays/discovers -> saved permanently to cloud for all users)
-  if (resolvedPoster || resolvedBanner || detectedAppId || g.title) {
+  if (resolvedPoster || resolvedBanner || effectiveAppId || g.title) {
     try {
       const cached = await cacheCloudGameCover({
-        gameKey,
+        gameKey: effectiveGameKey,
         title: g.title,
-        steamId: detectedAppId,
+        steamId: effectiveAppId,
         sourcePosterUrl: resolvedPoster,
         sourceBannerUrl: resolvedBanner,
       });
@@ -1997,7 +2052,13 @@ async function isUrlHealthy(url: string, opts: LiveResolveOptions): Promise<bool
     } finally {
       clearTimeout(timer);
     }
-    return !!(res && res.ok);
+    if (!res || !res.ok) return false;
+    if (/steamstatic\.com/i.test(url)) {
+      const ct = String(res.headers?.get?.('content-type') || '').toLowerCase();
+      const cl = Number(res.headers?.get?.('content-length') || 0);
+      if (ct.includes('jpeg') && cl > 0 && cl < 6000) return false;
+    }
+    return true;
   } catch {
     return false;
   }
@@ -2037,7 +2098,7 @@ async function repairDeadWebCovers(db: any, opts: LiveResolveOptions): Promise<n
       const posterCandidate = resolved.poster || resolved.banner;
       const bannerCandidate = resolved.banner || resolved.poster;
       if (deadFields.includes('cover_url') && posterCandidate) updates.push(['cover_url', posterCandidate]);
-      if (deadFields.includes('banner_url') && bannerCandidate) updates.push(['banner_url', bannerCandidate]);
+      if ((deadFields.includes('banner_url') || !g.banner_url) && bannerCandidate) updates.push(['banner_url', bannerCandidate]);
       if (updates.length === 0) continue;
 
       try {
@@ -2100,7 +2161,7 @@ export async function migrateExternalCoversToCloud(targetDb?: any): Promise<numb
  */
 export async function autoEnrichAllGameCovers(
   targetDb?: any,
-  opts: LiveResolveOptions = {}
+  opts: LiveResolveOptions & { includeRepaired?: boolean } = {}
 ): Promise<number> {
   let db = targetDb;
   if (!db) {
@@ -2149,7 +2210,8 @@ export async function autoEnrichAllGameCovers(
       }
     }
 
-    await repairDeadWebCovers(db, opts);
+    const repaired = await repairDeadWebCovers(db, opts);
+    if (opts.includeRepaired) updated += repaired;
   } catch (err) {
     console.error('Error auto-enriching game covers:', err);
   }

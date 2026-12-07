@@ -10,6 +10,7 @@ import {
 import { authenticate, isAdminUser } from '../auth.ts';
 import { rateLimit, CommunityError } from '../community-common.ts';
 import { canonicalNonSteamGameKey, findNonSteamIdentityByTitle } from '../../../src/shared/game-identity.ts';
+import { isNonGameEntry } from '../../../src/shared/non-game-filter.ts';
 
 const STEAM_STATIC_CDN_BASE = 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps';
 const IGDB_API_URL = 'https://api.igdb.com/v4/games';
@@ -39,18 +40,31 @@ async function getTwitchAccessToken(env: Env): Promise<{ clientId: string; token
   }
 }
 
+function cleanTitleForIgdbSearch(query: string): string {
+  const withoutNoise = String(query || '')
+    .replace(/[®™©]/g, '')
+    .replace(/\.exe\b/gi, '')
+    .replace(/\s*[—–-]\s*(?:open\s+beta|beta|demo|playtest|shortcut)\s*$/i, '')
+    .replace(/\s*\((?:19|20)\d{2}\)\s*$/i, '')
+    .replace(/([a-z])([A-Z])/g, '$1 $2');
+  return withoutNoise.replace(/"/g, '').replace(/\s+/g, ' ').trim();
+}
+
+function normalizeTitleForIgdbRank(value: string): string {
+  const trimmed = String(value || '').trim().toLowerCase();
+  const latin = trimmed.replace(/[^a-z0-9]/g, '');
+  return latin || trimmed;
+}
+
 async function searchIgdbCandidates(
   env: Env,
   query: string,
   steamId?: number | null
-): Promise<Array<{ id: number; name: string; posterUrl: string | null; bannerUrl: string | null }>> {
+): Promise<Array<{ id: number; name: string; posterUrl: string | null; bannerUrl: string | null; matchedBySteamId: boolean }>> {
   const auth = await getTwitchAccessToken(env);
   if (!auth) return [];
 
-  const splitCamel = query
-    .replace(/[®™©]/g, '')
-    .replace(/([a-z])([A-Z])/g, '$1 $2');
-  const clean = splitCamel.replace(/"/g, '').replace(/\s+/g, ' ').trim();
+  const clean = cleanTitleForIgdbSearch(query);
 
   const runIgdbPost = async (body: string) => {
     const res = await fetch(IGDB_API_URL, {
@@ -68,38 +82,114 @@ async function searchIgdbCandidates(
   };
 
   try {
-    let rows: any[] = [];
+    const mergedRows: any[] = [];
+    const seenIds = new Set<number>();
+    const steamMatchedIds = new Set<number>();
+    const appendRows = (list: any[], fromSteamId = false) => {
+      for (const r of list) {
+        const id = Number(r?.id);
+        if (!id) continue;
+        if (fromSteamId) steamMatchedIds.add(id);
+        if (seenIds.has(id)) continue;
+        seenIds.add(id);
+        mergedRows.push(r);
+      }
+    };
+
     if (steamId && steamId > 0 && steamId < 2147483647) {
-      rows = await runIgdbPost(
-        `fields name, cover.image_id, artworks.image_id, screenshots.image_id; where external_games.category = 1 & external_games.uid = "${steamId}"; limit 5;`
+      const bySteam = await runIgdbPost(
+        `fields name, cover.image_id, artworks.image_id, screenshots.image_id; where (external_games.external_game_source = 1 | external_games.category = 1) & external_games.uid = "${steamId}"; limit 5;`
       );
+      appendRows(bySteam, true);
     }
-    if (rows.length === 0 && clean) {
-      rows = await runIgdbPost(
+
+    const hasCoverRow = () => mergedRows.some((r) => Boolean(r?.cover?.image_id));
+    if (!hasCoverRow() && clean) {
+      const byTitle = await runIgdbPost(
         `search "${clean}"; fields name, cover.image_id, artworks.image_id, screenshots.image_id; limit 8;`
       );
+      appendRows(byTitle);
     }
-    if (rows.length === 0 && clean.includes(':')) {
+    if (!hasCoverRow() && clean.includes(':')) {
       const baseTitle = clean.split(':')[0].trim();
       if (baseTitle.length >= 3) {
-        rows = await runIgdbPost(
+        const byBase = await runIgdbPost(
           `search "${baseTitle}"; fields name, cover.image_id, artworks.image_id, screenshots.image_id; limit 8;`
         );
+        appendRows(byBase);
       }
     }
-    return rows.map((r) => {
+
+    const mapped = mergedRows.map((r) => {
       const coverId = r?.cover?.image_id;
       const artId = r?.artworks?.[0]?.image_id || r?.screenshots?.[0]?.image_id || coverId;
+      const id = Number(r.id);
       return {
-        id: Number(r.id),
+        id,
         name: String(r.name || ''),
         posterUrl: coverId ? `${IGDB_IMAGE_CDN}/t_cover_big_2x/${coverId}.jpg` : null,
         bannerUrl: artId ? `${IGDB_IMAGE_CDN}/t_1080p/${artId}.jpg` : null,
+        matchedBySteamId: steamMatchedIds.has(id),
       };
     });
+
+    const targetNorm = normalizeTitleForIgdbRank(clean || query);
+    if (!targetNorm) return mapped;
+
+    const scoreCandidate = (cand: { name: string; posterUrl: string | null; bannerUrl: string | null; matchedBySteamId: boolean }) => {
+      const candNorm = normalizeTitleForIgdbRank(cand.name);
+      const hasArtwork = Boolean(cand.posterUrl || cand.bannerUrl);
+      let score = cand.matchedBySteamId && hasArtwork ? 200 : 0;
+      if (candNorm === targetNorm) score += 100;
+      else if (candNorm.startsWith(targetNorm) || targetNorm.startsWith(candNorm)) score += 60;
+      else if (candNorm.includes(targetNorm) || targetNorm.includes(candNorm)) score += 30;
+      if (cand.posterUrl) score += 20;
+      if (cand.bannerUrl) score += 10;
+      return score;
+    };
+
+    return mapped
+      .map((cand, idx) => ({ cand, idx, score: scoreCandidate(cand) }))
+      .sort((a, b) => b.score - a.score || a.idx - b.idx)
+      .map((x) => x.cand);
   } catch {
     return [];
   }
+}
+
+function extractIgdbNumbers(norm: string): string {
+  const normalized = norm
+    .replace(/viii$/, '8')
+    .replace(/vii$/, '7')
+    .replace(/vi$/, '6')
+    .replace(/iv$/, '4')
+    .replace(/v$/, '5')
+    .replace(/iii$/, '3')
+    .replace(/ii$/, '2')
+    .replace(/ix$/, '9')
+    .replace(/x$/, '10');
+  return normalized.match(/\d+/g)?.join('') || '';
+}
+
+function isStrongIgdbAutoMatch(query: string, candidateName: string): boolean {
+  const targetClean = cleanTitleForIgdbSearch(query);
+  const candClean = cleanTitleForIgdbSearch(candidateName);
+  const targetNorm = normalizeTitleForIgdbRank(targetClean || query);
+  const candNorm = normalizeTitleForIgdbRank(candClean || candidateName);
+  if (!targetNorm || !candNorm) return false;
+  if (candNorm === targetNorm) return true;
+
+  const targetDigits = extractIgdbNumbers(targetNorm);
+  const candDigits = extractIgdbNumbers(candNorm);
+  if (targetDigits && targetDigits !== candDigits) {
+    return false;
+  }
+
+  if (targetNorm.length >= 4 && candNorm.includes(targetNorm)) return true;
+  if (candNorm.length >= 5 && candNorm.length / targetNorm.length >= 0.6 && targetNorm.includes(candNorm)) {
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -361,9 +451,29 @@ function getImageDimensions(bytes: Uint8Array): { width: number; height: number 
   return null;
 }
 
+const STEAM_PLACEHOLDER_MAX_BYTES = 6000;
+
 function isLandscapeBytes(bytes: Uint8Array): boolean {
   const dims = getImageDimensions(bytes);
   return Boolean(dims && dims.width > dims.height);
+}
+
+function isSteamPlaceholderJpeg(url: string, mime: string, byteLength: number): boolean {
+  return (
+    mime === 'image/jpeg' &&
+    /steamstatic\.com/i.test(url) &&
+    byteLength > 0 &&
+    byteLength < STEAM_PLACEHOLDER_MAX_BYTES
+  );
+}
+
+function isCachedPlaceholderJpeg(imageKey: string, mime: string | null | undefined, byteLength: number): boolean {
+  return (
+    imageKey.startsWith('cover_') &&
+    String(mime || '').toLowerCase() === 'image/jpeg' &&
+    byteLength > 0 &&
+    byteLength < STEAM_PLACEHOLDER_MAX_BYTES
+  );
 }
 
 /**
@@ -414,13 +524,8 @@ async function ingestExternalImage(
     const bytes = await readBoundedBody(res, maxImageBytes(env));
     if (!hasValidImageSignature(bytes, mime)) return null;
 
-    // Reject Steam CDN's tiny solid-grey placeholder JPEGs (4584B / 1655B) for missing 2:3 posters
-    if (
-      kind === 'cover_poster' &&
-      mime === 'image/jpeg' &&
-      /steamstatic\.com/i.test(url) &&
-      bytes.byteLength < 6000
-    ) {
+    // Reject Steam CDN's tiny solid-grey/black placeholder JPEGs (< 6KB) for both poster & banner
+    if (isSteamPlaceholderJpeg(url, mime, bytes.byteLength)) {
       return null;
     }
 
@@ -517,6 +622,17 @@ export const handleCacheCover: RouteHandler = async (request, env) => {
       ? Number(body.steamId)
       : null;
 
+  if (isNonGameEntry({ gameKey, title, steamId })) {
+    return jsonResponse({
+      gameKey,
+      title,
+      steamId: null,
+      coverUrl: null,
+      bannerUrl: null,
+      fromCache: false,
+    });
+  }
+
   // 1. Check if already cached in cloud
   const existing = await env.DB.prepare(
     'SELECT game_key, title, steam_id, cover_url, banner_url FROM game_covers WHERE game_key = ?'
@@ -550,6 +666,24 @@ export const handleCacheCover: RouteHandler = async (request, env) => {
 
   let finalCoverUrl = isCoverCached ? existing.cover_url : null;
   let finalBannerUrl = isBannerCached ? existing.banner_url : null;
+  const triedUrls = new Set<string>();
+  let igdbPromise: Promise<Array<{ id: number; name: string; posterUrl: string | null; bannerUrl: string | null }>> | null = null;
+  const getIgdb = () => {
+    if (!igdbPromise) {
+      igdbPromise = title ? searchIgdbCandidates(env, title, steamId) : Promise.resolve([]);
+    }
+    return igdbPromise;
+  };
+  const tryIngest = async (
+    url: string | null | undefined,
+    keyPrefix: string,
+    kind: string,
+    opts?: { rejectLandscape?: boolean; uploadedBy?: string }
+  ): Promise<string | null> => {
+    if (!url || triedUrls.has(url)) return null;
+    triedUrls.add(url);
+    return ingestExternalImage(url, keyPrefix, env, kind, opts);
+  };
 
   // 2. Ingest Poster if not yet cached (strictly portrait/square — never landscape banners)
   if (!finalCoverUrl) {
@@ -558,36 +692,34 @@ export const handleCacheCover: RouteHandler = async (request, env) => {
       sourcePoster = `${STEAM_STATIC_CDN_BASE}/${steamId}/library_600x900_2x.jpg`;
     }
     if (sourcePoster) {
-      finalCoverUrl = await ingestExternalImage(
+      finalCoverUrl = await tryIngest(
         sourcePoster,
         `cover_${gameKey}_poster`,
-        env,
         'cover_poster',
         { rejectLandscape: true, uploadedBy: user.uid }
       );
     }
     // Fallback: smaller 600x900 if 2x failed
     if (!finalCoverUrl && steamId) {
-      finalCoverUrl = await ingestExternalImage(
+      finalCoverUrl = await tryIngest(
         `${STEAM_STATIC_CDN_BASE}/${steamId}/library_600x900.jpg`,
         `cover_${gameKey}_poster`,
-        env,
         'cover_poster',
         { rejectLandscape: true, uploadedBy: user.uid }
       );
     }
     // Fallback: IGDB (Twitch) canonical 2:3 poster if server Twitch credentials are configured
     if (!finalCoverUrl && title) {
-      const igdb = await searchIgdbCandidates(env, title, steamId);
+      const igdb = await getIgdb();
       for (const cand of igdb) {
         if (!finalCoverUrl && cand.posterUrl) {
-          finalCoverUrl = await ingestExternalImage(cand.posterUrl, `cover_${gameKey}_poster`, env, 'cover_poster', {
+          finalCoverUrl = await tryIngest(cand.posterUrl, `cover_${gameKey}_poster`, 'cover_poster', {
             rejectLandscape: true,
             uploadedBy: user.uid,
           });
         }
         if (!finalBannerUrl && cand.bannerUrl) {
-          finalBannerUrl = await ingestExternalImage(cand.bannerUrl, `cover_${gameKey}_banner`, env, 'cover_banner', {
+          finalBannerUrl = await tryIngest(cand.bannerUrl, `cover_${gameKey}_banner`, 'cover_banner', {
             uploadedBy: user.uid,
           });
         }
@@ -603,32 +735,31 @@ export const handleCacheCover: RouteHandler = async (request, env) => {
       sourceBanner = `${STEAM_STATIC_CDN_BASE}/${steamId}/library_hero.jpg`;
     }
     if (sourceBanner) {
-      finalBannerUrl = await ingestExternalImage(
+      finalBannerUrl = await tryIngest(
         sourceBanner,
         `cover_${gameKey}_banner`,
-        env,
         'cover_banner',
         { uploadedBy: user.uid }
       );
     }
     // Fallback: header.jpg
     if (!finalBannerUrl && steamId) {
-      finalBannerUrl = await ingestExternalImage(
+      finalBannerUrl = await tryIngest(
         `${STEAM_STATIC_CDN_BASE}/${steamId}/header.jpg`,
         `cover_${gameKey}_banner`,
-        env,
         'cover_banner',
         { uploadedBy: user.uid }
       );
     }
     // Fallback: IGDB banner if Steam had none
     if (!finalBannerUrl && title) {
-      const igdb = await searchIgdbCandidates(env, title, steamId);
-      const igdbBanner = igdb.find((c) => c.bannerUrl)?.bannerUrl;
-      if (igdbBanner) {
-        finalBannerUrl = await ingestExternalImage(igdbBanner, `cover_${gameKey}_banner`, env, 'cover_banner', {
+      const igdb = await getIgdb();
+      for (const cand of igdb) {
+        if (!cand.bannerUrl) continue;
+        finalBannerUrl = await tryIngest(cand.bannerUrl, `cover_${gameKey}_banner`, 'cover_banner', {
           uploadedBy: user.uid,
         });
+        if (finalBannerUrl) break;
       }
     }
   }
@@ -1097,12 +1228,14 @@ async function discoverGamesIntoCatalog(env: Env): Promise<{ discovered: number;
   let inserted = 0;
   for (const row of discoveredRows.results || []) {
     const rawKey = sanitizeGameKey(row.game_key);
-    if (!rawKey || rawKey === '2147483647' || rawKey === 't_ubisoftanticheatlauncher') continue;
-    const cleanKey = canonicalNonSteamGameKey(rawKey);
-    const cleanTitle = (row.title || cleanKey).trim();
     const validSteamId = row.steam_id && Number(row.steam_id) > 0 && Number(row.steam_id) < 2147483647
       ? Number(row.steam_id)
       : null;
+    if (!rawKey || rawKey === '2147483647' || isNonGameEntry({ gameKey: rawKey, title: row.title, steamId: validSteamId })) {
+      continue;
+    }
+    const cleanKey = canonicalNonSteamGameKey(rawKey);
+    const cleanTitle = (row.title || cleanKey).trim();
 
     const existing = await env.DB.prepare('SELECT game_key FROM game_covers WHERE game_key = ?')
       .bind(cleanKey)
@@ -1227,11 +1360,65 @@ export const handleAdminIgdbSearch: RouteHandler = async (request, env) => {
     return errorResponse('query or steamId is required', 400);
   }
 
-  const results = await searchIgdbCandidates(env, query, steamId);
+  const results = (await searchIgdbCandidates(env, query, steamId)).map(
+    ({ id, name, posterUrl, bannerUrl }) => ({ id, name, posterUrl, bannerUrl })
+  );
   return jsonResponse({
     configured: true,
     results,
   });
+};
+
+/**
+ * GET /api/covers/igdb-fallback?title=...&steamId=...
+ * Read-only, edge-cached IGDB artwork fallback for the Desktop App when Steam CDN
+ * returns 404 or a tiny placeholder JPEG (<6KB). Never mutates the shared catalog.
+ */
+export const handleIgdbFallback: RouteHandler = async (request, env) => {
+  const url = new URL(request.url);
+  const title = String(url.searchParams.get('title') || '').trim().slice(0, 150);
+  const rawSteamId = Number(url.searchParams.get('steamId') || 0);
+  const steamId = Number.isFinite(rawSteamId) && rawSteamId > 0 && rawSteamId < 2147483647
+    ? Math.trunc(rawSteamId)
+    : null;
+
+  if (!title && !steamId) {
+    return errorResponse('title or steamId is required', 400);
+  }
+
+  if (!env.TWITCH_CLIENT_ID || !env.TWITCH_CLIENT_SECRET) {
+    return jsonResponse(
+      { found: false, configured: false, posterUrl: null, bannerUrl: null },
+      200,
+      { 'Cache-Control': 'public, max-age=300' }
+    );
+  }
+
+  const candidates = await searchIgdbCandidates(env, title, steamId);
+  const best = candidates.find(
+    (c) => (c.posterUrl || c.bannerUrl) && (c.matchedBySteamId || (title && isStrongIgdbAutoMatch(title, c.name)))
+  );
+
+  if (!best) {
+    return jsonResponse(
+      { found: false, configured: true, posterUrl: null, bannerUrl: null },
+      200,
+      { 'Cache-Control': 'public, max-age=3600' }
+    );
+  }
+
+  return jsonResponse(
+    {
+      found: true,
+      configured: true,
+      igdbId: best.id,
+      name: best.name,
+      posterUrl: best.posterUrl,
+      bannerUrl: best.bannerUrl,
+    },
+    200,
+    { 'Cache-Control': 'public, max-age=86400' }
+  );
 };
 
 async function checkSingleImageUrl(
@@ -1245,11 +1432,26 @@ async function checkSingleImageUrl(
   const trimmed = url.trim();
   const internalKey = normalizeImageKey(trimmed);
   if (internalKey) {
-    if (env.IMAGES_BUCKET && await env.IMAGES_BUCKET.head(internalKey)) return { status: 'ok', httpStatus: 200 };
-    const row = await env.DB.prepare('SELECT length(data) as sz FROM image_store WHERE key = ?').bind(internalKey).first<any>();
-    return row && Number(row.sz) > 0
-      ? { status: 'ok', httpStatus: 200 }
-      : { status: 'broken', httpStatus: 404, reason: 'Không tìm thấy trong D1 image_store' };
+    if (env.IMAGES_BUCKET) {
+      const head = await env.IMAGES_BUCKET.head(internalKey);
+      if (head) {
+        const mime = head.httpMetadata?.contentType;
+        if (isCachedPlaceholderJpeg(internalKey, mime, Number(head.size || 0))) {
+          return { status: 'broken', httpStatus: 200, reason: 'Ảnh đen/rỗng (Steam placeholder)' };
+        }
+        return { status: 'ok', httpStatus: 200 };
+      }
+    }
+    const row = await env.DB.prepare('SELECT length(data) as sz, mime_type FROM image_store WHERE key = ?')
+      .bind(internalKey)
+      .first<any>();
+    if (!row || Number(row.sz) <= 0) {
+      return { status: 'broken', httpStatus: 404, reason: 'Không tìm thấy trong D1 image_store' };
+    }
+    if (isCachedPlaceholderJpeg(internalKey, row.mime_type, Number(row.sz))) {
+      return { status: 'broken', httpStatus: 200, reason: 'Ảnh đen/rỗng (Steam placeholder)' };
+    }
+    return { status: 'ok', httpStatus: 200 };
   }
 
   if (!isAllowedExternalImageUrl(trimmed)) {
@@ -1280,6 +1482,12 @@ async function checkSingleImageUrl(
     }
 
     if (res.ok) {
+      const rawMime = res.headers.get('content-type') || '';
+      const mime = rawMime.split(';')[0].trim().toLowerCase();
+      const cl = Number(res.headers.get('content-length') || 0);
+      if (isSteamPlaceholderJpeg(trimmed, mime, cl)) {
+        return { status: 'broken', httpStatus: res.status, reason: 'Ảnh đen/rỗng (Steam placeholder)' };
+      }
       return { status: 'external_ok', httpStatus: res.status };
     }
     return { status: 'broken', httpStatus: res.status, reason: `HTTP ${res.status}` };
@@ -1354,10 +1562,43 @@ export const handleAdminHealthCheck: RouteHandler = async (request, env) => {
   });
 };
 
+async function inspectLocalCloudImage(
+  url: string | null | undefined,
+  env: Env,
+  checkLandscape: boolean
+): Promise<boolean> {
+  if (!url || !url.startsWith('/api/images/')) return false;
+  const imgKey = normalizeImageKey(url);
+  if (!imgKey) return false;
+
+  if (env.IMAGES_BUCKET) {
+    const obj = await env.IMAGES_BUCKET.get(imgKey);
+    if (obj) {
+      const mime = obj.httpMetadata?.contentType;
+      const bytes = new Uint8Array(await obj.arrayBuffer());
+      if (bytes.byteLength === 0) return false;
+      if (isCachedPlaceholderJpeg(imgKey, mime, bytes.byteLength)) return false;
+      if (checkLandscape && isLandscapeBytes(bytes)) return false;
+      return true;
+    }
+  }
+
+  const rowImg = await env.DB.prepare('SELECT mime_type, data FROM image_store WHERE key = ?')
+    .bind(imgKey)
+    .first<any>();
+  if (!rowImg?.data) return false;
+  const bytes = rowImg.data instanceof Uint8Array ? rowImg.data : new Uint8Array(rowImg.data);
+  if (bytes.byteLength === 0) return false;
+  if (isCachedPlaceholderJpeg(imgKey, rowImg.mime_type, bytes.byteLength)) return false;
+  if (checkLandscape && isLandscapeBytes(bytes)) return false;
+  return true;
+}
+
 /**
  * POST /api/admin/covers/batch-ingest
  * Downloads external / Steam CDN covers into permanent cloud storage (/api/images/...)
- * and propagates them across all server tables.
+ * with automatic IGDB fallback and keyset pagination (`afterKey`), then propagates
+ * updates across all server tables.
  */
 export const handleAdminBatchIngest: RouteHandler = async (request, env) => {
   const auth = await requireAdmin(request, env);
@@ -1368,28 +1609,33 @@ export const handleAdminBatchIngest: RouteHandler = async (request, env) => {
     body = await request.json();
   } catch {}
 
-  // Keep <= 12 games per batch to stay well under Cloudflare Worker's 50-subrequest limit
-  const limit = Math.max(1, Math.min(Number(body?.limit) || 10, 12));
+  // Keep <= 5 games per batch to stay safely under Cloudflare Worker's 50-subrequest limit
+  // even when each game checks Steam CDN + Twitch OAuth + IGDB + IGDB images.
+  const limit = Math.max(1, Math.min(Number(body?.limit) || 4, 5));
   const requestedKeys = Array.isArray(body?.gameKeys)
     ? body.gameKeys.map((k: any) => sanitizeGameKey(String(k))).filter(Boolean)
     : [];
+  const afterKey = typeof body?.afterKey === 'string' ? sanitizeGameKey(body.afterKey) : '';
+  const forceRefresh = Boolean(body?.forceRefresh) && requestedKeys.length > 0;
 
   let rows: any[] = [];
   if (requestedKeys.length > 0) {
-    const placeholders = requestedKeys.slice(0, 12).map(() => '?').join(',');
+    const batchKeys = requestedKeys.slice(0, 5);
+    const placeholders = batchKeys.map(() => '?').join(',');
     const res = await env.DB.prepare(
       `SELECT game_key, title, steam_id, cover_url, banner_url FROM game_covers WHERE game_key IN (${placeholders})`
-    ).bind(...requestedKeys.slice(0, 12)).all<any>();
+    ).bind(...batchKeys).all<any>();
     rows = res.results || [];
   } else {
     const res = await env.DB.prepare(`
       SELECT game_key, title, steam_id, cover_url, banner_url
       FROM game_covers
-      WHERE (cover_url IS NULL OR cover_url = '' OR cover_url NOT LIKE '/api/images/%')
-         OR (banner_url IS NULL OR banner_url = '' OR banner_url NOT LIKE '/api/images/%')
-      ORDER BY updated_at DESC
+      WHERE ((cover_url IS NULL OR cover_url = '' OR cover_url NOT LIKE '/api/images/%')
+          OR (banner_url IS NULL OR banner_url = '' OR banner_url NOT LIKE '/api/images/%'))
+        AND (? = '' OR game_key > ?)
+      ORDER BY game_key ASC
       LIMIT ?
-    `).bind(limit).all<any>();
+    `).bind(afterKey, afterKey, limit).all<any>();
     rows = res.results || [];
   }
 
@@ -1399,94 +1645,110 @@ export const handleAdminBatchIngest: RouteHandler = async (request, env) => {
 
   for (const row of rows) {
     const cleanKey = sanitizeGameKey(row.game_key);
-    const steamId = row.steam_id && Number(row.steam_id) > 0 ? Number(row.steam_id) : null;
+    const steamId = row.steam_id && Number(row.steam_id) > 0 && Number(row.steam_id) < 2147483647
+      ? Number(row.steam_id)
+      : null;
 
-    let nextCover = row.cover_url || null;
-    let nextBanner = row.banner_url || null;
+    let nextCover: string | null = row.cover_url || null;
+    let nextBanner: string | null = row.banner_url || null;
     let changed = false;
 
-    const posterCheck = await checkSingleImageUrl(nextCover, env);
-    let needsPosterFix = posterCheck.status !== 'ok';
-    if (!needsPosterFix && nextCover && nextCover.startsWith('/api/images/')) {
-      const imgKey = normalizeImageKey(nextCover);
-      if (imgKey) {
-        if (env.IMAGES_BUCKET) {
-          const obj = await env.IMAGES_BUCKET.get(imgKey);
-          if (obj && isLandscapeBytes(new Uint8Array(await obj.arrayBuffer()))) {
-            needsPosterFix = true;
-          }
-        } else {
-          const rowImg = await env.DB.prepare('SELECT data FROM image_store WHERE key = ?').bind(imgKey).first<any>();
-          if (rowImg?.data) {
-            const bytes = rowImg.data instanceof Uint8Array ? rowImg.data : new Uint8Array(rowImg.data);
-            if (isLandscapeBytes(bytes)) {
-              needsPosterFix = true;
-            }
-          }
-        }
+    let posterCloudOk = forceRefresh ? false : await inspectLocalCloudImage(nextCover, env, true);
+    let bannerCloudOk = forceRefresh ? false : await inspectLocalCloudImage(nextBanner, env, false);
+
+    const needsPosterFix = forceRefresh || !posterCloudOk;
+    const needsBannerFix = forceRefresh || !bannerCloudOk;
+
+    const triedUrls = new Set<string>();
+    let igdbCache: Array<{ id: number; name: string; posterUrl: string | null; bannerUrl: string | null }> | null = null;
+    const loadIgdb = async () => {
+      if (igdbCache === null) {
+        igdbCache = row.title ? await searchIgdbCandidates(env, row.title, steamId) : [];
       }
-    }
+      return igdbCache;
+    };
+    const tryIngest = async (
+      url: string | null | undefined,
+      keyPrefix: string,
+      kind: string,
+      opts?: { rejectLandscape?: boolean }
+    ): Promise<string | null> => {
+      if (!url || triedUrls.has(url)) return null;
+      triedUrls.add(url);
+      return ingestExternalImage(url, keyPrefix, env, kind, opts);
+    };
 
     if (needsPosterFix) {
       let ingested: string | null = null;
-      if (posterCheck.status === 'external_ok' && nextCover) {
-        ingested = await ingestExternalImage(nextCover, `cover_${cleanKey}_poster`, env, 'cover_poster', { rejectLandscape: true });
+      if (!forceRefresh && nextCover && !normalizeImageKey(nextCover)) {
+        ingested = await tryIngest(nextCover, `cover_${cleanKey}_poster`, 'cover_poster', { rejectLandscape: true });
       }
       if (!ingested && steamId) {
-        ingested = await ingestExternalImage(
+        ingested = await tryIngest(
           `${STEAM_STATIC_CDN_BASE}/${steamId}/library_600x900_2x.jpg`,
           `cover_${cleanKey}_poster`,
-          env,
           'cover_poster',
           { rejectLandscape: true }
         );
         if (!ingested) {
-          ingested = await ingestExternalImage(
+          ingested = await tryIngest(
             `${STEAM_STATIC_CDN_BASE}/${steamId}/library_600x900.jpg`,
             `cover_${cleanKey}_poster`,
-            env,
             'cover_poster',
             { rejectLandscape: true }
           );
         }
       }
       if (!ingested && row.title) {
-        const igdb = await searchIgdbCandidates(env, row.title, steamId);
+        const igdb = await loadIgdb();
         for (const cand of igdb) {
-          if (cand.posterUrl) {
-            ingested = await ingestExternalImage(cand.posterUrl, `cover_${cleanKey}_poster`, env, 'cover_poster', { rejectLandscape: true });
-            if (ingested) break;
-          }
+          if (!cand.posterUrl) continue;
+          ingested = await tryIngest(cand.posterUrl, `cover_${cleanKey}_poster`, 'cover_poster', { rejectLandscape: true });
+          if (ingested) break;
         }
       }
       if (ingested) {
         nextCover = ingested;
         changed = true;
+        posterCloudOk = true;
       }
     }
 
-    const bannerCheck = await checkSingleImageUrl(nextBanner, env);
-    if (bannerCheck.status !== 'ok') {
-      const candidateBanner =
-        bannerCheck.status === 'external_ok' && nextBanner
-          ? nextBanner
-          : steamId
-            ? `${STEAM_STATIC_CDN_BASE}/${steamId}/library_hero.jpg`
-            : null;
-      if (candidateBanner) {
-        let ingested = await ingestExternalImage(candidateBanner, `cover_${cleanKey}_banner`, env, 'cover_banner');
-        if (!ingested && steamId) {
-          ingested = await ingestExternalImage(
+    if (needsBannerFix) {
+      let ingested: string | null = null;
+      if (!forceRefresh && nextBanner && !normalizeImageKey(nextBanner)) {
+        ingested = await tryIngest(nextBanner, `cover_${cleanKey}_banner`, 'cover_banner');
+      }
+      if (!ingested && steamId) {
+        ingested = await tryIngest(
+          `${STEAM_STATIC_CDN_BASE}/${steamId}/library_hero.jpg`,
+          `cover_${cleanKey}_banner`,
+          'cover_banner'
+        );
+        if (!ingested) {
+          ingested = await tryIngest(
             `${STEAM_STATIC_CDN_BASE}/${steamId}/header.jpg`,
             `cover_${cleanKey}_banner`,
-            env,
             'cover_banner'
           );
         }
-        if (ingested) {
-          nextBanner = ingested;
-          changed = true;
+      }
+      if (!ingested && row.title) {
+        const igdb = await loadIgdb();
+        for (const cand of igdb) {
+          if (!cand.bannerUrl) continue;
+          ingested = await tryIngest(cand.bannerUrl, `cover_${cleanKey}_banner`, 'cover_banner');
+          if (ingested) break;
         }
+      }
+      if (ingested) {
+        nextBanner = ingested;
+        changed = true;
+        bannerCloudOk = true;
+      } else if (posterCloudOk && nextCover && nextCover.startsWith('/api/images/') && nextBanner !== nextCover) {
+        nextBanner = nextCover;
+        changed = true;
+        bannerCloudOk = true;
       }
     }
 
@@ -1509,11 +1771,16 @@ export const handleAdminBatchIngest: RouteHandler = async (request, env) => {
     }
   }
 
+  const hasMore = requestedKeys.length === 0 && rows.length === limit;
+  const nextAfterKey = hasMore ? rows[rows.length - 1].game_key : null;
+
   return jsonResponse({
     success: true,
     processed: rows.length,
     fixed,
     failed,
+    nextAfterKey,
+    hasMore,
     details,
   });
 };

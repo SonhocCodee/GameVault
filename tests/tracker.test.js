@@ -5,6 +5,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createTestDb, createTempDirectory, cleanupTempDirectory } from './test-helpers.js';
 import { PlaytimeTracker, recoverStaleSessions, isLikelyGame, cleanupNonGameEntries } from '../src/main/tracker.ts';
+import { extractTitleFromExe } from '../src/main/importer.ts';
 import {
   compactDiscordApplications,
   setDiscordDetectableEntries,
@@ -687,6 +688,66 @@ describe('Zero-Impact Playtime Tracker Suite (R2)', () => {
       assert.equal(tombstones[0].exe_name, 'Antigravity.exe');
       assert.equal(tombstones[1].title, 'm Remote NG');
       assert.equal(tombstones[1].exe_name, 'mRemoteNG.exe');
+    });
+
+    it('rejects anti-cheat bootstrappers, crash reporters, crack launchers, and nwjs stubs while allowing real games', () => {
+      assert.equal(isLikelyGame('FortniteClient-Win64-Shipping_EAC_EOS.exe', 'E:\\Epic Games\\Fortnite\\FortniteGame\\Binaries\\Win64\\FortniteClient-Win64-Shipping_EAC_EOS.exe', db), false);
+      assert.equal(isLikelyGame('start_protected_game.exe', 'D:\\Games\\Elden Ring\\Game\\start_protected_game.exe', db), false);
+      assert.equal(isLikelyGame('BsSndRpt.exe', 'D:\\Games\\SomeGame\\BsSndRpt.exe', db), false);
+      assert.equal(isLikelyGame('BsSndRpt64.exe', 'D:\\Games\\SomeGame\\BsSndRpt64.exe', db), false);
+      assert.equal(isLikelyGame('CrashReportClient-Win64-Shipping.exe', 'D:\\Games\\SomeGame\\Engine\\Binaries\\Win64\\CrashReportClient-Win64-Shipping.exe', db), false);
+      assert.equal(isLikelyGame('LinkNeverDie.Com Launcher.exe', 'D:\\Games\\SomeGame\\LinkNeverDie.Com Launcher.exe', db), false);
+      assert.equal(isLikelyGame('__Start game + create shortcut.exe', 'D:\\Games\\SomeGame\\__Start game + create shortcut.exe', db), false);
+      assert.equal(isLikelyGame('BootstrapPackagedGame.exe', 'D:\\Games\\VALORANT\\VALORANT.exe', db), false);
+      assert.equal(isLikelyGame('Easy Anti-Cheat Bootstrapper (EOS).exe', null, db), false);
+      assert.equal(isLikelyGame('nwjs.exe', null, db), false);
+
+      assert.equal(isLikelyGame('FortniteClient-Win64-Shipping.exe', 'E:\\Epic Games\\Fortnite\\FortniteGame\\Binaries\\Win64\\FortniteClient-Win64-Shipping.exe', db), true);
+      assert.equal(isLikelyGame('VALORANT-Win64-Shipping.exe', 'C:\\Riot Games\\VALORANT\\live\\ShooterGame\\Binaries\\Win64\\VALORANT-Win64-Shipping.exe', db), true);
+      assert.equal(isLikelyGame('CrashBandicoot4.exe', 'D:\\SteamLibrary\\steamapps\\common\\Crash Bandicoot 4\\CrashBandicoot4.exe', db), true);
+      assert.equal(isLikelyGame('Crashlands.exe', 'D:\\SteamLibrary\\steamapps\\common\\Crashlands\\Crashlands.exe', db), true);
+      assert.equal(isLikelyGame('DeltaForceClient-Win64-Shipping.exe', 'D:\\SteamLibrary\\steamapps\\common\\Delta Force\\DeltaForceClient-Win64-Shipping.exe', db), true);
+      assert.equal(isLikelyGame('eldenring.exe', 'D:\\SteamLibrary\\steamapps\\common\\ELDEN RING\\Game\\eldenring.exe', db), true);
+
+      const omoriExe = 'D:\\Games\\Omori\\nw.exe';
+      assert.equal(extractTitleFromExe(omoriExe), 'Omori');
+      assert.equal(isLikelyGame('nw.exe', omoriExe, db), true);
+
+      const tracker = new PlaytimeTracker(db);
+      assert.equal(tracker.isSystemProcess('BsSndRpt.exe'), true);
+      assert.equal(tracker.isSystemProcess('start_protected_game.exe'), true);
+      assert.equal(tracker.isSystemProcess('FortniteClient-Win64-Shipping_EAC_EOS.exe'), true);
+      assert.equal(tracker.isSystemProcess('FortniteClient-Win64-Shipping.exe'), false);
+    });
+
+    it('purges newly blocked non-game titles without blacklisting nw.exe for real NW.js games', () => {
+      db.prepare(`
+        INSERT INTO games (title, exe_name, exe_path, steam_id, status, playtime_minutes)
+        VALUES
+          ('Easy Anti-Cheat Bootstrapper (EOS)', 'FortniteClient-Win64-Shipping_EAC_EOS.exe', 'E:\\Epic Games\\Fortnite\\FortniteClient-Win64-Shipping_EAC_EOS.exe', NULL, 'playing', 130),
+          ('BootstrapPackagedGame', 'VALORANT.exe', 'C:\\Riot Games\\VALORANT\\VALORANT.exe', NULL, 'playing', 315),
+          ('Crash reporting Send Utility, BsSndRpt.exe', 'BsSndRpt.exe', 'D:\\Games\\BsSndRpt.exe', NULL, 'playing', 1),
+          ('LinkNeverDie.Com Launcher', 'LinkNeverDie.Com Launcher.exe', 'D:\\Games\\LinkNeverDie.Com Launcher.exe', NULL, 'playing', 1),
+          ('nwjs', 'nw.exe', 'D:\\Games\\SomeNwGame\\nw.exe', NULL, 'playing', 2),
+          ('VALORANT', 'VALORANT-Win64-Shipping.exe', 'C:\\Riot Games\\VALORANT\\live\\ShooterGame\\Binaries\\Win64\\VALORANT-Win64-Shipping.exe', NULL, 'playing', 1029),
+          ('Fortnite', 'FortniteClient-Win64-Shipping.exe', 'E:\\Epic Games\\Fortnite\\FortniteClient-Win64-Shipping.exe', NULL, 'playing', 129),
+          ('Crash Bandicoot', 'CrashBandicoot.exe', 'D:\\Steam\\CrashBandicoot.exe', 731490, 'playing', 60),
+          ('Delta Force Client', 'DeltaForceClient-Win64-Shipping.exe', 'D:\\Steam\\DeltaForceClient-Win64-Shipping.exe', 2507950, 'playing', 563)
+      `).run();
+
+      const removed = cleanupNonGameEntries(db);
+      assert.equal(removed, 5);
+
+      const remaining = db.prepare('SELECT title FROM games ORDER BY title').all();
+      assert.deepEqual(
+        remaining.map((r) => r.title),
+        ['Crash Bandicoot', 'Delta Force Client', 'Fortnite', 'VALORANT']
+      );
+
+      const nwjsTombstone = db.prepare('SELECT title, exe_name FROM deleted_games WHERE title = ?').get('nwjs');
+      assert.ok(nwjsTombstone);
+      assert.equal(nwjsTombstone.exe_name, null, 'Title-only purge must not blacklist shared nw.exe');
+      assert.equal(isLikelyGame('nw.exe', 'D:\\Games\\Omori\\nw.exe', db), true);
     });
   });
 

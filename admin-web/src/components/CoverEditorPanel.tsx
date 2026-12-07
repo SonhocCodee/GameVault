@@ -24,6 +24,7 @@ import {
   syncAllCovers,
   healthCheckCovers,
   searchIgdbCovers,
+  batchIngestCovers,
 } from '../api.ts';
 
 interface CoverEditorPanelProps {
@@ -70,6 +71,7 @@ export const CoverEditorPanel: React.FC<CoverEditorPanelProps> = ({
   const [uploadingType, setUploadingType] = useState<'poster' | 'banner' | null>(null);
   const [checking, setChecking] = useState<boolean>(false);
   const [syncing, setSyncing] = useState<boolean>(false);
+  const [autoFixing, setAutoFixing] = useState<boolean>(false);
   const [igdbLoading, setIgdbLoading] = useState<boolean>(false);
   const [igdbResults, setIgdbResults] = useState<IgdbCandidate[] | null>(null);
   const [posterBroken, setPosterBroken] = useState<boolean>(false);
@@ -236,6 +238,34 @@ export const CoverEditorPanel: React.FC<CoverEditorPanelProps> = ({
       onError(err?.message || 'Lỗi tra cứu IGDB');
     } finally {
       setIgdbLoading(false);
+    }
+  };
+
+  const handleAutoSteamThenIgdb = async () => {
+    setAutoFixing(true);
+    try {
+      const res = await batchIngestCovers({ gameKeys: [cover.game_key], forceRefresh: true });
+      const detail = res.details?.[0];
+      if (res.fixed > 0 && detail) {
+        setPosterUrl(detail.coverUrl || '');
+        setBannerUrl(detail.bannerUrl || '');
+        setPosterBroken(false);
+        setBannerBroken(false);
+        onUpdated(
+          {
+            ...cover,
+            cover_url: detail.coverUrl,
+            banner_url: detail.bannerUrl,
+          },
+          `✨ Đã tự tìm (Steam → IGDB) và lưu Cloud cho "${cover.title || cover.game_key}".`
+        );
+      } else {
+        onError(`Không tìm thấy ảnh hợp lệ trên Steam CDN hay IGDB cho "${title || cover.title || cover.game_key}".`);
+      }
+    } catch (err: any) {
+      onError(err?.message || 'Lỗi tự tìm ảnh Steam → IGDB');
+    } finally {
+      setAutoFixing(false);
     }
   };
 
@@ -407,6 +437,16 @@ export const CoverEditorPanel: React.FC<CoverEditorPanelProps> = ({
           >
             {checking ? <Loader2 className="h-3 w-3 animate-spin" /> : <Activity className="h-3 w-3 text-emerald-400" />}
             <span>Check</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleAutoSteamThenIgdb}
+            disabled={autoFixing}
+            className="flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/20 disabled:opacity-50"
+            title="Thử Steam CDN trước, nếu ảnh đen/lỗi tự fallback sang IGDB và lưu Cloud"
+          >
+            {autoFixing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+            <span>Tự tìm (Steam→IGDB)</span>
           </button>
           <button
             type="button"

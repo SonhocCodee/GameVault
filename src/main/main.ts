@@ -673,7 +673,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
 
   // Manual re-scan: enrich games missing covers + repair dead Steam CDN URLs
   ipcMain.handle('covers:enrich', async () => {
-    return autoEnrichAllGameCovers();
+    return autoEnrichAllGameCovers(undefined, { includeRepaired: true });
   });
 
   // Web image search (Google Custom Search) for the cover picker

@@ -7,6 +7,7 @@ const EXPENSIVE_ROUTES = new Set([
   '/api/images/upload',
   '/api/covers/cache',
   '/api/covers/upload',
+  '/api/covers/igdb-fallback',
   '/api/community/uploads',
   '/api/community/live',
   '/api/community/players',

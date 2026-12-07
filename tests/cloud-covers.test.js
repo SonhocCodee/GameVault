@@ -6,7 +6,7 @@ import {
   createTestSessionToken,
   authHeader,
 } from './test-helpers-cloudflare.js';
-import { initDb, closeDb, createGame, getGames, getGameById, updateGame } from '../src/main/db.ts';
+import { initDb, closeDb, createGame, getGames, getGameById, updateGame, getDb } from '../src/main/db.ts';
 import {
   configureCloudDb,
   getCloudGameCover,
@@ -762,6 +762,453 @@ describe('Central Cloud Game Covers & Image Persistence Architecture', () => {
       const data = await res.json();
       assert.equal(data.coverUrl, null, 'Landscape image must NOT be stored as vertical poster');
       assert.ok(data.bannerUrl && data.bannerUrl.startsWith('/api/images/cover_9999991_banner'), 'Landscape image is still valid for banner');
+    });
+
+    function makeMockJpeg(width, height, totalBytes) {
+      const buf = Buffer.alloc(totalBytes, 0);
+      buf[0] = 0xff;
+      buf[1] = 0xd8;
+      buf[2] = 0xff;
+      buf[3] = 0xc0;
+      buf[4] = 0x00;
+      buf[5] = 0x0b;
+      buf[6] = 0x08;
+      buf.writeUInt16BE(height, 7);
+      buf.writeUInt16BE(width, 9);
+      buf[11] = 0x03;
+      buf[totalBytes - 2] = 0xff;
+      buf[totalBytes - 1] = 0xd9;
+      return buf;
+    }
+
+    test('3.11: batch-ingest detects Steam placeholder JPEGs (<6KB) and falls back to IGDB for both poster & banner', async () => {
+      env.TWITCH_CLIENT_ID = 'test-twitch-id';
+      env.TWITCH_CLIENT_SECRET = 'test-twitch-secret';
+
+      const placeholderJpeg = makeMockJpeg(600, 900, 4584);
+      const validIgdbPoster = makeMockJpeg(528, 748, 8200);
+      const validIgdbBanner = makeMockJpeg(1920, 1080, 9600);
+
+      await d1.prepare(`
+        INSERT INTO game_covers (game_key, title, steam_id, cover_url, banner_url)
+        VALUES ('987654', 'Fallback Hero', 987654, NULL, NULL)
+      `).run();
+      await d1.prepare(`
+        INSERT INTO user_library (uid, game_key, title, steam_id, cover_url, banner_url, status, playtime_minutes)
+        VALUES (?, '987654', 'Fallback Hero', 987654, NULL, NULL, 'backlog', 0)
+      `).bind(aliceUid).run();
+
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = async (url) => {
+        const u = String(url);
+        if (u.includes('id.twitch.tv/oauth2/token')) {
+          return new Response(JSON.stringify({ access_token: 'mock-igdb-token', expires_in: 3600 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (u.includes('api.igdb.com/v4/games')) {
+          return new Response(
+            JSON.stringify([
+              {
+                id: 777111,
+                name: 'Fallback Hero',
+                cover: { image_id: 'coigdb1' },
+                artworks: [{ image_id: 'arigdb1' }],
+              },
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (u.includes('shared.fastly.steamstatic.com')) {
+          if (u.includes('library_hero.jpg')) {
+            return new Response('Not Found', { status: 404 });
+          }
+          // Steam returns tiny solid-black/grey placeholder JPEG for poster and header
+          return new Response(placeholderJpeg, {
+            status: 200,
+            headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(placeholderJpeg.byteLength) },
+          });
+        }
+        if (u.includes('images.igdb.com')) {
+          const buf = u.includes('t_1080p') ? validIgdbBanner : validIgdbPoster;
+          return new Response(buf, {
+            status: 200,
+            headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(buf.byteLength) },
+          });
+        }
+        return prevFetch(url);
+      };
+
+      const res = await worker.fetch(
+        new Request('http://localhost/api/admin/covers/batch-ingest', {
+          method: 'POST',
+          headers: { ...authHeader(adminToken), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ gameKeys: ['987654'] }),
+        }),
+        env
+      );
+      globalThis.fetch = prevFetch;
+
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.fixed, 1);
+      assert.equal(data.details[0].fixed, true);
+      assert.ok(data.details[0].coverUrl?.startsWith('/api/images/cover_987654_poster'));
+      assert.ok(data.details[0].bannerUrl?.startsWith('/api/images/cover_987654_banner'));
+
+      const libRow = await d1.prepare('SELECT cover_url, banner_url FROM user_library WHERE game_key = ?').bind('987654').first();
+      assert.equal(libRow.cover_url, data.details[0].coverUrl);
+      assert.equal(libRow.banner_url, data.details[0].bannerUrl);
+    });
+
+    test('3.12: batch-ingest advances past unfixable games via afterKey keyset cursor', async () => {
+      env.TWITCH_CLIENT_ID = 'test-twitch-id';
+      env.TWITCH_CLIENT_SECRET = 'test-twitch-secret';
+      const validIgdbPoster = makeMockJpeg(528, 748, 8200);
+
+      await d1.prepare(`
+        INSERT INTO game_covers (game_key, title, steam_id, cover_url, banner_url)
+        VALUES
+          ('a_unfixable', 'クロネのとなり', NULL, NULL, NULL),
+          ('b_fixable', 'Fixable IGDB Game', NULL, NULL, NULL)
+      `).run();
+
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = async (url, init) => {
+        const u = String(url);
+        if (u.includes('id.twitch.tv/oauth2/token')) {
+          return new Response(JSON.stringify({ access_token: 'mock-igdb-token', expires_in: 3600 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (u.includes('api.igdb.com/v4/games')) {
+          const bodyText = String(init?.body || '');
+          if (bodyText.includes('Fixable IGDB Game')) {
+            return new Response(
+              JSON.stringify([{ id: 888222, name: 'Fixable IGDB Game', cover: { image_id: 'cofix2' } }]),
+              { status: 200, headers: { 'Content-Type': 'application/json' } }
+            );
+          }
+          return new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (u.includes('images.igdb.com')) {
+          return new Response(validIgdbPoster, {
+            status: 200,
+            headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(validIgdbPoster.byteLength) },
+          });
+        }
+        return prevFetch(url, init);
+      };
+
+      const round1Res = await worker.fetch(
+        new Request('http://localhost/api/admin/covers/batch-ingest', {
+          method: 'POST',
+          headers: { ...authHeader(adminToken), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ limit: 1 }),
+        }),
+        env
+      );
+      assert.equal(round1Res.status, 200);
+      const round1 = await round1Res.json();
+      assert.equal(round1.processed, 1);
+      assert.equal(round1.fixed, 0);
+      assert.equal(round1.hasMore, true);
+      assert.equal(round1.nextAfterKey, 'a_unfixable');
+
+      const round2Res = await worker.fetch(
+        new Request('http://localhost/api/admin/covers/batch-ingest', {
+          method: 'POST',
+          headers: { ...authHeader(adminToken), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ limit: 1, afterKey: round1.nextAfterKey }),
+        }),
+        env
+      );
+      globalThis.fetch = prevFetch;
+
+      assert.equal(round2Res.status, 200);
+      const round2 = await round2Res.json();
+      assert.equal(round2.processed, 1);
+      assert.equal(round2.fixed, 1);
+      assert.equal(round2.details[0].gameKey, 'b_fixable');
+      assert.ok(round2.details[0].coverUrl?.startsWith('/api/images/cover_b_fixable_poster'));
+      assert.ok(round2.details[0].bannerUrl?.startsWith('/api/images/cover_b_fixable_banner'));
+    });
+
+    test('3.13: health-check flags Steam placeholder JPEGs (<6KB) on both external & cached images', async () => {
+      const tinyJpeg = makeMockJpeg(600, 900, 4584);
+      await r2.put('cover_cached_tiny_poster.jpg', tinyJpeg, { httpMetadata: { contentType: 'image/jpeg' } });
+      await d1.prepare('INSERT INTO image_store (key, mime_type, data) VALUES (?, ?, ?)').bind('cover_cached_tiny_poster.jpg', 'image/jpeg', tinyJpeg).run();
+
+      await d1.prepare(`
+        INSERT INTO game_covers (game_key, title, steam_id, cover_url, banner_url)
+        VALUES
+          ('ext_tiny', 'External Tiny Steam', 111222, 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/111222/library_600x900_2x.jpg', 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/111222/library_hero.jpg'),
+          ('cached_tiny', 'Cached Tiny Steam', 333444, '/api/images/cover_cached_tiny_poster.jpg', '/api/images/cover_cached_tiny_poster.jpg')
+      `).run();
+
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = async (url) => {
+        if (String(url).includes('shared.fastly.steamstatic.com')) {
+          return new Response(null, {
+            status: 200,
+            headers: { 'Content-Type': 'image/jpeg', 'Content-Length': '4584' },
+          });
+        }
+        return prevFetch(url);
+      };
+
+      const res = await worker.fetch(
+        new Request('http://localhost/api/admin/covers/health-check', {
+          method: 'POST',
+          headers: { ...authHeader(adminToken), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ gameKeys: ['ext_tiny', 'cached_tiny'] }),
+        }),
+        env
+      );
+      globalThis.fetch = prevFetch;
+
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.checked, 2);
+      for (const item of data.results) {
+        assert.equal(item.overall, 'broken');
+        assert.equal(item.poster.status, 'broken');
+        assert.match(item.poster.reason, /placeholder/i);
+      }
+    });
+
+    test('3.14: igdb-search falls back to title search when Steam ID lookup lacks a cover', async () => {
+      env.TWITCH_CLIENT_ID = 'test-twitch-id';
+      env.TWITCH_CLIENT_SECRET = 'test-twitch-secret';
+
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = async (url, init) => {
+        const u = String(url);
+        if (u.includes('id.twitch.tv/oauth2/token')) {
+          return new Response(JSON.stringify({ access_token: 'mock-igdb-token', expires_in: 3600 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (u.includes('api.igdb.com/v4/games')) {
+          const bodyText = String(init?.body || '');
+          if (bodyText.includes('external_game_source = 1')) {
+            return new Response(JSON.stringify([{ id: 101, name: 'Some Match Without Cover' }]), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          if (bodyText.includes('search "Chrono Odyssey"')) {
+            return new Response(
+              JSON.stringify([
+                { id: 202, name: 'Chrono Odyssey', cover: { image_id: 'cochr1' }, artworks: [{ image_id: 'archr1' }] },
+              ]),
+              { status: 200, headers: { 'Content-Type': 'application/json' } }
+            );
+          }
+        }
+        return prevFetch(url, init);
+      };
+
+      const res = await worker.fetch(
+        new Request('http://localhost/api/admin/covers/igdb-search', {
+          method: 'POST',
+          headers: { ...authHeader(adminToken), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: 'Chrono Odyssey', steamId: 555666 }),
+        }),
+        env
+      );
+      globalThis.fetch = prevFetch;
+
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.configured, true);
+      assert.equal(data.results[0].name, 'Chrono Odyssey');
+      assert.ok(data.results[0].posterUrl.includes('/cochr1.jpg'));
+      assert.ok(data.results[0].bannerUrl.includes('/archr1.jpg'));
+    });
+
+    test('3.15: cover cache and admin discover skip non-game entries while keeping real games', async () => {
+      const cacheRes = await worker.fetch(
+        new Request('http://localhost/api/covers/cache', {
+          method: 'POST',
+          headers: { ...authHeader(adminToken), 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            gameKey: 't_easyanticheatbootstrappereos',
+            title: 'Easy Anti-Cheat Bootstrapper (EOS)',
+            sourcePosterUrl: 'https://external-art.test/eac.png',
+          }),
+        }),
+        env
+      );
+      assert.equal(cacheRes.status, 200);
+      const cacheData = await cacheRes.json();
+      assert.equal(cacheData.fromCache, false);
+      assert.equal(cacheData.coverUrl, null);
+
+      await d1.prepare(`
+        INSERT INTO user_library (uid, game_key, title, steam_id, status, playtime_minutes, is_deleted)
+        VALUES
+          ('u1', 't_bootstrappackagedgame', 'BootstrapPackagedGame', NULL, 'playing', 315, 0),
+          ('u1', 't_linkneverdiecomlauncher', 'LinkNeverDie.Com Launcher', NULL, 'playing', 1, 0),
+          ('u1', 't_crashreportingsendutilitybssndrptexe', 'Crash reporting Send Utility, BsSndRpt.exe', NULL, 'playing', 1, 0),
+          ('u1', 't_nwjs', 'nwjs', NULL, 'playing', 2, 0),
+          ('u1', 't_crashbandicoot', 'Crash Bandicoot', NULL, 'playing', 60, 0),
+          ('u1', '2507950', 'Delta Force Client', 2507950, 'playing', 563, 0)
+      `).run();
+
+      const discRes = await worker.fetch(
+        new Request('http://localhost/api/admin/covers/discover', {
+          method: 'POST',
+          headers: authHeader(adminToken),
+        }),
+        env
+      );
+      assert.equal(discRes.status, 200);
+
+      const coverRows = d1.sqlite.prepare('SELECT game_key FROM game_covers ORDER BY game_key').all();
+      assert.deepEqual(
+        coverRows.map((r) => r.game_key),
+        ['2507950', 't_crashbandicoot']
+      );
+    });
+
+    test('3.16: GET /api/covers/igdb-fallback returns cached IGDB match, rejects unrelated titles, and enforces rate limit', async () => {
+      env.TWITCH_CLIENT_ID = 'test-twitch-id';
+      env.TWITCH_CLIENT_SECRET = 'test-twitch-secret';
+
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = async (url, init) => {
+        const u = String(url);
+        if (u.includes('id.twitch.tv/oauth2/token')) {
+          return new Response(JSON.stringify({ access_token: 'mock-igdb-token', expires_in: 3600 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (u.includes('api.igdb.com/v4/games')) {
+          const bodyText = String(init?.body || '');
+          if (bodyText.includes('Chrono Trigger')) {
+            return new Response(
+              JSON.stringify([
+                { id: 303, name: 'Chrono Trigger', cover: { image_id: 'coct1' }, artworks: [{ image_id: 'arct1' }] },
+              ]),
+              { status: 200, headers: { 'Content-Type': 'application/json' } }
+            );
+          }
+          // Simulate IGDB returning an unrelated title for クロネのとなり
+          return new Response(
+            JSON.stringify([
+              { id: 999, name: 'Neighboring House', cover: { image_id: 'conei1' } },
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return prevFetch(url, init);
+      };
+
+      const hitRes = await worker.fetch(
+        new Request('http://localhost/api/covers/igdb-fallback?title=Chrono%20Trigger'),
+        env
+      );
+      assert.equal(hitRes.status, 200);
+      assert.match(hitRes.headers.get('Cache-Control') || '', /max-age=86400/);
+      const hitData = await hitRes.json();
+      assert.equal(hitData.found, true);
+      assert.ok(hitData.posterUrl.includes('/coct1.jpg'));
+      assert.ok(hitData.bannerUrl.includes('/arct1.jpg'));
+
+      const missRes = await worker.fetch(
+        new Request(`http://localhost/api/covers/igdb-fallback?title=${encodeURIComponent('クロネのとなり')}`),
+        env
+      );
+      assert.equal(missRes.status, 200);
+      const missData = await missRes.json();
+      assert.equal(missData.found, false);
+      assert.equal(missData.posterUrl, null);
+
+      globalThis.fetch = prevFetch;
+
+      const limitedEnv = {
+        ...env,
+        EXPENSIVE_RATE_LIMITER: { limit: async () => ({ success: false }) },
+      };
+      const rlRes = await worker.fetch(
+        new Request('http://localhost/api/covers/igdb-fallback?title=Chrono%20Trigger'),
+        limitedEnv
+      );
+      assert.equal(rlRes.status, 429);
+    });
+
+    test('3.17: non-admin desktop autoEnrichAllGameCovers repairs Steam <6KB placeholder via Worker IGDB fallback', async () => {
+      env.TWITCH_CLIENT_ID = 'test-twitch-id';
+      env.TWITCH_CLIENT_SECRET = 'test-twitch-secret';
+
+      const db = getDb();
+      const deadSteamUrl = 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/7654321/library_600x900_2x.jpg';
+      const created = createGame({
+        title: 'Desktop Fallback Quest',
+        exe_name: 'quest.exe',
+        steam_id: 7654321,
+        cover_url: deadSteamUrl,
+        banner_url: null,
+      });
+
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = async (url, init) => {
+        const u = String(url);
+        if (u.includes('shared.fastly.steamstatic.com')) {
+          return new Response(null, {
+            status: 200,
+            headers: { 'Content-Type': 'image/jpeg', 'Content-Length': '4584' },
+          });
+        }
+        if (
+          u.includes('cheapshark.com') ||
+          u.includes('steamcommunity.com') ||
+          u.includes('store.steampowered.com') ||
+          u.includes('api.steampowered.com') ||
+          u.includes('jsdelivr.net') ||
+          u.includes('githubusercontent.com') ||
+          u.includes('en.wikipedia.org')
+        ) {
+          return new Response('Not Found', { status: 404 });
+        }
+        if (u.includes('id.twitch.tv/oauth2/token')) {
+          return new Response(JSON.stringify({ access_token: 'mock-igdb-token', expires_in: 3600 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (u.includes('api.igdb.com/v4/games')) {
+          return new Response(
+            JSON.stringify([
+              {
+                id: 505050,
+                name: 'Desktop Fallback Quest',
+                cover: { image_id: 'codesk1' },
+                artworks: [{ image_id: 'ardesk1' }],
+              },
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return prevFetch(url, init);
+      };
+
+      const repairedCount = await autoEnrichAllGameCovers(db, {
+        includeRepaired: true,
+        throttleMs: 0,
+        cacheDir: path.join(tmpUserDataDir, 'cover-cache'),
+      });
+      globalThis.fetch = prevFetch;
+
+      assert.equal(repairedCount, 1);
+      const updatedGame = getGameById(created.id);
+      assert.ok(updatedGame.cover_url.includes('/codesk1.jpg'));
+      assert.ok(updatedGame.banner_url.includes('/ardesk1.jpg'));
     });
   });
 });

@@ -928,5 +928,48 @@ describe('Multi-Device Game Library Sync Suite (Cloudflare D1 + Worker)', () => 
       assert.equal(refreshed.cover_url, 'https://images.igdb.com/new.jpg');
       assert.equal(refreshed.banner_url, 'https://cdn2.unrealengine.com/new.jpg');
     });
+
+    test('POST /api/library/sync skips non-game anti-cheat, bootstrapper, crash reporter, and launcher entries while keeping real games', async () => {
+      const res = await worker.fetch(
+        new Request('http://localhost/api/library/sync', {
+          method: 'POST',
+          headers: { ...authHeader(sessionToken), 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mode: 'merge',
+            items: [
+              { gameKey: 't_easyanticheatbootstrappereos', title: 'Easy Anti-Cheat Bootstrapper (EOS)', status: 'playing', playtimeMinutes: 130, recordedPlaytimeMinutes: 130 },
+              { gameKey: 't_bootstrappackagedgame', title: 'BootstrapPackagedGame', status: 'playing', playtimeMinutes: 315, recordedPlaytimeMinutes: 315 },
+              { gameKey: 't_crashreportingsendutilitybssndrptexe', title: 'Crash reporting Send Utility, BsSndRpt.exe', status: 'playing', playtimeMinutes: 1, recordedPlaytimeMinutes: 1 },
+              { gameKey: 't_linkneverdiecomlauncher', title: 'LinkNeverDie.Com Launcher', status: 'playing', playtimeMinutes: 1, recordedPlaytimeMinutes: 1 },
+              { gameKey: 't_nwjs', title: 'nwjs', status: 'playing', playtimeMinutes: 2, recordedPlaytimeMinutes: 2 },
+              { gameKey: 't_fortnite', title: 'Fortnite', status: 'playing', playtimeMinutes: 129, recordedPlaytimeMinutes: 129 },
+              { gameKey: 't_valorant', title: 'VALORANT', status: 'playing', playtimeMinutes: 1029, recordedPlaytimeMinutes: 1029 },
+              { gameKey: 't_crashbandicoot', title: 'Crash Bandicoot', status: 'playing', playtimeMinutes: 60, recordedPlaytimeMinutes: 60 },
+              { gameKey: '2507950', title: 'Delta Force Client', steamId: 2507950, status: 'playing', playtimeMinutes: 563, recordedPlaytimeMinutes: 563 },
+            ],
+            sessions: [
+              { gameKey: 't_easyanticheatbootstrappereos', source: 'tracker', startTime: '2026-12-06T10:00:00Z', endTime: '2026-12-06T12:10:00Z', durationMinutes: 130 },
+              { gameKey: 't_bootstrappackagedgame', source: 'tracker', startTime: '2026-12-06T10:00:00Z', endTime: '2026-12-06T15:15:00Z', durationMinutes: 315 },
+              { gameKey: 't_crashreportingsendutilitybssndrptexe', source: 'tracker', startTime: '2026-12-06T10:00:00Z', endTime: '2026-12-06T10:01:00Z', durationMinutes: 1 },
+              { gameKey: 't_linkneverdiecomlauncher', source: 'tracker', startTime: '2026-12-06T10:00:00Z', endTime: '2026-12-06T10:01:00Z', durationMinutes: 1 },
+              { gameKey: 't_nwjs', source: 'tracker', startTime: '2026-12-06T10:00:00Z', endTime: '2026-12-06T10:02:00Z', durationMinutes: 2 },
+              { gameKey: 't_fortnite', source: 'tracker', startTime: '2026-12-06T10:00:00Z', endTime: '2026-12-06T12:09:00Z', durationMinutes: 129 },
+            ],
+          }),
+        }),
+        env
+      );
+
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.deepEqual(
+        data.games.map((g) => g.gameKey).sort(),
+        ['2507950', 't_crashbandicoot', 't_fortnite', 't_valorant']
+      );
+      assert.deepEqual(
+        data.sessions.map((s) => s.gameKey),
+        ['t_fortnite']
+      );
+    });
   });
 });

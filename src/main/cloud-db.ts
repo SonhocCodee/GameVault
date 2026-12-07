@@ -213,6 +213,51 @@ export function qualifyCloudUrl(url?: string | null): string | null {
   return url;
 }
 
+export async function lookupCloudIgdbCover(
+  title: string,
+  steamId?: number | null,
+  opts?: { fetchImpl?: FetchLike }
+): Promise<{ found: boolean; posterUrl: string | null; bannerUrl: string | null } | null> {
+  const cleanTitle = (title || '').trim();
+  const validSteamId =
+    typeof steamId === 'number' && Number.isFinite(steamId) && steamId > 0 && steamId < 2147483647
+      ? Math.trunc(steamId)
+      : null;
+  if (!cleanTitle && !validSteamId) return null;
+
+  const params = new URLSearchParams();
+  if (cleanTitle) params.set('title', cleanTitle);
+  if (validSteamId) params.set('steamId', String(validSteamId));
+  const reqPath = `/api/covers/igdb-fallback?${params.toString()}`;
+
+  try {
+    let resp: Response;
+    if (opts?.fetchImpl) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 6000);
+      try {
+        resp = (await opts.fetchImpl(`${getWorkerBaseUrl()}${reqPath}`, {
+          method: 'GET',
+          signal: ctrl.signal,
+        })) as Response;
+      } finally {
+        clearTimeout(timer);
+      }
+    } else {
+      resp = await apiFetch(reqPath, { method: 'GET' }, false);
+    }
+    if (!resp || !resp.ok) return null;
+    const data = await resp.json();
+    return {
+      found: Boolean(data?.found),
+      posterUrl: typeof data?.posterUrl === 'string' ? data.posterUrl : null,
+      bannerUrl: typeof data?.bannerUrl === 'string' ? data.bannerUrl : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function getCloudGameCover(gameKey: string): Promise<CloudCoverResult | null> {
   try {
     const resp = await apiFetch(`/api/covers/${encodeURIComponent(gameKey)}`, { method: 'GET' }, false);

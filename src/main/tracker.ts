@@ -8,6 +8,7 @@ import { ensureGameFolder, normalizeForMatch, sanitizeTitleForFolder } from './m
 import { searchSteamCovers, detectSteamAppIdFromExe, resolveSteamAppId, CURATED_STEAM_APP_IDS, resolveWebCoversForGame } from './covers.ts';
 import { matchDiscordDetectableGame } from './discord-detectable.ts';
 import { canonicalNonSteamGameKey, findNonSteamIdentityByTitle } from '../shared/game-identity.ts';
+import { NON_GAME_TITLE_REGEX } from '../shared/non-game-filter.ts';
 import type { TrackerStatus, ActiveTrackedGame, Game } from '../shared/types.js';
 
 // Native Win32 API binding via koffi for zero-impact polling (0.0001ms / 0.000004% CPU)
@@ -291,13 +292,14 @@ export const GAME_PLATFORM_DIR_REGEX = /\\(steamapps\\common|epic games|gog game
 export const USER_GAME_DIR_REGEX = /(?:^[a-zA-Z]:\\(?:games?|gaming|tro choi|my games)\b|\\(?:games?|gaming|my games)\\[^\\]+\\)/i;
 
 /** Common installer / updater / tool executables to skip even within game folders */
-export const INSTALLER_OR_TOOL_EXE_REGEX = /(?:^|[._-])(?:unins\d*|setup|installer?|updater?|crashpad_handler|crashreporter|unitycrashhandler.*|vc_redist.*|dxsetup|easyanticheat.*|battleye.*|ubisoftanticheat.*)(?:[._-]|\.exe$)/i;
+export const INSTALLER_OR_TOOL_EXE_REGEX =
+  /(?:^|[._-])(?:unins\d*|setup|installer?|updater?|crashpad_handler|crashreporter|crashreportclient.*|crashhandler.*|unitycrashhandler.*|bssndrpt\d*|bugsplat.*|vc_redist.*|dxsetup|easyanticheat.*|start_protected_game|eac_eos|battleye.*|belauncher.*|beservice.*|ubisoftanticheat.*|bootstrappackagedgame.*)(?:[._-]|\.exe$)|linkneverdie|^_{1,3}\s*start\s*game/i;
 
 /** Known game launchers, client frontends, IDEs, remote tools, browsers and utilities that are NOT games */
 export const KNOWN_LAUNCHER_OR_CLIENT_REGEX = /^(?:leagueclient.*|riot\s*client.*|riotclient.*|fconline[_-]?launcher.*|garenamessenger.*|googledrive.*|steam|steamwebhelper|steamservice|epicgameslauncher|epicwebhelper|galaxyclient.*|ea|eadesktop|ealauncher|eabackgroundservice|link2ea|battle\.net.*|agent|upc|ubisoftconnect.*|ubisoftgamelauncher.*|ubisoftanticheat.*|garena.*|onedrive.*|dropbox.*|ultraviewer.*|antigravity.*|cursor.*|windsurf.*|code(?:-insiders)?|claude.*|mremoteng.*|putty.*|winscp.*|filezilla.*|postman.*|insomnia.*|figma.*|notion.*|obsidian.*|docker.*|ollama.*|tailscale.*|gamevault.*)\.exe$/i;
 
 /** Known non-game title patterns (catches synced/imported utility entries even without exe path) */
-export const NON_GAME_TITLE_REGEX = /^(?:antigravity(?:\s*-?\s*x\s*64)?|m\s*remote\s*ng|putty(?:\s*ng)?|ultra\s*viewer(?:[_\s]*desktop)?|visual\s*studio\s*code|cursor|windsurf|google\s*drive.*|riot\s*client.*|league\s*client.*|ubisoft\s*(?:connect|game\s*launcher|anti-?cheat\s*launcher).*|discord.*|spotify|vlc|ollama|crosshair(?:\s*v\d+)?)$/i;
+export { NON_GAME_TITLE_REGEX };
 
 /** Core game SDK / runtime files to look for in the executable's directory */
 export const GAME_SDK_FINGERPRINTS = [
@@ -748,6 +750,11 @@ export class PlaytimeTracker {
     'amdow.exe',
     'amdfendrsr.exe',
     'crashpad_handler.exe',
+    'bssndrpt.exe',
+    'bssndrpt64.exe',
+    'start_protected_game.exe',
+    'crashreportclient.exe',
+    'crashreportclient-win64-shipping.exe',
     'textinputhost.exe',
     'startmenuexperiencehost.exe',
     'searchhost.exe',
@@ -805,6 +812,7 @@ export class PlaytimeTracker {
       return true;
     }
     if (KNOWN_LAUNCHER_OR_CLIENT_REGEX.test(lower)) return true;
+    if (INSTALLER_OR_TOOL_EXE_REGEX.test(lower)) return true;
     return this.ignoreList.has(lower);
   }
 
@@ -1689,19 +1697,26 @@ export function cleanupNonGameEntries(customDb?: DatabaseSync): number {
     for (const row of rows) {
       const title = String(row.title || '').trim();
       const exeName = String(row.exe_name || '').trim();
+      const hasValidSteamId =
+        typeof row.steam_id === 'number' && row.steam_id > 0 && row.steam_id < 2147483647;
       const isNonGameTitle = title.length > 0 && NON_GAME_TITLE_REGEX.test(title);
-      const isNonGameExe = exeName.length > 0 && KNOWN_LAUNCHER_OR_CLIENT_REGEX.test(exeName);
+      const isNonGameExe =
+        exeName.length > 0 &&
+        (KNOWN_LAUNCHER_OR_CLIENT_REGEX.test(exeName) || INSTALLER_OR_TOOL_EXE_REGEX.test(exeName));
 
+      if (hasValidSteamId && !isNonGameTitle) continue;
       if (!isNonGameTitle && !isNonGameExe) continue;
 
       if (title) {
+        // Never blacklist a shared runtime exe (like nw.exe) when purging a title-only junk row.
+        const tombstoneExe = isNonGameExe ? (row.exe_name || null) : null;
         if (hasExtendedTombstone) {
-          const steamId = typeof row.steam_id === 'number' && row.steam_id > 0 ? row.steam_id : null;
+          const steamId = hasValidSteamId ? row.steam_id : null;
           const slug = title.toLowerCase().replace(/[^a-z0-9]/g, '');
           const gameKey = steamId ? `s_${steamId}` : `t_${slug}`;
-          insertTombstone.run(title, row.exe_name || null, steamId, gameKey);
+          insertTombstone.run(title, tombstoneExe, steamId, gameKey);
         } else {
-          insertTombstone.run(title, row.exe_name || null);
+          insertTombstone.run(title, tombstoneExe);
         }
       }
 

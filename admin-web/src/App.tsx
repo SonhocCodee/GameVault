@@ -217,15 +217,53 @@ export default function App() {
     try {
       let totalProcessed = 0;
       let totalFixed = 0;
-      for (let round = 0; round < 6; round++) {
-        const res = await batchIngestCovers({ limit: 10 });
-        totalProcessed += res.processed;
-        totalFixed += res.fixed;
-        if (res.processed === 0 || res.fixed === 0) break;
+      let totalFailed = 0;
+
+      const brokenKeys =
+        filter === 'broken'
+          ? visibleCovers
+              .filter((c) => {
+                const h = healthMap[c.game_key];
+                return h && (h.overall === 'broken' || h.overall === 'missing');
+              })
+              .map((c) => c.game_key)
+          : [];
+
+      if (brokenKeys.length > 0) {
+        for (let i = 0; i < brokenKeys.length; i += 4) {
+          const res = await batchIngestCovers({
+            gameKeys: brokenKeys.slice(i, i + 4),
+            forceRefresh: true,
+          });
+          totalProcessed += res.processed;
+          totalFixed += res.fixed;
+          totalFailed += res.failed;
+          setBannerMsg({
+            type: 'ok',
+            text: `☁️ Đang tự sửa ảnh lỗi (Steam → IGDB)... Đã quét ${totalProcessed}/${brokenKeys.length} game, sửa được ${totalFixed} game...`,
+          });
+        }
+      } else {
+        let afterKey: string | undefined;
+        for (let round = 0; round < 40; round++) {
+          const res = await batchIngestCovers({ limit: 4, afterKey });
+          totalProcessed += res.processed;
+          totalFixed += res.fixed;
+          totalFailed += res.failed;
+          setBannerMsg({
+            type: 'ok',
+            text: `☁️ Đang Auto-Ingest (Steam → IGDB)... Đã quét ${totalProcessed} game, sửa được ${totalFixed} game...`,
+          });
+          if (!res.hasMore || !res.nextAfterKey || res.processed === 0) break;
+          afterKey = res.nextAfterKey;
+        }
       }
+
       setBannerMsg({
-        type: 'ok',
-        text: `☁️ Auto-Ingest xong (${totalProcessed} lượt kiểm tra): đã lưu bền vững ${totalFixed} game lên Cloud.`,
+        type: totalFixed > 0 || totalFailed === 0 ? 'ok' : 'err',
+        text: `☁️ Auto-Ingest xong (${totalProcessed} game đã kiểm tra): sửa/lưu bền vững ${totalFixed} game lên Cloud${
+          totalFailed > 0 ? `, ${totalFailed} game không tìm thấy ảnh trên Steam/IGDB` : ''
+        }.`,
       });
       await loadCovers(query, filter);
     } catch (err: any) {

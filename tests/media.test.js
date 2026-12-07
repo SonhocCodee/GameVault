@@ -479,6 +479,19 @@ describe('Media Management & HTTP 206 Streaming Suite (R5 & R6)', () => {
       });
       assert.equal(r3.verified, false);
       assert.ok(r3.posterUrl.includes('library_600x900_2x.jpg'));
+
+      // Tiny Steam placeholder JPEG (<6KB) → treated as missing so fallback triggers
+      const stubPlaceholder = async (url) => {
+        const headers = new Map([
+          ['content-type', 'image/jpeg'],
+          ['content-length', url.includes('library_600x900') ? '4584' : '125000'],
+        ]);
+        return { ok: true, status: 200, headers };
+      };
+      const r4 = await resolveVerifiedSteamUrls(7770001, { fetchImpl: stubPlaceholder });
+      assert.equal(r4.verified, true);
+      assert.equal(r4.posterUrl, undefined, 'placeholder poster JPEGs must be rejected');
+      assert.ok(r4.bannerUrl.includes('library_hero.jpg'));
     });
 
     it('R9-6: searchSteamCovers resolves brand-new games via live search', async () => {
@@ -774,6 +787,63 @@ describe('Media Management & HTTP 206 Streaming Suite (R5 & R6)', () => {
       const covers = await searchSteamCovers('FC ONLINE', 1361330, { fetchImpl: stub, cacheDir });
       assert.equal(covers.appId, undefined);
       assert.ok(covers.posterUrl.includes('co74g5'));
+    });
+
+    it('R9-18: desktop falls back to Worker /api/covers/igdb-fallback on Steam placeholder and caches negative misses', async () => {
+      const cacheDir = path.join(tempDir, 'cache_r9_18');
+      const db = createTestDb();
+      const insert = db.prepare('INSERT INTO games (title, exe_name, cover_url, banner_url, steam_id) VALUES (?, ?, ?, ?, ?)');
+      const gHit = insert.run('Steins Gate Elite', 'sge.exe', null, null, 819030);
+      const gMiss = insert.run('クロネのとなり', 'kurone.exe', null, null, -1);
+
+      let igdbMissCalls = 0;
+      const stub = async (url) => {
+        if (url.includes('/api/covers/igdb-fallback')) {
+          const parsed = new URL(url);
+          const title = parsed.searchParams.get('title') || '';
+          if (title.includes('Steins Gate Elite')) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                found: true,
+                posterUrl: 'https://images.igdb.com/igdb/image/upload/t_cover_big_2x/cosge1.jpg',
+                bannerUrl: 'https://images.igdb.com/igdb/image/upload/t_1080p/arsge1.jpg',
+              }),
+            };
+          }
+          igdbMissCalls++;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ found: false, posterUrl: null, bannerUrl: null }),
+          };
+        }
+        if (url.includes('shared.fastly.steamstatic.com')) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Map([
+              ['content-type', 'image/jpeg'],
+              ['content-length', '4584'],
+            ]),
+          };
+        }
+        return { ok: false, status: 404 };
+      };
+
+      const count1 = await autoEnrichAllGameCovers(db, { fetchImpl: stub, cacheDir, throttleMs: 0 });
+      assert.equal(count1, 1);
+      const hitRow = db.prepare('SELECT cover_url, banner_url FROM games WHERE id = ?').get(Number(gHit.lastInsertRowid));
+      assert.ok(hitRow.cover_url.includes('/cosge1.jpg'));
+      assert.ok(hitRow.banner_url.includes('/arsge1.jpg'));
+      assert.equal(igdbMissCalls, 1);
+
+      // Re-run enrich: cached negative miss must avoid hitting /api/covers/igdb-fallback again
+      const count2 = await autoEnrichAllGameCovers(db, { fetchImpl: stub, cacheDir, throttleMs: 0 });
+      assert.equal(count2, 0);
+      assert.equal(igdbMissCalls, 1, 'negative cache must suppress repeated Worker IGDB fallback calls');
+      assert.equal(db.prepare('SELECT cover_url FROM games WHERE id = ?').get(Number(gMiss.lastInsertRowid)).cover_url, null);
     });
   });
 

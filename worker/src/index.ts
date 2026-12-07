@@ -29,6 +29,7 @@ import {
 } from './routes/bugs.ts';
 import {
   handleGetCover,
+  handleIgdbFallback,
   handleCacheCover,
   handleUploadCover,
   handleAdminConfig,
@@ -98,6 +99,7 @@ router.post('/api/images/upload', handleImageUpload);
 router.get('/api/images/:key', handleImageGet);
 
 // Central Game Covers Catalog (Single Source of Truth)
+router.get('/api/covers/igdb-fallback', handleIgdbFallback);
 router.get('/api/covers/:gameKey', handleGetCover);
 router.post('/api/covers/cache', handleCacheCover);
 router.post('/api/covers/upload', handleUploadCover);

@@ -135,7 +135,7 @@ function cleanPeTitle(str: string): string {
 
 function isGenericTitle(str: string): boolean {
   const s = (str || '').toLowerCase().trim();
-  return /^(game|shipping|client|launcher|unrealengine|unity|crashhandler|bootstrap|setup|installer|start)$/i.test(s);
+  return /^(game|shipping|client|launcher|unrealengine|unity|crashhandler|bootstrap|setup|installer|start|nwjs)$/i.test(s);
 }
 
 /**
@@ -168,8 +168,15 @@ export function extractTitleFromExe(exePath?: string | null): string {
   base = base.replace(/([a-z])([A-Z0-9])/g, '$1 $2');
   let cleaned = base.trim();
 
-  // 3. If title is an abbreviation like "re 9", "re2", or generic "game", use descriptive parent folder
-  if (/^re\s*\d+$/i.test(cleaned) || cleaned.toLowerCase() === 'game' || cleaned.toLowerCase() === 'shipping') {
+  // 3. If title is an abbreviation like "re 9", "re2", or generic "game"/"nwjs", use descriptive parent folder
+  const lowerCleaned = cleaned.toLowerCase();
+  if (
+    /^re\s*\d+$/i.test(cleaned) ||
+    lowerCleaned === 'game' ||
+    lowerCleaned === 'shipping' ||
+    lowerCleaned === 'nw' ||
+    lowerCleaned === 'nwjs'
+  ) {
     const parent = path.basename(path.dirname(exePath));
     if (parent && !/^(bin|binaries|win64|win32|x64|x86|release|debug)$/i.test(parent)) {
       cleaned = parent.trim();
