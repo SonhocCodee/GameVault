@@ -141,10 +141,16 @@ export interface MediaItem {
   name: string;
   path: string;
   url: string; // Custom protocol game-media:// or web url
+  thumbUrl?: string; // Lightweight thumbnail URL (especially for Drive preview)
   type: 'image' | 'video';
   size: number;
   createdAt: string;
   captureDate?: string;
+  source?: 'local' | 'drive';
+  driveFileId?: string;
+  driveWebViewLink?: string;
+  driveFolderName?: string;
+  desktopSrcPath?: string;
 }
 
 export interface UnmatchedScreenshot {
@@ -445,11 +451,32 @@ export interface DriveMediaRestoreResult {
   gamesRestored: number;
   filesDownloaded: number;
   localBaseDir: string;
+  cancelled?: boolean;
 }
 
 export interface DriveMediaStats {
   gamesCount: number;
   filesCount: number;
+}
+
+export interface DriveMediaGameEntry {
+  folderName: string;
+  folderId?: string;
+  webViewLink?: string;
+  source: 'desktop' | 'api';
+  filesCount: number;
+  totalBytes: number;
+  localFilesCount: number;
+  missingFilesCount: number;
+  missingBytes: number;
+}
+
+export interface DriveGameMediaPreviewResult {
+  folderName: string | null;
+  folderId?: string;
+  folderWebViewLink?: string;
+  source: 'desktop' | 'api' | 'none';
+  items: MediaItem[];
 }
 
 export interface DriveStorageQuota {
@@ -491,6 +518,10 @@ export interface ActiveTrackedGame {
   pid?: number | null;
   sessionStartTime: string;
   isFocused?: boolean;
+  /** 'playing' when tracking real playtime; 'lobby' when only companion/lobby client is open. */
+  state?: 'playing' | 'lobby';
+  /** True for real playtime sessions, false for presence-only lobby clients. */
+  trackingPlaytime?: boolean;
 }
 
 export interface TrackerStatus {
@@ -575,6 +606,8 @@ export interface AppSettings {
   hddMode: boolean;
   communityNotifyEnabled: boolean;
   communityNotifyIntervalMinutes: number;
+  /** Share currently played game to Community "Đang chơi" in real time (default ON). */
+  shareNowPlayingEnabled: boolean;
   /** Auto-capture periodic in-game highlights and prompt to share after closing a game. */
   highlightCaptureEnabled: boolean;
   /** Automatically backup configured/detected save folders when a play session ends. */
@@ -775,8 +808,17 @@ export interface ElectronAPI {
   setSaveProfileInfo?(gameId: number, patch: Partial<SaveProfileInfo>): Promise<SaveProfileInfo>;
   isGameRunning?(gameId: number): Promise<boolean>;
   uploadMediaToDrive?(options?: { gameTitle?: string; localMediaBaseDir?: string }): Promise<DriveMediaSyncResult>;
-  downloadMediaFromDrive?(options?: { gameTitle?: string; localMediaBaseDir?: string }): Promise<DriveMediaRestoreResult>;
+  downloadMediaFromDrive?(options?: { gameTitle?: string; gameTitles?: string[]; localMediaBaseDir?: string }): Promise<DriveMediaRestoreResult>;
   getDriveMediaStats?(): Promise<DriveMediaStats>;
+  listDriveMediaGames?(): Promise<DriveMediaGameEntry[]>;
+  cancelDriveMediaSync?(): Promise<boolean>;
+  getDriveGameMedia?(gameTitle: string): Promise<DriveGameMediaPreviewResult>;
+  downloadSingleDriveFile?(payload: {
+    fileId?: string;
+    desktopSrcPath?: string;
+    gameFolderName: string;
+    fileName: string;
+  }): Promise<{ ok: boolean; localPath?: string; error?: string }>;
   getDriveStorageQuota?(): Promise<DriveStorageQuota>;
   getActiveMediaSyncStatus?(): Promise<ActiveMediaSyncStatus>;
 

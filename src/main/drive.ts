@@ -4,15 +4,18 @@ import { getGameById, getLatestUnsyncedSaveBackups, getSaveBackupById, markSaveB
 import { isOnlineOnlyGameTitle } from './save-manager.ts';
 import { getValidGoogleAccessToken, type FetchLike } from './auth.ts';
 import { loadAppSettings } from './settings.ts';
-import { sanitizeTitleForFolder } from './media.ts';
+import { sanitizeTitleForFolder, matchGameFolderName, findGameFolder, scanMediaFiles } from './media.ts';
 import { getGoogleDriveDesktopMediaDir } from './google-drive-desktop.ts';
 import type {
   DriveMediaSyncResult,
   DriveMediaRestoreResult,
   DriveMediaStats,
+  DriveMediaGameEntry,
+  DriveGameMediaPreviewResult,
   DriveGameBackup,
   DriveStorageQuota,
   DriveMediaProgress,
+  MediaItem,
 } from '../shared/types.js';
 
 const DRIVE_API = 'https://www.googleapis.com/drive/v3/files';
@@ -95,18 +98,43 @@ async function ensureFolderPath(segments: string[], useAppData = false): Promise
   return parent as string;
 }
 
-async function listFolder(folderId: string, useAppData = false): Promise<Array<{ id: string; name: string; mimeType: string; size?: string }>> {
+export interface DriveFileEntry {
+  id: string;
+  name: string;
+  mimeType: string;
+  size?: string;
+  modifiedTime?: string;
+  thumbnailLink?: string;
+  webViewLink?: string;
+}
+
+async function listFolder(folderId: string, useAppData = false): Promise<DriveFileEntry[]> {
   const doFetch = await driveFetch();
   const headers = await authedHeaders();
   const q = `'${folderId}' in parents and trashed = false`;
   const spacesClause = useAppData ? '&spaces=appDataFolder' : '';
-  const url = `${DRIVE_API}?q=${encodeURIComponent(q)}&fields=files(id,name,mimeType,size)${spacesClause}&pageSize=200`;
-  const resp = await doFetch(url, { headers });
-  if (!resp.ok) {
-    throw new Error(`Drive list failed: ${resp.status}`);
+  const allFiles: DriveFileEntry[] = [];
+  let pageToken: string | undefined;
+  const seenTokens = new Set<string>();
+
+  for (let page = 0; page < 50; page++) {
+    const pageClause = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
+    const url = `${DRIVE_API}?q=${encodeURIComponent(q)}&fields=${encodeURIComponent('files(id,name,mimeType,size,modifiedTime,thumbnailLink,webViewLink),nextPageToken')}${spacesClause}&pageSize=1000${pageClause}`;
+    const resp = await doFetch(url, { headers });
+    if (!resp.ok) {
+      throw new Error(`Drive list failed: ${resp.status}`);
+    }
+    const data = await resp.json();
+    const files: DriveFileEntry[] = Array.isArray(data.files) ? data.files : [];
+    allFiles.push(...files);
+
+    const next = typeof data.nextPageToken === 'string' && data.nextPageToken ? data.nextPageToken : undefined;
+    if (!next || seenTokens.has(next)) break;
+    seenTokens.add(next);
+    pageToken = next;
   }
-  const data = await resp.json();
-  return data.files || [];
+
+  return allFiles;
 }
 
 // ==========================================
@@ -343,12 +371,72 @@ export async function downloadBackupFromDrive(drivePath: string, vaultRoot: stri
 // Media / Screenshot Cloud Sync via Drive
 // ==========================================
 
+const VIDEO_EXTS = new Set([
+  '.mp4', '.mov', '.webm', '.mkv', '.avi', '.m4v', '.wmv', '.flv',
+]);
+
 const MEDIA_EXTS = new Set([
   // Images
   '.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.heic',
   // Videos
-  '.mp4', '.mov', '.webm', '.mkv', '.avi', '.m4v', '.wmv', '.flv',
+  ...VIDEO_EXTS,
 ]);
+
+export function isValidDriveFileId(id: string): boolean {
+  return typeof id === 'string' && /^[A-Za-z0-9_-]{4,128}$/.test(id);
+}
+
+export function isAllowedGoogleThumbUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    if (parsed.port && parsed.port !== '443') return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === 'googleusercontent.com' ||
+      host.endsWith('.googleusercontent.com') ||
+      host === 'google.com' ||
+      host.endsWith('.google.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
+interface CachedDriveFileMeta {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  thumbnailLink?: string;
+  webViewLink?: string;
+  cachedAt: number;
+}
+
+const DRIVE_META_CACHE_TTL_MS = 15 * 60 * 1000;
+const driveFileMetaCache = new Map<string, CachedDriveFileMeta>();
+
+function cacheDriveFileMeta(entry: DriveFileEntry): void {
+  if (!entry?.id) return;
+  if (driveFileMetaCache.size > 5000) {
+    const now = Date.now();
+    for (const [k, v] of driveFileMetaCache.entries()) {
+      if (now - v.cachedAt > DRIVE_META_CACHE_TTL_MS || driveFileMetaCache.size > 4000) {
+        driveFileMetaCache.delete(k);
+      }
+    }
+  }
+  driveFileMetaCache.set(entry.id, {
+    id: entry.id,
+    name: entry.name,
+    mimeType: entry.mimeType,
+    size: Number(entry.size || 0),
+    thumbnailLink: entry.thumbnailLink,
+    webViewLink: entry.webViewLink,
+    cachedAt: Date.now(),
+  });
+}
 
 function getMimeType(filename: string): string {
   const ext = path.extname(filename).toLowerCase();
@@ -467,41 +555,75 @@ async function uploadMediaItem(
   return uploadResumableFile(name, parentId, filePath, fileSize, mimeType, onChunkUploaded);
 }
 
-async function downloadFileToDisk(fileId: string, destPath: string, onChunk?: (bytesChunk: number) => void): Promise<void> {
+async function downloadFileToDisk(
+  fileId: string,
+  destPath: string,
+  onChunk?: (bytesChunk: number) => void,
+  signal?: AbortSignal
+): Promise<void> {
+  if (signal?.aborted) {
+    throw new Error('Aborted');
+  }
   const doFetch = await driveFetch();
   const headers = await authedHeaders();
-  const resp = await doFetch(`${DRIVE_API}/${fileId}?alt=media`, { headers });
+  const resp = await doFetch(`${DRIVE_API}/${fileId}?alt=media`, { headers, signal });
   if (!resp.ok) {
     throw new Error(`Drive download failed: ${resp.status}`);
   }
 
   fs.mkdirSync(path.dirname(destPath), { recursive: true });
+  const partPath = `${destPath}.part`;
 
-  if (resp.body && typeof (resp.body as any).getReader === 'function') {
-    const reader = (resp.body as any).getReader();
-    const fileStream = fs.createWriteStream(destPath);
-    await new Promise<void>(async (resolve, reject) => {
-      fileStream.on('finish', resolve);
-      fileStream.on('error', reject);
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (value) {
-            fileStream.write(Buffer.from(value));
-            onChunk?.(value.byteLength);
+  try {
+    if (resp.body && typeof (resp.body as any).getReader === 'function') {
+      const reader = (resp.body as any).getReader();
+      const fileStream = fs.createWriteStream(partPath);
+      await new Promise<void>(async (resolve, reject) => {
+        fileStream.on('finish', resolve);
+        fileStream.on('error', reject);
+        try {
+          while (true) {
+            if (signal?.aborted) {
+              try {
+                await reader.cancel();
+              } catch {}
+              fileStream.destroy();
+              reject(new Error('Aborted'));
+              return;
+            }
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              fileStream.write(Buffer.from(value));
+              onChunk?.(value.byteLength);
+            }
           }
+          fileStream.end();
+        } catch (readErr) {
+          fileStream.destroy();
+          reject(readErr);
         }
-        fileStream.end();
-      } catch (readErr) {
-        fileStream.destroy();
-        reject(readErr);
+      });
+    } else {
+      const buf = Buffer.from(await resp.arrayBuffer());
+      if (signal?.aborted) {
+        throw new Error('Aborted');
       }
-    });
-  } else {
-    const buf = Buffer.from(await resp.arrayBuffer());
-    fs.writeFileSync(destPath, buf);
-    onChunk?.(buf.length);
+      fs.writeFileSync(partPath, buf);
+      onChunk?.(buf.length);
+    }
+
+    if (signal?.aborted) {
+      throw new Error('Aborted');
+    }
+    fs.renameSync(partPath, destPath);
+  } catch (err) {
+    try {
+      if (fs.existsSync(partPath)) {
+        fs.unlinkSync(partPath);
+      }
+    } catch {}
+    throw err;
   }
 }
 
@@ -538,7 +660,16 @@ let activeMediaSync: {
   type: 'upload' | 'download';
   progress: DriveMediaProgress | null;
   promise: Promise<any>;
+  abortController: AbortController;
 } | null = null;
+
+export function cancelDriveMediaSync(): boolean {
+  if (activeMediaSync) {
+    activeMediaSync.abortController.abort();
+    return true;
+  }
+  return false;
+}
 
 let lastCompletedSync: {
   type: 'upload' | 'download';
@@ -761,6 +892,97 @@ async function syncMediaToLocalGoogleDrive(
   };
 }
 
+function listDesktopMediaFolders(desktopMediaDir: string): Array<{ name: string; dirPath: string }> {
+  const result: Array<{ name: string; dirPath: string }> = [];
+  const seen = new Set<string>();
+
+  const scanRoot = (rootDir: string, ignoreSpecial: boolean) => {
+    try {
+      const entries = fs.readdirSync(rootDir, { withFileTypes: true }).filter((d) => d.isDirectory());
+      for (const entry of entries) {
+        const lower = entry.name.toLowerCase();
+        if (ignoreSpecial && (lower === 'save game' || lower === 'media')) {
+          continue;
+        }
+        if (seen.has(lower)) continue;
+        seen.add(lower);
+        result.push({ name: entry.name, dirPath: path.join(rootDir, entry.name) });
+      }
+    } catch {}
+  };
+
+  scanRoot(desktopMediaDir, true);
+  const nestedMediaDir = path.join(desktopMediaDir, 'Media');
+  if (fs.existsSync(nestedMediaDir)) {
+    scanRoot(nestedMediaDir, false);
+  }
+  return result;
+}
+
+function getLocalMediaFilenameSet(folderName: string, baseDir: string): Set<string> {
+  const localNames = new Set<string>();
+  const resolved = findGameFolder(folderName, baseDir) || path.join(baseDir, folderName);
+  try {
+    if (fs.existsSync(resolved)) {
+      const entries = fs.readdirSync(resolved, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.isFile() && MEDIA_EXTS.has(path.extname(entry.name).toLowerCase())) {
+          localNames.add(entry.name.toLowerCase());
+        }
+      }
+    }
+  } catch {}
+  return localNames;
+}
+
+function resolveMatchingFolders<T extends { name: string }>(
+  available: T[],
+  requestedNames: string[]
+): T[] {
+  if (requestedNames.length === 0) return available;
+  const candidateNames = available.map((f) => f.name);
+  const selectedLower = new Set<string>();
+  for (const req of requestedNames) {
+    const trimmed = req.trim();
+    if (!trimmed) continue;
+    const exact = available.find((f) => f.name.toLowerCase() === trimmed.toLowerCase());
+    if (exact) {
+      selectedLower.add(exact.name.toLowerCase());
+      continue;
+    }
+    const matched = matchGameFolderName(trimmed, candidateNames);
+    if (matched) {
+      selectedLower.add(matched.toLowerCase());
+    }
+  }
+  return available.filter((f) => selectedLower.has(f.name.toLowerCase()));
+}
+
+async function resolveDriveMediaRootApi(): Promise<{
+  rootId: string;
+  isAppData: boolean;
+  folders: DriveFileEntry[];
+} | null> {
+  let gameVaultId = await findChild(null, 'GameVault', false);
+  let isAppData = false;
+  if (!gameVaultId) {
+    gameVaultId = await findChild(null, 'GameVault', true);
+    if (gameVaultId) isAppData = true;
+  }
+  if (!gameVaultId) return null;
+
+  const mediaRootId = await findChild(gameVaultId, 'Media', isAppData);
+  if (mediaRootId) {
+    const folders = (await listFolder(mediaRootId, isAppData)).filter((f) => f.mimeType === FOLDER_MIME);
+    return { rootId: mediaRootId, isAppData, folders };
+  }
+
+  const rootFolders = (await listFolder(gameVaultId, isAppData)).filter(
+    (f) => f.mimeType === FOLDER_MIME && f.name.toLowerCase() !== 'save game'
+  );
+  return { rootId: gameVaultId, isAppData, folders: rootFolders };
+}
+
 /**
  * Fast local restore from Google Drive for Desktop (e.g. G:\My Drive\GameVault) to local directory.
  */
@@ -769,7 +991,9 @@ async function syncMediaFromLocalGoogleDrive(
   baseDir: string,
   options: {
     gameTitle?: string;
+    gameTitles?: string[];
     onProgress?: (progress: DriveMediaProgress) => void;
+    signal?: AbortSignal;
   }
 ): Promise<DriveMediaRestoreResult> {
   options.onProgress?.({
@@ -787,18 +1011,13 @@ async function syncMediaFromLocalGoogleDrive(
     formattedTotal: '0 MB',
   });
 
-  let foldersToProcess: string[] = [];
-  if (options.gameTitle) {
-    foldersToProcess = [options.gameTitle];
-  } else {
-    try {
-      foldersToProcess = fs.readdirSync(desktopMediaDir, { withFileTypes: true })
-        .filter((d) => d.isDirectory())
-        .map((d) => d.name);
-    } catch {
-      foldersToProcess = [];
-    }
-  }
+  const allDesktopFolders = listDesktopMediaFolders(desktopMediaDir);
+  const requested = options.gameTitles?.length
+    ? options.gameTitles
+    : options.gameTitle
+    ? [options.gameTitle]
+    : [];
+  const foldersToProcess = resolveMatchingFolders(allDesktopFolders, requested);
 
   interface LocalDownloadTask {
     gameName: string;
@@ -809,10 +1028,11 @@ async function syncMediaFromLocalGoogleDrive(
   }
   const tasks: LocalDownloadTask[] = [];
 
-  for (const gameName of foldersToProcess) {
-    const srcDir = path.join(desktopMediaDir, gameName);
+  for (const folder of foldersToProcess) {
+    if (options.signal?.aborted) break;
+    const srcDir = folder.dirPath;
     if (!fs.existsSync(srcDir)) continue;
-    const destDir = path.join(baseDir, gameName);
+    const destDir = findGameFolder(folder.name, baseDir) || path.join(baseDir, folder.name);
 
     let files: fs.Dirent[] = [];
     try {
@@ -840,7 +1060,7 @@ async function syncMediaFromLocalGoogleDrive(
 
       if (needCopy) {
         tasks.push({
-          gameName,
+          gameName: folder.name,
           fileName: f.name,
           srcPath,
           destPath,
@@ -858,6 +1078,7 @@ async function syncMediaFromLocalGoogleDrive(
       gamesRestored: foldersToProcess.length,
       filesDownloaded: 0,
       localBaseDir: baseDir,
+      cancelled: Boolean(options.signal?.aborted),
     };
   }
 
@@ -904,11 +1125,14 @@ async function syncMediaFromLocalGoogleDrive(
   };
 
   for (let i = 0; i < tasks.length; i++) {
+    if (options.signal?.aborted) break;
     const task = tasks[i];
     emitProgress(task.fileName, task.gameName, i);
     try {
       fs.mkdirSync(path.dirname(task.destPath), { recursive: true });
-      fs.copyFileSync(task.srcPath, task.destPath);
+      const partPath = `${task.destPath}.part`;
+      fs.copyFileSync(task.srcPath, partPath);
+      fs.renameSync(partPath, task.destPath);
       bytesDownloaded += task.size;
       filesDownloaded++;
       restoredGames.add(task.gameName);
@@ -922,6 +1146,7 @@ async function syncMediaFromLocalGoogleDrive(
     gamesRestored: Math.max(foldersToProcess.length, restoredGames.size),
     filesDownloaded,
     localBaseDir: baseDir,
+    cancelled: Boolean(options.signal?.aborted),
   };
 }
 
@@ -1199,8 +1424,9 @@ export async function uploadMediaToDrive(options: {
     };
   };
 
+  const abortController = new AbortController();
   const promise = runUpload();
-  activeMediaSync = { type: 'upload', progress: null, promise };
+  activeMediaSync = { type: 'upload', progress: null, promise, abortController };
   try {
     const res = await promise;
     lastCompletedSync = { type: 'upload', result: res };
@@ -1215,12 +1441,16 @@ export async function uploadMediaToDrive(options: {
 
 export async function downloadMediaFromDrive(options: {
   gameTitle?: string;
+  gameTitles?: string[];
   localMediaBaseDir?: string;
   onProgress?: (progress: DriveMediaProgress) => void;
 } = {}): Promise<DriveMediaRestoreResult> {
   if (activeMediaSync) {
     return activeMediaSync.promise;
   }
+
+  const abortController = new AbortController();
+  const signal = abortController.signal;
 
   const runDownload = async (): Promise<DriveMediaRestoreResult> => {
     const baseDir = options.localMediaBaseDir || loadAppSettings().mediaBaseDir || 'E:\\Game';
@@ -1229,28 +1459,20 @@ export async function downloadMediaFromDrive(options: {
     // When Google Drive for Desktop is installed, restore directly from the local virtual drive
     const desktopMediaDir = !driveFetchOverride ? getGoogleDriveDesktopMediaDir() : null;
     if (desktopMediaDir && fs.existsSync(desktopMediaDir)) {
-      return syncMediaFromLocalGoogleDrive(desktopMediaDir, baseDir, options);
+      return syncMediaFromLocalGoogleDrive(desktopMediaDir, baseDir, { ...options, signal });
     }
 
-    let gameVaultId = await findChild(null, 'GameVault', false);
-    let isAppData = false;
-    if (!gameVaultId) {
-      gameVaultId = await findChild(null, 'GameVault', true);
-      if (gameVaultId) isAppData = true;
-    }
-    if (!gameVaultId) {
+    const rootInfo = await resolveDriveMediaRootApi();
+    if (!rootInfo) {
       return { gamesRestored: 0, filesDownloaded: 0, localBaseDir: baseDir };
     }
 
-    const mediaRootId = await findChild(gameVaultId, 'Media', isAppData);
-    if (!mediaRootId) {
-      return { gamesRestored: 0, filesDownloaded: 0, localBaseDir: baseDir };
-    }
-
-    const driveGameFolders = await listFolder(mediaRootId, isAppData);
-    const targetFolders = options.gameTitle
-      ? driveGameFolders.filter((f) => f.mimeType === FOLDER_MIME && f.name.toLowerCase() === options.gameTitle!.toLowerCase())
-      : driveGameFolders.filter((f) => f.mimeType === FOLDER_MIME);
+    const requested = options.gameTitles?.length
+      ? options.gameTitles
+      : options.gameTitle
+      ? [options.gameTitle]
+      : [];
+    const targetFolders = resolveMatchingFolders(rootInfo.folders, requested);
 
     // Pre-calculate target drive files that are actually missing locally
     interface DownloadTask {
@@ -1264,10 +1486,15 @@ export async function downloadMediaFromDrive(options: {
     const downloadTasks: DownloadTask[] = [];
 
     for (const gameFolder of targetFolders) {
-      const localGameDir = path.join(baseDir, gameFolder.name);
-      const driveFiles = (await listFolder(gameFolder.id, isAppData)).filter((f) => f.mimeType !== FOLDER_MIME);
+      if (signal.aborted) break;
+      const localGameDir = findGameFolder(gameFolder.name, baseDir) || path.join(baseDir, gameFolder.name);
+      const driveFiles = (await listFolder(gameFolder.id, rootInfo.isAppData)).filter((f) => {
+        if (f.mimeType === FOLDER_MIME) return false;
+        return MEDIA_EXTS.has(path.extname(f.name).toLowerCase());
+      });
 
       for (const file of driveFiles) {
+        cacheDriveFileMeta(file);
         const targetFilePath = path.join(localGameDir, file.name);
         if (!fs.existsSync(targetFilePath)) {
           downloadTasks.push({
@@ -1294,8 +1521,8 @@ export async function downloadMediaFromDrive(options: {
         current: 0,
         total: 0,
         percent: 100,
-        currentFile: 'Đã đồng bộ đầy đủ',
-        currentGame: 'Toàn bộ file đã có trên máy',
+        currentFile: signal.aborted ? 'Đã hủy' : 'Đã đồng bộ đầy đủ',
+        currentGame: signal.aborted ? 'Đã dừng kéo từ Google Drive' : 'Toàn bộ file đã có trên máy',
         bytesTransferred: 0,
         totalBytes: 0,
         speedBytesPerSec: 0,
@@ -1307,6 +1534,7 @@ export async function downloadMediaFromDrive(options: {
         gamesRestored: targetFolders.length,
         filesDownloaded: 0,
         localBaseDir: baseDir,
+        cancelled: signal.aborted,
       };
     }
 
@@ -1361,7 +1589,7 @@ export async function downloadMediaFromDrive(options: {
     let downloadIndex = 0;
 
     const runDownloadWorker = async () => {
-      while (true) {
+      while (!signal.aborted) {
         const idx = downloadIndex++;
         if (idx >= downloadTasks.length) break;
         const task = downloadTasks[idx];
@@ -1370,15 +1598,23 @@ export async function downloadMediaFromDrive(options: {
         fs.mkdirSync(task.localGameDir, { recursive: true });
 
         try {
-          await downloadFileToDisk(task.fileId, task.targetFilePath, (delta) => {
-            bytesDownloaded += delta;
-            emitDownloadProgress(task.fileName, task.gameName);
-          });
+          await downloadFileToDisk(
+            task.fileId,
+            task.targetFilePath,
+            (delta) => {
+              bytesDownloaded += delta;
+              emitDownloadProgress(task.fileName, task.gameName);
+            },
+            signal
+          );
           filesDownloaded++;
           processedFiles++;
           restoredGamesSet.add(task.gameName);
           emitDownloadProgress(task.fileName, task.gameName);
         } catch (err: any) {
+          if (signal.aborted || err?.name === 'AbortError' || err?.message === 'Aborted') {
+            break;
+          }
           console.error(`Failed to download ${task.fileName}:`, err);
           processedFiles++;
           emitDownloadProgress(task.fileName, task.gameName);
@@ -1391,11 +1627,11 @@ export async function downloadMediaFromDrive(options: {
 
     options.onProgress?.({
       type: 'download',
-      current: totalFiles,
+      current: signal.aborted ? processedFiles : totalFiles,
       total: totalFiles,
-      percent: 100,
-      currentFile: 'Hoàn tất',
-      currentGame: 'Tải media từ Google Drive thành công',
+      percent: signal.aborted ? (totalBytes > 0 ? Math.min(99, Math.round((bytesDownloaded / totalBytes) * 100)) : 0) : 100,
+      currentFile: signal.aborted ? 'Đã dừng' : 'Hoàn tất',
+      currentGame: signal.aborted ? 'Đã dừng kéo từ Google Drive' : 'Tải media từ Google Drive thành công',
       bytesTransferred: bytesDownloaded,
       totalBytes,
       speedBytesPerSec: 0,
@@ -1405,14 +1641,15 @@ export async function downloadMediaFromDrive(options: {
     });
 
     return {
-      gamesRestored: Math.max(targetFolders.length, restoredGamesSet.size),
+      gamesRestored: signal.aborted ? restoredGamesSet.size : Math.max(targetFolders.length, restoredGamesSet.size),
       filesDownloaded,
       localBaseDir: baseDir,
+      cancelled: signal.aborted,
     };
   };
 
   const promise = runDownload();
-  activeMediaSync = { type: 'download', progress: null, promise };
+  activeMediaSync = { type: 'download', progress: null, promise, abortController };
   try {
     const res = await promise;
     lastCompletedSync = { type: 'download', result: res };
@@ -1422,6 +1659,333 @@ export async function downloadMediaFromDrive(options: {
     throw err;
   } finally {
     activeMediaSync = null;
+  }
+}
+
+export async function listDriveMediaGames(localMediaBaseDir?: string): Promise<DriveMediaGameEntry[]> {
+  const baseDir = localMediaBaseDir || loadAppSettings().mediaBaseDir || 'E:\\Game';
+
+  const desktopMediaDir = !driveFetchOverride ? getGoogleDriveDesktopMediaDir() : null;
+  if (desktopMediaDir && fs.existsSync(desktopMediaDir)) {
+    const folders = listDesktopMediaFolders(desktopMediaDir);
+    const entries: DriveMediaGameEntry[] = [];
+    for (const folder of folders) {
+      const localNames = getLocalMediaFilenameSet(folder.name, baseDir);
+      let filesCount = 0;
+      let totalBytes = 0;
+      let localFilesCount = 0;
+      let missingFilesCount = 0;
+      let missingBytes = 0;
+      try {
+        const files = fs.readdirSync(folder.dirPath, { withFileTypes: true })
+          .filter((f) => f.isFile() && MEDIA_EXTS.has(path.extname(f.name).toLowerCase()));
+        for (const f of files) {
+          let size = 0;
+          try {
+            size = fs.statSync(path.join(folder.dirPath, f.name)).size;
+          } catch {}
+          filesCount++;
+          totalBytes += size;
+          if (localNames.has(f.name.toLowerCase())) {
+            localFilesCount++;
+          } else {
+            missingFilesCount++;
+            missingBytes += size;
+          }
+        }
+      } catch {}
+      if (filesCount > 0) {
+        entries.push({
+          folderName: folder.name,
+          source: 'desktop',
+          filesCount,
+          totalBytes,
+          localFilesCount,
+          missingFilesCount,
+          missingBytes,
+        });
+      }
+    }
+    return entries.sort((a, b) => b.missingBytes - a.missingBytes || a.folderName.localeCompare(b.folderName));
+  }
+
+  const rootInfo = await resolveDriveMediaRootApi();
+  if (!rootInfo || rootInfo.folders.length === 0) return [];
+
+  const results: DriveMediaGameEntry[] = [];
+  const pLimit = 6;
+  for (let i = 0; i < rootInfo.folders.length; i += pLimit) {
+    const chunk = rootInfo.folders.slice(i, i + pLimit);
+    const chunkRes = await Promise.all(chunk.map(async (folder): Promise<DriveMediaGameEntry | null> => {
+      const files = (await listFolder(folder.id, rootInfo.isAppData)).filter((f) => {
+        if (f.mimeType === FOLDER_MIME) return false;
+        return MEDIA_EXTS.has(path.extname(f.name).toLowerCase());
+      });
+      if (files.length === 0) return null;
+
+      const localNames = getLocalMediaFilenameSet(folder.name, baseDir);
+      let totalBytes = 0;
+      let localFilesCount = 0;
+      let missingFilesCount = 0;
+      let missingBytes = 0;
+
+      for (const f of files) {
+        cacheDriveFileMeta(f);
+        const size = Number(f.size || 0);
+        totalBytes += size;
+        if (localNames.has(f.name.toLowerCase())) {
+          localFilesCount++;
+        } else {
+          missingFilesCount++;
+          missingBytes += size;
+        }
+      }
+
+      return {
+        folderName: folder.name,
+        folderId: folder.id,
+        webViewLink: rootInfo.isAppData ? undefined : (folder.webViewLink || `https://drive.google.com/drive/folders/${folder.id}`),
+        source: 'api',
+        filesCount: files.length,
+        totalBytes,
+        localFilesCount,
+        missingFilesCount,
+        missingBytes,
+      };
+    }));
+    for (const item of chunkRes) {
+      if (item) results.push(item);
+    }
+  }
+
+  return results.sort((a, b) => b.missingBytes - a.missingBytes || a.folderName.localeCompare(b.folderName));
+}
+
+export async function getDriveGameMedia(
+  gameTitle: string,
+  localMediaBaseDir?: string
+): Promise<DriveGameMediaPreviewResult> {
+  const baseDir = localMediaBaseDir || loadAppSettings().mediaBaseDir || 'E:\\Game';
+
+  const desktopMediaDir = !driveFetchOverride ? getGoogleDriveDesktopMediaDir() : null;
+  if (desktopMediaDir && fs.existsSync(desktopMediaDir)) {
+    const folders = listDesktopMediaFolders(desktopMediaDir);
+    const matchedName = matchGameFolderName(gameTitle, folders.map((f) => f.name));
+    const matched = matchedName ? folders.find((f) => f.name === matchedName) : null;
+    if (matched) {
+      const localFolder = findGameFolder(gameTitle, baseDir) || path.join(baseDir, sanitizeTitleForFolder(gameTitle));
+      if (path.resolve(matched.dirPath).toLowerCase() === path.resolve(localFolder).toLowerCase()) {
+        return { folderName: matched.name, source: 'desktop', items: [] };
+      }
+
+      const { images, videos } = scanMediaFiles(matched.dirPath);
+      const allFiles = [...images, ...videos].sort((a, b) => b.mtime.getTime() - a.mtime.getTime());
+      const items: MediaItem[] = allFiles.map((file, idx) => {
+        const normalizedSlashPath = file.path.replace(/\\/g, '/');
+        const mediaUrl = `game-media://local/${encodeURIComponent(normalizedSlashPath)}`;
+        return {
+          id: `drive_desktop_${idx}_${file.filename}`,
+          name: file.filename,
+          path: file.path,
+          url: mediaUrl,
+          thumbUrl: file.type === 'image' ? `${mediaUrl}?thumb=1&w=480` : undefined,
+          type: file.type,
+          size: file.size,
+          createdAt: file.mtime.toISOString(),
+          captureDate: file.mtime.toISOString(),
+          source: 'drive',
+          driveFolderName: matched.name,
+          desktopSrcPath: file.path,
+        };
+      });
+      return {
+        folderName: matched.name,
+        source: 'desktop',
+        items,
+      };
+    }
+  }
+
+  const rootInfo = await resolveDriveMediaRootApi();
+  if (!rootInfo || rootInfo.folders.length === 0) {
+    return { folderName: null, source: 'none', items: [] };
+  }
+
+  const matchedName = matchGameFolderName(gameTitle, rootInfo.folders.map((f) => f.name));
+  const folder = matchedName ? rootInfo.folders.find((f) => f.name === matchedName) : null;
+  if (!folder) {
+    return { folderName: null, source: 'none', items: [] };
+  }
+
+  const driveFiles = (await listFolder(folder.id, rootInfo.isAppData)).filter((f) => {
+    if (f.mimeType === FOLDER_MIME) return false;
+    return MEDIA_EXTS.has(path.extname(f.name).toLowerCase());
+  });
+
+  const items: MediaItem[] = driveFiles.map((f) => {
+    cacheDriveFileMeta(f);
+    const ext = path.extname(f.name).toLowerCase();
+    const isVideo = VIDEO_EXTS.has(ext);
+    const created = f.modifiedTime || new Date(0).toISOString();
+    return {
+      id: `drive_${f.id}`,
+      name: f.name,
+      path: `drive://${f.id}`,
+      url: `game-media://drive/${encodeURIComponent(f.id)}?name=${encodeURIComponent(f.name)}`,
+      thumbUrl: `game-media://drive-thumb/${encodeURIComponent(f.id)}?w=480`,
+      type: isVideo ? 'video' : 'image',
+      size: Number(f.size || 0),
+      createdAt: created,
+      captureDate: created,
+      source: 'drive',
+      driveFileId: f.id,
+      driveWebViewLink: rootInfo.isAppData ? undefined : (f.webViewLink || `https://drive.google.com/file/d/${f.id}/view`),
+      driveFolderName: folder.name,
+    };
+  });
+
+  items.sort((a, b) => new Date(b.captureDate || b.createdAt).getTime() - new Date(a.captureDate || a.createdAt).getTime());
+
+  return {
+    folderName: folder.name,
+    folderId: folder.id,
+    folderWebViewLink: rootInfo.isAppData ? undefined : (folder.webViewLink || `https://drive.google.com/drive/folders/${folder.id}`),
+    source: 'api',
+    items,
+  };
+}
+
+export async function fetchDriveThumbnailBuffer(
+  fileId: string,
+  width = 480
+): Promise<{ buffer: Buffer; contentType: string } | null> {
+  if (!isValidDriveFileId(fileId)) return null;
+
+  let cached = driveFileMetaCache.get(fileId);
+  if (!cached || Date.now() - cached.cachedAt > DRIVE_META_CACHE_TTL_MS || !cached.thumbnailLink) {
+    try {
+      const doFetch = await driveFetch();
+      const headers = await authedHeaders();
+      const url = `${DRIVE_API}/${encodeURIComponent(fileId)}?fields=${encodeURIComponent('id,name,mimeType,size,thumbnailLink,webViewLink')}`;
+      const resp = await doFetch(url, { headers });
+      if (resp.ok) {
+        const meta = (await resp.json()) as DriveFileEntry;
+        cacheDriveFileMeta(meta);
+        cached = driveFileMetaCache.get(fileId);
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  const rawThumb = cached?.thumbnailLink;
+  if (!rawThumb) return null;
+
+  const targetSize = Math.min(Math.max(Math.round(width), 160), 1200);
+  const sizedThumb = rawThumb.replace(/=s\d+(?=[&?]|$)/, `=s${targetSize}`);
+  if (!isAllowedGoogleThumbUrl(sizedThumb)) return null;
+
+  const doFetch = await driveFetch();
+  let resp: any;
+  try {
+    const headers = await authedHeaders();
+    resp = await doFetch(sizedThumb, { headers });
+    if (resp && (resp.status === 400 || resp.status === 401 || resp.status === 403)) {
+      resp = await doFetch(sizedThumb);
+    }
+  } catch {
+    return null;
+  }
+
+  if (!resp || !resp.ok) return null;
+  const contentType = String(resp.headers?.get?.('content-type') || 'image/jpeg').split(';')[0].trim();
+  if (!contentType.startsWith('image/')) return null;
+
+  const buffer = Buffer.from(await resp.arrayBuffer());
+  if (buffer.length === 0) return null;
+  return { buffer, contentType };
+}
+
+export async function fetchDriveMediaResponse(fileId: string, rangeHeader?: string | null): Promise<Response> {
+  if (!isValidDriveFileId(fileId)) {
+    throw new Error('Invalid Drive file ID');
+  }
+  const doFetch = await driveFetch();
+  const extra: Record<string, string> = {};
+  if (rangeHeader) {
+    extra.Range = rangeHeader;
+  }
+  const headers = await authedHeaders(extra);
+  return doFetch(`${DRIVE_API}/${encodeURIComponent(fileId)}?alt=media`, { headers });
+}
+
+export async function downloadSingleDriveFile(payload: {
+  fileId?: string;
+  desktopSrcPath?: string;
+  gameFolderName: string;
+  fileName: string;
+  localMediaBaseDir?: string;
+}): Promise<{ ok: boolean; localPath?: string; error?: string }> {
+  try {
+    const rawFile = String(payload.fileName || '');
+    const safeFile = path.basename(rawFile).trim();
+    if (!safeFile || safeFile !== rawFile || safeFile === '.' || safeFile === '..') {
+      return { ok: false, error: 'Tên file không hợp lệ' };
+    }
+    if (!MEDIA_EXTS.has(path.extname(safeFile).toLowerCase())) {
+      return { ok: false, error: 'Định dạng file không được hỗ trợ' };
+    }
+
+    const rawFolder = String(payload.gameFolderName || '').trim();
+    if (!rawFolder || rawFolder.includes('..') || rawFolder.includes('/') || rawFolder.includes('\\')) {
+      return { ok: false, error: 'Tên thư mục game không hợp lệ' };
+    }
+    const safeFolder = sanitizeTitleForFolder(rawFolder);
+
+    const baseDir = payload.localMediaBaseDir || loadAppSettings().mediaBaseDir || 'E:\\Game';
+    const destDir = findGameFolder(safeFolder, baseDir) || path.join(baseDir, safeFolder);
+    const destPath = path.join(destDir, safeFile);
+
+    const resolvedBase = path.resolve(baseDir);
+    const resolvedDest = path.resolve(destPath);
+    const relDest = path.relative(resolvedBase, resolvedDest);
+    if (!relDest || relDest.startsWith('..') || path.isAbsolute(relDest)) {
+      return { ok: false, error: 'Đường dẫn đích nằm ngoài thư mục media' };
+    }
+
+    fs.mkdirSync(destDir, { recursive: true });
+
+    if (payload.desktopSrcPath) {
+      const desktopRoot = !driveFetchOverride ? getGoogleDriveDesktopMediaDir() : null;
+      if (!desktopRoot) {
+        return { ok: false, error: 'Không tìm thấy thư mục Google Drive for Desktop' };
+      }
+      const resolvedRoot = path.resolve(desktopRoot);
+      const resolvedSrc = path.resolve(payload.desktopSrcPath);
+      const relSrc = path.relative(resolvedRoot, resolvedSrc);
+      if (!relSrc || relSrc.startsWith('..') || path.isAbsolute(relSrc) || !fs.existsSync(resolvedSrc)) {
+        return { ok: false, error: 'Đường dẫn nguồn Drive Desktop không hợp lệ' };
+      }
+      const partPath = `${destPath}.part`;
+      try {
+        fs.copyFileSync(resolvedSrc, partPath);
+        fs.renameSync(partPath, destPath);
+      } catch (err) {
+        try {
+          if (fs.existsSync(partPath)) fs.unlinkSync(partPath);
+        } catch {}
+        throw err;
+      }
+      return { ok: true, localPath: destPath };
+    }
+
+    if (!payload.fileId || !isValidDriveFileId(payload.fileId)) {
+      return { ok: false, error: 'Thiếu Drive fileId hợp lệ' };
+    }
+    await downloadFileToDisk(payload.fileId, destPath);
+    return { ok: true, localPath: destPath };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Không thể tải file từ Google Drive' };
   }
 }
 

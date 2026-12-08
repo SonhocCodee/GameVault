@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { PerformancePanel } from '../community/PerformancePanel.tsx';
 import { ScreenshotShare } from '../community/ScreenshotShare.tsx';
 import { gameToPublic } from '../community/desktop-adapter.ts';
@@ -32,10 +32,12 @@ import {
   MessageSquareText,
   Users,
   HardDrive,
-  LayoutGrid
+  LayoutGrid,
+  Cloud,
+  DownloadCloud
 } from 'lucide-react';
 import { formatScore } from '../community/CommunityWidgets.tsx';
-import type { Game, GameStatus, MediaItem, Session } from '../../shared/types.js';
+import type { Game, GameStatus, MediaItem, Session, DriveGameMediaPreviewResult } from '../../shared/types.js';
 import {
   MAX_PLAYTIME_HOURS,
   MAX_PLAYTIME_MINUTES,
@@ -100,11 +102,25 @@ export const GameDetail: React.FC<GameDetailProps> = ({
   }, [gameId]);
 
   // Media Gallery state
-  const [mediaItems, setMediaItems] = useState<MediaItem[]>([]);
+  const [localMediaItems, setLocalMediaItems] = useState<MediaItem[]>([]);
+  const [drivePreview, setDrivePreview] = useState<DriveGameMediaPreviewResult | null>(null);
+  const [drivePreviewLoading, setDrivePreviewLoading] = useState<boolean>(false);
+  const [pullingDriveGame, setPullingDriveGame] = useState<boolean>(false);
+  const [downloadingFilePath, setDownloadingFilePath] = useState<string | null>(null);
   const [mediaFolderPath, setMediaFolderPath] = useState<string>('');
   const [mediaLoading, setMediaLoading] = useState<boolean>(false);
-  const [mediaFilter, setMediaFilter] = useState<'all' | 'image' | 'video'>('all');
+  const [mediaFilter, setMediaFilter] = useState<'all' | 'image' | 'video' | 'drive'>('all');
   const [visibleCount, setVisibleCount] = useState<number>(36);
+  const mediaReqIdRef = useRef<number>(0);
+
+  const mediaItems = useMemo(() => {
+    const localNames = new Set(localMediaItems.map((m) => m.name.toLowerCase()));
+    const driveOnly = (drivePreview?.items || []).filter((m) => !localNames.has(m.name.toLowerCase()));
+    if (driveOnly.length === 0) return localMediaItems;
+    return [...localMediaItems, ...driveOnly].sort(
+      (a, b) => new Date(b.captureDate || b.createdAt).getTime() - new Date(a.captureDate || a.createdAt).getTime()
+    );
+  }, [localMediaItems, drivePreview]);
 
   // Interactive Viewers
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
@@ -196,16 +212,94 @@ export const GameDetail: React.FC<GameDetailProps> = ({
   }, [gameId]);
 
   const loadMedia = async (title: string) => {
+    const reqId = ++mediaReqIdRef.current;
     setMediaLoading(true);
-    try {
-      if (window.electronAPI?.getGameMedia) {
-        const media = await window.electronAPI.getGameMedia(title);
-        setMediaItems(media);
+    setDrivePreview(null);
+
+    const localPromise = (async () => {
+      try {
+        if (window.electronAPI?.getGameMedia) {
+          const media = await window.electronAPI.getGameMedia(title);
+          if (mediaReqIdRef.current === reqId) {
+            setLocalMediaItems(media);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to fetch media for', title, err);
+      } finally {
+        if (mediaReqIdRef.current === reqId) {
+          setMediaLoading(false);
+        }
       }
-    } catch (err) {
-      console.error('Failed to fetch media for', title, err);
+    })();
+
+    const drivePromise = (async () => {
+      if (!window.electronAPI?.getDriveGameMedia) return;
+      if (mediaReqIdRef.current === reqId) {
+        setDrivePreviewLoading(true);
+      }
+      try {
+        const res = await window.electronAPI.getDriveGameMedia(title);
+        if (mediaReqIdRef.current === reqId) {
+          setDrivePreview(res);
+        }
+      } catch {
+        // Offline / unauthenticated users should not see an error here
+      } finally {
+        if (mediaReqIdRef.current === reqId) {
+          setDrivePreviewLoading(false);
+        }
+      }
+    })();
+
+    await Promise.all([localPromise, drivePromise]);
+  };
+
+  const handlePullGameFromDrive = async () => {
+    if (!game || pullingDriveGame || !window.electronAPI?.downloadMediaFromDrive) return;
+    setPullingDriveGame(true);
+    try {
+      const targetName = drivePreview?.folderName || game.title;
+      const res = await window.electronAPI.downloadMediaFromDrive({ gameTitle: targetName });
+      await loadMedia(game.title);
+      if (res.filesDownloaded > 0) {
+        onShowToast?.(`☁️ Đã kéo ${res.filesDownloaded} ảnh/video của "${game.title}" từ Drive về máy!`);
+      } else {
+        onShowToast?.(`✨ Toàn bộ ảnh/video của "${game.title}" đã có sẵn trên máy.`);
+      }
+    } catch (err: any) {
+      onShowToast?.(`❌ Không thể kéo ảnh từ Drive: ${err?.message || 'Lỗi không xác định'}`);
     } finally {
-      setMediaLoading(false);
+      setPullingDriveGame(false);
+    }
+  };
+
+  const handleDownloadSingleDriveItem = async (item: MediaItem) => {
+    if (!game || !window.electronAPI?.downloadSingleDriveFile || downloadingFilePath) return;
+    setDownloadingFilePath(item.path);
+    try {
+      const res = await window.electronAPI.downloadSingleDriveFile({
+        fileId: item.driveFileId,
+        desktopSrcPath: item.desktopSrcPath,
+        gameFolderName: item.driveFolderName || drivePreview?.folderName || game.title,
+        fileName: item.name,
+      });
+      if (res.ok) {
+        await loadMedia(game.title);
+        onShowToast?.(`⬇️ Đã tải "${item.name}" về máy!`);
+      } else {
+        onShowToast?.(`❌ Tải "${item.name}" thất bại: ${res.error || 'Lỗi'}`);
+      }
+    } catch (err: any) {
+      onShowToast?.(`❌ Tải "${item.name}" thất bại: ${err?.message || 'Lỗi'}`);
+    } finally {
+      setDownloadingFilePath(null);
+    }
+  };
+
+  const handleOpenDriveFolder = () => {
+    if (drivePreview?.folderWebViewLink && window.electronAPI?.openExternalUrl) {
+      void window.electronAPI.openExternalUrl(drivePreview.folderWebViewLink);
     }
   };
 const latestMediaDate = useMemo(() => {
@@ -432,6 +526,7 @@ const latestMediaDate = useMemo(() => {
   };
 const filteredMedia = useMemo(() => {
     if (mediaFilter === 'all') return mediaItems;
+    if (mediaFilter === 'drive') return mediaItems.filter((m) => m.source === 'drive');
     return mediaItems.filter((m) => m.type === mediaFilter);
   }, [mediaItems, mediaFilter]);
 
@@ -445,6 +540,7 @@ const filteredMedia = useMemo(() => {
 
   const imageCount = useMemo(() => mediaItems.filter((m) => m.type === 'image').length, [mediaItems]);
   const videoCount = useMemo(() => mediaItems.filter((m) => m.type === 'video').length, [mediaItems]);
+  const driveOnlyCount = useMemo(() => mediaItems.filter((m) => m.source === 'drive').length, [mediaItems]);
 
   const ratingLabel = useMemo(() => {
     if (rating === null || rating <= 0) return 'Chưa chấm điểm (Sẽ không tính vào xếp hạng)';
@@ -929,10 +1025,58 @@ const filteredMedia = useMemo(() => {
                 >
                   Video Clip [{videoCount}]
                 </button>
+                {driveOnlyCount > 0 && (
+                  <button
+                    onClick={() => setMediaFilter('drive')}
+                    className={`rounded-md px-3 py-1 text-xs font-bold transition-all flex items-center gap-1 ${
+                      mediaFilter === 'drive' ? 'bg-sky-500 text-white' : 'text-sky-300 hover:text-white'
+                    }`}
+                    title="Các ảnh/video chỉ đang nằm trên Google Drive (chưa tải về ổ cứng)"
+                  >
+                    <Cloud className="h-3 w-3" />
+                    <span>Trên Drive [{driveOnlyCount}]</span>
+                  </button>
+                )}
               </div>
+
+              {drivePreviewLoading && (
+                <span className="flex items-center gap-1.5 text-[11px] text-sky-300/80">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  <span>Đang kiểm tra Drive...</span>
+                </span>
+              )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {driveOnlyCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handlePullGameFromDrive()}
+                  disabled={pullingDriveGame}
+                  className="flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-bold text-sky-300 transition-colors hover:bg-sky-500 hover:text-white disabled:opacity-50"
+                  title={`Tải ${driveOnlyCount} ảnh/video còn thiếu của game này từ Google Drive về máy`}
+                >
+                  {pullingDriveGame ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <DownloadCloud className="h-3.5 w-3.5" />
+                  )}
+                  <span>{pullingDriveGame ? 'Đang kéo...' : `Kéo từ Drive (${driveOnlyCount})`}</span>
+                </button>
+              )}
+
+              {drivePreview?.folderWebViewLink && (
+                <button
+                  type="button"
+                  onClick={handleOpenDriveFolder}
+                  className="flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-300 transition-colors hover:bg-emerald-500/25"
+                  title="Mở thẳng thư mục game này trên Google Drive (không cần tải về máy)"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>Mở trên Drive</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={handleOpenFolder}
@@ -969,6 +1113,16 @@ const filteredMedia = useMemo(() => {
                 Bạn có thể copy ảnh/video trực tiếp vào thư mục này, hoặc nhấn phím F6 trong game rồi dùng nút "Đồng bộ ảnh F6".
               </p>
               <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                {drivePreview?.folderWebViewLink && (
+                  <button
+                    type="button"
+                    onClick={handleOpenDriveFolder}
+                    className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-xs font-bold text-emerald-300 transition-all hover:bg-emerald-500/30"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                    <span>Mở trên Google Drive</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleOpenFolder}
@@ -1003,7 +1157,9 @@ const filteredMedia = useMemo(() => {
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
                 {displayedMedia.map((item) => {
                   const isVideo = item.type === 'video';
-                  const thumbUrl = item.url + (item.url.includes('?') ? '&' : '?') + 'thumb=1&w=480';
+                  const isDrive = item.source === 'drive';
+                  const isDownloadingThis = downloadingFilePath === item.path;
+                  const thumbUrl = item.thumbUrl || (item.url + (item.url.includes('?') ? '&' : '?') + 'thumb=1&w=480');
                   return (
                     <div
                       key={item.path}
@@ -1020,7 +1176,18 @@ const filteredMedia = useMemo(() => {
                     >
                       {isVideo ? (
                         <div className="relative h-full w-full bg-amd-card flex items-center justify-center">
-                          <video src={item.url} className="h-full w-full object-cover opacity-80" preload="none" />
+                          {isDrive && item.thumbUrl ? (
+                            <img
+                              src={item.thumbUrl}
+                              alt={item.name}
+                              loading="lazy"
+                              decoding="async"
+                              className="h-full w-full object-cover opacity-80"
+                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                            />
+                          ) : (
+                            <video src={item.url} className="h-full w-full object-cover opacity-80" preload="none" />
+                          )}
                           <div className="absolute flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-amd-red border border-amd-red/50 backdrop-blur-md group-hover:scale-110 transition-transform">
                             <Play className="h-5 w-5 fill-amd-red pl-0.5" />
                           </div>
@@ -1036,6 +1203,34 @@ const filteredMedia = useMemo(() => {
                           decoding="async"
                           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                         />
+                      )}
+
+                      {isDrive && (
+                        <>
+                          <span
+                            className="absolute top-1.5 left-1.5 flex items-center gap-1 rounded bg-black/75 border border-sky-400/40 px-1.5 py-0.5 text-[9px] font-bold text-sky-300 backdrop-blur-sm"
+                            title="Đang xem preview từ Google Drive (chưa tải về ổ cứng)"
+                          >
+                            <Cloud className="h-2.5 w-2.5" />
+                            <span>Drive</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleDownloadSingleDriveItem(item);
+                            }}
+                            disabled={Boolean(downloadingFilePath)}
+                            className="absolute top-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-md bg-black/75 border border-sky-400/40 text-sky-300 opacity-0 group-hover:opacity-100 hover:bg-sky-500 hover:text-white transition-all disabled:opacity-60"
+                            title={`Tải "${item.name}" về máy`}
+                          >
+                            {isDownloadingThis ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <DownloadCloud className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        </>
                       )}
 
                       {/* Bottom Metadata Overlay */}
@@ -1143,6 +1338,9 @@ const filteredMedia = useMemo(() => {
           isOpen={lightboxIndex !== null}
           onClose={() => setLightboxIndex(null)}
           onNavigate={(newIdx) => setLightboxIndex(newIdx)}
+          onDownloadDriveItem={handleDownloadSingleDriveItem}
+          downloadingItemPath={downloadingFilePath}
+          onOpenExternal={(url) => void window.electronAPI?.openExternalUrl?.(url)}
         />
       )}
 
@@ -1154,6 +1352,9 @@ const filteredMedia = useMemo(() => {
           isOpen={activeVideo !== null}
           onClose={() => setActiveVideo(null)}
           onOpenFolder={handleOpenFolder}
+          onDownloadDriveItem={handleDownloadSingleDriveItem}
+          isDownloading={downloadingFilePath === activeVideo.path}
+          onOpenExternal={(url) => void window.electronAPI?.openExternalUrl?.(url)}
         />
       )}
 

@@ -6,6 +6,41 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-08 11:45] — Máy: CNTT-PM6 — Branch: main
+
+### Tóm tắt công việc
+- **Release `v1.0.36` — Đang chơi thời gian thực qua WebSocket, nhắc Đã phá đảo / Drop (≥10h & ≥7 ngày), Preview/Kéo ảnh Google Drive theo game, D1 Image Sharding (`IMAGE_DB_1..3`) & Sửa kẹt `No Cover`**:
+  - **Mục "Đang chơi" (Now Playing) thời gian thực qua WebSocket & Quyền riêng tư (`src/shared/community-live.ts`, `src/shared/types.ts`, `worker/src/community-live.ts`, `worker/src/routes/community.ts`, `worker/src/routes/users.ts`, `src/main/now-playing.ts`, `src/main/settings.ts`, `src/main/cloud-db.ts`, `src/main/main.ts`, `src/renderer/components/SettingsModal.tsx`, `src/renderer/community/live-feed.ts`, `src/renderer/community/CommunityHub.tsx`, `src/renderer/community/community.css`, `admin-web/src/*`)**:
+    - Mở rộng Durable Object `CommunityLive` lưu `nowPlaying` trên DO storage (0 D1 writes, tự hết hạn qua `alarm()` sau 25 phút), thêm `GET/PUT/DELETE /api/community/now-playing`, lọc `isNonGameEntry`, ẩn người bị block, và xóa khi xóa tài khoản.
+    - Thêm `NowPlayingPublisher` (debounce 15s, gia hạn 15 phút khi đang chơi, clear ngay khi tắt game/thoát app/đổi tài khoản/tắt setting) và nút toggle **"Chia sẻ game đang chơi trên Cộng đồng"** (mặc định BẬT).
+    - Hiển thị mục **Đang chơi** thời gian thực trên cả tab Cộng đồng (`CommunityHub.tsx`) và Web Admin (`/admin/` với `NowPlayingPanel.tsx` + `UsersPanel.tsx`).
+  - **Cơ chế nhắc Đã phá đảo / Đánh dấu Drop 1 chạm (`src/shared/completion-reminder.ts`, `src/renderer/components/CompletionReminderBanner.tsx`, `src/renderer/App.tsx`, `src/renderer/components/FeatureTourOverlay.tsx`)**:
+    - Phát hiện game `playing`/`paused` có `playtime_minutes >= 600` (≥10 giờ) và `last_played_at >= 7 ngày`, hiện banner 1 chạm (`Đã phá đảo`, `Đánh dấu Drop`, `Chi tiết`, `Để sau 7 ngày` lưu snooze theo tài khoản).
+  - **Gộp các thay đổi đã hoàn thiện từ `PENDING_PUSH.md`**:
+    - Chia đều ảnh sang `IMAGE_DB_1..3` (`worker/image-shard-schema.sql`, `worker/src/routes/images.ts`, `server-status.ts`, `ServerStatusPanel.tsx`).
+    - Kéo & xem preview ảnh/video Google Drive theo từng game (`src/main/drive.ts`, `src/main/protocol.ts`, `SyncModal.tsx`, `GameDetail.tsx`, `Lightbox.tsx`, `VideoPlayer.tsx`).
+    - Sửa lỗi kẹt `No Cover` & giữ URL bìa Steam có hash (`src/renderer/community/GameHub.tsx`, `client.ts`, `src/main/covers.ts`, `src/main/wishlist.ts`, `worker/src/routes/discovery.ts`).
+  - **Nâng `version` `1.0.35` → `1.0.36` trong `package.json`, `package-lock.json`, cập nhật `src/shared/changelog.ts`, và làm sạch `PENDING_PUSH.md`.**
+
+### File chính đã thay đổi
+- `src/shared/community-live.ts`, `src/shared/completion-reminder.ts` (mới), `src/shared/changelog.ts`, `src/shared/types.ts`, `src/shared/community.ts`
+- `worker/src/community-live.ts`, `worker/src/routes/community.ts`, `worker/src/routes/users.ts`, `worker/src/routes/images.ts`, `worker/src/routes/covers.ts`, `worker/src/routes/discovery.ts`, `worker/src/routes/reviews.ts`, `worker/src/routes/server-status.ts`, `worker/src/types.ts`, `worker/image-shard-schema.sql`, `wrangler.toml`
+- `src/main/now-playing.ts` (mới), `src/main/settings.ts`, `src/main/cloud-db.ts`, `src/main/main.ts`, `src/main/drive.ts`, `src/main/media.ts`, `src/main/protocol.ts`, `src/main/covers.ts`, `src/main/wishlist.ts`, `src/preload/preload.ts`
+- `src/renderer/components/CompletionReminderBanner.tsx` (mới), `src/renderer/App.tsx`, `src/renderer/components/SettingsModal.tsx`, `src/renderer/components/FeatureTourOverlay.tsx`, `src/renderer/components/SyncModal.tsx`, `src/renderer/components/GameDetail.tsx`, `src/renderer/components/Lightbox.tsx`, `src/renderer/components/VideoPlayer.tsx`
+- `src/renderer/community/live-feed.ts`, `src/renderer/community/CommunityHub.tsx`, `src/renderer/community/GameHub.tsx`, `src/renderer/community/ScreenshotShare.tsx`, `src/renderer/community/client.ts`, `src/renderer/community/community.css`
+- `admin-web/src/App.tsx`, `admin-web/src/api.ts`, `admin-web/src/components/NowPlayingPanel.tsx` (mới), `admin-web/src/components/UsersPanel.tsx`, `admin-web/src/components/ServerStatusPanel.tsx`
+- `tests/completion-reminder.test.js` (mới), `tests/worker-now-playing.test.js` (mới), `tests/now-playing-publisher.test.js` (mới), `tests/worker-image-sharding.test.js` (mới), `tests/community-live-client.test.js`, `tests/settings.test.js`, `tests/drive-media.test.js`, `tests/wishlist.test.js`, `tests/community.test.js`
+- `package.json`, `package-lock.json`, `PUSH_LOG.md`, `PENDING_PUSH.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit` & `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0).
+- `npx cross-env ELECTRON_RUN_AS_NODE=1 electron --test tests/completion-reminder.test.js tests/worker-now-playing.test.js tests/now-playing-publisher.test.js tests/community-live-client.test.js tests/settings.test.js tests/worker-image-sharding.test.js tests/drive-media.test.js tests/wishlist.test.js tests/community.test.js tests/account-deletion.test.js`: PASS (`104/104` pass, `0` fail).
+- `npm run build:admin` + `npx vite build --config community-web/vite.config.ts --target esnext --minify false` + `node scripts/build.js` + `npx vite build --target esnext --minify false`: PASS.
+- Cloudflare Worker `game-vault-worker`: đã deploy sẵn lên `https://game-vault-worker.gamevault-son.workers.dev` (Version ID `00a94568-c2c6-4cb8-864a-c64d12fda74d`).
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã push `main` và tag `v1.0.36` để kích hoạt `.github/workflows/release.yml` (tự động build & publish bản cài đặt Windows auto-update lên GitHub Releases). Kiểm tra tab Actions/Releases trên GitHub để xác nhận bản `v1.0.36` hoàn tất phát hành.
+
 ## [2026-12-07 10:43] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc

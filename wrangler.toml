@@ -66,6 +66,22 @@ database_name = "game-vault-d1"
 migrations_dir = "worker/migrations"
 database_id = "2f252069-15b0-4957-a6d2-c31be05f7344"
 
+# Dedicated D1 Image Shard Bindings (up to IMAGE_DB_9 supported automatically)
+[[d1_databases]]
+binding = "IMAGE_DB_1"
+database_name = "game-vault-images-1"
+database_id = "da3a9093-fcc3-4cc2-9963-998e4963a80a"
+
+[[d1_databases]]
+binding = "IMAGE_DB_2"
+database_name = "game-vault-images-2"
+database_id = "62ca7504-926f-410d-b509-7b34400f1ef5"
+
+[[d1_databases]]
+binding = "IMAGE_DB_3"
+database_name = "game-vault-images-3"
+database_id = "68a9e524-2741-4dc3-95b5-47ca642cdaa1"
+
 [[durable_objects.bindings]]
 name = "COMMUNITY_LIVE"
 class_name = "CommunityLive"

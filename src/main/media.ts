@@ -153,12 +153,77 @@ export function invalidateMediaListCache(baseDir?: string): void {
 }
 
 /**
- * Scans baseDir using multi-tier heuristics to find the game's actual media folder:
+ * Matches a game title against a list of candidate folder names using multi-tier heuristics:
  * 1. Exact match (case-insensitive)
  * 2. Sanitized title match
  * 3. Alias dictionary resolution (both alias -> canonical and canonical -> alias)
  * 4. Normalized alphanumeric match (removes spaces, colons, hyphens)
- * 5. Levenshtein fuzzy match (distance <= 2)
+ * 5. Levenshtein fuzzy match (distance <= 2 for titles of length >= 6)
+ */
+export function matchGameFolderName(gameTitle: string, candidateFolders: string[]): string | null {
+  if (!gameTitle || !candidateFolders || candidateFolders.length === 0) {
+    return null;
+  }
+
+  const titleLower = gameTitle.trim().toLowerCase();
+  const sanitizedTitle = sanitizeTitleForFolder(gameTitle);
+  const sanitizedLower = sanitizedTitle.toLowerCase();
+  const normalizedTitle = normalizeForMatch(gameTitle);
+
+  // Tier 1: Exact match (case-insensitive)
+  for (const dir of candidateFolders) {
+    if (dir.toLowerCase() === titleLower || dir.toLowerCase() === sanitizedLower) {
+      return dir;
+    }
+  }
+
+  // Tier 2: Check Alias Dictionary
+  const aliasResolved = resolveFolderAlias(gameTitle);
+  if (aliasResolved !== gameTitle) {
+    const aliasLower = aliasResolved.toLowerCase();
+    for (const dir of candidateFolders) {
+      if (dir.toLowerCase() === aliasLower || normalizeForMatch(dir) === normalizeForMatch(aliasResolved)) {
+        return dir;
+      }
+    }
+  }
+
+  // Check reverse alias lookup
+  for (const [key, val] of Object.entries(FOLDER_ALIASES)) {
+    if (key === titleLower || val.toLowerCase() === titleLower) {
+      for (const dir of candidateFolders) {
+        const dirLower = dir.toLowerCase();
+        if (dirLower === key || dirLower === val.toLowerCase() || dirLower === resolveFolderAlias(key).toLowerCase()) {
+          return dir;
+        }
+      }
+    }
+  }
+
+  // Tier 3: Normalized match (removes spaces, punctuation)
+  for (const dir of candidateFolders) {
+    if (normalizeForMatch(dir) === normalizedTitle) {
+      return dir;
+    }
+  }
+
+  // Tier 4: Fuzzy Levenshtein match (distance <= 2 for titles of length >= 6)
+  if (normalizedTitle.length >= 6) {
+    for (const dir of candidateFolders) {
+      const normDir = normalizeForMatch(dir);
+      if (Math.abs(normDir.length - normalizedTitle.length) <= 3) {
+        if (levenshteinDistance(normDir, normalizedTitle) <= 2) {
+          return dir;
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Scans baseDir using multi-tier heuristics to find the game's actual media folder.
  */
 export function findGameFolder(gameTitle: string, baseDir: string = resolveMediaRoot()): string | null {
   if (!fs.existsSync(baseDir)) {
@@ -169,59 +234,8 @@ export function findGameFolder(gameTitle: string, baseDir: string = resolveMedia
     const directories = listMediaDirectories(baseDir);
     if (!directories) return null;
 
-    const titleLower = gameTitle.trim().toLowerCase();
-    const sanitizedTitle = sanitizeTitleForFolder(gameTitle);
-    const sanitizedLower = sanitizedTitle.toLowerCase();
-    const normalizedTitle = normalizeForMatch(gameTitle);
-
-    // Tier 1: Exact match (case-insensitive)
-    for (const dir of directories) {
-      if (dir.toLowerCase() === titleLower || dir.toLowerCase() === sanitizedLower) {
-        return path.join(baseDir, dir);
-      }
-    }
-
-    // Tier 2: Check Alias Dictionary
-    const aliasResolved = resolveFolderAlias(gameTitle);
-    if (aliasResolved !== gameTitle) {
-      const aliasLower = aliasResolved.toLowerCase();
-      for (const dir of directories) {
-        if (dir.toLowerCase() === aliasLower || normalizeForMatch(dir) === normalizeForMatch(aliasResolved)) {
-          return path.join(baseDir, dir);
-        }
-      }
-    }
-
-    // Check reverse alias lookup
-    for (const [key, val] of Object.entries(FOLDER_ALIASES)) {
-      if (key === titleLower || val.toLowerCase() === titleLower) {
-        for (const dir of directories) {
-          const dirLower = dir.toLowerCase();
-          if (dirLower === key || dirLower === val.toLowerCase() || dirLower === resolveFolderAlias(key).toLowerCase()) {
-            return path.join(baseDir, dir);
-          }
-        }
-      }
-    }
-
-    // Tier 3: Normalized match (removes spaces, punctuation)
-    for (const dir of directories) {
-      if (normalizeForMatch(dir) === normalizedTitle) {
-        return path.join(baseDir, dir);
-      }
-    }
-
-    // Tier 4: Fuzzy Levenshtein match (distance <= 2 for titles of length >= 6)
-    if (normalizedTitle.length >= 6) {
-      for (const dir of directories) {
-        const normDir = normalizeForMatch(dir);
-        if (Math.abs(normDir.length - normalizedTitle.length) <= 3) {
-          if (levenshteinDistance(normDir, normalizedTitle) <= 2) {
-            return path.join(baseDir, dir);
-          }
-        }
-      }
-    }
+    const matched = matchGameFolderName(gameTitle, directories);
+    return matched ? path.join(baseDir, matched) : null;
   } catch (err) {
     console.warn(`[media] Failed to scan base directory ${baseDir}:`, err);
   }

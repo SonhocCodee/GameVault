@@ -300,4 +300,31 @@ describe('Wishlist ("Chờ chơi") Suite', () => {
       tracker.stop();
     }
   });
+
+  it('preserves hashed tiny_image URL from storesearch even when cheapshark returns the same AppID first', async () => {
+    const hashedThumb = 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4115450/aef06490c9a4ad912142fe3b766ee08a2b38ef80/capsule_231x87.jpg';
+    const fetchImpl = async (input) => {
+      const url = new URL(String(input));
+      if (url.hostname === 'www.cheapshark.com') {
+        return new Response(JSON.stringify([{ steamAppID: '4115450', external: 'Phantom Blade Zero' }]), { status: 200 });
+      }
+      if (url.hostname === 'steamcommunity.com') {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url.hostname === 'store.steampowered.com') {
+        return new Response(JSON.stringify({
+          items: [{ id: 4115450, name: 'Phantom Blade Zero', tiny_image: hashedThumb }],
+        }), { status: 200 });
+      }
+      return new Response('[]', { status: 200 });
+    };
+
+    const results = await searchWishlistGames('Phantom Blade Zero', {
+      cacheDir: path.join(searchTempDir, 'search-hashed-thumb'),
+      fetchImpl,
+    });
+    assert.equal(results.length, 1);
+    assert.equal(results[0].appId, 4115450);
+    assert.equal(results[0].headerUrl, hashedThumb);
+  });
 });

@@ -2,6 +2,7 @@ import type { RouteHandler, CloudReview } from '../types.ts';
 import { authenticate } from '../auth.ts';
 import { jsonResponse, errorResponse } from '../utils.ts';
 import { communityFailure, ensureProfile, jsonBody, rateLimit, requireUser, safeName, visibleTo } from '../community-common.ts';
+import { deleteCommunityImagesFromCloud } from './images.ts';
 
 export const handleGetReviews: RouteHandler = async (request, env, ctx) => {
   const viewerUid = (await authenticate(request, env))?.uid || '';
@@ -249,10 +250,18 @@ export const handleDeleteReview: RouteHandler = async (request, env, ctx) => {
     .run();
 
   const reviewPostIds = "SELECT id FROM community_posts WHERE uid=? AND game_key=? AND kind='review'";
+  const reviewImageRows = (
+    await env.DB.prepare(`SELECT key FROM community_images WHERE post_id IN (${reviewPostIds})`)
+      .bind(user.uid, gameKey)
+      .all<{ key: string }>()
+  ).results || [];
   await env.DB.batch(['community_likes','community_saved','community_comments','community_notifications','community_images']
     .map(table => env.DB.prepare(`DELETE FROM ${table} WHERE post_id IN (${reviewPostIds})`).bind(user.uid,gameKey))
     .concat([env.DB.prepare("DELETE FROM community_posts WHERE uid=? AND game_key=? AND kind='review'").bind(user.uid,gameKey),
       env.DB.prepare('DELETE FROM community_review_meta WHERE uid=? AND game_key=?').bind(user.uid,gameKey)]));
+  if (reviewImageRows.length > 0) {
+    await deleteCommunityImagesFromCloud(reviewImageRows.map((row) => row.key), env);
+  }
 
   return jsonResponse({ success: true, deleted: result.meta?.changes ?? 1 });
 };

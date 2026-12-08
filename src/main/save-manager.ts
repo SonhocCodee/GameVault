@@ -1464,8 +1464,14 @@ export function isGameRunning(gameId: number): boolean {
       if (!game) return false;
       const status = tracker.getStatus?.();
       if (status && status.isTracking) {
-        if (Array.isArray(status.activeGames)) {
-          const matched = status.activeGames.some(
+        const hasRealActiveGames = Array.isArray(status.activeGames);
+        const realActiveGames = hasRealActiveGames
+          ? status.activeGames.filter(
+              (active: any) => active && active.trackingPlaytime !== false && active.state !== 'lobby'
+            )
+          : [];
+        if (hasRealActiveGames) {
+          const matched = realActiveGames.some(
             (active: any) =>
               active.gameId === gameId ||
               (active.title && active.title === game.title) ||
@@ -1475,13 +1481,15 @@ export function isGameRunning(gameId: number): boolean {
           );
           if (matched) return true;
         }
-        if (status.activeGameTitle === game.title) return true;
-        if (
-          game.exe_name &&
-          status.activeProcessName &&
-          status.activeProcessName.toLowerCase() === game.exe_name.toLowerCase()
-        ) {
-          return true;
+        if (!hasRealActiveGames || realActiveGames.length > 0) {
+          if (status.activeGameTitle === game.title) return true;
+          if (
+            game.exe_name &&
+            status.activeProcessName &&
+            status.activeProcessName.toLowerCase() === game.exe_name.toLowerCase()
+          ) {
+            return true;
+          }
         }
       }
     }

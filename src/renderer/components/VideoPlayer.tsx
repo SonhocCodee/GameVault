@@ -11,7 +11,11 @@ import {
   HardDrive,
   Calendar,
   FolderOpen,
-  Film
+  Film,
+  Cloud,
+  DownloadCloud,
+  ExternalLink,
+  Loader2
 } from 'lucide-react';
 import type { MediaItem } from '../../shared/types.js';
 
@@ -21,6 +25,9 @@ export interface VideoPlayerProps {
   isOpen: boolean;
   onClose: () => void;
   onOpenFolder?: (title: string) => void;
+  onDownloadDriveItem?: (item: MediaItem) => Promise<void>;
+  isDownloading?: boolean;
+  onOpenExternal?: (url: string) => void;
 }
 
 export const VideoPlayer: React.FC<VideoPlayerProps> = ({
@@ -29,6 +36,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   isOpen,
   onClose,
   onOpenFolder,
+  onDownloadDriveItem,
+  isDownloading,
+  onOpenExternal,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -40,9 +50,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [controlsVisible, setControlsVisible] = useState<boolean>(true);
+  const [videoError, setVideoError] = useState<boolean>(false);
 
   // Reset when item changes
   useEffect(() => {
+    setVideoError(false);
     if (isOpen && videoRef.current) {
       setCurrentTime(0);
       setIsPlaying(true);
@@ -187,8 +199,44 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           </div>
 
           {/* Quick Actions & Close */}
-          <div className="flex items-center gap-3">
-            {onOpenFolder && (
+          <div className="flex items-center gap-2 sm:gap-3">
+            {item.source === 'drive' && (
+              <>
+                <span className="hidden md:inline-flex items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/15 px-2 py-1 text-[11px] font-bold text-sky-300">
+                  <Cloud className="h-3 w-3" />
+                  <span>Stream từ Drive</span>
+                </span>
+                {onDownloadDriveItem && (
+                  <button
+                    type="button"
+                    onClick={() => void onDownloadDriveItem(item)}
+                    disabled={Boolean(isDownloading)}
+                    className="flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/20 px-3 py-1.5 text-xs font-bold text-sky-200 backdrop-blur-md transition-colors hover:bg-sky-500 hover:text-white disabled:opacity-50"
+                    title="Tải video này về thư mục game trên máy"
+                  >
+                    {isDownloading ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <DownloadCloud className="h-3.5 w-3.5" />
+                    )}
+                    <span>Tải về máy</span>
+                  </button>
+                )}
+                {item.driveWebViewLink && onOpenExternal && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenExternal(item.driveWebViewLink!)}
+                    className="flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-md transition-colors hover:bg-emerald-600 hover:border-emerald-500"
+                    title="Mở video trên trình duyệt Google Drive"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    <span>Mở trên Google Drive</span>
+                  </button>
+                )}
+              </>
+            )}
+
+            {onOpenFolder && item.source !== 'drive' && (
               <button
                 onClick={() => onOpenFolder(gameTitle)}
                 className="flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-md transition-colors hover:bg-amd-red hover:border-amd-red"
@@ -222,11 +270,50 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             onTimeUpdate={() => videoRef.current && setCurrentTime(videoRef.current.currentTime)}
             onLoadedMetadata={() => videoRef.current && setDuration(videoRef.current.duration)}
             onEnded={() => setIsPlaying(false)}
+            onError={() => {
+              setIsPlaying(false);
+              setVideoError(true);
+            }}
             className="max-h-full max-w-full object-contain"
           />
 
+          {videoError && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="absolute z-10 max-w-md rounded-2xl border border-amd-border bg-amd-card/95 p-6 text-center shadow-2xl space-y-3"
+            >
+              <p className="text-sm font-bold text-white">Không thể phát trực tiếp định dạng video này trong trình phát</p>
+              <p className="text-xs text-amd-muted">
+                Một số video (.mkv / .avi / HEVC) không được trình duyệt hỗ trợ stream trực tiếp. Bạn có thể mở xem trên Google Drive hoặc tải riêng video này về máy.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                {item.driveWebViewLink && onOpenExternal && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenExternal(item.driveWebViewLink!)}
+                    className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-500"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    <span>Mở trên Google Drive</span>
+                  </button>
+                )}
+                {item.source === 'drive' && onDownloadDriveItem && (
+                  <button
+                    type="button"
+                    onClick={() => void onDownloadDriveItem(item)}
+                    disabled={Boolean(isDownloading)}
+                    className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-2 text-xs font-bold text-white hover:bg-sky-500 disabled:opacity-50"
+                  >
+                    <DownloadCloud className="h-3.5 w-3.5" />
+                    <span>Tải về máy</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Center Play/Pause Indicator when paused */}
-          {!isPlaying && (
+          {!isPlaying && !videoError && (
             <div className="pointer-events-none absolute flex h-20 w-20 items-center justify-center rounded-full bg-black/60 text-amd-red backdrop-blur-md border border-white/20 shadow-2xl">
               <Play className="h-10 w-10 fill-amd-red pl-1" />
             </div>

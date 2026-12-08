@@ -2,6 +2,10 @@ import type { RouteHandler, Env, CoverCachePayload, AuthUser } from '../types.ts
 import { jsonResponse, errorResponse, PayloadTooLargeError, readBoundedBody, readJsonBody } from '../utils.ts';
 import {
   saveImageToCloud,
+  getImageFromCloud,
+  headImageInCloud,
+  stripImageShardPrefix,
+  countStoredImagesAcrossD1,
   ALLOWED_CONTENT_TYPES,
   maxImageBytes,
   hasValidImageSignature,
@@ -469,7 +473,7 @@ function isSteamPlaceholderJpeg(url: string, mime: string, byteLength: number): 
 
 function isCachedPlaceholderJpeg(imageKey: string, mime: string | null | undefined, byteLength: number): boolean {
   return (
-    imageKey.startsWith('cover_') &&
+    stripImageShardPrefix(imageKey).startsWith('cover_') &&
     String(mime || '').toLowerCase() === 'image/jpeg' &&
     byteLength > 0 &&
     byteLength < STEAM_PLACEHOLDER_MAX_BYTES
@@ -925,7 +929,7 @@ export const handleAdminMe: RouteHandler = async (request, env) => {
 };
 
 async function collectAdminStats(env: Env) {
-  const [coversRow, missingRow, externalRow, cloudRow, libRow, ratingsRow, imagesRow, usersRow, onlineUsersRow] = await Promise.all([
+  const [coversRow, missingRow, externalRow, cloudRow, libRow, ratingsRow, storedImagesCount, usersRow, onlineUsersRow] = await Promise.all([
     env.DB.prepare('SELECT count(*) as total FROM game_covers').first<any>(),
     env.DB.prepare(
       "SELECT count(*) as total FROM game_covers WHERE cover_url IS NULL OR cover_url = '' OR banner_url IS NULL OR banner_url = ''"
@@ -938,7 +942,7 @@ async function collectAdminStats(env: Env) {
     ).first<any>(),
     env.DB.prepare('SELECT count(*) as total FROM user_library WHERE is_deleted = 0').first<any>(),
     env.DB.prepare('SELECT count(*) as total FROM ratings').first<any>(),
-    env.DB.prepare('SELECT count(*) as total FROM image_store').first<any>().catch(() => ({ total: 0 })),
+    countStoredImagesAcrossD1(env).catch(() => 0),
     env.DB.prepare('SELECT count(*) as total FROM users').first<any>(),
     env.DB.prepare("SELECT count(*) as total FROM users WHERE is_online = 1 AND last_active_at >= datetime('now', '-12 hours')")
       .first<any>()
@@ -952,7 +956,7 @@ async function collectAdminStats(env: Env) {
     cloudCovers: Number(cloudRow?.total || 0),
     libraryGamesCount: Number(libRow?.total || 0),
     reviewsCount: Number(ratingsRow?.total || 0),
-    storedImagesCount: Number(imagesRow?.total || 0),
+    storedImagesCount,
     usersCount: Number(usersRow?.total || 0),
     onlineUsersCount: Number(onlineUsersRow?.total || 0),
   };
@@ -1432,23 +1436,11 @@ async function checkSingleImageUrl(
   const trimmed = url.trim();
   const internalKey = normalizeImageKey(trimmed);
   if (internalKey) {
-    if (env.IMAGES_BUCKET) {
-      const head = await env.IMAGES_BUCKET.head(internalKey);
-      if (head) {
-        const mime = head.httpMetadata?.contentType;
-        if (isCachedPlaceholderJpeg(internalKey, mime, Number(head.size || 0))) {
-          return { status: 'broken', httpStatus: 200, reason: 'Ảnh đen/rỗng (Steam placeholder)' };
-        }
-        return { status: 'ok', httpStatus: 200 };
-      }
-    }
-    const row = await env.DB.prepare('SELECT length(data) as sz, mime_type FROM image_store WHERE key = ?')
-      .bind(internalKey)
-      .first<any>();
-    if (!row || Number(row.sz) <= 0) {
+    const meta = await headImageInCloud(internalKey, env);
+    if (!meta || meta.size <= 0) {
       return { status: 'broken', httpStatus: 404, reason: 'Không tìm thấy trong D1 image_store' };
     }
-    if (isCachedPlaceholderJpeg(internalKey, row.mime_type, Number(row.sz))) {
+    if (isCachedPlaceholderJpeg(internalKey, meta.mime, meta.size)) {
       return { status: 'broken', httpStatus: 200, reason: 'Ảnh đen/rỗng (Steam placeholder)' };
     }
     return { status: 'ok', httpStatus: 200 };
@@ -1571,25 +1563,19 @@ async function inspectLocalCloudImage(
   const imgKey = normalizeImageKey(url);
   if (!imgKey) return false;
 
-  if (env.IMAGES_BUCKET) {
-    const obj = await env.IMAGES_BUCKET.get(imgKey);
-    if (obj) {
-      const mime = obj.httpMetadata?.contentType;
-      const bytes = new Uint8Array(await obj.arrayBuffer());
-      if (bytes.byteLength === 0) return false;
-      if (isCachedPlaceholderJpeg(imgKey, mime, bytes.byteLength)) return false;
-      if (checkLandscape && isLandscapeBytes(bytes)) return false;
-      return true;
-    }
-  }
+  const cloudImg = await getImageFromCloud(imgKey, env);
+  if (!cloudImg?.body) return false;
 
-  const rowImg = await env.DB.prepare('SELECT mime_type, data FROM image_store WHERE key = ?')
-    .bind(imgKey)
-    .first<any>();
-  if (!rowImg?.data) return false;
-  const bytes = rowImg.data instanceof Uint8Array ? rowImg.data : new Uint8Array(rowImg.data);
+  let bytes: Uint8Array;
+  if (cloudImg.body instanceof Uint8Array) {
+    bytes = cloudImg.body;
+  } else if (typeof (cloudImg.body as ReadableStream).getReader === 'function') {
+    bytes = new Uint8Array(await new Response(cloudImg.body).arrayBuffer());
+  } else {
+    bytes = new Uint8Array(cloudImg.body);
+  }
   if (bytes.byteLength === 0) return false;
-  if (isCachedPlaceholderJpeg(imgKey, rowImg.mime_type, bytes.byteLength)) return false;
+  if (isCachedPlaceholderJpeg(imgKey, cloudImg.mime, bytes.byteLength)) return false;
   if (checkLandscape && isLandscapeBytes(bytes)) return false;
   return true;
 }

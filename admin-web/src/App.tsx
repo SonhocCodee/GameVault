@@ -19,23 +19,28 @@ import {
   Server,
   Smile,
   ShieldAlert,
+  Radio,
 } from 'lucide-react';
 import {
   type AdminCoverItem,
   type AdminStats,
   type AdminUserInfo,
+  type CommunityNowPlayingSnapshot,
   type CoverFilter,
   type HealthCheckItem,
+  type NowPlayingWsStatus,
   batchIngestCovers,
   consumeTokenFromUrlHash,
   deleteAdminCover,
   discoverGamesFromDb,
   fetchAdminCovers,
+  fetchNowPlaying,
   getAdminMe,
   getStoredToken,
   healthCheckCovers,
   qualifyImageUrl,
   setStoredToken,
+  subscribeAdminNowPlaying,
   syncAllCovers,
   updateAdminCover,
 } from './api.ts';
@@ -43,6 +48,7 @@ import { LoginView } from './components/LoginView.tsx';
 import { CoverEditorPanel } from './components/CoverEditorPanel.tsx';
 import { BugReportsPanel } from './components/BugReportsPanel.tsx';
 import { UsersPanel } from './components/UsersPanel.tsx';
+import { NowPlayingPanel } from './components/NowPlayingPanel.tsx';
 import { ServerStatusPanel } from './components/ServerStatusPanel.tsx';
 import { CommentStickerPacksPanel } from './components/CommentStickerPacksPanel.tsx';
 import { ModerationPanel } from './components/ModerationPanel.tsx';
@@ -50,6 +56,7 @@ import { ModerationPanel } from './components/ModerationPanel.tsx';
 type AdminTab =
   | 'covers'
   | 'users'
+  | 'now-playing'
   | 'bugs'
   | 'moderation'
   | 'status'
@@ -62,6 +69,7 @@ function readInitialAdminTab(): AdminTab {
   const raw = (searchTab || hashTab || '').toLowerCase();
   const tabs: AdminTab[] = [
     'users',
+    'now-playing',
     'bugs',
     'moderation',
     'status',
@@ -90,6 +98,33 @@ export default function App() {
 
   const [bannerMsg, setBannerMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [adminTab, setAdminTab] = useState<AdminTab>(() => readInitialAdminTab());
+  const [nowPlaying, setNowPlaying] = useState<CommunityNowPlayingSnapshot>({
+    type: 'now-playing',
+    players: [],
+    totalPlayers: 0,
+    totalGames: 0,
+  });
+  const [nowPlayingWsStatus, setNowPlayingWsStatus] = useState<NowPlayingWsStatus>('connecting');
+  const [nowPlayingLoading, setNowPlayingLoading] = useState<boolean>(false);
+
+  const nowPlayingByUid = useMemo(
+    () => new Map(nowPlaying.players.map((p) => [p.uid, p])),
+    [nowPlaying.players],
+  );
+
+  const refreshNowPlaying = useCallback(async () => {
+    setNowPlayingLoading(true);
+    try {
+      const snap = await fetchNowPlaying();
+      if (snap && Array.isArray(snap.players)) {
+        setNowPlaying(snap);
+      }
+    } catch {
+      // ignore transient errors
+    } finally {
+      setNowPlayingLoading(false);
+    }
+  }, []);
 
   // Add new game modal
   const [showAddModal, setShowAddModal] = useState<boolean>(false);
@@ -150,6 +185,15 @@ export default function App() {
     verifySession();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    void refreshNowPlaying();
+    return subscribeAdminNowPlaying(
+      (snap) => setNowPlaying(snap),
+      (status) => setNowPlayingWsStatus(status),
+    );
+  }, [user, refreshNowPlaying]);
 
   const handleSearchChange = (val: string) => {
     setQuery(val);
@@ -393,6 +437,33 @@ export default function App() {
                 <span>Người dùng{stats ? ` (${stats.usersCount})` : ''}</span>
               </button>
               <button
+                onClick={() => setAdminTab('now-playing')}
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  adminTab === 'now-playing'
+                    ? 'bg-emerald-500 text-black'
+                    : 'text-[#8e95a5] hover:text-white'
+                }`}
+              >
+                <Radio className="h-3.5 w-3.5" />
+                <span>Đang chơi</span>
+                {nowPlaying.totalPlayers > 0 && (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-1.5 py-px text-[10px] font-bold ${
+                      adminTab === 'now-playing'
+                        ? 'bg-black/20 text-black'
+                        : 'bg-emerald-500/20 text-emerald-300'
+                    }`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full animate-pulse ${
+                        adminTab === 'now-playing' ? 'bg-black' : 'bg-emerald-400'
+                      }`}
+                    />
+                    {nowPlaying.totalPlayers}
+                  </span>
+                )}
+              </button>
+              <button
                 onClick={() => setAdminTab('bugs')}
                 className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
                   adminTab === 'bugs' ? 'bg-red-500 text-white' : 'text-[#8e95a5] hover:text-white'
@@ -464,8 +535,15 @@ export default function App() {
           <BugReportsPanel />
         ) : adminTab === 'moderation' ? (
           <ModerationPanel />
+        ) : adminTab === 'now-playing' ? (
+          <NowPlayingPanel
+            snapshot={nowPlaying}
+            wsStatus={nowPlayingWsStatus}
+            loading={nowPlayingLoading}
+            onRefresh={() => void refreshNowPlaying()}
+          />
         ) : adminTab === 'users' ? (
-          <UsersPanel />
+          <UsersPanel nowPlayingByUid={nowPlayingByUid} />
         ) : adminTab === 'stickers' ? (
           <CommentStickerPacksPanel />
         ) : adminTab === 'status' ? (

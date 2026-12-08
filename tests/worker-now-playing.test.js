@@ -1,0 +1,277 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../worker/src/index.ts';
+import { CommunityLive } from '../worker/src/community-live.ts';
+import { NOW_PLAYING_TTL_MS } from '../src/shared/community-live.ts';
+import { createTestWorkerEnv, createTestSessionToken, authHeader } from './test-helpers-cloudflare.js';
+
+const origin = 'https://example.com';
+
+function createLiveDoHarness() {
+  const storageMap = new Map();
+  const sockets = [];
+  let alarmAt = null;
+  const state = {
+    storage: {
+      async get(key) {
+        return storageMap.get(key);
+      },
+      async put(key, value) {
+        storageMap.set(key, value);
+      },
+      async setAlarm(time) {
+        alarmAt = typeof time === 'number' ? time : time.getTime();
+      },
+      async deleteAlarm() {
+        alarmAt = null;
+      },
+    },
+    acceptWebSocket(socket) {
+      sockets.push(socket);
+    },
+    getWebSockets() {
+      return sockets;
+    },
+    async blockConcurrencyWhile(callback) {
+      return callback();
+    },
+  };
+  const live = new CommunityLive(state);
+  return {
+    live,
+    storageMap,
+    sockets,
+    getAlarm: () => alarmAt,
+  };
+}
+
+function attachCommunityLiveBinding(env, live) {
+  return {
+    ...env,
+    COMMUNITY_LIVE: {
+      idFromName(name) {
+        return { toString: () => name };
+      },
+      get() {
+        return {
+          fetch(request) {
+            return live.fetch(request);
+          },
+        };
+      },
+    },
+  };
+}
+
+test('CommunityLive DO tracks now-playing state, avoids redundant refresh broadcasts, and expires via alarm', async (t) => {
+  let now = 1_700_000_000_000;
+  t.mock.method(Date, 'now', () => now);
+
+  const { live, sockets, getAlarm } = createLiveDoHarness();
+  const sentFrames = [];
+  sockets.push({
+    send(msg) {
+      sentFrames.push(JSON.parse(msg));
+    },
+  });
+
+  const putEntry = (payload) =>
+    live.fetch(
+      new Request('https://community-live.internal/now-playing', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }),
+    );
+
+  // Initial game start broadcasts snapshot and schedules alarm
+  const res1 = await putEntry({
+    uid: 'u1',
+    nickname: 'Alice',
+    avatarUrl: null,
+    gameKey: '1091500',
+    title: 'Cyberpunk 2077',
+    steamId: 1091500,
+    coverUrl: 'https://example.com/cp77.jpg',
+    startedAt: '2026-12-08T03:00:00.000Z',
+    updatedAt: now,
+  });
+  assert.equal(res1.status, 204);
+  assert.equal(sentFrames.length, 1);
+  assert.equal(sentFrames[0].type, 'now-playing');
+  assert.equal(sentFrames[0].totalPlayers, 1);
+  assert.equal(sentFrames[0].totalGames, 1);
+  assert.equal(sentFrames[0].players[0].startedAt, '2026-12-08T03:00:00.000Z');
+  assert.ok(getAlarm() > now);
+
+  // Refresh for the same game updates TTL without resetting startedAt or rebroadcasting
+  now += 10 * 60 * 1000;
+  const res2 = await putEntry({
+    uid: 'u1',
+    nickname: 'Alice',
+    avatarUrl: null,
+    gameKey: '1091500',
+    title: 'Cyberpunk 2077',
+    steamId: 1091500,
+    coverUrl: 'https://example.com/cp77.jpg',
+    startedAt: '2026-12-08T03:10:00.000Z',
+    updatedAt: now,
+  });
+  assert.equal(res2.status, 204);
+  assert.equal(sentFrames.length, 1);
+
+  const snapshotRes = await live.fetch(new Request('https://community-live.internal/now-playing'));
+  const snapshot = await snapshotRes.json();
+  assert.equal(snapshot.players[0].startedAt, '2026-12-08T03:00:00.000Z');
+  assert.equal(snapshot.players[0].updatedAt, now);
+
+  // Alarm fires after TTL expiry -> removes stale user and broadcasts empty snapshot
+  now += NOW_PLAYING_TTL_MS + 5_000;
+  await live.alarm();
+  assert.equal(sentFrames.length, 2);
+  assert.equal(sentFrames[1].totalPlayers, 0);
+  assert.equal(sentFrames[1].players.length, 0);
+  assert.equal(getAlarm(), null);
+
+  // Explicit DELETE removes active user and broadcasts
+  await putEntry({
+    uid: 'u2',
+    nickname: 'Bob',
+    avatarUrl: null,
+    gameKey: 't_valorant',
+    title: 'VALORANT',
+    coverUrl: null,
+    startedAt: new Date(now).toISOString(),
+    updatedAt: now,
+  });
+  assert.equal(sentFrames.length, 3);
+  const delRes = await live.fetch(
+    new Request('https://community-live.internal/now-playing', {
+      method: 'DELETE',
+      body: 'u2',
+    }),
+  );
+  assert.equal(delRes.status, 204);
+  assert.equal(sentFrames.length, 4);
+  assert.equal(sentFrames[3].totalPlayers, 0);
+});
+
+test('Worker /api/community/now-playing requires auth, filters non-games, respects blocks, uses 0 D1 writes, and cleans up on account delete', async (t) => {
+  const { env: baseEnv, d1 } = await createTestWorkerEnv();
+  t.after(() => d1.sqlite.close());
+  const { live } = createLiveDoHarness();
+  const env = attachCommunityLiveBinding(baseEnv, live);
+
+  // Track D1 write calls to guarantee 0 D1 writes on now-playing endpoints
+  let d1Writes = 0;
+  const origPrepare = env.DB.prepare.bind(env.DB);
+  env.DB.prepare = (sql) => {
+    const stmt = origPrepare(sql);
+    const wrapStmt = (inner) => ({
+      ...inner,
+      bind(...args) {
+        return wrapStmt(inner.bind(...args));
+      },
+      async run() {
+        d1Writes += 1;
+        return inner.run();
+      },
+    });
+    return wrapStmt(stmt);
+  };
+
+  // Seed users/profiles without counting setup
+  await origPrepare('INSERT INTO users(uid,email,display_name) VALUES (?,?,?)')
+    .bind('alice', 'alice@example.com', 'AliceDisplay')
+    .run();
+  await origPrepare('INSERT INTO community_profiles(uid,nickname,share_library) VALUES (?,?,1)')
+    .bind('alice', 'AliceGamer')
+    .run();
+  await origPrepare('INSERT INTO users(uid,email,display_name) VALUES (?,?,?)')
+    .bind('bob', 'bob@example.com', 'BobDisplay')
+    .run();
+  await origPrepare('INSERT INTO community_blocks(uid,blocked_uid) VALUES (?,?)')
+    .bind('bob', 'alice')
+    .run();
+  await origPrepare('INSERT INTO game_covers(game_key,title,steam_id,cover_url) VALUES (?,?,?,?)')
+    .bind('1091500', 'Cyberpunk 2077', 1091500, '/api/images/cp77-cover.webp')
+    .run();
+
+  const aliceToken = await createTestSessionToken({ uid: 'alice', email: 'alice@example.com' }, env.SESSION_SECRET);
+  const bobToken = await createTestSessionToken({ uid: 'bob', email: 'bob@example.com' }, env.SESSION_SECRET);
+
+  // Unauthenticated PUT is rejected
+  const unauthRes = await worker.fetch(
+    new Request(`${origin}/api/community/now-playing`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playing: true, title: 'Elden Ring', steamId: 1245620 }),
+    }),
+    env,
+  );
+  assert.equal(unauthRes.status, 401);
+
+  // Non-game entry is filtered out safely
+  const nonGameRes = await worker.fetch(
+    new Request(`${origin}/api/community/now-playing`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...authHeader(aliceToken) },
+      body: JSON.stringify({ playing: true, title: 'Easy Anti-Cheat Bootstrapper' }),
+    }),
+    env,
+  );
+  assert.equal(nonGameRes.status, 200);
+  assert.deepEqual(await nonGameRes.json(), { ok: true, playing: false, filtered: true });
+
+  // Valid game updates DO with canonical key and cover from game_covers
+  const validRes = await worker.fetch(
+    new Request(`${origin}/api/community/now-playing`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...authHeader(aliceToken) },
+      body: JSON.stringify({
+        playing: true,
+        gameKey: 's_1091500',
+        title: 'Cyberpunk 2077',
+        steamId: 1091500,
+      }),
+    }),
+    env,
+  );
+  assert.equal(validRes.status, 200);
+  assert.deepEqual(await validRes.json(), { ok: true, playing: true, gameKey: '1091500' });
+
+  // Anonymous GET sees Alice playing Cyberpunk 2077
+  const anonGet = await worker.fetch(new Request(`${origin}/api/community/now-playing`), env);
+  assert.equal(anonGet.status, 200);
+  const anonData = await anonGet.json();
+  assert.equal(anonData.totalPlayers, 1);
+  assert.equal(anonData.players[0].nickname, 'AliceGamer');
+  assert.equal(anonData.players[0].coverUrl, '/api/images/cp77-cover.webp');
+  assert.equal(Object.hasOwn(anonData.players[0], 'email'), false);
+
+  // Bob blocked Alice -> Bob's GET filters Alice out
+  const bobGet = await worker.fetch(
+    new Request(`${origin}/api/community/now-playing`, { headers: authHeader(bobToken) }),
+    env,
+  );
+  assert.equal(bobGet.status, 200);
+  const bobData = await bobGet.json();
+  assert.equal(bobData.totalPlayers, 0);
+
+  // Verify zero D1 writes occurred across all now-playing calls
+  assert.equal(d1Writes, 0);
+
+  // Deleting Alice's account also clears her now-playing state
+  const delAccountRes = await worker.fetch(
+    new Request(`${origin}/api/users/me`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json', ...authHeader(aliceToken) },
+      body: JSON.stringify({ confirm: 'DELETE' }),
+    }),
+    env,
+  );
+  assert.equal(delAccountRes.status, 200);
+
+  const afterDelGet = await worker.fetch(new Request(`${origin}/api/community/now-playing`), env);
+  assert.equal((await afterDelGet.json()).totalPlayers, 0);
+});

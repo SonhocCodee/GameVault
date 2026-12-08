@@ -10,7 +10,7 @@ import {
   Clock,
   AlertCircle,
 } from 'lucide-react';
-import { type AdminUserListItem, fetchAdminUsers } from '../api.ts';
+import { type AdminUserListItem, type NowPlayingPlayer, fetchAdminUsers } from '../api.ts';
 
 function formatPlaytime(minutes: number): string {
   if (!minutes || minutes <= 0) return '0m';
@@ -33,15 +33,23 @@ function formatDateTime(value?: string): string {
   });
 }
 
-export const UsersPanel: React.FC = () => {
+export const UsersPanel: React.FC<{
+  nowPlayingByUid?: Map<string, NowPlayingPlayer>;
+}> = ({ nowPlayingByUid }) => {
   const [users, setUsers] = useState<AdminUserListItem[]>([]);
   const [total, setTotal] = useState<number>(0);
   const [onlineCount, setOnlineCount] = useState<number>(0);
   const [onlineOnly, setOnlineOnly] = useState<boolean>(false);
+  const [playingOnly, setPlayingOnly] = useState<boolean>(false);
   const [query, setQuery] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const visibleUsers = playingOnly
+    ? users.filter((u) => Boolean(nowPlayingByUid?.get(u.uid) || u.activeGame))
+    : users;
+  const livePlayersCount = nowPlayingByUid?.size ?? 0;
 
   const loadUsers = useCallback(async (qText = query, onlyOnline = onlineOnly) => {
     setLoading(true);
@@ -110,6 +118,19 @@ export const UsersPanel: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={() => setPlayingOnly((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+              playingOnly
+                ? 'border-emerald-500/50 bg-emerald-500/20 text-emerald-300'
+                : 'border-[#262b3d] bg-[#161a26] text-[#c6cde0] hover:border-emerald-500/40 hover:text-emerald-300'
+            }`}
+            title="Lọc người dùng đang chơi game theo thời gian thực"
+          >
+            <Gamepad2 className="h-3.5 w-3.5 text-emerald-400" />
+            <span>Đang chơi{livePlayersCount > 0 ? ` (${livePlayersCount})` : ''}</span>
+          </button>
+          <button
+            type="button"
             onClick={handleCheckOnline}
             disabled={loading}
             className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors disabled:opacity-50 ${
@@ -157,9 +178,11 @@ export const UsersPanel: React.FC = () => {
             <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
             <span>Đang tải danh sách người dùng...</span>
           </div>
-        ) : users.length === 0 ? (
+        ) : visibleUsers.length === 0 ? (
           <div className="py-14 text-center text-xs text-[#8e95a5]">
-            Không tìm thấy người dùng nào.
+            {playingOnly
+              ? 'Hiện không có người dùng nào trong danh sách đang chơi game.'
+              : 'Không tìm thấy người dùng nào.'}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -173,7 +196,10 @@ export const UsersPanel: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#1e2333] text-xs">
-                {users.map((u) => {
+                {visibleUsers.map((u) => {
+                  const liveGame = nowPlayingByUid?.get(u.uid);
+                  const effectiveGameTitle = liveGame?.title || u.activeGame || '';
+                  const effectiveOnline = Boolean(u.isOnline || liveGame);
                   const initials = (u.displayName || u.email || '?')
                     .trim()
                     .slice(0, 2)
@@ -206,7 +232,7 @@ export const UsersPanel: React.FC = () => {
                               <span className="font-semibold text-white truncate">
                                 {u.displayName || 'Chưa đặt tên'}
                               </span>
-                              {u.isOnline && (
+                              {effectiveOnline && (
                                 <span
                                   className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-px text-[10px] font-semibold text-emerald-300 shrink-0"
                                   title={u.activeMachine ? `Đang mở app trên ${u.activeMachine}` : 'Đang mở app'}
@@ -216,6 +242,14 @@ export const UsersPanel: React.FC = () => {
                                 </span>
                               )}
                             </div>
+                            {effectiveGameTitle && (
+                              <div className="mt-0.5">
+                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 max-w-full truncate">
+                                  <Gamepad2 className="h-3 w-3 shrink-0" />
+                                  <span className="truncate">Đang chơi: {effectiveGameTitle}</span>
+                                </span>
+                              </div>
+                            )}
                             <div className="text-[11px] text-[#9aa3ba] truncate">
                               {u.email || '—'}
                             </div>

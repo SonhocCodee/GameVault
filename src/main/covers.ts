@@ -277,6 +277,7 @@ export type FetchLike = (url: string, init?: any) => Promise<any>;
 export interface SteamAppCandidate {
   appid: number;
   name: string;
+  headerUrl?: string;
 }
 
 export interface LiveResolveOptions {
@@ -600,7 +601,13 @@ async function providerStoreSearch(
     const items = Array.isArray(data?.items) ? data.items : [];
     return items
       .filter((i: any) => i && typeof i.id === 'number' && i.id > 0 && i.name)
-      .map((i: any) => ({ appid: i.id, name: i.name }));
+      .map((i: any) => ({
+        appid: i.id,
+        name: i.name,
+        ...(typeof i.tiny_image === 'string' && i.tiny_image.startsWith('https://')
+          ? { headerUrl: i.tiny_image }
+          : {}),
+      }));
   } catch {
     return [];
   }
@@ -918,13 +925,20 @@ function rankCandidates(
     })
     .filter((x) => x.score > 0);
   scored.sort((a, b) => b.score - a.score || a.c.name.length - b.c.name.length);
-  const seen = new Set<number>();
+  const byAppId = new Map<number, SteamAppCandidate>();
   const out: SteamAppCandidate[] = [];
   for (const { c } of scored) {
-    if (seen.has(c.appid)) continue;
-    seen.add(c.appid);
-    out.push(c);
-    if (out.length >= limit) break;
+    const existing = byAppId.get(c.appid);
+    if (existing) {
+      if (!existing.headerUrl && c.headerUrl) {
+        existing.headerUrl = c.headerUrl;
+      }
+      continue;
+    }
+    if (out.length >= limit) continue;
+    const entry: SteamAppCandidate = { ...c };
+    byAppId.set(c.appid, entry);
+    out.push(entry);
   }
   return out;
 }

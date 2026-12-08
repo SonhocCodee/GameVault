@@ -837,6 +837,34 @@ export async function sendPresenceHeartbeat(options?: {
   }
 }
 
+export async function sendCommunityNowPlaying(
+  payload:
+    | { playing: false }
+    | {
+        playing: true;
+        gameKey: string;
+        title: string;
+        steamId?: number | null;
+        coverUrl?: string | null;
+        startedAt?: string;
+      },
+): Promise<void> {
+  const status = getAuthStatus();
+  if (!status.loggedIn || !status.profile?.uid) return;
+  try {
+    await apiFetch(
+      '/api/community/now-playing',
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      },
+      true
+    );
+  } catch {
+    // Live now-playing signal is best-effort and must never interrupt gameplay
+  }
+}
+
 export async function getUserDoc(uid: string): Promise<Record<string, any> | null> {
   const resp = await apiFetch(`/api/users/${encodeURIComponent(uid)}`, { method: 'GET' });
   if (resp.status === 404) return null;

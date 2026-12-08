@@ -45,6 +45,8 @@ import type {
   DriveMediaSyncResult,
   DriveMediaRestoreResult,
   DriveMediaStats,
+  DriveMediaGameEntry,
+  DriveGameMediaPreviewResult,
   DriveStorageQuota,
   DriveMediaProgress,
   ActiveMediaSyncStatus,
@@ -325,11 +327,28 @@ const electronAPI: ElectronAPI = {
   uploadMediaToDrive: (options?: { gameTitle?: string; localMediaBaseDir?: string }): Promise<DriveMediaSyncResult> => {
     return ipcRenderer.invoke('drive:uploadMedia', options);
   },
-  downloadMediaFromDrive: (options?: { gameTitle?: string; localMediaBaseDir?: string }): Promise<DriveMediaRestoreResult> => {
+  downloadMediaFromDrive: (options?: { gameTitle?: string; gameTitles?: string[]; localMediaBaseDir?: string }): Promise<DriveMediaRestoreResult> => {
     return ipcRenderer.invoke('drive:downloadMedia', options);
   },
   getDriveMediaStats: (): Promise<DriveMediaStats> => {
     return ipcRenderer.invoke('drive:getMediaStats');
+  },
+  listDriveMediaGames: (): Promise<DriveMediaGameEntry[]> => {
+    return ipcRenderer.invoke('drive:listMediaGames');
+  },
+  cancelDriveMediaSync: (): Promise<boolean> => {
+    return ipcRenderer.invoke('drive:cancelMediaSync');
+  },
+  getDriveGameMedia: (gameTitle: string): Promise<DriveGameMediaPreviewResult> => {
+    return ipcRenderer.invoke('drive:getGameMedia', gameTitle);
+  },
+  downloadSingleDriveFile: (payload: {
+    fileId?: string;
+    desktopSrcPath?: string;
+    gameFolderName: string;
+    fileName: string;
+  }): Promise<{ ok: boolean; localPath?: string; error?: string }> => {
+    return ipcRenderer.invoke('drive:downloadSingleFile', payload);
   },
   getDriveStorageQuota: (): Promise<DriveStorageQuota> => {
     return ipcRenderer.invoke('drive:getStorageQuota');

@@ -43,6 +43,7 @@ import type {
 import type { FpsStatus, HardwareInfo } from "../../shared/types.js";
 import { setupFpsCapture } from "../fps-setup.js";
 import {
+  buildGameHubCoverCandidates,
   communityError,
   formatRelativeTime,
   minutesLabel,
@@ -150,10 +151,44 @@ export function GameHub({
 
   const [busy, setBusy] = useState(false);
   const [playersRevision, setPlayersRevision] = useState(0);
-  const [coverFailed, setCoverFailed] = useState(false);
-  const [coverFallbackSrc, setCoverFallbackSrc] = useState<string | null>(null);
+  const [failedCoverUrls, setFailedCoverUrls] = useState<string[]>([]);
   const loadSequence = useRef(0);
   const autoSyncedPerfKeys = useRef<Set<string>>(new Set());
+
+  const resolvedSteamId = requirements?.steamId || game.steamId;
+  const coverCandidates = useMemo(
+    () =>
+      buildGameHubCoverCandidates(api.publicBase, {
+        gameCoverUrl: game.coverUrl,
+        requirementsCoverUrl: requirements?.coverUrl,
+        fallbackCoverUrl: requirements?.fallbackCoverUrl,
+        steamId: resolvedSteamId,
+      }),
+    [
+      api.publicBase,
+      game.coverUrl,
+      requirements?.coverUrl,
+      requirements?.fallbackCoverUrl,
+      resolvedSteamId,
+    ],
+  );
+  const effectiveCoverImg = useMemo(
+    () => coverCandidates.find((u) => !failedCoverUrls.includes(u)) || "",
+    [coverCandidates, failedCoverUrls],
+  );
+
+  const qualifiedGameCover = game.coverUrl
+    ? qualifyCommunityUrl(api.publicBase, game.coverUrl)
+    : "";
+  const resolvedCoverUrl =
+    (requirements?.coverUrl?.startsWith("/api/images/") &&
+      requirements.coverUrl) ||
+    (game.coverUrl && !failedCoverUrls.includes(qualifiedGameCover)
+      ? game.coverUrl
+      : undefined) ||
+    requirements?.coverUrl ||
+    requirements?.fallbackCoverUrl ||
+    null;
 
   const activeGame: PublicGame = {
     ...game,
@@ -161,8 +196,8 @@ export function GameHub({
       requirements?.title && requirements.title !== game.gameKey
         ? requirements.title
         : game.title,
-    steamId: requirements?.steamId || game.steamId,
-    coverUrl: game.coverUrl || requirements?.coverUrl,
+    steamId: resolvedSteamId,
+    coverUrl: resolvedCoverUrl,
   };
 
   const base = `/games/${encodeURIComponent(game.gameKey)}`;
@@ -481,15 +516,9 @@ export function GameHub({
     return { count: items.length, avg, dropCount };
   }, [reviews.items]);
 
-  const coverImg = activeGame.coverUrl
-    ? qualifyCommunityUrl(api.publicBase, activeGame.coverUrl)
-    : "";
-  const effectiveCoverImg = coverFallbackSrc || coverImg;
-
   useEffect(() => {
-    setCoverFailed(false);
-    setCoverFallbackSrc(null);
-  }, [game.gameKey, coverImg]);
+    setFailedCoverUrls([]);
+  }, [game.gameKey]);
 
   return (
     <section className="gv-stack">
@@ -538,30 +567,18 @@ export function GameHub({
 
       {/* Hero Header */}
       <div className="gv-game-hero">
-        {effectiveCoverImg && !coverFailed ? (
+        {effectiveCoverImg ? (
           <img
+            key={effectiveCoverImg}
             className="gv-game-hero-cover"
             src={effectiveCoverImg}
             alt={`Ảnh bìa ${activeGame.title}`}
-            onError={(e) => {
-              const img = e.currentTarget;
-              if (
-                activeGame.steamId &&
-                img.src.includes("library_600x900") &&
-                !img.dataset.fallbackApplied
-              ) {
-                img.dataset.fallbackApplied = "1";
-                img.src = `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${activeGame.steamId}/header.jpg`;
-                return;
-              }
-              const reqCover = requirements?.coverUrl
-                ? qualifyCommunityUrl(api.publicBase, requirements.coverUrl)
-                : "";
-              if (reqCover && reqCover !== img.src && !coverFallbackSrc) {
-                setCoverFallbackSrc(reqCover);
-                return;
-              }
-              setCoverFailed(true);
+            onError={() => {
+              setFailedCoverUrls((prev) =>
+                prev.includes(effectiveCoverImg)
+                  ? prev
+                  : [...prev, effectiveCoverImg],
+              );
             }}
           />
         ) : (

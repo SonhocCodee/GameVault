@@ -10,6 +10,7 @@ import {
   configureSteamDiscovery,
   stripSteamHtml,
 } from "../worker/src/routes/discovery.ts";
+import { buildGameHubCoverCandidates } from "../src/renderer/community/client.ts";
 
 async function fixture() {
   const { env, d1, r2 } = await createTestWorkerEnv();
@@ -1571,4 +1572,85 @@ test("PUBG and BUBG searches filter out junk clones and exclude BUBG from rankin
   const rankingsBubg = await (await f.call("/rankings?q=bubg")).json();
   assert.ok(!rankingsBubg.items.some((item) => item.title === "BUBG"));
   assert.ok(rankingsBubg.items.some((item) => item.gameKey === "578080"));
+});
+
+test("Steam requirements expose hashed fallbackCoverUrl and GameHub cover candidates recover from failed initial cover", async () => {
+  const f = await fixture();
+  const hashedHeader =
+    "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4115450/7f882f889630270d3d3fb93825ac6f55b55e7a6c/header.jpg";
+  configureSteamDiscovery(async (url) => {
+    if (String(url).includes("store.steampowered.com/api/appdetails")) {
+      return new Response(
+        JSON.stringify({
+          4115450: {
+            success: true,
+            data: {
+              name: "Phantom Blade Zero",
+              short_description: "Hành động kiếm hiệp",
+              header_image: hashedHeader,
+              screenshots: [],
+            },
+          },
+        }),
+      );
+    }
+    return new Response("{}", { status: 404 });
+  });
+
+  try {
+    const req = await (await f.call("/games/4115450/requirements")).json();
+    assert.equal(req.available, true);
+    assert.equal(req.fallbackCoverUrl, hashedHeader);
+
+    const brokenInitialUrl =
+      "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/4115450/header.jpg";
+    const base = "https://game-vault-worker.gamevault-son.workers.dev";
+
+    // Before /requirements returns: broken initial URL fails
+    const initialCandidates = buildGameHubCoverCandidates(base, {
+      gameCoverUrl: brokenInitialUrl,
+      steamId: 4115450,
+    });
+    assert.deepEqual(initialCandidates, [brokenInitialUrl]);
+    const failed = [brokenInitialUrl];
+    assert.equal(
+      initialCandidates.find((u) => !failed.includes(u)) || "",
+      "",
+    );
+
+    // Once /requirements returns a Cloud cover + hashed fallbackCoverUrl, failed initial URL does not block recovery
+    const upgradedCandidates = buildGameHubCoverCandidates(base, {
+      gameCoverUrl: brokenInitialUrl,
+      requirementsCoverUrl: "/api/images/cover_4115450_poster.jpg",
+      fallbackCoverUrl: req.fallbackCoverUrl,
+      steamId: 4115450,
+    });
+    assert.equal(
+      upgradedCandidates[0],
+      `${base}/api/images/cover_4115450_poster.jpg`,
+    );
+    assert.equal(
+      upgradedCandidates.find((u) => !failed.includes(u)),
+      `${base}/api/images/cover_4115450_poster.jpg`,
+    );
+
+    // Without Cloud cover, hashed fallbackCoverUrl is selected after unhashed portrait/header URLs fail
+    const fallbackOnlyCandidates = buildGameHubCoverCandidates(base, {
+      gameCoverUrl: brokenInitialUrl,
+      requirementsCoverUrl:
+        "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/4115450/library_600x900_2x.jpg",
+      fallbackCoverUrl: req.fallbackCoverUrl,
+      steamId: 4115450,
+    });
+    const failedBothUnhashed = [
+      brokenInitialUrl,
+      "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/4115450/library_600x900_2x.jpg",
+    ];
+    assert.equal(
+      fallbackOnlyCandidates.find((u) => !failedBothUnhashed.includes(u)),
+      hashedHeader,
+    );
+  } finally {
+    configureSteamDiscovery();
+  }
 });

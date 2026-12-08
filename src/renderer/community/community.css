@@ -789,8 +789,302 @@
   top: 76px;
   height: calc(100vh - 92px);
   display: grid;
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   gap: 14px;
+}
+
+.gv-live-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #22c55e;
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.75);
+  flex-shrink: 0;
+  animation: gv-live-pulse 2s ease-in-out infinite;
+}
+
+@keyframes gv-live-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.86);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gv-live-dot {
+    animation: none;
+  }
+}
+
+.gv-now-playing-card {
+  display: grid;
+  gap: 10px;
+  background: rgba(22, 24, 33, 0.9);
+  border: 1px solid var(--gv-border);
+  border-radius: 16px;
+  padding: 14px 16px;
+}
+
+.gv-now-playing-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.gv-now-playing-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--gv-text);
+}
+
+.gv-now-playing-sub {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: var(--gv-muted);
+}
+
+.gv-community button.gv-now-playing-all {
+  min-height: 0;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--gv-border);
+  background: rgba(255, 255, 255, 0.04);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.gv-community button.gv-now-playing-all:hover {
+  color: var(--gv-text);
+  border-color: rgba(74, 82, 108, 0.9);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.gv-now-playing-empty {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--gv-muted);
+}
+
+.gv-now-playing-list {
+  display: grid;
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.gv-now-playing-game {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.gv-community button.gv-now-playing-game-head {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--gv-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.gv-community button.gv-now-playing-game-head:hover .gv-now-playing-game-title {
+  color: #38bdf8;
+}
+
+.gv-now-playing-thumb {
+  width: 44px;
+  height: 25px;
+  border-radius: 5px;
+  object-fit: cover;
+  background: rgba(15, 17, 24, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.gv-now-playing-game-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 0.15s ease;
+}
+
+.gv-now-playing-count {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.14);
+  border: 1px solid rgba(34, 197, 94, 0.3);
+  color: #4ade80;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.gv-now-playing-players {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.gv-community button.gv-now-playing-player-chip,
+.gv-community button.gv-now-playing-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 0;
+  max-width: 145px;
+  padding: 2px 7px 2px 3px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(15, 17, 24, 0.72);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gv-community button.gv-now-playing-player-chip:hover,
+.gv-community button.gv-now-playing-more:hover {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.gv-now-playing-player-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gv-community button.gv-now-playing-more {
+  padding: 2px 8px;
+  color: var(--gv-muted);
+}
+
+.gv-now-playing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 14px;
+}
+
+.gv-now-playing-group-card {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--gv-border);
+  background: rgba(22, 24, 33, 0.9);
+}
+
+.gv-community button.gv-now-playing-group-head {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--gv-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.gv-now-playing-group-cover {
+  width: 84px;
+  height: 48px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: rgba(15, 17, 24, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.gv-now-playing-group-meta {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.gv-now-playing-group-meta h3 {
+  margin: 0;
+  max-width: 100%;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gv-community button.gv-now-playing-group-head:hover h3 {
+  color: #38bdf8;
+}
+
+.gv-now-playing-group-players {
+  display: grid;
+  gap: 6px;
+}
+
+.gv-community button.gv-now-playing-player-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 0;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--gv-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.gv-community button.gv-now-playing-player-row:hover {
+  border-color: rgba(56, 189, 248, 0.4);
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.gv-now-playing-player-info {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.gv-now-playing-player-info strong {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gv-now-playing-player-info .gv-muted {
+  font-size: 11.5px;
 }
 
 .gv-steam-top-card {

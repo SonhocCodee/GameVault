@@ -1,8 +1,14 @@
 import {
   COMMUNITY_LIVE_PATH,
   COMMUNITY_POST_ID,
+  type CommunityNowPlayingSnapshot,
 } from "../../shared/community-live.ts";
 import type { CommunityPost } from "../../shared/community.ts";
+
+export interface LiveFeedHandlers {
+  onPost?: (postId: string) => void;
+  onNowPlaying?: (snapshot: CommunityNowPlayingSnapshot) => void;
+}
 
 export function mergeFeedPosts(...lists: CommunityPost[][]): CommunityPost[] {
   const posts = new Map<string, CommunityPost>();
@@ -13,7 +19,12 @@ export function mergeFeedPosts(...lists: CommunityPost[][]): CommunityPost[] {
   });
 }
 
-export function subscribeToFeed(base: string, onPost: (postId: string) => void): () => void {
+export function subscribeToFeed(
+  base: string,
+  target: ((postId: string) => void) | LiveFeedHandlers,
+): () => void {
+  const handlers: LiveFeedHandlers =
+    typeof target === "function" ? { onPost: target } : target;
   let url: URL;
   try {
     url = new URL(COMMUNITY_LIVE_PATH, base);
@@ -46,6 +57,20 @@ export function subscribeToFeed(base: string, onPost: (postId: string) => void):
       } catch {
         return;
       }
+      if (event?.type === "now-playing" && Array.isArray(event.players)) {
+        retryDelay = 1000;
+        handlers.onNowPlaying?.({
+          type: "now-playing",
+          players: event.players,
+          totalPlayers:
+            typeof event.totalPlayers === "number"
+              ? event.totalPlayers
+              : event.players.length,
+          totalGames:
+            typeof event.totalGames === "number" ? event.totalGames : 0,
+        });
+        return;
+      }
       if (!Number.isSafeInteger(event?.sequence) || event.sequence < 0) return;
       if (event.type === "ready") {
         sequence = event.sequence;
@@ -54,7 +79,7 @@ export function subscribeToFeed(base: string, onPost: (postId: string) => void):
                  COMMUNITY_POST_ID.test(event.postId) &&
                  (sequence === undefined || event.sequence > sequence)) {
         sequence = event.sequence;
-        onPost(event.postId);
+        handlers.onPost?.(event.postId);
       }
     };
     next.onclose = () => {

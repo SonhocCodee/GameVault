@@ -76,6 +76,15 @@ export interface RateLimiter {
 
 export interface Env {
   DB: D1Database;
+  IMAGE_DB_1?: D1Database;
+  IMAGE_DB_2?: D1Database;
+  IMAGE_DB_3?: D1Database;
+  IMAGE_DB_4?: D1Database;
+  IMAGE_DB_5?: D1Database;
+  IMAGE_DB_6?: D1Database;
+  IMAGE_DB_7?: D1Database;
+  IMAGE_DB_8?: D1Database;
+  IMAGE_DB_9?: D1Database;
   API_RATE_LIMITER?: RateLimiter;
   LOGIN_RATE_LIMITER?: RateLimiter;
   EXPENSIVE_RATE_LIMITER?: RateLimiter;

@@ -8,7 +8,14 @@ import {
   uploadMediaToDrive,
   downloadMediaFromDrive,
   getDriveMediaStats,
+  listDriveMediaGames,
+  cancelDriveMediaSync,
+  getDriveGameMedia,
+  downloadSingleDriveFile,
+  isValidDriveFileId,
+  isAllowedGoogleThumbUrl,
 } from '../src/main/drive.ts';
+import { handleDriveProtocolRequest } from '../src/main/protocol.ts';
 import { configureAuth, persistSession, clearSession } from '../src/main/auth.ts';
 
 function makeTempDir(prefix) {
@@ -18,14 +25,32 @@ function makeTempDir(prefix) {
 // In-memory Google Drive mock server
 function createMockDriveFetch() {
   let nextId = 1;
-  // Map of fileId -> { id, name, mimeType, parents: string[], content: Buffer }
+  // Map of fileId -> { id, name, mimeType, parents: string[], content: Buffer, modifiedTime?, thumbnailLink?, webViewLink? }
   const files = new Map();
+  let mockPageLimit = 0; // 0 = no artificial pagination; > 0 splits listFolder responses
 
   return {
     files,
+    setPageLimit(limit) {
+      mockPageLimit = limit;
+    },
     async fetch(urlStr, init = {}) {
+      if (init.signal?.aborted) {
+        const err = new Error('The operation was aborted');
+        err.name = 'AbortError';
+        throw err;
+      }
+
       const url = new URL(urlStr);
       const method = (init.method || 'GET').toUpperCase();
+
+      // 0. Mock Googleusercontent thumbnail CDN
+      if (url.hostname === 'lh3.googleusercontent.com') {
+        return new Response(Buffer.from('fake-jpeg-thumb-bytes'), {
+          status: 200,
+          headers: { 'Content-Type': 'image/jpeg' },
+        });
+      }
 
       // 1. Files List / Query: GET https://www.googleapis.com/drive/v3/files
       if (url.pathname === '/drive/v3/files' && method === 'GET') {
@@ -46,7 +71,29 @@ function createMockDriveFetch() {
           list = list.filter((f) => f.name === name);
         }
 
-        return new Response(JSON.stringify({ files: list }), {
+        const formatted = list.map((f) => ({
+          id: f.id,
+          name: f.name,
+          mimeType: f.mimeType,
+          parents: f.parents,
+          size: String(f.size ?? f.content.length),
+          modifiedTime: f.modifiedTime || '2026-12-01T10:00:00.000Z',
+          thumbnailLink: f.thumbnailLink || (f.mimeType !== 'application/vnd.google-apps.folder' ? `https://lh3.googleusercontent.com/mock/${f.id}=s220` : undefined),
+          webViewLink: f.webViewLink || `https://drive.google.com/file/d/${f.id}/view`,
+        }));
+
+        if (mockPageLimit > 0 && !nameMatch) {
+          const offset = Number(url.searchParams.get('pageToken') || '0');
+          const slice = formatted.slice(offset, offset + mockPageLimit);
+          const nextOffset = offset + mockPageLimit;
+          const nextPageToken = nextOffset < formatted.length ? String(nextOffset) : undefined;
+          return new Response(JSON.stringify({ files: slice, nextPageToken }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+
+        return new Response(JSON.stringify({ files: formatted }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -62,12 +109,13 @@ function createMockDriveFetch() {
           mimeType: body.mimeType,
           parents: body.parents || [],
           content: Buffer.alloc(0),
+          webViewLink: `https://drive.google.com/drive/folders/${id}`,
         };
         files.set(id, item);
         return new Response(JSON.stringify(item), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 
-      // 3. Resumable Init: POST https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable
+      // 3. Resumable Init / Multipart Upload
       if (url.pathname === '/upload/drive/v3/files' && method === 'POST') {
         if (url.searchParams.get('uploadType') === 'resumable') {
           const body = JSON.parse(init.body);
@@ -80,7 +128,6 @@ function createMockDriveFetch() {
         const boundaryMatch = contentType.match(/boundary=([^;]+)/);
         const boundary = boundaryMatch ? boundaryMatch[1] : '';
 
-        // Extract metadata and content
         const bodyBuffer = Buffer.isBuffer(init.body)
           ? init.body
           : Buffer.from(init.body instanceof Uint8Array ? init.body : String(init.body));
@@ -89,7 +136,6 @@ function createMockDriveFetch() {
         const jsonMatch = bodyStr.match(/\{[\s\S]*?\}/);
         const metadata = jsonMatch ? JSON.parse(jsonMatch[0]) : { name: 'unnamed', parents: [] };
 
-        // Binary content extraction (between headers and closing boundary)
         const parts = bodyStr.split(`--${boundary}`);
         let contentBuffer = Buffer.alloc(0);
         if (parts.length >= 3) {
@@ -102,18 +148,23 @@ function createMockDriveFetch() {
         }
 
         const id = `file_${nextId++}`;
+        const ext = path.extname(metadata.name || '').toLowerCase();
         const item = {
           id,
           name: metadata.name,
-          mimeType: 'image/png',
+          mimeType: ext === '.mp4' ? 'video/mp4' : 'image/png',
           parents: metadata.parents || [],
           content: contentBuffer,
+          size: contentBuffer.length,
+          modifiedTime: '2026-12-01T10:00:00.000Z',
+          thumbnailLink: `https://lh3.googleusercontent.com/mock/${id}=s220`,
+          webViewLink: `https://drive.google.com/file/d/${id}/view`,
         };
         files.set(id, item);
         return new Response(JSON.stringify(item), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 
-      // 3b. Resumable Chunk PUT: PUT https://mock-drive/upload-session/:id
+      // 3b. Resumable Chunk PUT
       if (url.host === 'mock-drive' && method === 'PUT') {
         const name = url.searchParams.get('name') || 'uploaded_video';
         const parents = (url.searchParams.get('parents') || '').split(',').filter(Boolean);
@@ -122,7 +173,7 @@ function createMockDriveFetch() {
         return new Response(JSON.stringify({ id, name }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 
-      // 4. Download File: GET https://www.googleapis.com/drive/v3/files/:id?alt=media
+      // 4. Get File Metadata or Download File: GET https://www.googleapis.com/drive/v3/files/:id
       const getMediaMatch = url.pathname.match(/\/drive\/v3\/files\/([^/]+)/);
       if (getMediaMatch && method === 'GET') {
         const fileId = getMediaMatch[1];
@@ -130,7 +181,43 @@ function createMockDriveFetch() {
         if (!item) {
           return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
         }
-        return new Response(item.content, { status: 200 });
+
+        if (url.searchParams.get('alt') !== 'media') {
+          return new Response(
+            JSON.stringify({
+              id: item.id,
+              name: item.name,
+              mimeType: item.mimeType,
+              size: String(item.size ?? item.content.length),
+              thumbnailLink: item.thumbnailLink || `https://lh3.googleusercontent.com/mock/${item.id}=s220`,
+              webViewLink: item.webViewLink || `https://drive.google.com/file/d/${item.id}/view`,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+
+        const reqHeaders = new Headers(init.headers || {});
+        const rangeHeader = reqHeaders.get('range');
+        if (rangeHeader && rangeHeader.startsWith('bytes=')) {
+          const total = item.content.length;
+          const [startStr, endStr] = rangeHeader.replace('bytes=', '').split('-');
+          const start = parseInt(startStr, 10) || 0;
+          const end = endStr ? Math.min(parseInt(endStr, 10), total - 1) : total - 1;
+          const slice = item.content.subarray(start, end + 1);
+          return new Response(slice, {
+            status: 206,
+            headers: {
+              'Content-Type': item.mimeType || 'application/octet-stream',
+              'Content-Range': `bytes ${start}-${end}/${total}`,
+              'Content-Length': String(slice.length),
+            },
+          });
+        }
+
+        return new Response(item.content, {
+          status: 200,
+          headers: { 'Content-Type': item.mimeType || 'application/octet-stream' },
+        });
       }
 
       return new Response('Unhandled mock drive URL: ' + urlStr, { status: 404 });
@@ -279,5 +366,233 @@ describe('Google Drive Media (Screenshots) Cloud Sync Suite', () => {
     assert.equal(uploadRes.filesUploaded, 1);
     assert.ok(progressReports.length > 0, 'Should emit progress reports');
     assert.ok(progressReports.some((p) => p.currentFile === 'combo_mad.mp4'));
+  });
+
+  test('listDriveMediaGames reports per-game totals and missing local files', async () => {
+    const pcAMediaDir = newTmp('pc-a-list');
+    fs.mkdirSync(path.join(pcAMediaDir, 'Elden Ring'), { recursive: true });
+    fs.mkdirSync(path.join(pcAMediaDir, 'Sekiro'), { recursive: true });
+    fs.writeFileSync(path.join(pcAMediaDir, 'Elden Ring', 'shot1.png'), '1234567890'); // 10 bytes
+    fs.writeFileSync(path.join(pcAMediaDir, 'Elden Ring', 'shot2.png'), '123456'); // 6 bytes
+    fs.writeFileSync(path.join(pcAMediaDir, 'Sekiro', 'boss.png'), '12345'); // 5 bytes
+
+    await uploadMediaToDrive({ localMediaBaseDir: pcAMediaDir });
+
+    const pcBMediaDir = newTmp('pc-b-list');
+    fs.mkdirSync(path.join(pcBMediaDir, 'Elden Ring'), { recursive: true });
+    fs.writeFileSync(path.join(pcBMediaDir, 'Elden Ring', 'shot1.png'), '1234567890');
+
+    const games = await listDriveMediaGames(pcBMediaDir);
+    assert.equal(games.length, 2);
+
+    const elden = games.find((g) => g.folderName === 'Elden Ring');
+    const sekiro = games.find((g) => g.folderName === 'Sekiro');
+    assert.ok(elden && sekiro);
+    assert.equal(elden.filesCount, 2);
+    assert.equal(elden.totalBytes, 16);
+    assert.equal(elden.localFilesCount, 1);
+    assert.equal(elden.missingFilesCount, 1);
+    assert.equal(elden.missingBytes, 6);
+    assert.ok(elden.webViewLink?.includes('drive.google.com/drive/folders/'));
+
+    assert.equal(sekiro.filesCount, 1);
+    assert.equal(sekiro.localFilesCount, 0);
+    assert.equal(sekiro.missingFilesCount, 1);
+    assert.equal(sekiro.missingBytes, 5);
+  });
+
+  test('downloadMediaFromDrive with gameTitles pulls ONLY selected games and supports fuzzy match', async () => {
+    const pcAMediaDir = newTmp('pc-a-selective');
+    fs.mkdirSync(path.join(pcAMediaDir, 'Elden Ring'), { recursive: true });
+    fs.mkdirSync(path.join(pcAMediaDir, 'Final Fantasy VII Rebirth'), { recursive: true });
+    fs.mkdirSync(path.join(pcAMediaDir, 'Cyberpunk 2077'), { recursive: true });
+    fs.writeFileSync(path.join(pcAMediaDir, 'Elden Ring', 'er1.png'), 'er-bytes');
+    fs.writeFileSync(path.join(pcAMediaDir, 'Final Fantasy VII Rebirth', 'ff7.png'), 'ff7-bytes');
+    fs.writeFileSync(path.join(pcAMediaDir, 'Cyberpunk 2077', 'cp77.png'), 'cp77-bytes');
+
+    await uploadMediaToDrive({ localMediaBaseDir: pcAMediaDir });
+
+    const pcBMediaDir = newTmp('pc-b-selective');
+    // Request Elden Ring explicitly + FF7 with colon (tests sanitized folder match)
+    const res = await downloadMediaFromDrive({
+      gameTitles: ['Elden Ring', 'Final Fantasy VII: Rebirth'],
+      localMediaBaseDir: pcBMediaDir,
+    });
+
+    assert.equal(res.filesDownloaded, 2);
+    assert.equal(fs.existsSync(path.join(pcBMediaDir, 'Elden Ring', 'er1.png')), true);
+    assert.equal(fs.existsSync(path.join(pcBMediaDir, 'Final Fantasy VII Rebirth', 'ff7.png')), true);
+    assert.equal(fs.existsSync(path.join(pcBMediaDir, 'Cyberpunk 2077')), false, 'Unselected game must NOT be downloaded');
+  });
+
+  test('listFolder paginates across multiple nextPageToken pages', async () => {
+    const pcAMediaDir = newTmp('pc-a-paginate');
+    const gameDir = path.join(pcAMediaDir, 'Hollow Knight');
+    fs.mkdirSync(gameDir, { recursive: true });
+    for (let i = 1; i <= 5; i++) {
+      fs.writeFileSync(path.join(gameDir, `shot_${i}.png`), `img-${i}`);
+    }
+    await uploadMediaToDrive({ localMediaBaseDir: pcAMediaDir });
+
+    // Force small page size to exercise nextPageToken loop
+    mockDrive.setPageLimit(2);
+    const games = await listDriveMediaGames(newTmp('pc-b-paginate'));
+    assert.equal(games.length, 1);
+    assert.equal(games[0].filesCount, 5);
+  });
+
+  test('cancelDriveMediaSync aborts active download and leaves no .part files', async () => {
+    const pcAMediaDir = newTmp('pc-a-cancel');
+    const gameDir = path.join(pcAMediaDir, 'Control');
+    fs.mkdirSync(gameDir, { recursive: true });
+    for (let i = 1; i <= 6; i++) {
+      fs.writeFileSync(path.join(gameDir, `shot_${i}.png`), `data-${i}`);
+    }
+    await uploadMediaToDrive({ localMediaBaseDir: pcAMediaDir });
+
+    const pcBMediaDir = newTmp('pc-b-cancel');
+    let cancelledOnce = false;
+    const res = await downloadMediaFromDrive({
+      localMediaBaseDir: pcBMediaDir,
+      onProgress: (p) => {
+        if (!cancelledOnce && p.current >= 1) {
+          cancelledOnce = true;
+          cancelDriveMediaSync();
+        }
+      },
+    });
+
+    assert.equal(res.cancelled, true);
+    assert.ok(res.filesDownloaded < 6, 'Should stop before downloading all files');
+    const downloadedFolder = path.join(pcBMediaDir, 'Control');
+    if (fs.existsSync(downloadedFolder)) {
+      const leftovers = fs.readdirSync(downloadedFolder).filter((f) => f.endsWith('.part'));
+      assert.equal(leftovers.length, 0, 'No .part files should remain after cancellation');
+    }
+  });
+
+  test('getDriveGameMedia returns Drive preview items without downloading files to local disk', async () => {
+    const pcAMediaDir = newTmp('pc-a-preview');
+    const pbzDir = path.join(pcAMediaDir, 'PBZ');
+    fs.mkdirSync(pbzDir, { recursive: true });
+    fs.writeFileSync(path.join(pbzDir, 'combo.png'), 'png-preview-data');
+    fs.writeFileSync(path.join(pbzDir, 'boss.mp4'), '0123456789abcdef');
+
+    await uploadMediaToDrive({ localMediaBaseDir: pcAMediaDir });
+
+    const pcBMediaDir = newTmp('pc-b-preview');
+    // Test alias resolution: Phantom Blade Zero -> PBZ
+    const preview = await getDriveGameMedia('Phantom Blade Zero', pcBMediaDir);
+
+    assert.equal(preview.source, 'api');
+    assert.equal(preview.folderName, 'PBZ');
+    assert.ok(preview.folderWebViewLink?.includes('drive.google.com/drive/folders/'));
+    assert.equal(preview.items.length, 2);
+
+    const img = preview.items.find((i) => i.name === 'combo.png');
+    const vid = preview.items.find((i) => i.name === 'boss.mp4');
+    assert.ok(img && vid);
+    assert.equal(img.source, 'drive');
+    assert.ok(img.url.startsWith('game-media://drive/'));
+    assert.ok(img.thumbUrl?.startsWith('game-media://drive-thumb/'));
+    assert.equal(vid.type, 'video');
+    assert.equal(fs.existsSync(path.join(pcBMediaDir, 'PBZ')), false, 'Preview must NOT create local folder or copy files');
+  });
+
+  test('downloadSingleDriveFile downloads one file and rejects path traversal', async () => {
+    const pcAMediaDir = newTmp('pc-a-single');
+    fs.mkdirSync(path.join(pcAMediaDir, 'God of War'), { recursive: true });
+    fs.writeFileSync(path.join(pcAMediaDir, 'God of War', 'kratos.png'), 'kratos-bytes');
+    await uploadMediaToDrive({ localMediaBaseDir: pcAMediaDir });
+
+    const pcBMediaDir = newTmp('pc-b-single');
+    const preview = await getDriveGameMedia('God of War', pcBMediaDir);
+    const targetItem = preview.items[0];
+    assert.ok(targetItem?.driveFileId);
+
+    const badTraversal = await downloadSingleDriveFile({
+      fileId: targetItem.driveFileId,
+      gameFolderName: 'God of War',
+      fileName: '../evil.png',
+      localMediaBaseDir: pcBMediaDir,
+    });
+    assert.equal(badTraversal.ok, false);
+
+    const badFolder = await downloadSingleDriveFile({
+      fileId: targetItem.driveFileId,
+      gameFolderName: '../System32',
+      fileName: 'kratos.png',
+      localMediaBaseDir: pcBMediaDir,
+    });
+    assert.equal(badFolder.ok, false);
+
+    const okRes = await downloadSingleDriveFile({
+      fileId: targetItem.driveFileId,
+      gameFolderName: 'God of War',
+      fileName: 'kratos.png',
+      localMediaBaseDir: pcBMediaDir,
+    });
+    assert.equal(okRes.ok, true);
+    assert.equal(fs.readFileSync(path.join(pcBMediaDir, 'God of War', 'kratos.png'), 'utf-8'), 'kratos-bytes');
+  });
+
+  test('handleDriveProtocolRequest serves thumbnails, caches images, streams video ranges, and enforces anti-SSRF', async () => {
+    assert.equal(isValidDriveFileId('file_123-ABC'), true);
+    assert.equal(isValidDriveFileId('../etc/passwd'), false);
+    assert.equal(isAllowedGoogleThumbUrl('https://lh3.googleusercontent.com/abc=s480'), true);
+    assert.equal(isAllowedGoogleThumbUrl('http://127.0.0.1/evil.jpg'), false);
+    assert.equal(isAllowedGoogleThumbUrl('https://evil.example.com/abc.jpg'), false);
+
+    const pcAMediaDir = newTmp('pc-a-proto');
+    fs.mkdirSync(path.join(pcAMediaDir, 'Control'), { recursive: true });
+    fs.writeFileSync(path.join(pcAMediaDir, 'Control', 'jesse.png'), 'png-full-resolution-bytes');
+    fs.writeFileSync(path.join(pcAMediaDir, 'Control', 'clip.mp4'), '0123456789ABCDEF');
+    await uploadMediaToDrive({ localMediaBaseDir: pcAMediaDir });
+
+    const preview = await getDriveGameMedia('Control', newTmp('pc-b-proto'));
+    const imgItem = preview.items.find((i) => i.name === 'jesse.png');
+    const vidItem = preview.items.find((i) => i.name === 'clip.mp4');
+    const protoUserData = newTmp('proto-cache');
+
+    // 1. Thumbnail request
+    const thumbResp = await handleDriveProtocolRequest(
+      new Request(imgItem.thumbUrl),
+      { userDataDir: protoUserData }
+    );
+    assert.ok(thumbResp);
+    assert.equal(thumbResp.status, 200);
+    assert.equal(thumbResp.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(Buffer.from(await thumbResp.arrayBuffer()).toString('utf-8'), 'fake-jpeg-thumb-bytes');
+
+    // 2. Full image preview request (writes to bounded drive-preview-cache)
+    const imgResp = await handleDriveProtocolRequest(
+      new Request(imgItem.url),
+      { userDataDir: protoUserData }
+    );
+    assert.ok(imgResp);
+    assert.equal(imgResp.status, 200);
+    assert.equal(imgResp.headers.get('content-type'), 'image/png');
+    assert.equal(Buffer.from(await imgResp.arrayBuffer()).toString('utf-8'), 'png-full-resolution-bytes');
+    assert.equal(
+      fs.existsSync(path.join(protoUserData, 'drive-preview-cache', `${imgItem.driveFileId}.png`)),
+      true
+    );
+
+    // 3. Video HTTP 206 Range request (streams without caching to disk)
+    const vidResp = await handleDriveProtocolRequest(
+      new Request(vidItem.url, { headers: { Range: 'bytes=4-9' } }),
+      { userDataDir: protoUserData }
+    );
+    assert.ok(vidResp);
+    assert.equal(vidResp.status, 206);
+    assert.equal(vidResp.headers.get('content-range'), 'bytes 4-9/16');
+    assert.equal(Buffer.from(await vidResp.arrayBuffer()).toString('utf-8'), '456789');
+
+    // 4. Local game-media:// returns null so local handler handles it
+    const localPassthrough = await handleDriveProtocolRequest(
+      new Request('game-media://local/E%3A%2FGame%2Ftest.png'),
+      { userDataDir: protoUserData }
+    );
+    assert.equal(localPassthrough, null);
   });
 });

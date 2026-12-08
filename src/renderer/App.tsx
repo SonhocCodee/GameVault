@@ -26,6 +26,13 @@ import { ConfirmModal } from './components/ConfirmModal.js';
 import { ScanReviewModal } from './components/ScanReviewModal.js';
 import { BugAndUpdateModal } from './components/BugAndUpdateModal.js';
 import { FeatureTourOverlay, FEATURE_TOUR_STORAGE_KEY } from './components/FeatureTourOverlay.js';
+import { CompletionReminderBanner } from './components/CompletionReminderBanner.js';
+import {
+  findCompletionReminderCandidates,
+  loadCompletionReminderSnoozes,
+  resolveCompletedDateIso,
+  saveCompletionReminderSnooze,
+} from '../shared/completion-reminder.js';
 import {
   Plus,
   Gamepad2,
@@ -108,6 +115,8 @@ export default function App() {
   const [fpsBannerDismissed, setFpsBannerDismissed] = useState<boolean>(false);
   const [fpsBannerBusy, setFpsBannerBusy] = useState<boolean>(false);
   const [fpsBannerError, setFpsBannerError] = useState<string>('');
+  const [completionSnoozes, setCompletionSnoozes] = useState<Record<string, number>>({});
+  const [completionBusyGameId, setCompletionBusyGameId] = useState<number | null>(null);
   const [updateBanner, setUpdateBanner] = useState<{
     state: 'available' | 'downloading' | 'downloaded' | 'error';
     version?: string;
@@ -1017,6 +1026,57 @@ export default function App() {
     setGames((prev) => prev.map((g) => (g.id === updatedGame.id ? updatedGame : g)));
   };
 
+  useEffect(() => {
+    const accountKey = authStatus?.profile?.uid || 'local';
+    setCompletionSnoozes(loadCompletionReminderSnoozes(accountKey));
+  }, [authStatus?.profile?.uid]);
+
+  const completionReminders = useMemo(
+    () =>
+      findCompletionReminderCandidates(games, {
+        activeGameIds,
+        snoozedUntilByGameId: completionSnoozes,
+      }),
+    [games, activeGameIds, completionSnoozes],
+  );
+
+  const handleSnoozeCompletionReminder = useCallback(
+    (gameId: number) => {
+      const accountKey = authStatus?.profile?.uid || 'local';
+      setCompletionSnoozes(saveCompletionReminderSnooze(accountKey, gameId));
+    },
+    [authStatus?.profile?.uid],
+  );
+
+  const handleQuickCompletionStatus = useCallback(
+    async (game: Game, nextStatus: 'completed' | 'dropped') => {
+      if (!window.electronAPI?.updateGame) return;
+      setCompletionBusyGameId(game.id);
+      try {
+        const updated = await window.electronAPI.updateGame(
+          game.id,
+          nextStatus === 'completed'
+            ? { status: 'completed', completed_at: resolveCompletedDateIso(game) }
+            : { status: 'dropped' },
+        );
+        handleGameUpdated(updated);
+        showToast(
+          nextStatus === 'completed'
+            ? `Đã đánh dấu "${game.title}" là Đã phá đảo!`
+            : `Đã đánh dấu "${game.title}" là Drop (Bỏ dở).`,
+        );
+        if (authStatus?.loggedIn) {
+          window.electronAPI?.syncLibrary?.().catch(() => {});
+        }
+      } catch (err: any) {
+        showToast(err?.message || 'Không thể cập nhật trạng thái game.');
+      } finally {
+        setCompletionBusyGameId(null);
+      }
+    },
+    [authStatus?.loggedIn],
+  );
+
   // Add a game found via external Steam search — clicking a button first
   // opens the rating/review prompt; the actual add happens on confirm.
   // 'completed' = đã phá đảo (chơi ở máy khác, không có giờ chơi tại đây)
@@ -1213,6 +1273,22 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Completion / Drop Reminder Banner (>= 10h played & >= 7 days idle) */}
+      {view === 'library' &&
+        authStatus?.loggedIn &&
+        !firstRunOpen &&
+        !featureTourOpen &&
+        completionReminders.length > 0 && (
+          <CompletionReminderBanner
+            candidates={completionReminders}
+            busyGameId={completionBusyGameId}
+            onMarkCompleted={(game) => void handleQuickCompletionStatus(game, 'completed')}
+            onMarkDropped={(game) => void handleQuickCompletionStatus(game, 'dropped')}
+            onOpenDetail={(gameId) => handleSelectGame(gameId)}
+            onSnooze={handleSnoozeCompletionReminder}
+          />
+        )}
 
       {/* Main View Router */}
       <main className="mx-auto max-w-7xl">

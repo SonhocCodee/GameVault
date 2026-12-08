@@ -4,6 +4,8 @@ import { checkRateLimit } from '../request-limits.ts';
 import { jsonResponse, errorResponse, readJsonBody, PayloadTooLargeError } from '../utils.ts';
 import { safeName } from '../community-common.ts';
 import { reconcileHardwareProfiles } from '../hardware-profiles.ts';
+import { deleteCommunityImagesFromCloud } from './images.ts';
+import { clearCommunityNowPlaying } from '../community-live.ts';
 
 function sanitizeMachineKey(raw: unknown, cpu: string, gpu: string, ramGb: number): string {
   if (typeof raw === 'string') {
@@ -410,8 +412,8 @@ export const handleDeleteAccount: RouteHandler = async (request, env) => {
     }
   }
 
-  if (env.IMAGES_BUCKET && imageKeys.size > 0) {
-    await env.IMAGES_BUCKET.delete([...imageKeys].map((key) => `community/${key}`));
+  if (imageKeys.size > 0) {
+    await deleteCommunityImagesFromCloud([...imageKeys], env);
   }
 
   for (const postId of postIds) {
@@ -458,6 +460,7 @@ export const handleDeleteAccount: RouteHandler = async (request, env) => {
   await runOptionalDelete(env, 'DELETE FROM shop_equipped WHERE uid = ?', user.uid);
   await runOptionalDelete(env, 'DELETE FROM shop_play_windows WHERE uid = ?', user.uid);
   await runOptionalDelete(env, 'DELETE FROM shop_seen_likes WHERE actor_uid = ?', user.uid);
+  await clearCommunityNowPlaying(env, user.uid).catch(() => {});
 
   return jsonResponse(
     {

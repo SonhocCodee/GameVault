@@ -31,6 +31,38 @@ export function qualifyCommunityUrl(base: string, url: string): string {
   }
 }
 
+export function buildGameHubCoverCandidates(
+  publicBase: string,
+  input: {
+    gameCoverUrl?: string | null;
+    requirementsCoverUrl?: string | null;
+    fallbackCoverUrl?: string | null;
+    steamId?: number | null;
+  },
+): string[] {
+  const candidates: string[] = [];
+  const push = (raw?: string | null) => {
+    if (!raw) return;
+    const qualified = qualifyCommunityUrl(publicBase, raw);
+    if (qualified && !candidates.includes(qualified)) {
+      candidates.push(qualified);
+    }
+  };
+
+  if (input.requirementsCoverUrl?.startsWith("/api/images/")) {
+    push(input.requirementsCoverUrl);
+  }
+  push(input.gameCoverUrl);
+  push(input.requirementsCoverUrl);
+  push(input.fallbackCoverUrl);
+  if (input.steamId && input.steamId > 0) {
+    push(
+      `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${input.steamId}/header.jpg`,
+    );
+  }
+  return candidates;
+}
+
 export function shareUrl(
   base: string,
   kind: "game" | "post" | "profile",

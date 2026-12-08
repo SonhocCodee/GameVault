@@ -389,6 +389,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [playtimeWatchEnabled, setPlaytimeWatchEnabled] = useState<boolean>(true);
   const [communityNotifyEnabled, setCommunityNotifyEnabled] = useState<boolean>(true);
   const [communityNotifyIntervalMinutes, setCommunityNotifyIntervalMinutes] = useState<number>(10);
+  const [shareNowPlayingEnabled, setShareNowPlayingEnabled] = useState<boolean>(true);
   const [highlightCaptureEnabled, setHighlightCaptureEnabled] = useState<boolean>(true);
   const [autoBackupSaves, setAutoBackupSaves] = useState<boolean>(true);
   const [fpsAutoCaptureEnabled, setFpsAutoCaptureEnabled] = useState<boolean>(true);
@@ -460,6 +461,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         setPlaytimeWatchEnabled(data.playtimeWatchEnabled);
         setCommunityNotifyEnabled(data.communityNotifyEnabled !== undefined ? data.communityNotifyEnabled : true);
         setCommunityNotifyIntervalMinutes(data.communityNotifyIntervalMinutes || 10);
+        setShareNowPlayingEnabled(data.shareNowPlayingEnabled !== undefined ? data.shareNowPlayingEnabled : true);
         setHighlightCaptureEnabled(data.highlightCaptureEnabled !== undefined ? data.highlightCaptureEnabled : true);
         setAutoBackupSaves(data.autoBackupSaves !== undefined ? data.autoBackupSaves : true);
         setFpsAutoCaptureEnabled(data.fpsAutoCaptureEnabled);
@@ -630,6 +632,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           playtimeWatchEnabled,
           communityNotifyEnabled,
           communityNotifyIntervalMinutes,
+          shareNowPlayingEnabled,
           highlightCaptureEnabled,
           autoBackupSaves,
           fpsAutoCaptureEnabled,
@@ -1355,11 +1358,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <SettingsCard
                       icon={<Cloud />}
                       tone="sky"
-                      title="Thông báo cộng đồng"
-                      description="Báo khi có bài mới, lượt thích hoặc bình luận trong lúc app chạy ngầm."
+                      title="Cộng đồng & Quyền riêng tư"
+                      description="Thông báo hoạt động cộng đồng và hiển thị game đang chơi theo thời gian thực."
                       flush
                     >
                       <Rows>
+                        <SettingRow
+                          title="Chia sẻ game đang chơi trên Cộng đồng"
+                          description="Hiển thị game bạn đang mở ở mục Đang chơi trên tab Cộng đồng theo thời gian thực. Tắt đi nếu bạn muốn chơi ẩn danh."
+                        >
+                          <ToggleSwitch
+                            checked={shareNowPlayingEnabled}
+                            onChange={setShareNowPlayingEnabled}
+                            label="Chia sẻ game đang chơi trên Cộng đồng"
+                          />
+                        </SettingRow>
                         <SettingRow title="Bật thông báo khi chạy ngầm" description="Bấm vào thông báo Windows sẽ mở thẳng tab Thông báo.">
                           <select
                             value={communityNotifyIntervalMinutes}

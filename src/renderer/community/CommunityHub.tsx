@@ -14,6 +14,7 @@ import {
   MessageSquareText,
   Pencil,
   Plus,
+  Radio,
   RefreshCw,
   Search,
   Settings,
@@ -56,6 +57,10 @@ import { PostCard } from "./PostCard.tsx";
 import { PostComposer } from "./PostComposer.tsx";
 import { loadCommunityIdentity } from "./identity.ts";
 import { mergeFeedPosts, subscribeToFeed } from "./live-feed.ts";
+import {
+  groupNowPlayingByGame,
+  type CommunityNowPlayingSnapshot,
+} from "../../shared/community-live.ts";
 import { createRankingCache } from "./ranking-cache.ts";
 import { PlayerBoard } from "./PlayerBoard.tsx";
 import { ProfileActivity } from "./ProfileActivity.tsx";
@@ -74,6 +79,7 @@ import "./community.css";
 type Tab =
   | "search"
   | "feed"
+  | "now-playing"
   | "discover"
   | "players"
   | "profile"
@@ -217,7 +223,20 @@ export function CommunityHub({
   const [rankings, setRankings] = useState<Page<GameRanking>>(empty());
   const rankingCache = useMemo(() => createRankingCache(api), [api, me?.uid]);
   const [monthlyMonth, setMonthlyMonth] = useState(currentRankingMonth);
-  const [gameReturnTab, setGameReturnTab] = useState<"discover" | "monthly">("discover");
+  const [gameReturnTab, setGameReturnTab] = useState<"discover" | "monthly" | "now-playing">("discover");
+  const [nowPlaying, setNowPlaying] = useState<CommunityNowPlayingSnapshot>({
+    type: "now-playing",
+    players: [],
+    totalPlayers: 0,
+    totalGames: 0,
+  });
+  const [nowPlayingLoaded, setNowPlayingLoaded] = useState(false);
+  const [nowPlayingLoading, setNowPlayingLoading] = useState(false);
+  const [nowPlayingQuery, setNowPlayingQuery] = useState("");
+  const nowPlayingGroups = useMemo(
+    () => groupNowPlayingByGame(nowPlaying.players),
+    [nowPlaying.players],
+  );
 
   const [profile, setProfile] = useState<PublicProfile | null>(null);
   const [profileReviews, setProfileReviews] = useState<Page<CommunityPost>>(empty());
@@ -415,10 +434,54 @@ export function CommunityHub({
     }
   }, [api, feedFilters, feedScope]);
 
+  const addNewFeedPostRef = useRef(addNewFeedPost);
+  addNewFeedPostRef.current = addNewFeedPost;
+  const livePostEnabledRef = useRef(false);
+  livePostEnabledRef.current = tab === "feed" && !saved;
+
+  const loadNowPlaying = useCallback(async () => {
+    setNowPlayingLoading(true);
+    try {
+      const snapshot = await api.request<CommunityNowPlayingSnapshot>("/now-playing");
+      if (snapshot && Array.isArray(snapshot.players)) {
+        setNowPlaying(snapshot);
+        setNowPlayingLoaded(true);
+      }
+    } catch {
+      // Live presence is best-effort
+    } finally {
+      setNowPlayingLoading(false);
+    }
+  }, [api]);
+
+  const liveFeedActive =
+    (tab === "feed" || tab === "now-playing") &&
+    !route.game &&
+    !route.post &&
+    !route.profile &&
+    Boolean(api.publicBase);
+
   useEffect(() => {
-    if (tab !== "feed" || saved || route.game || route.post || route.profile || !api.publicBase) return;
-    return subscribeToFeed(api.publicBase, (postId) => void addNewFeedPost(postId));
-  }, [api.publicBase, tab, saved, route.game, route.post, route.profile, addNewFeedPost]);
+    if (!liveFeedActive || !api.publicBase) return;
+    return subscribeToFeed(api.publicBase, {
+      onPost: (postId) => {
+        if (livePostEnabledRef.current) {
+          void addNewFeedPostRef.current(postId);
+        }
+      },
+      onNowPlaying: (snapshot) => {
+        setNowPlaying(snapshot);
+        setNowPlayingLoaded(true);
+      },
+    });
+  }, [api.publicBase, liveFeedActive]);
+
+  useEffect(() => {
+    if (route.game || route.post || route.profile) return;
+    if ((tab === "now-playing" || (tab === "feed" && !api.publicBase)) && !nowPlayingLoaded) {
+      void loadNowPlaying();
+    }
+  }, [tab, route.game, route.post, route.profile, api.publicBase, nowPlayingLoaded, loadNowPlaying]);
 
   const loadFeed = useCallback(
     async (more = false) => {
@@ -813,7 +876,9 @@ export function CommunityHub({
   };
 
   const onGame = (g: PublicGame) => {
-    setGameReturnTab(tab === "monthly" ? "monthly" : "discover");
+    setGameReturnTab(
+      tab === "monthly" ? "monthly" : tab === "now-playing" ? "now-playing" : "discover",
+    );
     navigate({ game: g });
   };
   const onProfile = (uid: string) => navigate({ profile: uid });
@@ -933,6 +998,16 @@ export function CommunityHub({
             alt=""
             loading="lazy"
             className={`gv-row-backdrop ${!banner ? "is-blur" : ""}`}
+            onError={(e) => {
+              const img = e.currentTarget;
+              if (poster && img.src !== poster && !img.dataset.posterFallback) {
+                img.dataset.posterFallback = "1";
+                img.classList.add("is-blur");
+                img.src = poster;
+                return;
+              }
+              img.style.display = "none";
+            }}
           />
         )}
         <div className="gv-row-backdrop-fade" />
@@ -1045,12 +1120,14 @@ export function CommunityHub({
           {(webReadOnly
             ? ([
                 ["feed", "Bảng tin", MessageCircle],
+                ["now-playing", "Đang chơi", Radio],
                 ["discover", "Top game", Compass],
                 ["monthly", "Game tháng này", CalendarDays],
                 ["players", "Top người chơi", Trophy],
               ] as const)
             : ([
                 ["feed", "Bảng tin", MessageCircle],
+                ["now-playing", "Đang chơi", Radio],
                 ["discover", "Top game", Compass],
                 ["players", "Top người chơi", Trophy],
                 ["profile", "Hồ sơ", UserRound],
@@ -1077,6 +1154,12 @@ export function CommunityHub({
             >
               <Icon size={15} />
               {label as string}
+              {id === "now-playing" && nowPlaying.totalPlayers > 0 && (
+                <span className="gv-pill gv-pill-emerald">
+                  <span className="gv-live-dot" />
+                  {nowPlaying.totalPlayers}
+                </span>
+              )}
               {id === "notifications" && unreadCount > 0 && (
                 <span className="gv-pill gv-pill-accent">{unreadCount}</span>
               )}
@@ -1192,7 +1275,15 @@ export function CommunityHub({
                         });
                       }}
                     >
-                      <img src={s.headerUrl} alt="" className="gv-quick-game-thumb" loading="lazy" />
+                      <img
+                        src={s.headerUrl}
+                        alt=""
+                        className="gv-quick-game-thumb"
+                        loading="lazy"
+                        onError={(e) => {
+                          e.currentTarget.style.display = "none";
+                        }}
+                      />
                       <div className="gv-quick-game-meta">
                         <span className="gv-quick-game-title">{s.name}</span>
                         <span className="gv-quick-game-sub">Steam · Xem cộng đồng &amp; review</span>
@@ -1277,7 +1368,13 @@ export function CommunityHub({
           game={route.game}
           me={me}
           onBack={() => switchTab(gameReturnTab)}
-          backLabel={gameReturnTab === "monthly" ? "Quay lại Game tháng này" : undefined}
+          backLabel={
+            gameReturnTab === "monthly"
+              ? "Quay lại Game tháng này"
+              : gameReturnTab === "now-playing"
+                ? "Quay lại Đang chơi"
+                : undefined
+          }
           onGame={onGame}
           onProfile={onProfile}
           onAdd={onAdd}
@@ -1898,7 +1995,104 @@ export function CommunityHub({
               const canExpandSteamTop = steamTopLimit < maxSteamTop;
               const canCollapseSteamTop = steamTopLimit > 10;
               return (
-                <aside className="gv-feed-sidebar" aria-label="Top game Steam" data-tour="steam-top">
+                <aside className="gv-feed-sidebar" aria-label="Hoạt động trực tiếp và Top game Steam" data-tour="steam-top">
+                  <div className="gv-now-playing-card">
+                    <div className="gv-now-playing-header">
+                      <div>
+                        <h3 className="gv-now-playing-title">
+                          <span className="gv-live-dot" /> Đang chơi
+                        </h3>
+                        <p className="gv-now-playing-sub">
+                          {nowPlaying.totalPlayers > 0
+                            ? `${nowPlaying.totalPlayers} người · ${nowPlaying.totalGames} game`
+                            : "Trực tiếp từ GameVault"}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="gv-now-playing-all"
+                        onClick={() => switchTab("now-playing")}
+                      >
+                        Xem tất cả
+                      </button>
+                    </div>
+
+                    {nowPlayingGroups.length === 0 ? (
+                      <p className="gv-now-playing-empty">
+                        Chưa có ai đang chơi game. Mở game trong GameVault để hiện tại đây.
+                      </p>
+                    ) : (
+                      <div className="gv-now-playing-list">
+                        {nowPlayingGroups.slice(0, 5).map((group) => {
+                          const cover = group.coverUrl
+                            ? qualifyCommunityUrl(api.publicBase, group.coverUrl)
+                            : "";
+                          return (
+                            <div className="gv-now-playing-game" key={group.gameKey}>
+                              <button
+                                type="button"
+                                className="gv-now-playing-game-head"
+                                onClick={() =>
+                                  onGame({
+                                    gameKey: group.gameKey,
+                                    title: group.title,
+                                    steamId: group.steamId,
+                                    coverUrl: group.coverUrl,
+                                  })
+                                }
+                              >
+                                {cover ? (
+                                  <img
+                                    src={cover}
+                                    alt=""
+                                    className="gv-now-playing-thumb"
+                                    loading="lazy"
+                                  />
+                                ) : (
+                                  <div className="gv-now-playing-thumb" />
+                                )}
+                                <span className="gv-now-playing-game-title">{group.title}</span>
+                                <span className="gv-now-playing-count">
+                                  {group.players.length}
+                                </span>
+                              </button>
+                              <div className="gv-now-playing-players">
+                                {group.players.slice(0, 4).map((p) => (
+                                  <button
+                                    key={p.uid}
+                                    type="button"
+                                    className="gv-now-playing-player-chip"
+                                    onClick={() => onProfile(p.uid)}
+                                    title={`${p.nickname} · ${formatRelativeTime(p.startedAt)}`}
+                                  >
+                                    <Avatar
+                                      name={p.nickname}
+                                      url={p.avatarUrl}
+                                      look={p.shopLook}
+                                      size={18}
+                                    />
+                                    <span className="gv-now-playing-player-name">
+                                      <ShopName itemId={p.shopLook?.name}>{p.nickname}</ShopName>
+                                    </span>
+                                  </button>
+                                ))}
+                                {group.players.length > 4 && (
+                                  <button
+                                    type="button"
+                                    className="gv-now-playing-more"
+                                    onClick={() => switchTab("now-playing")}
+                                  >
+                                    +{group.players.length - 4}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
                   <div className="gv-steam-top-card">
                     <div className="gv-steam-top-header">
                       <div>
@@ -2040,6 +2234,163 @@ export function CommunityHub({
               );
             })()}
           </div>
+        </section>
+      ) : tab === "now-playing" ? (
+        /* TAB: ĐANG CHƠI TRỰC TIẾP */
+        <section className="gv-stack">
+          <div className="gv-top">
+            <div>
+              <h2 className="gv-actions" style={{ gap: 10 }}>
+                <span className="gv-live-dot" />
+                Đang chơi trong cộng đồng
+              </h2>
+              <p className="gv-muted">
+                {nowPlaying.totalPlayers > 0
+                  ? `${nowPlaying.totalPlayers} người chơi đang mở ${nowPlaying.totalGames} game (cập nhật thời gian thực).`
+                  : "Theo dõi mọi người trong cộng đồng đang mở game gì ngay lúc này."}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={nowPlayingLoading}
+              onClick={() => void loadNowPlaying()}
+            >
+              <RefreshCw size={15} />
+              Làm mới
+            </button>
+          </div>
+
+          <div className="gv-topgames-toolbar">
+            <div className="gv-topgames-search">
+              <Search size={15} className="gv-topgames-search-icon" />
+              <input
+                maxLength={80}
+                value={nowPlayingQuery}
+                onChange={(e) => setNowPlayingQuery(e.target.value)}
+                placeholder="Lọc theo tên game hoặc người chơi..."
+                aria-label="Lọc theo tên game hoặc người chơi đang chơi"
+              />
+              {nowPlayingQuery && (
+                <button
+                  type="button"
+                  className="gv-topgames-clear"
+                  aria-label="Xóa bộ lọc"
+                  onClick={() => setNowPlayingQuery("")}
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {(() => {
+            const q = nowPlayingQuery.trim().toLowerCase();
+            const filteredGroups = q
+              ? nowPlayingGroups
+                  .map((group) => {
+                    const gameMatches = group.title.toLowerCase().includes(q);
+                    if (gameMatches) return group;
+                    const matchedPlayers = group.players.filter((p) =>
+                      p.nickname.toLowerCase().includes(q),
+                    );
+                    return matchedPlayers.length
+                      ? { ...group, players: matchedPlayers }
+                      : null;
+                  })
+                  .filter((group): group is NonNullable<typeof group> => group !== null)
+              : nowPlayingGroups;
+
+            if (nowPlayingLoading && !nowPlayingLoaded && filteredGroups.length === 0) {
+              return (
+                <p className="gv-muted" role="status">
+                  Đang tải danh sách game đang chơi…
+                </p>
+              );
+            }
+
+            if (filteredGroups.length === 0) {
+              return (
+                <div className="gv-empty">
+                  <Gamepad2 size={22} className="gv-text-cyan" />
+                  <p>
+                    {q
+                      ? `Không thấy game hoặc người chơi nào khớp "${nowPlayingQuery.trim()}".`
+                      : "Hiện chưa có ai đang chơi game. Hãy mở một game trong GameVault để xuất hiện tại đây!"}
+                  </p>
+                </div>
+              );
+            }
+
+            return (
+              <div className="gv-now-playing-grid">
+                {filteredGroups.map((group) => {
+                  const cover = group.coverUrl
+                    ? qualifyCommunityUrl(api.publicBase, group.coverUrl)
+                    : "";
+                  return (
+                    <article className="gv-now-playing-group-card" key={group.gameKey}>
+                      <button
+                        type="button"
+                        className="gv-now-playing-group-head"
+                        onClick={() =>
+                          onGame({
+                            gameKey: group.gameKey,
+                            title: group.title,
+                            steamId: group.steamId,
+                            coverUrl: group.coverUrl,
+                          })
+                        }
+                      >
+                        {cover ? (
+                          <img
+                            src={cover}
+                            alt=""
+                            className="gv-now-playing-group-cover"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <div className="gv-now-playing-group-cover" />
+                        )}
+                        <div className="gv-now-playing-group-meta">
+                          <h3>{group.title}</h3>
+                          <span className="gv-pill gv-pill-emerald">
+                            <span className="gv-live-dot" />
+                            {group.players.length} người đang chơi
+                          </span>
+                        </div>
+                      </button>
+
+                      <div className="gv-now-playing-group-players">
+                        {group.players.map((p) => (
+                          <button
+                            key={p.uid}
+                            type="button"
+                            className="gv-now-playing-player-row"
+                            onClick={() => onProfile(p.uid)}
+                          >
+                            <Avatar
+                              name={p.nickname}
+                              url={p.avatarUrl}
+                              look={p.shopLook}
+                              size={32}
+                            />
+                            <div className="gv-now-playing-player-info">
+                              <strong>
+                                <ShopName itemId={p.shopLook?.name}>{p.nickname}</ShopName>
+                              </strong>
+                              <span className="gv-muted">
+                                Bắt đầu {formatRelativeTime(p.startedAt)}
+                              </span>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </section>
       ) : tab === "players" ? (
         /* TAB: TOP NGƯỜI CHƠI */

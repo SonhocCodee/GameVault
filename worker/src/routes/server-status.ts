@@ -1,15 +1,40 @@
 import type { D1Database, Env, RouteHandler } from '../types.ts';
 import { authenticate, isAdminUser } from '../auth.ts';
 import { errorResponse, jsonResponse } from '../utils.ts';
+import {
+  getImageShards,
+  getShardStats,
+  MAX_D1_SHARD_FILE_BYTES,
+  MAX_D1_SHARD_STORAGE_BYTES,
+} from './images.ts';
 
 export const FREE_TIER_LIMITS = {
   d1RowsReadDaily: 5_000_000,
   d1RowsWrittenDaily: 100_000,
   d1StoragePerDbBytes: 500 * 1024 * 1024, // 500 MB per D1 DB on Free plan
   d1StorageAccountBytes: 5 * 1024 * 1024 * 1024, // 5 GB account total on Free plan
+  d1MaxDatabasesFree: 10,
+  d1ShardSoftLimitBytes: MAX_D1_SHARD_STORAGE_BYTES,
   workerRequestsDaily: 100_000,
   workerCpuMs: 10,
 } as const;
+
+export interface ServerStatusDatabaseInfo {
+  binding: string;
+  name: string;
+  role: 'primary' | 'image_shard';
+  shardIndex?: number;
+  ok: boolean;
+  pingMs: number;
+  region: string;
+  colo: string;
+  sizeBytes: number;
+  limitBytes: number;
+  softLimitBytes?: number;
+  blobBytes: number;
+  imageCount: number;
+  activeForWrites: boolean;
+}
 
 const DEFAULT_CF_ACCOUNT_ID = '56aee61715618184fb5702ec502aa333';
 const DEFAULT_CF_D1_ID = '2f252069-15b0-4957-a6d2-c31be05f7344';
@@ -198,7 +223,7 @@ export async function fetchCloudflareMetrics(
           }
           d17d: d1AnalyticsAdaptiveGroups(
             limit: 100,
-            filter: { date_geq: $startDate, date_leq: $endDate, databaseId: $d1Id }
+            filter: { date_geq: $startDate, date_leq: $endDate }
           ) {
             dimensions { date }
             sum { readQueries writeQueries rowsRead rowsWritten }
@@ -402,6 +427,8 @@ export const handleAdminServerStatus: RouteHandler = async (request, env) => {
   const pingMs = Date.now() - pingStart;
 
   const cfPromise = fetchCloudflareMetrics(cfToken, tokenSource, accountId, d1Id, workerName);
+  const shards = getImageShards(env);
+  const shardStatsPromise = Promise.all(shards.map((shard) => getShardStats(shard)));
 
   const [
     usersQ,
@@ -417,6 +444,7 @@ export const handleAdminServerStatus: RouteHandler = async (request, env) => {
     rateLimitsQ,
     bugsQ,
     logsQ,
+    shardStats,
     cf,
   ] = await Promise.all([
     queryRowSafe(
@@ -456,7 +484,13 @@ export const handleAdminServerStatus: RouteHandler = async (request, env) => {
     ),
     queryRowSafe(env.DB, 'SELECT COUNT(*) AS total FROM community_comments WHERE hidden = 0'),
     queryRowSafe(env.DB, 'SELECT COUNT(*) AS total, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM image_store'),
-    queryRowSafe(env.DB, 'SELECT COUNT(*) AS total, COALESCE(SUM(size), 0) AS bytes FROM community_images'),
+    queryRowSafe(
+      env.DB,
+      `SELECT COUNT(*) AS total,
+              COALESCE(SUM(LENGTH(data)), 0) AS bytes,
+              SUM(CASE WHEN data IS NULL THEN 1 ELSE 0 END) AS externalCount
+       FROM community_images`
+    ),
     queryRowSafe(env.DB, 'SELECT COUNT(*) AS total FROM community_steam_cache'),
     queryRowSafe(env.DB, 'SELECT COUNT(*) AS total FROM community_rate_limits'),
     queryRowSafe(
@@ -466,9 +500,11 @@ export const handleAdminServerStatus: RouteHandler = async (request, env) => {
        FROM bug_reports`
     ),
     queryRowSafe(env.DB, 'SELECT COUNT(*) AS total FROM client_logs'),
+    shardStatsPromise,
     cfPromise,
   ]);
 
+  const shardRowsRead = shardStats.reduce((sum, s) => sum + s.rowsRead, 0);
   const queryRowsRead =
     pingRes.rowsRead +
     usersQ.rowsRead +
@@ -483,10 +519,65 @@ export const handleAdminServerStatus: RouteHandler = async (request, env) => {
     steamCacheQ.rowsRead +
     rateLimitsQ.rowsRead +
     bugsQ.rowsRead +
-    logsQ.rowsRead;
+    logsQ.rowsRead +
+    shardRowsRead;
 
   const sizeAfterBytes = Number(pingRes.meta?.size_after || 0);
   const databaseSizeBytes = cf.d1?.databaseSizeBytes || sizeAfterBytes;
+
+  const primaryImageStoreCount = Number(imageStoreQ.row?.total || 0);
+  const primaryImageStoreBytes = Number(imageStoreQ.row?.bytes || 0);
+  const primaryCommTotalCount = Number(commImagesQ.row?.total || 0);
+  const primaryCommImageBytes = Number(commImagesQ.row?.bytes || 0);
+  const primaryCommExternalCount = Number(commImagesQ.row?.externalCount || 0);
+  const primaryCommLocalCount = Math.max(0, primaryCommTotalCount - primaryCommExternalCount);
+
+  const databases: ServerStatusDatabaseInfo[] = [
+    {
+      binding: 'DB',
+      name: cf.d1?.name || 'game-vault-d1',
+      role: 'primary',
+      ok: Boolean(pingRes.row?.ok),
+      pingMs,
+      region: String(pingRes.meta?.served_by_region || cf.d1?.region || 'APAC'),
+      colo: String(pingRes.meta?.served_by_colo || ''),
+      sizeBytes: databaseSizeBytes,
+      limitBytes: FREE_TIER_LIMITS.d1StoragePerDbBytes,
+      blobBytes: primaryImageStoreBytes + primaryCommImageBytes,
+      imageCount: primaryImageStoreCount + primaryCommLocalCount,
+      activeForWrites: !env.IMAGES_BUCKET && shards.length === 0,
+    },
+    ...shardStats.map((stat) => ({
+      binding: stat.binding,
+      name: stat.name,
+      role: 'image_shard' as const,
+      shardIndex: stat.index,
+      ok: stat.ok,
+      pingMs: stat.pingMs,
+      region: stat.region,
+      colo: stat.colo,
+      sizeBytes: stat.fileSizeBytes || stat.totalBytes,
+      limitBytes: FREE_TIER_LIMITS.d1StoragePerDbBytes,
+      softLimitBytes: MAX_D1_SHARD_STORAGE_BYTES,
+      blobBytes: stat.totalBytes,
+      imageCount: stat.imageCount,
+      activeForWrites:
+        !env.IMAGES_BUCKET &&
+        stat.ok &&
+        stat.totalBytes < MAX_D1_SHARD_STORAGE_BYTES &&
+        (stat.fileSizeBytes === 0 || stat.fileSizeBytes < MAX_D1_SHARD_FILE_BYTES),
+    })),
+  ];
+
+  const totalDatabaseSizeBytes = databases.reduce((sum, db) => sum + db.sizeBytes, 0);
+  const maxDatabaseSizeBytes = databases.reduce((max, db) => Math.max(max, db.sizeBytes), 0);
+  const totalBlobBytes = databases.reduce((sum, db) => sum + db.blobBytes, 0);
+  const totalShardImagesCount = shardStats.reduce((sum, s) => sum + (s.ok ? s.imageCount : 0), 0);
+  const storageMode: 'r2' | 'd1_sharded' | 'd1_single' = env.IMAGES_BUCKET
+    ? 'r2'
+    : shards.length > 0
+      ? 'd1_sharded'
+      : 'd1_single';
 
   return jsonResponse({
     checkedAt: new Date().toISOString(),
@@ -500,9 +591,16 @@ export const handleAdminServerStatus: RouteHandler = async (request, env) => {
       servedByRegion: String(pingRes.meta?.served_by_region || cf.d1?.region || 'APAC'),
       servedByColo: String(pingRes.meta?.served_by_colo || ''),
       databaseSizeBytes,
+      totalDatabaseSizeBytes,
+      maxDatabaseSizeBytes,
+      totalBlobBytes,
+      totalShardImagesCount,
+      imageShardCount: shards.length,
+      storageMode,
       r2Enabled: Boolean(env.IMAGES_BUCKET),
       queryRowsRead,
     },
+    databases,
     activity24h: {
       usersTotal: Number(usersQ.row?.total || 0),
       usersOnlineNow: Number(usersQ.row?.onlineNow || 0),
@@ -516,8 +614,20 @@ export const handleAdminServerStatus: RouteHandler = async (request, env) => {
       { name: 'user_library', label: 'Thư viện game (Active)', rows: Number(libraryQ.row?.active || 0), totalRows: Number(libraryQ.row?.total || 0) },
       { name: 'user_sessions', label: 'Phiên chơi đã sync', rows: Number(sessionsQ.row?.total || 0) },
       { name: 'game_covers', label: 'Master Covers Catalog', rows: Number(coversQ.row?.total || 0), extra: `${Number(coversQ.row?.cloudCovers || 0)} Cloud · ${Number(coversQ.row?.missingCovers || 0)} thiếu` },
-      { name: 'image_store', label: 'Ảnh bìa lưu trong D1', rows: Number(imageStoreQ.row?.total || 0), bytes: Number(imageStoreQ.row?.bytes || 0) },
-      { name: 'community_images', label: 'Ảnh bài đăng cộng đồng', rows: Number(commImagesQ.row?.total || 0), bytes: Number(commImagesQ.row?.bytes || 0) },
+      {
+        name: 'image_store',
+        label: 'Ảnh bìa lưu trong D1 (DB chính)',
+        rows: primaryImageStoreCount,
+        bytes: primaryImageStoreBytes,
+        extra: shards.length > 0 ? `+${totalShardImagesCount} ảnh trên ${shards.length} D1 shard` : undefined,
+      },
+      {
+        name: 'community_images',
+        label: 'Ảnh bài đăng cộng đồng',
+        rows: primaryCommTotalCount,
+        bytes: primaryCommImageBytes,
+        extra: primaryCommExternalCount > 0 ? `${primaryCommExternalCount} ảnh lưu ngoài DB chính (R2/Shard)` : undefined,
+      },
       { name: 'community_posts', label: 'Bài đăng cộng đồng', rows: Number(postsQ.row?.total || 0) },
       { name: 'community_comments', label: 'Bình luận cộng đồng', rows: Number(commentsQ.row?.total || 0) },
       { name: 'ratings', label: 'Đánh giá & Review', rows: Number(ratingsQ.row?.total || 0) },

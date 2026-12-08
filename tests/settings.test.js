@@ -42,7 +42,16 @@ describe('Settings & Customizable Screenshot Hotkey Suite', () => {
     assert.equal(s.hddMode, true);
     assert.equal(s.autoBackupSaves, true);
     assert.equal(s.appStartupEnabled, true);
+    assert.equal(s.shareNowPlayingEnabled, true);
     assert.equal(s.vaultRoot, path.resolve('E:\\SaveVault'));
+  });
+
+  it('keeps shareNowPlayingEnabled on by default and persists explicit opt-out', () => {
+    assert.equal(loadAppSettings(db).shareNowPlayingEnabled, true);
+    saveAppSettings({ shareNowPlayingEnabled: false }, db);
+    assert.equal(loadAppSettings(db).shareNowPlayingEnabled, false);
+    saveAppSettings({ shareNowPlayingEnabled: true }, db);
+    assert.equal(loadAppSettings(db).shareNowPlayingEnabled, true);
   });
 
   it('keeps auto-start on by default and honours an explicit opt-out', () => {

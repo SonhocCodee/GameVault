@@ -186,6 +186,7 @@ export interface SteamRequirements extends PublicGame {
   developers?: string[];
   releaseDate?: string | null;
   screenshots?: Array<{ thumbnail: string; full: string }>;
+  fallbackCoverUrl?: string | null;
   source?: "steam" | "igdb" | null;
   minimum: string | null;
   recommended: string | null;

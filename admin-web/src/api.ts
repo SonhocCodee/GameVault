@@ -1,4 +1,12 @@
 import type { CommentStickerPack } from '../../src/shared/comment-stickers.ts';
+import {
+  COMMUNITY_LIVE_PATH,
+  COMMUNITY_NOW_PLAYING_PATH,
+  type CommunityNowPlayingSnapshot,
+  type NowPlayingPlayer,
+} from '../../src/shared/community-live.ts';
+
+export type { CommunityNowPlayingSnapshot, NowPlayingPlayer };
 
 export interface AdminUserInfo {
   uid: string;
@@ -100,7 +108,7 @@ export function setStoredToken(token: string | null): void {
 
 export function qualifyImageUrl(url?: string | null): string {
   if (!url) return '';
-  if (url.startsWith('/api/images/')) {
+  if (url.startsWith('/api/images/') || url.startsWith('/community/')) {
     const base = getApiBase();
     return base ? `${base}${url}` : url;
   }
@@ -568,6 +576,23 @@ export interface ServerStatusTableInfo {
   extra?: string;
 }
 
+export interface ServerStatusDatabaseInfo {
+  binding: string;
+  name: string;
+  role: 'primary' | 'image_shard';
+  shardIndex?: number;
+  ok: boolean;
+  pingMs: number;
+  region: string;
+  colo: string;
+  sizeBytes: number;
+  limitBytes: number;
+  softLimitBytes?: number;
+  blobBytes: number;
+  imageCount: number;
+  activeForWrites: boolean;
+}
+
 export interface ServerStatusResponse {
   checkedAt: string;
   environment: string;
@@ -577,6 +602,8 @@ export interface ServerStatusResponse {
     d1RowsWrittenDaily: number;
     d1StoragePerDbBytes: number;
     d1StorageAccountBytes: number;
+    d1MaxDatabasesFree?: number;
+    d1ShardSoftLimitBytes?: number;
     workerRequestsDaily: number;
     workerCpuMs: number;
   };
@@ -587,9 +614,16 @@ export interface ServerStatusResponse {
     servedByRegion: string;
     servedByColo: string;
     databaseSizeBytes: number;
+    totalDatabaseSizeBytes?: number;
+    maxDatabaseSizeBytes?: number;
+    totalBlobBytes?: number;
+    totalShardImagesCount?: number;
+    imageShardCount?: number;
+    storageMode?: 'r2' | 'd1_sharded' | 'd1_single';
     r2Enabled: boolean;
     queryRowsRead: number;
   };
+  databases?: ServerStatusDatabaseInfo[];
   activity24h: {
     usersTotal: number;
     usersOnlineNow: number;
@@ -647,4 +681,103 @@ export async function fetchAdminServerStatus(cfToken = getStoredCfToken()): Prom
     headers['X-CF-Token'] = cfToken;
   }
   return apiRequest('/api/admin/server-status', { method: 'GET', headers, signal: AbortSignal.timeout(20_000) }, true);
+}
+
+export async function fetchNowPlaying(): Promise<CommunityNowPlayingSnapshot> {
+  return apiRequest<CommunityNowPlayingSnapshot>(COMMUNITY_NOW_PLAYING_PATH, { method: 'GET' }, false);
+}
+
+export type NowPlayingWsStatus = 'connecting' | 'live' | 'reconnecting';
+
+export function subscribeAdminNowPlaying(
+  onSnapshot: (snapshot: CommunityNowPlayingSnapshot) => void,
+  onStatus?: (status: NowPlayingWsStatus) => void,
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const base = getApiBase() || window.location.origin;
+  let url: URL;
+  try {
+    url = new URL(COMMUNITY_LIVE_PATH, base);
+  } catch {
+    return () => {};
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return () => {};
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+
+  let socket: WebSocket | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let retryDelay = 1000;
+  let closed = false;
+
+  const connect = () => {
+    if (closed || document.hidden || navigator.onLine === false || socket) return;
+    onStatus?.(retryDelay > 1000 ? 'reconnecting' : 'connecting');
+    let next: WebSocket;
+    try {
+      next = new WebSocket(url);
+    } catch {
+      return;
+    }
+    socket = next;
+    next.onmessage = ({ data }) => {
+      if (socket !== next || typeof data !== 'string') return;
+      let event: any;
+      try {
+        event = JSON.parse(data);
+      } catch {
+        return;
+      }
+      if (event?.type === 'ready') {
+        retryDelay = 1000;
+        onStatus?.('live');
+        return;
+      }
+      if (event?.type === 'now-playing' && Array.isArray(event.players)) {
+        retryDelay = 1000;
+        onStatus?.('live');
+        onSnapshot({
+          type: 'now-playing',
+          players: event.players,
+          totalPlayers: typeof event.totalPlayers === 'number' ? event.totalPlayers : event.players.length,
+          totalGames: typeof event.totalGames === 'number' ? event.totalGames : 0,
+        });
+      }
+    };
+    next.onclose = () => {
+      if (socket !== next) return;
+      socket = undefined;
+      if (closed || document.hidden || navigator.onLine === false) return;
+      onStatus?.('reconnecting');
+      timer = setTimeout(connect, retryDelay);
+      retryDelay = Math.min(30_000, retryDelay * 2);
+    };
+  };
+
+  const disconnect = () => {
+    clearTimeout(timer);
+    const current = socket;
+    socket = undefined;
+    current?.close();
+  };
+
+  const updateConnection = () => {
+    if (document.hidden || navigator.onLine === false) disconnect();
+    else {
+      clearTimeout(timer);
+      connect();
+    }
+  };
+
+  document.addEventListener('visibilitychange', updateConnection);
+  window.addEventListener('online', updateConnection);
+  window.addEventListener('offline', updateConnection);
+  connect();
+
+  return () => {
+    closed = true;
+    disconnect();
+    document.removeEventListener('visibilitychange', updateConnection);
+    window.removeEventListener('online', updateConnection);
+    window.removeEventListener('offline', updateConnection);
+  };
 }

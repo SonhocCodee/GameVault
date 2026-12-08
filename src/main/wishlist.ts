@@ -89,7 +89,7 @@ export async function searchWishlistGames(
                 r.appid === 578080 || /\bpubg\b/i.test(r.name)
                   ? 'Game Chó Rách'
                   : r.name,
-              headerUrl: `${STEAM_HEADER_CDN_BASE}/${r.appid}/header.jpg`,
+              headerUrl: r.headerUrl || `${STEAM_HEADER_CDN_BASE}/${r.appid}/header.jpg`,
             }))
         );
     entry = { expiresAt: now + SEARCH_CACHE_TTL_MS, pending };

@@ -14,6 +14,24 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.36',
+    date: '2026-12-08',
+    summary:
+      'Bổ sung mục "Đang chơi" thời gian thực qua WebSocket trên Cộng đồng, cơ chế nhắc Đã phá đảo / Drop game chơi ≥ 10 giờ, xem preview & kéo ảnh Google Drive theo từng game, chia đều lưu trữ ảnh sang nhiều Cloudflare D1 Shards và sửa lỗi kẹt No Cover.',
+    features: [
+      'Mục "Đang chơi" thời gian thực qua WebSocket trên tab Cộng đồng (cả App và Web Admin): hiển thị game đang được mở cùng danh sách người chơi theo thời gian thực (0 D1 writes), kèm tùy chọn bật/tắt "Chia sẻ game đang chơi trên Cộng đồng" trong Cài đặt → Theo dõi & Hệ thống (mặc định bật).',
+      'Cơ chế nhắc 1 chạm cho game đã chơi từ 10 giờ trở lên nhưng ≥ 7 ngày chưa mở lại: tự hiện banner trong Thư viện để đánh dấu nhanh Đã phá đảo, Đánh dấu Drop, mở Chi tiết chấm điểm hoặc ẩn nhắc trong 7 ngày.',
+      'Kéo ảnh/video từ Google Drive theo từng game (hoặc chọn nhiều game cùng lúc, hỗ trợ hủy giữa chừng) và xem preview ảnh/video trực tiếp từ Drive ngay trong trang chi tiết game mà không cần tải hết về máy.',
+    ],
+    improvements: [
+      'Chia đều lưu trữ ảnh Cloud sang nhiều Cloudflare D1 Image Shards (IMAGE_DB_1..3) với thống kê dung lượng từng DB trên Web Admin để mở rộng dung lượng miễn phí từ 500 MB lên nhiều GB.',
+      'Cập nhật bảng tin & chi tiết game dùng chung 1 kết nối WebSocket /api/community/live, tự lọc game rác khỏi trạng thái Đang chơi.',
+    ],
+    fixes: [
+      'Sửa lỗi kẹt "No Cover" và mất URL ảnh Steam có hash đối với các tựa game Steam 2025–2026 (như Phantom Blade Zero) trong tìm kiếm Wishlist và GameHub.',
+    ],
+  },
+  {
     version: '1.0.35',
     date: '2026-12-07',
     summary:

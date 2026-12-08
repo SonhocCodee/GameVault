@@ -902,6 +902,8 @@ export function registerDiscoveryRoutes(router: Router) {
             )
               .bind(cacheKeyOverride ? gameKey : String(id), id)
               .first<{ cover_url: string | null }>();
+            const steamHeaderUrl =
+              publicUrl(d.header_image) || publicUrl(d.capsule_image) || null;
             const rawDesc = stripSteamHtml(d.short_description);
             const description = await translateToVietnamese(rawDesc);
             return {
@@ -909,6 +911,7 @@ export function registerDiscoveryRoutes(router: Router) {
               title: text(d.name, 160, true),
               steamId: id,
               coverUrl: publicUrl(coverRow?.cover_url) || steamPortraitUrl,
+              fallbackCoverUrl: steamHeaderUrl,
               description,
               genres: Array.isArray(d.genres) ? d.genres.slice(0, 12).map((g: any) => text(g.description, 100)) : [],
               developers: Array.isArray(d.developers) ? d.developers.slice(0, 8).map((s: any) => text(s, 160)) : [],

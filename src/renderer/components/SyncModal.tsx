@@ -17,6 +17,9 @@ import {
   Trophy,
   Gamepad2,
   ShieldCheck,
+  ExternalLink,
+  Search,
+  Square,
 } from 'lucide-react';
 import type {
   ScreenshotSyncSummary,
@@ -24,11 +27,20 @@ import type {
   LibrarySyncResult,
   DriveMediaSyncResult,
   DriveMediaRestoreResult,
-  DriveMediaStats,
+  DriveMediaGameEntry,
   DriveStorageQuota,
   DriveMediaProgress,
   AuthStatus,
 } from '../../shared/types.js';
+
+function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 MB';
+  const gb = bytes / (1024 * 1024 * 1024);
+  if (gb >= 1) return `${gb.toFixed(2)} GB`;
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1) return `${mb.toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
 
 export interface SyncModalProps {
   isOpen: boolean;
@@ -70,6 +82,12 @@ export const SyncModal: React.FC<SyncModalProps> = ({
   const [storageQuota, setStorageQuota] = useState<DriveStorageQuota | null>(null);
   const [quotaLoading, setQuotaLoading] = useState<boolean>(false);
   const [driveProgress, setDriveProgress] = useState<DriveMediaProgress | null>(null);
+  const [driveGames, setDriveGames] = useState<DriveMediaGameEntry[]>([]);
+  const [driveGamesLoading, setDriveGamesLoading] = useState<boolean>(false);
+  const [driveGamesError, setDriveGamesError] = useState<string | null>(null);
+  const [selectedDriveGames, setSelectedDriveGames] = useState<string[]>([]);
+  const [driveGameSearch, setDriveGameSearch] = useState<string>('');
+  const [confirmPullAllOpen, setConfirmPullAllOpen] = useState<boolean>(false);
 
   // Tab 3: Local F6 Screenshot Sync State
   const [dryRun, setDryRun] = useState<boolean>(false);
@@ -95,6 +113,22 @@ export const SyncModal: React.FC<SyncModalProps> = ({
     }
   };
 
+  // Fetch per-game list from Google Drive
+  const fetchDriveGames = async () => {
+    if (!window.electronAPI?.listDriveMediaGames) return;
+    setDriveGamesLoading(true);
+    setDriveGamesError(null);
+    try {
+      const list = await window.electronAPI.listDriveMediaGames();
+      setDriveGames(list || []);
+    } catch (err: any) {
+      console.warn('Failed to list Drive media games:', err);
+      setDriveGamesError(err?.message || 'Không thể tải danh sách game trên Google Drive.');
+    } finally {
+      setDriveGamesLoading(false);
+    }
+  };
+
   // Check auth, quota, games and subscribe to progress
   useEffect(() => {
     if (isOpen) {
@@ -112,8 +146,11 @@ export const SyncModal: React.FC<SyncModalProps> = ({
 
       const unsub = window.electronAPI?.onDriveMediaProgress?.((p) => {
         setDriveProgress(p);
-        if (p.type === 'upload') setDriveUploading(true);
-        if (p.type === 'download') setDriveDownloading(true);
+        const isActive = p.percent < 100 && (p.total > 0 || Boolean(p.currentFile && p.currentFile !== 'Hoàn tất'));
+        if (isActive) {
+          if (p.type === 'upload') setDriveUploading(true);
+          if (p.type === 'download') setDriveDownloading(true);
+        }
       });
 
       if (window.electronAPI?.getActiveMediaSyncStatus) {
@@ -149,10 +186,11 @@ export const SyncModal: React.FC<SyncModalProps> = ({
     }
   }, [isOpen]);
 
-  // Refresh Drive storage quota whenever the Drive tab is selected
+  // Refresh Drive storage quota and game list whenever the Drive tab is selected
   useEffect(() => {
     if (isOpen && activeTab === 'drive_media' && authStatus?.loggedIn) {
       fetchQuota();
+      void fetchDriveGames();
     }
   }, [isOpen, activeTab, authStatus?.loggedIn]);
 
@@ -259,8 +297,8 @@ export const SyncModal: React.FC<SyncModalProps> = ({
     }
   };
 
-  // Handler: Download Media from Google Drive
-  const handleDownloadMediaFromDrive = async () => {
+  // Handler: Download Media from Google Drive (all or selected games)
+  const handleDownloadMediaFromDrive = async (gameTitles?: string[]) => {
     setDriveDownloading(true);
     setDriveProgress(null);
     setDriveError(null);
@@ -268,11 +306,19 @@ export const SyncModal: React.FC<SyncModalProps> = ({
 
     try {
       if (window.electronAPI?.downloadMediaFromDrive) {
-        const res: DriveMediaRestoreResult = await window.electronAPI.downloadMediaFromDrive();
-        setDriveResult(
-          `Đã kéo thành công ${res.filesDownloaded} file media về thư mục "${res.localBaseDir}" (từ ${res.gamesRestored} game)!`
-        );
+        const options = gameTitles && gameTitles.length > 0 ? { gameTitles } : undefined;
+        const res: DriveMediaRestoreResult = await window.electronAPI.downloadMediaFromDrive(options);
+        if (res.cancelled) {
+          setDriveResult(
+            `Đã dừng kéo ảnh từ Drive (đã tải ${res.filesDownloaded} file về "${res.localBaseDir}").`
+          );
+        } else {
+          setDriveResult(
+            `Đã kéo thành công ${res.filesDownloaded} file media về thư mục "${res.localBaseDir}" (từ ${res.gamesRestored} game)!`
+          );
+        }
         fetchQuota();
+        void fetchDriveGames();
         onSuccess();
       } else {
         throw new Error('API Google Drive media chưa khả dụng.');
@@ -284,6 +330,14 @@ export const SyncModal: React.FC<SyncModalProps> = ({
       setDriveDownloading(false);
       setDriveProgress(null);
       fetchQuota();
+    }
+  };
+
+  const handleCancelDriveMediaSync = async () => {
+    try {
+      await window.electronAPI?.cancelDriveMediaSync?.();
+    } catch (err) {
+      console.warn('Cancel drive media sync failed:', err);
     }
   };
 
@@ -658,9 +712,22 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                         {driveUploading ? 'Đang đẩy ảnh & video lên Google Drive (đa luồng)...' : 'Đang kéo ảnh & video từ Google Drive về máy (đa luồng)...'}
                       </span>
                     </div>
-                    <span className="font-mono text-sm font-bold text-emerald-400">
-                      {driveProgress ? `${driveProgress.percent}%` : 'Đang chuẩn bị...'}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-sm font-bold text-emerald-400">
+                        {driveProgress ? `${driveProgress.percent}%` : 'Đang chuẩn bị...'}
+                      </span>
+                      {driveDownloading && (
+                        <button
+                          type="button"
+                          onClick={handleCancelDriveMediaSync}
+                          className="flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-bold text-rose-300 hover:bg-rose-500/30 transition-colors"
+                          title="Dừng tiến trình kéo từ Drive"
+                        >
+                          <Square className="h-3 w-3 fill-rose-300" />
+                          <span>Dừng / Hủy</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {/* Transfer Progress Bar */}
@@ -727,58 +794,241 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                 </div>
               )}
 
-              <div className="rounded-xl border border-amd-border bg-amd-dark p-4 text-xs text-amd-muted space-y-2">
-                <div className="flex items-center gap-2 font-bold text-white">
-                  <HardDrive className="h-4 w-4 text-emerald-400" />
-                  <span>Tại sao Google Drive tốt hơn Google Photos?</span>
+              {/* Per-Game / Multi-Game Drive Selector */}
+              {isLoggedIn && (() => {
+                const totalDriveBytes = driveGames.reduce((acc, g) => acc + g.totalBytes, 0);
+                const totalMissingBytes = driveGames.reduce((acc, g) => acc + g.missingBytes, 0);
+                const totalMissingFiles = driveGames.reduce((acc, g) => acc + g.missingFilesCount, 0);
+                const selectedEntries = driveGames.filter((g) => selectedDriveGames.includes(g.folderName));
+                const selectedMissingBytes = selectedEntries.reduce((acc, g) => acc + g.missingBytes, 0);
+                const selectedMissingFiles = selectedEntries.reduce((acc, g) => acc + g.missingFilesCount, 0);
+                const query = driveGameSearch.trim().toLowerCase();
+                const visibleDriveGames = query
+                  ? driveGames.filter((g) => g.folderName.toLowerCase().includes(query))
+                  : driveGames;
+
+                return (
+                  <>
+                    <div className="rounded-xl border border-amd-border bg-amd-dark p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2 text-xs font-bold text-white">
+                            <Gamepad2 className="h-4 w-4 text-sky-400" />
+                            <span>Chọn từng game trên Google Drive để kéo ({driveGames.length} game · {formatBytes(totalDriveBytes)})</span>
+                          </div>
+                          <p className="text-[11px] text-amd-muted mt-0.5">
+                            Không cần kéo toàn bộ {formatBytes(totalDriveBytes)} — tick chọn game cần tải hoặc mở từng game để xem preview trực tiếp từ Drive.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void fetchDriveGames()}
+                          disabled={driveGamesLoading}
+                          className="flex items-center gap-1 rounded-lg border border-amd-border bg-amd-card px-2.5 py-1 text-[11px] text-amd-muted hover:text-white disabled:opacity-50"
+                        >
+                          <RefreshCw className={`h-3 w-3 ${driveGamesLoading ? 'animate-spin' : ''}`} />
+                          <span>Quét lại</span>
+                        </button>
+                      </div>
+
+                      {driveGames.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="relative flex-1 min-w-[180px]">
+                            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-amd-muted" />
+                            <input
+                              type="text"
+                              value={driveGameSearch}
+                              onChange={(e) => setDriveGameSearch(e.target.value)}
+                              placeholder="Tìm game trên Drive..."
+                              className="w-full rounded-lg border border-amd-border bg-amd-card py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-amd-muted outline-none focus:border-sky-400"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedDriveGames(
+                                driveGames.filter((g) => g.missingFilesCount > 0).map((g) => g.folderName)
+                              )
+                            }
+                            className="rounded-lg border border-amd-border bg-amd-card px-2.5 py-1.5 text-[11px] font-semibold text-sky-300 hover:border-sky-400"
+                          >
+                            Chọn game còn thiếu
+                          </button>
+                          {selectedDriveGames.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedDriveGames([])}
+                              className="rounded-lg border border-amd-border bg-amd-card px-2.5 py-1.5 text-[11px] text-amd-muted hover:text-white"
+                            >
+                              Bỏ chọn ({selectedDriveGames.length})
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {driveGamesError && (
+                        <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-300">
+                          {driveGamesError}
+                        </div>
+                      )}
+
+                      {driveGamesLoading ? (
+                        <div className="flex items-center justify-center gap-2 py-6 text-xs text-amd-muted">
+                          <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
+                          <span>Đang đọc danh sách thư mục game trên Google Drive...</span>
+                        </div>
+                      ) : visibleDriveGames.length === 0 ? (
+                        <div className="py-4 text-center text-xs text-amd-muted">
+                          {driveGames.length === 0
+                            ? 'Chưa tìm thấy thư mục ảnh/video nào trên Google Drive (GameVault/Media).'
+                            : 'Không có game nào khớp từ khóa tìm kiếm.'}
+                        </div>
+                      ) : (
+                        <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1">
+                          {visibleDriveGames.map((entry) => {
+                            const checked = selectedDriveGames.includes(entry.folderName);
+                            return (
+                              <div
+                                key={entry.folderName}
+                                className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs transition-colors ${
+                                  checked
+                                    ? 'border-sky-500/50 bg-sky-500/10'
+                                    : 'border-amd-border/70 bg-amd-card/70 hover:border-amd-border'
+                                }`}
+                              >
+                                <label className="flex flex-1 min-w-0 cursor-pointer items-center gap-2.5">
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={(e) => {
+                                      if (e.target.checked) {
+                                        setSelectedDriveGames((prev) => [...prev, entry.folderName]);
+                                      } else {
+                                        setSelectedDriveGames((prev) => prev.filter((x) => x !== entry.folderName));
+                                      }
+                                    }}
+                                    className="h-3.5 w-3.5 rounded border-amd-border accent-sky-400"
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="truncate font-semibold text-white" title={entry.folderName}>
+                                      {entry.folderName}
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2 text-[10px] text-amd-muted font-mono">
+                                      <span>{entry.filesCount} file · {formatBytes(entry.totalBytes)}</span>
+                                      {entry.missingFilesCount === 0 ? (
+                                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-400 border border-emerald-500/30 font-sans font-bold">
+                                          Đã đủ trên máy
+                                        </span>
+                                      ) : (
+                                        <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-sky-300 border border-sky-500/30 font-sans font-bold">
+                                          Thiếu {entry.missingFilesCount} file ({formatBytes(entry.missingBytes)})
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </label>
+
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={driveUploading || driveDownloading || entry.missingFilesCount === 0}
+                                    onClick={() => void handleDownloadMediaFromDrive([entry.folderName])}
+                                    className="rounded-md border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-300 hover:bg-sky-500/30 disabled:opacity-40 transition-colors"
+                                    title={entry.missingFilesCount === 0 ? 'Đã có đủ file trên máy' : `Kéo riêng ${entry.folderName}`}
+                                  >
+                                    Kéo
+                                  </button>
+                                  {entry.webViewLink && (
+                                    <button
+                                      type="button"
+                                      onClick={() => void window.electronAPI?.openExternalUrl?.(entry.webViewLink!)}
+                                      className="rounded-md border border-amd-border bg-amd-dark p-1.5 text-amd-muted hover:text-white transition-colors"
+                                      title="Mở thư mục này trên web Google Drive"
+                                    >
+                                      <ExternalLink className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 3 Action Buttons: Upload, Pull Selected, Pull All */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                      <button
+                        onClick={handleUploadMediaToDrive}
+                        disabled={driveUploading || driveDownloading || !isLoggedIn}
+                        className="flex flex-col items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-3.5 text-xs font-bold text-white hover:bg-emerald-500/25 active:scale-95 disabled:opacity-50 transition-all"
+                      >
+                        {driveUploading ? (
+                          <Loader2 className="h-5 w-5 animate-spin text-emerald-400" />
+                        ) : (
+                          <UploadCloud className="h-5 w-5 text-emerald-400" />
+                        )}
+                        <span className="text-center">Sao lưu lên Drive</span>
+                        <span className="text-[10px] font-normal text-amd-muted text-center">
+                          {driveUploading && driveProgress
+                            ? `${driveProgress.percent}% • ${driveProgress.formattedSpeed || ''}`
+                            : 'Đẩy ảnh & video mới lên'}
+                        </span>
+                      </button>
+
+                      <button
+                        onClick={() => void handleDownloadMediaFromDrive(selectedDriveGames)}
+                        disabled={driveUploading || driveDownloading || !isLoggedIn || selectedDriveGames.length === 0}
+                        className="flex flex-col items-center justify-center gap-2 rounded-xl border border-sky-500/50 bg-sky-500/20 p-3.5 text-xs font-bold text-white hover:bg-sky-500/30 active:scale-95 disabled:opacity-45 transition-all"
+                      >
+                        {driveDownloading ? (
+                          <Loader2 className="h-5 w-5 animate-spin text-sky-300" />
+                        ) : (
+                          <DownloadCloud className="h-5 w-5 text-sky-300" />
+                        )}
+                        <span className="text-center">
+                          Kéo game đã chọn ({selectedDriveGames.length})
+                        </span>
+                        <span className="text-[10px] font-normal text-sky-200/80 text-center">
+                          {selectedDriveGames.length === 0
+                            ? 'Tick chọn game ở danh sách trên'
+                            : `${selectedMissingFiles} file thiếu (${formatBytes(selectedMissingBytes)})`}
+                        </span>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          if (totalMissingBytes >= 1024 * 1024 * 1024) {
+                            setConfirmPullAllOpen(true);
+                          } else {
+                            void handleDownloadMediaFromDrive();
+                          }
+                        }}
+                        disabled={driveUploading || driveDownloading || !isLoggedIn}
+                        className="flex flex-col items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs font-bold text-white hover:bg-amber-500/20 active:scale-95 disabled:opacity-50 transition-all"
+                      >
+                        {driveDownloading ? (
+                          <Loader2 className="h-5 w-5 animate-spin text-amber-300" />
+                        ) : (
+                          <DownloadCloud className="h-5 w-5 text-amber-300" />
+                        )}
+                        <span className="text-center">Kéo toàn bộ về máy</span>
+                        <span className="text-[10px] font-normal text-amd-muted text-center">
+                          {totalMissingFiles > 0
+                            ? `Còn thiếu ${totalMissingFiles} file (${formatBytes(totalMissingBytes)})`
+                            : 'Tải toàn bộ thư mục về E:\\Game'}
+                        </span>
+                      </button>
+                    </div>
+                  </>
+                );
+              })()}
+
+              {!isLoggedIn && (
+                <div className="rounded-xl border border-amd-border bg-amd-dark p-4 text-xs text-amd-muted">
+                  Đăng nhập Google để xem danh sách game trên Drive, kéo từng game hoặc sao lưu media.
                 </div>
-                <p className="text-[11px] leading-relaxed">
-                  Lưu vào <strong>Google Drive (Thư mục &quot;Drive của tôi / GameVault&quot; hiển thị trực quan hoặc ổ ảo G:)</strong> giữ nguyên vẹn 100% cấu trúc thư mục game (<code className="text-white">E:\Game\&lt;Tên Game&gt;</code>) và toàn bộ ảnh chụp (F6) lẫn video gameplay (.mp4, .mov...) gốc không bị Google nén giảm chất lượng. Bạn có thể mở web <strong className="text-emerald-400">drive.google.com</strong> hoặc ứng dụng trên điện thoại để lướt xem ảnh bất cứ lúc nào! Khi sang máy mới, chỉ cần bấm nút <strong>&quot;Kéo toàn bộ về máy&quot;</strong> là xong!
-                </p>
-              </div>
-
-              {/* 2 Action Buttons: Upload & Download */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                <button
-                  onClick={handleUploadMediaToDrive}
-                  disabled={driveUploading || driveDownloading || !isLoggedIn}
-                  className="flex flex-col items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-4 text-xs font-bold text-white hover:bg-emerald-500/25 active:scale-95 disabled:opacity-50 transition-all"
-                >
-                  {driveUploading ? (
-                    <Loader2 className="h-6 w-6 animate-spin text-emerald-400" />
-                  ) : (
-                    <UploadCloud className="h-6 w-6 text-emerald-400" />
-                  )}
-                  <span>Sao lưu ảnh &amp; video lên Google Drive</span>
-                  <span className="text-[10px] font-normal text-amd-muted">
-                    {driveUploading
-                      ? driveProgress
-                        ? `Đang đẩy: ${driveProgress.percent}% (${driveProgress.formattedTransferred || `${driveProgress.current}/${driveProgress.total} file`}) • ${driveProgress.formattedSpeed || ''}`
-                        : 'Đang đẩy lên Drive...'
-                      : 'Quét E:\\Game và đẩy ảnh & video mới lên (đa luồng siêu tốc)'}
-                  </span>
-                </button>
-
-                <button
-                  onClick={handleDownloadMediaFromDrive}
-                  disabled={driveUploading || driveDownloading || !isLoggedIn}
-                  className="flex flex-col items-center justify-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/15 p-4 text-xs font-bold text-white hover:bg-sky-500/25 active:scale-95 disabled:opacity-50 transition-all"
-                >
-                  {driveDownloading ? (
-                    <Loader2 className="h-6 w-6 animate-spin text-sky-400" />
-                  ) : (
-                    <DownloadCloud className="h-6 w-6 text-sky-400" />
-                  )}
-                  <span>Kéo toàn bộ ảnh &amp; video từ Drive về máy</span>
-                  <span className="text-[10px] font-normal text-amd-muted">
-                    {driveDownloading
-                      ? driveProgress
-                        ? `Đang kéo: ${driveProgress.percent}% (${driveProgress.formattedTransferred || `${driveProgress.current}/${driveProgress.total} file`}) • ${driveProgress.formattedSpeed || ''}`
-                        : 'Đang tải từ Drive về...'
-                      : 'Tải về thư mục E:\\Game máy này'}
-                  </span>
-                </button>
-              </div>
+              )}
             </div>
           )}
 
@@ -956,6 +1206,19 @@ export const SyncModal: React.FC<SyncModalProps> = ({
           void handleSyncLibrary('overwrite', true);
         }}
         onCancel={() => setOverwriteConfirmOpen(false)}
+      />
+
+      <ConfirmModal
+        isOpen={confirmPullAllOpen}
+        title="Xác nhận kéo toàn bộ từ Drive"
+        danger={false}
+        message={`Thao tác này sẽ tải toàn bộ ${driveGames.reduce((acc, g) => acc + g.missingFilesCount, 0)} file còn thiếu (${formatBytes(driveGames.reduce((acc, g) => acc + g.missingBytes, 0))}) về máy.\n\nNếu không muốn tốn ổ cứng, bạn có thể tick chọn từng game ở danh sách trên hoặc vào từng game để xem preview trực tiếp từ Drive.`}
+        confirmText="Vẫn kéo toàn bộ"
+        onConfirm={() => {
+          setConfirmPullAllOpen(false);
+          void handleDownloadMediaFromDrive();
+        }}
+        onCancel={() => setConfirmPullAllOpen(false)}
       />
     </div>
   );

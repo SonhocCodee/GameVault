@@ -285,6 +285,32 @@ export interface ProcessPollResult {
   session?: ActiveSessionInfo;
 }
 
+export interface LobbyClientPresenceRule {
+  gameKey: string;
+  title: string;
+  clientExes: readonly string[];
+  gameExes: readonly string[];
+}
+
+export const LOBBY_CLIENT_PRESENCE_RULES: readonly LobbyClientPresenceRule[] = [
+  {
+    gameKey: 't_leagueoflegends',
+    title: 'League of Legends',
+    clientExes: ['leagueclientux.exe', 'leagueclient.exe', 'leagueclientuxrender.exe'],
+    gameExes: ['league of legends.exe', 'lol.exe'],
+  },
+];
+
+interface ActiveLobbyPresence {
+  gameKey: string;
+  gameId: number;
+  title: string;
+  processName: string;
+  pid: number;
+  detectedAt: Date;
+  isFocused: boolean;
+}
+
 /** Known game platform directory patterns */
 export const GAME_PLATFORM_DIR_REGEX = /\\(steamapps\\common|epic games|gog games|gog galaxy\\games|xboxgames|modifiablewindowsapps|ubisoft\\ubisoft game launcher\\games|origin games|ea games|battle\.net|riot games|rpcs3|yuzu|ryujinx|cemu|pcsx2|ppsspp|dolphin|citra|vita3k)\\/i;
 
@@ -517,6 +543,7 @@ export interface TrackerOptions {
 export class PlaytimeTracker {
   private db: DatabaseSync;
   public activeSessions: Map<number, ActiveSessionInfo> = new Map();
+  private activeLobbyPresences: Map<string, ActiveLobbyPresence> = new Map();
   private focusedGameId: number | null = null;
   private intervalTimer: NodeJS.Timeout | null = null;
   private unfocusedPollCount: number = 0;
@@ -533,7 +560,11 @@ export class PlaytimeTracker {
   public onSessionStarted?: (info: ActiveSessionInfo) => void;
   public onSessionClosed?: (result: CloseSessionResult) => void;
   public onConfirmedPlay?: (start: number, end: number) => void;
+  /** Fired whenever the tracked/lobby activeGames list or state transitions (for UI / WebSocket). */
+  public onActiveGamesChanged?: (status: TrackerStatus & { activePid?: number | null }) => void;
   private lastConfirmedPlay: { gameId: number; at: number } | null = null;
+  private lastActiveGamesSignature: string = '';
+  private suppressActiveGamesEvent: boolean = false;
 
   /**
    * Backward-compatible primary active session (focused game if running,
@@ -791,9 +822,11 @@ export class PlaytimeTracker {
     // The caller stops the tracker before closing the previous connection.
     this.db = db;
     this.activeSessions.clear();
+    this.activeLobbyPresences.clear();
     this.focusedGameId = null;
     this.unfocusedPollCount = 0;
     this.pollCount = 0;
+    this.lastActiveGamesSignature = '';
     this.verifiedGamePathCache.clear();
     this.nonGamePathCache.clear();
   }
@@ -1127,7 +1160,13 @@ export class PlaytimeTracker {
 
   public getStatus(): TrackerStatus & { activePid?: number | null } {
     const ordered = this.getActiveSessions();
-    const primary = ordered[0] ?? null;
+    const sessionGameIds = new Set(ordered.map((s) => s.gameId));
+    const sessionGameKeys = new Set<string>();
+    for (const s of ordered) {
+      const identity = findNonSteamIdentityByTitle(s.gameTitle);
+      if (identity) sessionGameKeys.add(identity.gameKey);
+    }
+
     const activeGames: ActiveTrackedGame[] = ordered.map((s) => ({
       gameId: s.gameId,
       title: s.gameTitle,
@@ -1135,16 +1174,170 @@ export class PlaytimeTracker {
       pid: s.pid ?? null,
       sessionStartTime: s.startTime.toISOString(),
       isFocused: s.gameId === this.focusedGameId || Boolean(s.isFocused),
+      state: 'playing',
+      trackingPlaytime: true,
     }));
 
+    const lobbyList = Array.from(this.activeLobbyPresences.values()).sort(
+      (a, b) => (b.isFocused ? 1 : 0) - (a.isFocused ? 1 : 0)
+    );
+    for (const lobby of lobbyList) {
+      if ((lobby.gameId > 0 && sessionGameIds.has(lobby.gameId)) || sessionGameKeys.has(lobby.gameKey)) {
+        continue;
+      }
+      activeGames.push({
+        gameId: lobby.gameId,
+        title: lobby.title,
+        processName: lobby.processName,
+        pid: lobby.pid,
+        sessionStartTime: lobby.detectedAt.toISOString(),
+        isFocused: lobby.isFocused,
+        state: 'lobby',
+        trackingPlaytime: false,
+      });
+    }
+
+    const primary = activeGames[0] ?? null;
+
     return {
-      isTracking: primary !== null,
-      activeGameTitle: primary ? primary.gameTitle : null,
-      activePid: primary ? primary.pid : null,
-      activeProcessName: primary ? primary.processName : null,
-      sessionStartTime: primary ? primary.startTime.toISOString() : null,
+      isTracking: ordered.length > 0,
+      activeGameTitle: primary ? primary.title : null,
+      activePid: primary ? (primary.pid ?? null) : null,
+      activeProcessName: primary ? (primary.processName ?? null) : null,
+      sessionStartTime: primary ? primary.sessionStartTime : null,
       activeGames,
     };
+  }
+
+  private emitActiveGamesChangedIfNeeded(): void {
+    const status = this.getStatus();
+    const sig = (status.activeGames || [])
+      .map((g) => `${g.gameId}:${g.title}:${g.state || 'playing'}:${g.trackingPlaytime !== false ? 1 : 0}`)
+      .join('|');
+    if (sig !== this.lastActiveGamesSignature) {
+      this.lastActiveGamesSignature = sig;
+      try {
+        this.onActiveGamesChanged?.(status);
+      } catch {}
+    }
+  }
+
+  private isRuleSupersededByActiveSession(
+    rule: LobbyClientPresenceRule,
+    matchedGame: Game | null
+  ): boolean {
+    for (const session of this.activeSessions.values()) {
+      if (matchedGame && session.gameId === matchedGame.id) return true;
+      if (
+        session.processName &&
+        rule.gameExes.includes(session.processName.toLowerCase().trim())
+      ) {
+        return true;
+      }
+      const identity = findNonSteamIdentityByTitle(session.gameTitle);
+      if (identity && identity.gameKey === rule.gameKey) return true;
+    }
+    return false;
+  }
+
+  private resolveLobbyRuleGame(
+    rule: LobbyClientPresenceRule,
+    byExe: Map<string, Game[]>
+  ): { game: Game | null; deleted: boolean } {
+    for (const gameExe of rule.gameExes) {
+      const candidates = byExe.get(gameExe);
+      if (candidates && candidates.length > 0) {
+        return { game: candidates[0], deleted: false };
+      }
+    }
+
+    try {
+      const rows = this.db.prepare('SELECT * FROM games').all() as unknown as Game[];
+      const targetNorm = normalizeForMatch(rule.title);
+      const matched = rows.find(
+        (row) =>
+          findNonSteamIdentityByTitle(row.title)?.gameKey === rule.gameKey ||
+          (targetNorm.length >= 3 && normalizeForMatch(row.title) === targetNorm)
+      );
+      if (matched) {
+        return { game: matched, deleted: false };
+      }
+    } catch {}
+
+    try {
+      let deletedRows: Array<{ title?: string; exe_name?: string; game_key?: string }> = [];
+      try {
+        deletedRows = this.db
+          .prepare('SELECT title, exe_name, game_key FROM deleted_games')
+          .all() as Array<{ title?: string; exe_name?: string; game_key?: string }>;
+      } catch {
+        deletedRows = this.db
+          .prepare('SELECT title, exe_name FROM deleted_games')
+          .all() as Array<{ title?: string; exe_name?: string }>;
+      }
+      const isDeleted = deletedRows.some(
+        (row) =>
+          (row.game_key && canonicalNonSteamGameKey(row.game_key) === rule.gameKey) ||
+          (row.title && findNonSteamIdentityByTitle(row.title)?.gameKey === rule.gameKey) ||
+          (row.exe_name && rule.gameExes.includes(row.exe_name.toLowerCase().trim()))
+      );
+      if (isDeleted) {
+        return { game: null, deleted: true };
+      }
+    } catch {}
+
+    return { game: null, deleted: false };
+  }
+
+  private updateLobbyPresences(
+    fgExe: string | null,
+    fgPid: number,
+    running: RunningProcessInfo[] | null,
+    byExe: Map<string, Game[]>,
+    now: Date
+  ): void {
+    const fgLower = fgExe ? fgExe.toLowerCase().trim() : '';
+
+    for (const rule of LOBBY_CLIENT_PRESENCE_RULES) {
+      let chosen: { exeName: string; pid: number } | null = null;
+
+      if (fgLower && fgPid > 0 && rule.clientExes.includes(fgLower)) {
+        chosen = { exeName: fgExe!, pid: fgPid };
+      } else if (running !== null) {
+        for (const clientExe of rule.clientExes) {
+          const hit = running.find(
+            (p) => p.exeName && p.pid > 4 && p.exeName.toLowerCase().trim() === clientExe
+          );
+          if (hit) {
+            chosen = { exeName: hit.exeName, pid: hit.pid };
+            break;
+          }
+        }
+      }
+
+      if (!chosen) {
+        this.activeLobbyPresences.delete(rule.gameKey);
+        continue;
+      }
+
+      const { game, deleted } = this.resolveLobbyRuleGame(rule, byExe);
+      if (deleted || this.isRuleSupersededByActiveSession(rule, game)) {
+        this.activeLobbyPresences.delete(rule.gameKey);
+        continue;
+      }
+
+      const prev = this.activeLobbyPresences.get(rule.gameKey);
+      const isFocused = Boolean(fgLower && rule.clientExes.includes(fgLower));
+      this.activeLobbyPresences.set(rule.gameKey, {
+        gameKey: rule.gameKey,
+        gameId: game ? game.id : 0,
+        title: game ? game.title : rule.title,
+        processName: chosen.exeName,
+        pid: chosen.pid,
+        detectedAt: prev?.detectedAt ?? now,
+        isFocused,
+      });
+    }
   }
 
   private startOrResumeSession(
@@ -1204,6 +1397,10 @@ export class PlaytimeTracker {
         this.onSessionStarted?.(resumedSession);
       } catch {}
 
+      if (!this.suppressActiveGamesEvent) {
+        this.emitActiveGamesChangedIfNeeded();
+      }
+
       return { action: 'started', session: resumedSession };
     }
 
@@ -1232,6 +1429,10 @@ export class PlaytimeTracker {
     try {
       this.onSessionStarted?.(newSession);
     } catch {}
+
+    if (!this.suppressActiveGamesEvent) {
+      this.emitActiveGamesChangedIfNeeded();
+    }
 
     return { action: 'started', session: newSession };
   }
@@ -1301,6 +1502,9 @@ export class PlaytimeTracker {
       try {
         this.onSessionClosed?.(discardResult);
       } catch {}
+      if (!this.suppressActiveGamesEvent) {
+        this.emitActiveGamesChangedIfNeeded();
+      }
       return discardResult;
     }
 
@@ -1332,6 +1536,10 @@ export class PlaytimeTracker {
     try {
       this.onSessionClosed?.(result);
     } catch {}
+
+    if (!this.suppressActiveGamesEvent) {
+      this.emitActiveGamesChangedIfNeeded();
+    }
 
     return result;
   }
@@ -1380,134 +1588,144 @@ export class PlaytimeTracker {
   public pollOnce(nowOverride?: Date): void {
     const now = nowOverride ?? new Date();
     this.pollCount++;
+    this.suppressActiveGamesEvent = true;
 
-    // Guard against PC sleep/hibernate: if the gap since the last confirmed poll
-    // exceeds SLEEP_GAP_MS, close each stale session at its last confirmed poll + grace
-    // so sleep hours are never counted as playtime.
-    for (const [gameId, session] of Array.from(this.activeSessions.entries())) {
-      if (session.lastPollTime) {
-        const gapMs = now.getTime() - session.lastPollTime.getTime();
-        if (gapMs > PlaytimeTracker.SLEEP_GAP_MS) {
-          const cappedEnd = new Date(
-            Math.min(session.lastPollTime.getTime() + 30_000, now.getTime())
-          );
-          this.closeSession(gameId, cappedEnd);
-        }
-      }
-    }
-
-    const { exeName, pid, exePath } = this.foregroundProcessProvider();
-    const running = this.runningProcessesProvider();
-    const byExe = this.buildGamesByExeMap();
-
-    const detectedByGameId = new Map<
-      number,
-      { game: Game; pid: number; exeName: string; isFocused: boolean }
-    >();
-
-    // 1. Check foreground window (supports auto-detecting brand-new games if enabled)
-    let matchedForegroundGame: Game | null = null;
-    if (exeName && pid > 0) {
-      matchedForegroundGame = this.matchGameFromMap(exeName, exePath, byExe);
-      if (!matchedForegroundGame && this.autoDetectNewGames) {
-        if (!this.isSystemProcess(exeName) && !this.isPathIgnored(exePath)) {
-          if (this.isLikelyGameCandidate(exeName, exePath)) {
-            matchedForegroundGame = this.autoRegisterNewGame(exeName, exePath);
+    try {
+      // Guard against PC sleep/hibernate: if the gap since the last confirmed poll
+      // exceeds SLEEP_GAP_MS, close each stale session at its last confirmed poll + grace
+      // so sleep hours are never counted as playtime.
+      for (const [gameId, session] of Array.from(this.activeSessions.entries())) {
+        if (session.lastPollTime) {
+          const gapMs = now.getTime() - session.lastPollTime.getTime();
+          if (gapMs > PlaytimeTracker.SLEEP_GAP_MS) {
+            const cappedEnd = new Date(
+              Math.min(session.lastPollTime.getTime() + 30_000, now.getTime())
+            );
+            this.closeSession(gameId, cappedEnd);
           }
         }
       }
-    }
 
-    if (matchedForegroundGame && exeName) {
-      this.focusedGameId = matchedForegroundGame.id;
-      this.unfocusedPollCount = 0;
-      detectedByGameId.set(matchedForegroundGame.id, {
-        game: matchedForegroundGame,
-        pid,
-        exeName,
-        isFocused: true,
-      });
-    } else {
-      this.focusedGameId = null;
-      if (this.activeSessions.size > 0) {
-        this.unfocusedPollCount++;
-      }
-    }
+      const { exeName, pid, exePath } = this.foregroundProcessProvider();
+      const running = this.runningProcessesProvider();
+      const byExe = this.buildGamesByExeMap();
 
-    // 2. Check all running processes in parallel (foreground + background games)
-    if (running !== null) {
-      for (const proc of running) {
-        if (!proc.exeName || proc.pid <= 4) continue;
-        if (!proc.exeName.toLowerCase().endsWith('.exe')) continue;
-        if (this.isSystemProcess(proc.exeName)) continue;
+      const detectedByGameId = new Map<
+        number,
+        { game: Game; pid: number; exeName: string; isFocused: boolean }
+      >();
 
-        const game = this.matchGameFromMap(proc.exeName, null, byExe);
-        if (game && !detectedByGameId.has(game.id)) {
-          detectedByGameId.set(game.id, {
-            game,
-            pid: proc.pid,
-            exeName: proc.exeName,
-            isFocused: game.id === this.focusedGameId,
-          });
-        }
-      }
-    }
-
-    // 3. Start or continue sessions for all detected games
-    for (const detected of detectedByGameId.values()) {
-      this.startOrResumeSession(
-        detected.game,
-        detected.pid,
-        detected.exeName,
-        now,
-        detected.isFocused
-      );
-    }
-
-    // 4. Update focus flags and handle games missing from this poll
-    const missingThreshold =
-      running !== null ? this.maxMissingPollsBeforeClose : this.maxUnfocusedPollsBeforeClose;
-
-    for (const [gameId, session] of Array.from(this.activeSessions.entries())) {
-      session.isFocused = gameId === this.focusedGameId;
-      if (!detectedByGameId.has(gameId)) {
-        session.missedPollCount = (session.missedPollCount ?? 0) + 1;
-        if (session.missedPollCount >= missingThreshold) {
-          this.closeSession(gameId, session.lastPollTime ?? now);
-        }
-      }
-    }
-
-    // 5. Confirmed active play (shop coins: strictly 1x wall-clock time)
-    const foregroundGame = this.focusedGameId ?? undefined;
-    const previous = this.lastConfirmedPlay;
-    const at = now.getTime();
-    this.lastConfirmedPlay = foregroundGame === undefined ? null : { gameId: foregroundGame, at };
-    if (
-      previous &&
-      foregroundGame !== undefined &&
-      at > previous.at &&
-      at - previous.at < PlaytimeTracker.SLEEP_GAP_MS
-    ) {
-      try {
-        this.onConfirmedPlay?.(previous.at, at);
-      } catch {}
-    }
-
-    // 6. Stamp last_poll for every confirmed alive session so crash recovery stays accurate
-    if (detectedByGameId.size > 0) {
-      try {
-        const updateLastPollStmt = this.db.prepare('UPDATE sessions SET last_poll = ? WHERE id = ?');
-        const nowIso = now.toISOString();
-        for (const gameId of detectedByGameId.keys()) {
-          const session = this.activeSessions.get(gameId);
-          if (session) {
-            session.lastPollTime = now;
-            updateLastPollStmt.run(nowIso, session.sessionId);
+      // 1. Check foreground window (supports auto-detecting brand-new games if enabled)
+      let matchedForegroundGame: Game | null = null;
+      if (exeName && pid > 0) {
+        matchedForegroundGame = this.matchGameFromMap(exeName, exePath, byExe);
+        if (!matchedForegroundGame && this.autoDetectNewGames) {
+          if (!this.isSystemProcess(exeName) && !this.isPathIgnored(exePath)) {
+            if (this.isLikelyGameCandidate(exeName, exePath)) {
+              matchedForegroundGame = this.autoRegisterNewGame(exeName, exePath);
+            }
           }
         }
-      } catch {}
+      }
+
+      if (matchedForegroundGame && exeName) {
+        this.focusedGameId = matchedForegroundGame.id;
+        this.unfocusedPollCount = 0;
+        detectedByGameId.set(matchedForegroundGame.id, {
+          game: matchedForegroundGame,
+          pid,
+          exeName,
+          isFocused: true,
+        });
+      } else {
+        this.focusedGameId = null;
+        if (this.activeSessions.size > 0) {
+          this.unfocusedPollCount++;
+        }
+      }
+
+      // 2. Check all running processes in parallel (foreground + background games)
+      if (running !== null) {
+        for (const proc of running) {
+          if (!proc.exeName || proc.pid <= 4) continue;
+          if (!proc.exeName.toLowerCase().endsWith('.exe')) continue;
+          if (this.isSystemProcess(proc.exeName)) continue;
+
+          const game = this.matchGameFromMap(proc.exeName, null, byExe);
+          if (game && !detectedByGameId.has(game.id)) {
+            detectedByGameId.set(game.id, {
+              game,
+              pid: proc.pid,
+              exeName: proc.exeName,
+              isFocused: game.id === this.focusedGameId,
+            });
+          }
+        }
+      }
+
+      // 3. Start or continue sessions for all detected games
+      for (const detected of detectedByGameId.values()) {
+        this.startOrResumeSession(
+          detected.game,
+          detected.pid,
+          detected.exeName,
+          now,
+          detected.isFocused
+        );
+      }
+
+      // 4. Update focus flags and handle games missing from this poll
+      const missingThreshold =
+        running !== null ? this.maxMissingPollsBeforeClose : this.maxUnfocusedPollsBeforeClose;
+
+      for (const [gameId, session] of Array.from(this.activeSessions.entries())) {
+        session.isFocused = gameId === this.focusedGameId;
+        if (!detectedByGameId.has(gameId)) {
+          session.missedPollCount = (session.missedPollCount ?? 0) + 1;
+          if (session.missedPollCount >= missingThreshold) {
+            this.closeSession(gameId, session.lastPollTime ?? now);
+          }
+        }
+      }
+
+      // 4b. Track companion/lobby client presence (e.g., LeagueClientUx) without counting playtime
+      this.updateLobbyPresences(exeName, pid, running, byExe, now);
+
+      // 5. Confirmed active play (shop coins: strictly 1x wall-clock time)
+      const foregroundGame = this.focusedGameId ?? undefined;
+      const previous = this.lastConfirmedPlay;
+      const at = now.getTime();
+      this.lastConfirmedPlay = foregroundGame === undefined ? null : { gameId: foregroundGame, at };
+      if (
+        previous &&
+        foregroundGame !== undefined &&
+        at > previous.at &&
+        at - previous.at < PlaytimeTracker.SLEEP_GAP_MS
+      ) {
+        try {
+          this.onConfirmedPlay?.(previous.at, at);
+        } catch {}
+      }
+
+      // 6. Stamp last_poll for every confirmed alive session so crash recovery stays accurate
+      if (detectedByGameId.size > 0) {
+        try {
+          const updateLastPollStmt = this.db.prepare('UPDATE sessions SET last_poll = ? WHERE id = ?');
+          const nowIso = now.toISOString();
+          for (const gameId of detectedByGameId.keys()) {
+            const session = this.activeSessions.get(gameId);
+            if (session) {
+              session.lastPollTime = now;
+              updateLastPollStmt.run(nowIso, session.sessionId);
+            }
+          }
+        } catch {}
+      }
+    } finally {
+      this.suppressActiveGamesEvent = false;
     }
+
+    this.emitActiveGamesChangedIfNeeded();
   }
 
   /**
@@ -1542,9 +1760,11 @@ export class PlaytimeTracker {
       clearInterval(this.intervalTimer);
       this.intervalTimer = null;
     }
+    this.activeLobbyPresences.clear();
     if (this.activeSessions.size > 0) {
       this.closeAllSessions();
     }
+    this.emitActiveGamesChangedIfNeeded();
   }
 }
 

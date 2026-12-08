@@ -94,6 +94,7 @@ import { openAccountLibrary, persistDevicePreferences, assertLibraryAccount } fr
 import {
   detectGoogleDriveDesktop,
   applyGoogleDriveDesktopStorage,
+  getGoogleDriveDesktopMediaDir,
 } from './google-drive-desktop.js';
 import {
   uploadBackupToDrive,
@@ -101,10 +102,15 @@ import {
   uploadMediaToDrive,
   downloadMediaFromDrive,
   getDriveMediaStats,
+  listDriveMediaGames,
+  cancelDriveMediaSync,
+  getDriveGameMedia,
+  downloadSingleDriveFile,
   listDriveGameBackups,
   getDriveStorageQuota,
   getActiveMediaSyncStatus,
 } from './drive.js';
+import { getNowPlayingPublisher } from './now-playing.ts';
 import {
   submitReview,
   syncLocalReviews,
@@ -191,6 +197,15 @@ const rendererEntryUrl = getRendererEntryUrl(
 );
 let changingAccount = false;
 
+function syncNowPlayingState(options?: { immediate?: boolean }): void {
+  if (changingAccount || !getAuthStatus().loggedIn) return;
+  try {
+    const primary = getTracker().getActiveSessions()[0];
+    const activeGame = primary ? getGameById(primary.gameId) : null;
+    getNowPlayingPublisher().syncActiveGame(activeGame, primary?.startTime, options);
+  } catch {}
+}
+
 function stopAccountServices(): void {
   getAMDWatcher().stop();
   getF6CaptureManager().stop();
@@ -223,6 +238,10 @@ async function changeAccount<T>(operation: () => Promise<T>): Promise<T> {
   if (getActiveMediaSyncStatus().isRunning) throw new Error('Chờ đồng bộ ảnh hoàn tất trước khi đổi tài khoản');
   changingAccount = true;
   try {
+    await Promise.race([
+      getNowPlayingPublisher().clearNow(),
+      new Promise((resolve) => setTimeout(resolve, 800)),
+    ]);
     stopAccountServices();
     const result = await operation();
     persistDevicePreferences(app.getPath('userData'));
@@ -1001,6 +1020,13 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     ) {
       updateCommunityNotificationsConfig(updated);
     }
+    if (patch.shareNowPlayingEnabled !== undefined) {
+      if (updated.shareNowPlayingEnabled) {
+        syncNowPlayingState({ immediate: true });
+      } else {
+        void getNowPlayingPublisher().clearNow();
+      }
+    }
     if (patch.highlightCaptureEnabled !== undefined) {
       updateHighlightCaptureConfig(updated);
     }
@@ -1310,7 +1336,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
       });
     }
   });
-  ipcMain.handle('drive:downloadMedia', async (_event, options?: { gameTitle?: string; localMediaBaseDir?: string }) => {
+  ipcMain.handle('drive:downloadMedia', async (_event, options?: { gameTitle?: string; gameTitles?: string[]; localMediaBaseDir?: string }) => {
     try {
       return await downloadMediaFromDrive({
         ...options,
@@ -1337,6 +1363,23 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   });
   ipcMain.handle('drive:getMediaStats', async () => {
     return getDriveMediaStats();
+  });
+  ipcMain.handle('drive:listMediaGames', async () => {
+    return listDriveMediaGames();
+  });
+  ipcMain.handle('drive:cancelMediaSync', async () => {
+    return cancelDriveMediaSync();
+  });
+  ipcMain.handle('drive:getGameMedia', async (_event, gameTitle: string) => {
+    return getDriveGameMedia(gameTitle);
+  });
+  ipcMain.handle('drive:downloadSingleFile', async (_event, payload: {
+    fileId?: string;
+    desktopSrcPath?: string;
+    gameFolderName: string;
+    fileName: string;
+  }) => {
+    return downloadSingleDriveFile(payload);
   });
   ipcMain.handle('drive:getStorageQuota', async () => {
     return getDriveStorageQuota();
@@ -1379,8 +1422,19 @@ app.on('child-process-gone', (_event, details) => {
 
 app.whenReady().then(() => {
   initLogger();
+  let cachedDriveDesktopDir: { path: string | null; at: number } = { path: null, at: 0 };
   // Register custom game-media:// streaming protocol handler
-  registerMediaProtocolHandler(() => [resolveMediaRoot(), path.join(app.getPath('userData'), 'covers')]);
+  registerMediaProtocolHandler(() => {
+    const now = Date.now();
+    if (now - cachedDriveDesktopDir.at > 30_000) {
+      cachedDriveDesktopDir = { path: getGoogleDriveDesktopMediaDir(), at: now };
+    }
+    const roots = [resolveMediaRoot(), path.join(app.getPath('userData'), 'covers')];
+    if (cachedDriveDesktopDir.path) {
+      roots.push(cachedDriveDesktopDir.path);
+    }
+    return roots;
+  });
 
   // Initialize Database
   openAccountLibrary(getAuthStatus().profile?.uid || null, app.getPath('userData'));
@@ -1509,11 +1563,13 @@ app.whenReady().then(() => {
   powerMonitor.on('suspend', () => {
     tracker.resetConfirmedPlay();
     try { persistShopPlay(); } catch (error) { console.warn('[shop] Play queue:', error); }
+    void getNowPlayingPublisher().clearNow();
   });
   powerMonitor.on('resume', () => {
     tracker.resetConfirmedPlay();
     if (!changingAccount && getAuthStatus().loggedIn) {
       maybeRefreshSessionInBackground().catch(() => {});
+      syncNowPlayingState();
     }
   });
   setInterval(() => {
@@ -1561,11 +1617,13 @@ app.whenReady().then(() => {
       })
       .catch(() => {});
     beginHighlightSession(info);
+    syncNowPlayingState();
   };
   tracker.onSessionClosed = (result) => {
     try { persistShopPlay(); } catch (error) { console.warn('[shop] Play queue:', error); }
     if (!changingAccount) void synchronizeShopPlay();
     finishHighlightSession(result);
+    syncNowPlayingState({ immediate: true });
     void (async () => {
       try {
         await fpsMonitor.finishCapture(result);
@@ -1692,7 +1750,10 @@ app.on('before-quit', (event) => {
     didSendOfflinePresence = true;
     event.preventDefault();
     Promise.race([
-      sendPresenceHeartbeat({ offline: true }),
+      Promise.allSettled([
+        sendPresenceHeartbeat({ offline: true }),
+        getNowPlayingPublisher().clearNow(),
+      ]),
       new Promise((resolve) => setTimeout(resolve, 1200)),
     ]).finally(() => {
       app.quit();

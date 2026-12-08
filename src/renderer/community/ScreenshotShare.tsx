@@ -113,7 +113,7 @@ export function ScreenshotShare({
                       setFiles(null);
                     }}
                   >
-                    <img src={m.url} alt={m.name} loading="lazy" />
+                    <img src={m.thumbUrl || m.url} alt={m.name} loading="lazy" />
                     <span className="gv-ss-badge">
                       {isSelected ? idx + 1 : <Check size={11} style={{ opacity: 0.3 }} />}
                     </span>

@@ -10,15 +10,32 @@ import {
 } from "../../../src/shared/playtime.ts";
 import {
   canonicalNonSteamGameKey,
+  canonicalNonSteamGameKeyFromTitle,
   canonicalNonSteamGameKeySql,
+  canonicalNonSteamGameTitle,
   canonicalNonSteamGameTitleSql,
 } from "../../../src/shared/game-identity.ts";
+import { isNonGameEntry } from "../../../src/shared/non-game-filter.ts";
+import type { NowPlayingPlayer } from "../../../src/shared/community-live.ts";
 import { authenticate, isAdminUser } from "../auth.ts";
-import { jsonResponse } from "../utils.ts";
+import { checkRateLimit } from "../request-limits.ts";
+import { jsonResponse, StorageCapacityError } from "../utils.ts";
 import type { Router } from "../router.ts";
 import { handleSubmitReview } from "./reviews.ts";
-import { MAX_D1_IMAGE_STORAGE_BYTES } from "./images.ts";
-import { broadcastCommunityPost, handleCommunityLive } from "../community-live.ts";
+import {
+  MAX_D1_IMAGE_STORAGE_BYTES,
+  getImageShards,
+  saveCommunityImageBinary,
+  getCommunityImageBinary,
+  deleteCommunityImagesFromCloud,
+} from "./images.ts";
+import {
+  broadcastCommunityPost,
+  clearCommunityNowPlaying,
+  getCommunityNowPlaying,
+  handleCommunityLive,
+  updateCommunityNowPlaying,
+} from "../community-live.ts";
 import { followStats, registerFollowRoutes } from "./follows.ts";
 import { insertShopComment, shopLooks } from "./shop.ts";
 import {
@@ -122,8 +139,9 @@ async function deletePost(env: Env, id: string) {
         env.DB.prepare("DELETE FROM community_posts WHERE id=?").bind(id),
       ]),
   );
-  if (env.IMAGES_BUCKET && images.length)
-    await env.IMAGES_BUCKET.delete(images.map((i) => `community/${i.key}`));
+  if (images.length) {
+    await deleteCommunityImagesFromCloud(images.map((i) => i.key), env);
+  }
 }
 const MODERATION_TABLES: Record<string, string> = {
   post: "community_posts",
@@ -565,8 +583,9 @@ export function registerCommunityRoutes(router: Router) {
           .bind(user.uid)
           .all<any>()
       ).results || [];
-    if (env.IMAGES_BUCKET && pending.length)
-      await env.IMAGES_BUCKET.delete(pending.map((i) => `community/${i.key}`));
+    if (pending.length) {
+      await deleteCommunityImagesFromCloud(pending.map((i) => i.key), env);
+    }
     await env.DB.batch(
       [
         "community_library",
@@ -910,6 +929,159 @@ export function registerCommunityRoutes(router: Router) {
     listPosts(r, e, c.url, text(c.params?.id, 100, true)),
   );
   add("GET", "/live", handleCommunityLive);
+  add("GET", "/now-playing", async (request, env) => {
+    const snapshot = await getCommunityNowPlaying(env);
+    if (snapshot.players.length === 0) {
+      return jsonResponse(snapshot, 200, { "Cache-Control": "no-store" });
+    }
+    const uid = await viewer(request, env);
+    if (!uid) {
+      return jsonResponse(snapshot, 200, { "Cache-Control": "no-store" });
+    }
+    const blockRows =
+      (
+        await env.DB.prepare(
+          "SELECT uid, blocked_uid FROM community_blocks WHERE uid=? OR blocked_uid=?",
+        )
+          .bind(uid, uid)
+          .all<{ uid: string; blocked_uid: string }>()
+      ).results || [];
+    if (blockRows.length === 0) {
+      return jsonResponse(snapshot, 200, { "Cache-Control": "no-store" });
+    }
+    const blockedUids = new Set<string>();
+    for (const row of blockRows) {
+      blockedUids.add(row.uid === uid ? row.blocked_uid : row.uid);
+    }
+    const players = snapshot.players.filter((player) => !blockedUids.has(player.uid));
+    const totalGames = new Set(players.map((player) => player.gameKey.toLowerCase())).size;
+    return jsonResponse(
+      {
+        type: "now-playing",
+        players,
+        totalPlayers: players.length,
+        totalGames,
+      },
+      200,
+      { "Cache-Control": "no-store" },
+    );
+  });
+  add("PUT", "/now-playing", async (request, env) => {
+    const user = await requireUser(request, env);
+    const limited = await checkRateLimit(
+      env.ACCOUNT_WRITE_RATE_LIMITER,
+      `now-playing:${user.uid}`,
+    );
+    if (limited) return limited;
+
+    const b = await jsonBody(request, 4096);
+    if (b.playing !== true) {
+      await clearCommunityNowPlaying(env, user.uid);
+      return jsonResponse({ ok: true, playing: false });
+    }
+
+    const title = text(b.title, 160, true);
+    const rawGameKey =
+      b.gameKey != null && String(b.gameKey).trim() !== ""
+        ? key(b.gameKey)
+        : canonicalNonSteamGameKeyFromTitle(title);
+    const steamId =
+      typeof b.steamId === "number" &&
+      Number.isInteger(b.steamId) &&
+      b.steamId > 0 &&
+      b.steamId < 2147483647
+        ? b.steamId
+        : null;
+
+    if (isNonGameEntry({ title, gameKey: rawGameKey, steamId })) {
+      await clearCommunityNowPlaying(env, user.uid);
+      return jsonResponse({ ok: true, playing: false, filtered: true });
+    }
+
+    const resolved = await resolveCanonicalGameIdentity(
+      env,
+      rawGameKey,
+      title,
+      steamId,
+      { allowRemoteLookup: false },
+    );
+    const displayTitle = canonicalNonSteamGameTitle(resolved.gameKey, title);
+    const directCover = publicUrl(b.coverUrl);
+
+    const [profileRow, userRow, looksMap, coverRow] = await Promise.all([
+      env.DB.prepare(
+        "SELECT nickname, avatar_preset FROM community_profiles WHERE uid=? LIMIT 1",
+      )
+        .bind(user.uid)
+        .first<{ nickname?: string | null; avatar_preset?: string | null }>(),
+      env.DB.prepare(
+        "SELECT display_name, photo_url FROM users WHERE uid=? LIMIT 1",
+      )
+        .bind(user.uid)
+        .first<{ display_name?: string | null; photo_url?: string | null }>(),
+      shopLooks(env, [user.uid], false),
+      directCover
+        ? Promise.resolve(null)
+        : env.DB.prepare(
+            "SELECT cover_url FROM game_covers WHERE LOWER(game_key)=LOWER(?) OR (? IS NOT NULL AND steam_id=?) LIMIT 1",
+          )
+            .bind(resolved.gameKey, resolved.steamId, resolved.steamId)
+            .first<{ cover_url?: string | null }>(),
+    ]);
+
+    let coverUrl = directCover || publicUrl(coverRow?.cover_url);
+    if (!coverUrl && resolved.steamId) {
+      coverUrl = `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${resolved.steamId}/header.jpg`;
+    }
+
+    const nowMs = Date.now();
+    let startedAt = new Date(nowMs).toISOString();
+    if (typeof b.startedAt === "string") {
+      const parsed = Date.parse(b.startedAt);
+      if (
+        Number.isFinite(parsed) &&
+        parsed <= nowMs + 5 * 60 * 1000 &&
+        nowMs - parsed <= 24 * 60 * 60 * 1000
+      ) {
+        startedAt = new Date(parsed).toISOString();
+      }
+    }
+
+    const shopLook = looksMap.get(user.uid);
+    const presetAvatarPath = profileRow?.avatar_preset
+      ? `/community/profile-presets/avatars/${profileRow.avatar_preset}.svg`
+      : null;
+    const player: NowPlayingPlayer = {
+      uid: user.uid,
+      nickname: safeName(
+        profileRow?.nickname || userRow?.display_name || user.displayName,
+      ),
+      avatarUrl:
+        communityAvatar(request, presetAvatarPath) ||
+        publicUrl(userRow?.photo_url) ||
+        null,
+      ...(shopLook ? { shopLook } : {}),
+      gameKey: resolved.gameKey,
+      title: displayTitle,
+      steamId: resolved.steamId,
+      coverUrl: coverUrl || null,
+      startedAt,
+      updatedAt: nowMs,
+    };
+
+    await updateCommunityNowPlaying(env, player);
+    return jsonResponse({
+      ok: true,
+      playing: true,
+      gameKey: resolved.gameKey,
+    });
+  });
+  add("DELETE", "/now-playing", async (request, env) => {
+    const user = await authenticate(request, env);
+    if (!user) throw new CommunityError("Sign in to continue", 401);
+    await clearCommunityNowPlaying(env, user.uid);
+    return jsonResponse({ ok: true, playing: false });
+  });
   add("POST", "/posts", async (request, env, ctx) => {
     const user = await requireUser(request, env);
     await rateLimit(env, user.uid, "post", 5, 300);
@@ -1190,10 +1362,7 @@ export function registerCommunityRoutes(router: Router) {
       )
         .bind(...expired.map((i) => i.key))
         .run();
-      if (env.IMAGES_BUCKET)
-        await env.IMAGES_BUCKET.delete(
-          expired.map((i) => `community/${i.key}`),
-        );
+      await deleteCommunityImagesFromCloud(expired.map((i) => i.key), env);
     }
     const pending = await env.DB.prepare(
       `SELECT COUNT(*) AS n FROM community_images WHERE uid=? AND post_id IS NULL`,
@@ -1225,13 +1394,27 @@ export function registerCommunityRoutes(router: Router) {
         ascii(8, 12) === "WEBP");
     if (!valid || bytes.length < 16)
       throw new CommunityError("Upload a valid JPEG, PNG or WebP image", 415);
-    const imageKey = crypto.randomUUID();
-    if (env.IMAGES_BUCKET)
+    const shards = getImageShards(env);
+    let imageKey: string = crypto.randomUUID();
+    let storedExternal = Boolean(env.IMAGES_BUCKET);
+    if (env.IMAGES_BUCKET) {
       await env.IMAGES_BUCKET.put(`community/${imageKey}`, bytes, {
         httpMetadata: {
           contentType: mime,
         },
       });
+    } else if (shards.length > 0) {
+      try {
+        const savedShard = await saveCommunityImageBinary(bytes, mime, env);
+        imageKey = savedShard.key;
+        storedExternal = true;
+      } catch (error) {
+        if (error instanceof StorageCapacityError) {
+          throw new CommunityError("Image storage capacity reached", 507);
+        }
+        throw error;
+      }
+    }
     try {
       const saved = await env.DB.prepare(
         `INSERT INTO community_images(key,uid,mime,data,size)
@@ -1242,9 +1425,9 @@ export function registerCommunityRoutes(router: Router) {
           imageKey,
           user.uid,
           mime,
-          env.IMAGES_BUCKET ? null : bytes,
+          storedExternal ? null : bytes,
           bytes.length,
-          env.IMAGES_BUCKET ? 1 : 0,
+          storedExternal ? 1 : 0,
           bytes.length,
           MAX_D1_IMAGE_STORAGE_BYTES,
         )
@@ -1252,8 +1435,9 @@ export function registerCommunityRoutes(router: Router) {
       if (!saved.success) throw new Error(saved.error || "Failed to save the community image");
       if (saved.meta?.changes === 0) throw new CommunityError("Image storage capacity reached", 507);
     } catch (error) {
-      if (env.IMAGES_BUCKET)
-        await env.IMAGES_BUCKET.delete(`community/${imageKey}`);
+      if (storedExternal) {
+        await deleteCommunityImagesFromCloud([imageKey], env);
+      }
       throw error;
     }
     return jsonResponse(
@@ -1278,7 +1462,7 @@ export function registerCommunityRoutes(router: Router) {
     )
       .bind(id, user.uid)
       .run();
-    if (env.IMAGES_BUCKET) await env.IMAGES_BUCKET.delete(`community/${id}`);
+    await deleteCommunityImagesFromCloud([id], env);
     return jsonResponse({
       success: true,
     });
@@ -1298,8 +1482,9 @@ export function registerCommunityRoutes(router: Router) {
     )
       .bind(user.uid)
       .run();
-    if (env.IMAGES_BUCKET && unused.length)
-      await env.IMAGES_BUCKET.delete(unused.map((i) => `community/${i.key}`));
+    if (unused.length) {
+      await deleteCommunityImagesFromCloud(unused.map((i) => i.key), env);
+    }
     return jsonResponse({
       success: true,
     });
@@ -1317,7 +1502,10 @@ export function registerCommunityRoutes(router: Router) {
       ? await env.IMAGES_BUCKET.get(`community/${image.key}`)
       : null;
     // D1 returns BLOB columns as number arrays; Response would stringify them.
-    const data = object?.body || (Array.isArray(image.data) ? new Uint8Array(image.data) : image.data);
+    const data =
+      object?.body ||
+      (Array.isArray(image.data) ? new Uint8Array(image.data) : image.data) ||
+      (await getCommunityImageBinary(image.key, env));
     if (!data) throw new CommunityError("Image not found", 404);
     return new Response(data, {
       headers: {

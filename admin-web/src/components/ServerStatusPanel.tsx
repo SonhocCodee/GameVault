@@ -166,14 +166,17 @@ export const ServerStatusPanel: React.FC = () => {
     const d1 = cloudflare.quotaToday?.d1;
     const requests = cloudflare.quotaToday?.workerRequests;
     const w = cloudflare.worker;
+    const totalDbBytes = health.totalDatabaseSizeBytes ?? health.databaseSizeBytes;
+    const maxDbBytes = health.maxDatabaseSizeBytes ?? health.databaseSizeBytes;
 
     const readPct = d1 ? (d1.rowsRead / limits.d1RowsReadDaily) * 100 : null;
     const writePct = d1 ? (d1.rowsWritten / limits.d1RowsWrittenDaily) * 100 : null;
-    const dbSizePct = (health.databaseSizeBytes / limits.d1StoragePerDbBytes) * 100;
+    const dbSizePct = (maxDbBytes / limits.d1StoragePerDbBytes) * 100;
+    const accountStoragePct = (totalDbBytes / limits.d1StorageAccountBytes) * 100;
     const reqPct = requests != null ? (requests / limits.workerRequestsDaily) * 100 : null;
     const cpuPct = w ? (w.cpuTimeP99Ms / limits.workerCpuMs) * 100 : null;
 
-    const pcts = [readPct, writePct, dbSizePct, reqPct].filter(
+    const pcts = [readPct, writePct, dbSizePct, accountStoragePct, reqPct].filter(
       (v): v is number => v !== null && Number.isFinite(v)
     );
     const maxPct = pcts.length > 0 ? Math.max(...pcts) : 0;
@@ -182,6 +185,9 @@ export const ServerStatusPanel: React.FC = () => {
       readPct,
       writePct,
       dbSizePct,
+      accountStoragePct,
+      totalDbBytes,
+      maxDbBytes,
       reqPct,
       cpuPct,
       maxPct,
@@ -218,6 +224,7 @@ export const ServerStatusPanel: React.FC = () => {
 
   const totalBlobBytes = useMemo(() => {
     if (!data) return 0;
+    if (data.health.totalBlobBytes != null) return data.health.totalBlobBytes;
     return data.tables.reduce((sum, t) => sum + Number(t.bytes || 0), 0);
   }, [data]);
 
@@ -251,6 +258,10 @@ export const ServerStatusPanel: React.FC = () => {
   if (!data || !quotaAnalysis) return null;
 
   const { health, cloudflare, limits, activity24h, tables } = data;
+  const databases = data.databases ?? [];
+  const maxFreeDbs = limits.d1MaxDatabasesFree ?? 10;
+  const shardCount = health.imageShardCount ?? Math.max(0, databases.length - 1);
+  const storageMode = health.storageMode ?? (health.r2Enabled ? 'r2' : shardCount > 0 ? 'd1_sharded' : 'd1_single');
   const cfConfigured = cloudflare.configured;
   const quota = cloudflare.quotaToday;
   const cfError = quota?.d1Error || quota?.workerError || cloudflare.d1Error || cloudflare.workerError;
@@ -319,12 +330,18 @@ export const ServerStatusPanel: React.FC = () => {
               </span>
               <span
                 className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
-                  health.r2Enabled
+                  storageMode === 'r2'
                     ? 'border-sky-500/30 bg-sky-500/10 text-sky-300'
-                    : 'border-amber-500/25 bg-amber-500/10 text-amber-300'
+                    : storageMode === 'd1_sharded'
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                      : 'border-amber-500/25 bg-amber-500/10 text-amber-300'
                 }`}
               >
-                {health.r2Enabled ? 'R2 Images: Bật' : 'R2 chưa bật (Ảnh lưu trong D1)'}
+                {storageMode === 'r2'
+                  ? 'R2 Images: Bật'
+                  : storageMode === 'd1_sharded'
+                    ? `D1 Shards: ${shardCount} DB ảnh`
+                    : 'D1 đơn (chưa chia shard)'}
               </span>
             </div>
 
@@ -537,8 +554,9 @@ export const ServerStatusPanel: React.FC = () => {
 
         {/* 3. D1 Storage (Always available!) */}
         {(() => {
-          const pct = quotaAnalysis.dbSizePct;
+          const pct = Math.max(quotaAnalysis.dbSizePct, quotaAnalysis.accountStoragePct);
           const tone = getTone(pct);
+          const dbCountLabel = databases.length > 0 ? `${databases.length}/${maxFreeDbs} DB` : '1 DB';
           return (
             <div className="rounded-2xl border border-[#262b3d] bg-[#121520] p-4 flex flex-col justify-between">
               <div>
@@ -547,18 +565,21 @@ export const ServerStatusPanel: React.FC = () => {
                     <HardDrive className="h-3.5 w-3.5 text-emerald-400" />
                     Dung lượng D1
                   </span>
-                  <span className={`rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${tone.badgeCls}`}>
+                  <span
+                    className={`rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${tone.badgeCls}`}
+                    title={`DB lớn nhất: ${quotaAnalysis.dbSizePct.toFixed(1)}% / 500 MB · Toàn tài khoản: ${quotaAnalysis.accountStoragePct.toFixed(1)}% / 5 GB`}
+                  >
                     {pct.toFixed(1)}%
                   </span>
                 </div>
                 <div className="mt-2 text-2xl font-extrabold text-white tracking-tight">
-                  {fmtBytes(health.databaseSizeBytes)}
+                  {fmtBytes(quotaAnalysis.totalDbBytes)}
                 </div>
                 <div className="text-[11px] text-[#6f778c]">
-                  Free: 500 MB / DB (5 GB / tài khoản)
+                  Tổng {dbCountLabel} · Free 5 GB ({quotaAnalysis.accountStoragePct.toFixed(1)}%)
                 </div>
                 <div className="mt-1 text-[11px] text-[#c6cde0] tabular-nums">
-                  Còn lại: {fmtBytes(Math.max(0, limits.d1StoragePerDbBytes - health.databaseSizeBytes))}
+                  Còn lại: {fmtBytes(Math.max(0, limits.d1StorageAccountBytes - quotaAnalysis.totalDbBytes))}
                 </div>
               </div>
               <div className="mt-3">
@@ -569,7 +590,7 @@ export const ServerStatusPanel: React.FC = () => {
                   />
                 </div>
                 <div className="mt-2 text-[11px] text-[#8e95a5]">
-                  Trong đó ảnh BLOB: <span className="text-[#c6cde0] font-semibold">{fmtBytes(totalBlobBytes)}</span>
+                  DB lớn nhất: <span className="text-[#c6cde0] font-semibold">{fmtBytes(quotaAnalysis.maxDbBytes)}</span> / 500 MB · BLOB: <span className="text-[#c6cde0] font-semibold">{fmtBytes(totalBlobBytes)}</span>
                 </div>
               </div>
             </div>
@@ -669,6 +690,107 @@ export const ServerStatusPanel: React.FC = () => {
         Rows Read, Rows Written và Requests tính trên toàn tài khoản từ 00:00 UTC hôm nay.
         Hạn mức đặt lại lúc 00:00 UTC (07:00 Việt Nam). Số còn lại dựa trên thống kê Cloudflare và có thể cập nhật trễ.
       </p>
+
+      {/* Per-D1 Database Breakdown */}
+      {databases.length > 0 && (
+        <div className="rounded-2xl border border-[#262b3d] bg-[#121520] p-4 sm:p-5 space-y-3.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <Database className="h-4 w-4 text-emerald-400" />
+                <span>
+                  Phân bổ dung lượng từng D1 Database ({databases.length} / {maxFreeDbs} DB Free)
+                </span>
+              </h3>
+              <p className="text-[11px] text-[#8e95a5] mt-0.5">
+                Mỗi DB giới hạn 500 MB (tối đa 10 DB = 5 GB / tài khoản). Còn trống {Math.max(0, maxFreeDbs - databases.length)} slot DB Free để mở rộng thêm khi cần.
+              </p>
+            </div>
+            <div className="text-xs text-[#c6cde0] shrink-0">
+              Tổng thực dùng:{' '}
+              <strong className="text-white">{fmtBytes(quotaAnalysis.totalDbBytes)}</strong> / 5 GB
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+            {databases.map((db) => {
+              const pct = (db.sizeBytes / db.limitBytes) * 100;
+              const tone = getTone(pct);
+              const remaining = Math.max(0, db.limitBytes - db.sizeBytes);
+              const writeLabel = db.role === 'primary'
+                ? db.activeForWrites
+                  ? 'Ghi dữ liệu + ảnh'
+                  : 'Chỉ dữ liệu + ảnh cũ'
+                : !db.ok
+                  ? 'Lỗi kết nối'
+                  : db.activeForWrites
+                    ? 'Đang nhận ghi ảnh'
+                    : 'Đã đầy';
+              return (
+                <div
+                  key={db.binding}
+                  className="rounded-xl border border-[#262b3d] bg-[#161a26] p-3.5 flex flex-col justify-between gap-2.5"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-bold text-white truncate">{db.name}</span>
+                          <span
+                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                              db.role === 'primary'
+                                ? 'bg-indigo-500/15 text-indigo-300 border border-indigo-500/30'
+                                : 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
+                            }`}
+                          >
+                            {db.role === 'primary' ? 'DB Chính' : `Shard ảnh #${db.shardIndex ?? ''}`}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex items-center gap-1.5 text-[10px] text-[#8e95a5]">
+                          <code className="rounded bg-[#0b0d13] px-1 py-0.5 text-[#a5adc2]">{db.binding}</code>
+                          <span>·</span>
+                          <span className={db.activeForWrites ? 'text-emerald-300' : 'text-[#8e95a5]'}>
+                            {writeLabel}
+                          </span>
+                        </div>
+                      </div>
+                      <span className={`rounded-full border px-1.5 py-0.5 text-[10px] font-bold shrink-0 ${tone.badgeCls}`}>
+                        {pct.toFixed(1)}%
+                      </span>
+                    </div>
+
+                    <div className="mt-2.5 flex items-baseline justify-between gap-2">
+                      <span className="text-base font-extrabold text-white tabular-nums">
+                        {fmtBytes(db.sizeBytes)}
+                      </span>
+                      <span className="text-[11px] text-[#6f778c]">/ {fmtBytes(db.limitBytes)}</span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#090b10] border border-[#222738]">
+                      <div
+                        className={`h-full transition-all ${db.ok ? tone.barCls : 'bg-red-500'}`}
+                        style={{ width: `${Math.min(100, Math.max(pct > 0 ? 2 : 0, pct))}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[10px] text-[#8e95a5] tabular-nums">
+                      <span>Còn lại: {fmtBytes(remaining)}</span>
+                      <span>
+                        BLOB: {fmtBytes(db.blobBytes)} ({fmtNum(db.imageCount)} ảnh)
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-[#6f778c]">
+                      Ping {db.pingMs}ms · {db.region}
+                      {db.colo ? ` (${db.colo})` : ''}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* 7-Day Usage Trend Chart */}
       {cloudflare.daily7d.length > 0 && chartConfig && (
@@ -805,7 +927,7 @@ export const ServerStatusPanel: React.FC = () => {
                 <strong className="text-white">D1 Rows Written:</strong> 100,000 dòng/ngày — dễ chạm trần nhất nếu sync toàn bộ thư viện liên tục.
               </li>
               <li>
-                <strong className="text-white">D1 Storage:</strong> 500 MB mỗi DB (tối đa 5 GB/tài khoản). Nếu chưa bật R2, ảnh upload lưu trực tiếp trong D1 sẽ chiếm phần lớn dung lượng này.
+                <strong className="text-white">D1 Storage:</strong> 500 MB mỗi DB, tối đa 10 DB = 5 GB/tài khoản Free. Ảnh mới được chia đều sang các D1 Shard (<code className="rounded bg-[#0b0d13] px-1 py-0.5 text-emerald-300">IMAGE_DB_1..9</code>) với trần an toàn 420 MB/shard để DB chính luôn nhẹ.
               </li>
               <li>
                 <strong className="text-white">Workers:</strong> 100,000 requests/ngày và tối đa 10 ms CPU mỗi request.
@@ -822,7 +944,10 @@ export const ServerStatusPanel: React.FC = () => {
               <span>Chi tiết dữ liệu trong D1 ({tables.length} bảng chính)</span>
             </h3>
             <span className="text-[11px] text-[#8e95a5]">
-              Tổng DB: <strong className="text-white">{fmtBytes(health.databaseSizeBytes)}</strong>
+              DB chính: <strong className="text-white">{fmtBytes(health.databaseSizeBytes)}</strong>
+              {quotaAnalysis.totalDbBytes > health.databaseSizeBytes && (
+                <> · Toàn hệ thống: <strong className="text-white">{fmtBytes(quotaAnalysis.totalDbBytes)}</strong></>
+              )}
             </span>
           </div>
 

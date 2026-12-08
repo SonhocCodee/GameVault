@@ -989,4 +989,194 @@ describe('Zero-Impact Playtime Tracker Suite (R2)', () => {
       assert.equal(db.prepare('SELECT playtime_minutes FROM games WHERE id = ?').get(idB).playtime_minutes, 10);
     });
   });
+
+  describe('Lobby Client Presence (League of Legends)', () => {
+    it('shows League of Legends in getStatus() when LoL is in local DB and only LeagueClientUx.exe runs, without counting playtime', () => {
+      const inserted = db
+        .prepare("INSERT INTO games (title, exe_name, status, playtime_minutes) VALUES ('League of Legends', 'League of Legends.exe', 'playing', 0)")
+        .run();
+      const lolId = Number(inserted.lastInsertRowid);
+
+      let startedCount = 0;
+      let confirmedCount = 0;
+      const tracker = new PlaytimeTracker(db, {
+        autoDetectNewGames: false,
+        getForegroundProcess: () => ({ exeName: 'LeagueClientUx.exe', pid: 9001, exePath: 'C:\\Riot Games\\League of Legends\\LeagueClientUx.exe' }),
+        getRunningProcesses: () => [
+          { exeName: 'LeagueClient.exe', pid: 9000 },
+          { exeName: 'LeagueClientUx.exe', pid: 9001 },
+        ],
+      });
+      tracker.onSessionStarted = () => { startedCount++; };
+      tracker.onConfirmedPlay = () => { confirmedCount++; };
+
+      tracker.pollOnce(new Date('2026-11-20T10:00:00.000Z'));
+      tracker.pollOnce(new Date('2026-11-20T10:05:00.000Z'));
+
+      const status = tracker.getStatus();
+      assert.equal(status.isTracking, false);
+      assert.equal(status.activeGameTitle, 'League of Legends');
+      assert.equal(status.activeGames.length, 1);
+      assert.equal(status.activeGames[0].gameId, lolId);
+      assert.equal(status.activeGames[0].title, 'League of Legends');
+      assert.equal(status.activeGames[0].state, 'lobby');
+      assert.equal(status.activeGames[0].trackingPlaytime, false);
+      assert.equal(tracker.activeSessions.size, 0);
+      assert.equal(startedCount, 0);
+      assert.equal(confirmedCount, 0);
+      assert.equal(db.prepare('SELECT COUNT(*) as c FROM sessions').get().c, 0);
+      assert.equal(db.prepare('SELECT playtime_minutes FROM games WHERE id = ?').get(lolId).playtime_minutes, 0);
+    });
+
+    it('reports League of Legends lobby presence (gameId: 0) even when LoL is not in local DB yet, without auto-inserting into games', () => {
+      const tracker = new PlaytimeTracker(db, {
+        autoDetectNewGames: true,
+        getForegroundProcess: () => ({ exeName: 'LeagueClientUx.exe', pid: 9101, exePath: 'C:\\Riot Games\\League of Legends\\LeagueClientUx.exe' }),
+        getRunningProcesses: () => [{ exeName: 'LeagueClientUx.exe', pid: 9101 }],
+      });
+
+      tracker.pollOnce(new Date('2026-11-20T10:10:00.000Z'));
+
+      const status = tracker.getStatus();
+      assert.equal(status.isTracking, false);
+      assert.equal(status.activeGameTitle, 'League of Legends');
+      assert.equal(status.activeGames.length, 1);
+      assert.equal(status.activeGames[0].gameId, 0);
+      assert.equal(status.activeGames[0].title, 'League of Legends');
+      assert.equal(status.activeGames[0].state, 'lobby');
+      assert.equal(status.activeGames[0].trackingPlaytime, false);
+      assert.equal(db.prepare('SELECT COUNT(*) as c FROM games').get().c, 0);
+    });
+
+    it('suppresses lobby presence if League of Legends was deleted (in deleted_games)', () => {
+      db.prepare("INSERT INTO deleted_games (title, exe_name) VALUES ('League of Legends', 'League of Legends.exe')").run();
+
+      const tracker = new PlaytimeTracker(db, {
+        autoDetectNewGames: false,
+        getForegroundProcess: () => ({ exeName: 'LeagueClientUx.exe', pid: 9201, exePath: null }),
+        getRunningProcesses: () => [{ exeName: 'LeagueClientUx.exe', pid: 9201 }],
+      });
+
+      tracker.pollOnce(new Date('2026-11-20T10:20:00.000Z'));
+
+      const status = tracker.getStatus();
+      assert.equal(status.isTracking, false);
+      assert.equal(status.activeGameTitle, null);
+      assert.equal(status.activeGames.length, 0);
+    });
+
+    it('transitions cleanly Lobby -> Match (15 min) -> Lobby (0 extra min) -> Empty and fires onActiveGamesChanged once per transition', () => {
+      const inserted = db
+        .prepare("INSERT INTO games (title, exe_name, status, playtime_minutes) VALUES ('League of Legends', 'League of Legends.exe', 'playing', 0)")
+        .run();
+      const lolId = Number(inserted.lastInsertRowid);
+
+      let fg = { exeName: 'LeagueClientUx.exe', pid: 9301, exePath: 'C:\\Riot Games\\League of Legends\\LeagueClientUx.exe' };
+      let running = [{ exeName: 'LeagueClientUx.exe', pid: 9301 }];
+
+      const tracker = new PlaytimeTracker(db, {
+        autoDetectNewGames: false,
+        maxMissingPollsBeforeClose: 2,
+        getForegroundProcess: () => fg,
+        getRunningProcesses: () => running,
+      });
+
+      const transitions = [];
+      tracker.onActiveGamesChanged = (s) => {
+        transitions.push({
+          isTracking: s.isTracking,
+          activeGames: (s.activeGames || []).map((g) => ({
+            gameId: g.gameId,
+            title: g.title,
+            state: g.state,
+            trackingPlaytime: g.trackingPlaytime,
+          })),
+        });
+      };
+
+      // 1) Lobby polls (plus focus toggle to explorer.exe — must NOT fire extra transition)
+      tracker.pollOnce(new Date('2026-11-20T11:00:00.000Z'));
+      let status = tracker.getStatus();
+      assert.equal(status.isTracking, false);
+      assert.equal(status.activeGames.length, 1);
+      assert.equal(status.activeGames[0].state, 'lobby');
+      assert.equal(status.activeGames[0].trackingPlaytime, false);
+
+      fg = { exeName: 'explorer.exe', pid: 100, exePath: null };
+      tracker.pollOnce(new Date('2026-11-20T11:01:00.000Z'));
+      assert.equal(transitions.length, 1);
+
+      // 2) Match starts: both LeagueClientUx.exe and League of Legends.exe run simultaneously for 15 min
+      fg = { exeName: 'League of Legends.exe', pid: 9302, exePath: 'C:\\Riot Games\\League of Legends\\Game\\League of Legends.exe' };
+      running = [
+        { exeName: 'LeagueClientUx.exe', pid: 9301 },
+        { exeName: 'League of Legends.exe', pid: 9302 },
+      ];
+      for (let m = 0; m <= 15; m++) {
+        tracker.pollOnce(new Date(Date.UTC(2026, 10, 20, 11, 5 + m, 0)));
+      }
+      status = tracker.getStatus();
+      assert.equal(status.isTracking, true);
+      assert.equal(status.activeGames.length, 1, 'Must deduplicate lobby + match into single entry');
+      assert.equal(status.activeGames[0].gameId, lolId);
+      assert.equal(status.activeGames[0].state, 'playing');
+      assert.equal(status.activeGames[0].trackingPlaytime, true);
+      assert.equal(transitions.length, 2);
+
+      // 3) Match ends: League of Legends.exe closes, LeagueClientUx.exe remains
+      fg = { exeName: 'LeagueClientUx.exe', pid: 9301, exePath: 'C:\\Riot Games\\League of Legends\\LeagueClientUx.exe' };
+      running = [{ exeName: 'LeagueClientUx.exe', pid: 9301 }];
+      tracker.pollOnce(new Date('2026-11-20T11:20:05.000Z')); // missing poll 1 (grace)
+      assert.equal(tracker.activeSessions.size, 1);
+      tracker.pollOnce(new Date('2026-11-20T11:20:10.000Z')); // missing poll 2 -> closes session, reverts to lobby
+
+      status = tracker.getStatus();
+      assert.equal(tracker.activeSessions.size, 0);
+      assert.equal(status.isTracking, false);
+      assert.equal(status.activeGames.length, 1);
+      assert.equal(status.activeGames[0].state, 'lobby');
+      assert.equal(status.activeGames[0].trackingPlaytime, false);
+      assert.equal(db.prepare('SELECT playtime_minutes FROM games WHERE id = ?').get(lolId).playtime_minutes, 15);
+      assert.equal(transitions.length, 3);
+
+      // Stay 10 more minutes in lobby -> playtime must stay 15 min
+      tracker.pollOnce(new Date('2026-11-20T11:30:00.000Z'));
+      assert.equal(db.prepare('SELECT playtime_minutes FROM games WHERE id = ?').get(lolId).playtime_minutes, 15);
+      assert.equal(transitions.length, 3);
+
+      // 4) Client closes completely -> empty
+      fg = { exeName: 'explorer.exe', pid: 100, exePath: null };
+      running = [];
+      tracker.pollOnce(new Date('2026-11-20T11:31:00.000Z'));
+      status = tracker.getStatus();
+      assert.equal(status.isTracking, false);
+      assert.equal(status.activeGameTitle, null);
+      assert.equal(status.activeGames.length, 0);
+      assert.equal(transitions.length, 4);
+
+      assert.equal(transitions[0].activeGames[0].state, 'lobby');
+      assert.equal(transitions[1].activeGames[0].state, 'playing');
+      assert.equal(transitions[2].activeGames[0].state, 'lobby');
+      assert.deepEqual(transitions[3].activeGames, []);
+    });
+
+    it('does NOT trigger League of Legends lobby presence when only RiotClientServices.exe or RiotClientUx.exe is running', () => {
+      const tracker = new PlaytimeTracker(db, {
+        autoDetectNewGames: false,
+        getForegroundProcess: () => ({ exeName: 'RiotClientUx.exe', pid: 9401, exePath: null }),
+        getRunningProcesses: () => [
+          { exeName: 'RiotClientServices.exe', pid: 9400 },
+          { exeName: 'RiotClientUx.exe', pid: 9401 },
+        ],
+      });
+
+      tracker.pollOnce(new Date('2026-11-20T12:00:00.000Z'));
+      const status = tracker.getStatus();
+      assert.equal(status.isTracking, false);
+      assert.equal(status.activeGameTitle, null);
+      assert.equal(status.activeGames.length, 0);
+      assert.equal(tracker.isSystemProcess('LeagueClientUx.exe'), true);
+      assert.equal(isLikelyGame('LeagueClientUx.exe', 'C:\\Riot Games\\League of Legends\\LeagueClientUx.exe', db), false);
+    });
+  });
 });

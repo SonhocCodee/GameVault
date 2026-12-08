@@ -7,7 +7,11 @@ import {
   ZoomOut,
   RotateCcw,
   Calendar,
-  HardDrive
+  HardDrive,
+  Cloud,
+  DownloadCloud,
+  ExternalLink,
+  Loader2
 } from 'lucide-react';
 import type { MediaItem } from '../../shared/types.js';
 
@@ -17,6 +21,9 @@ export interface LightboxProps {
   isOpen: boolean;
   onClose: () => void;
   onNavigate: (index: number) => void;
+  onDownloadDriveItem?: (item: MediaItem) => Promise<void>;
+  downloadingItemPath?: string | null;
+  onOpenExternal?: (url: string) => void;
 }
 
 export const Lightbox: React.FC<LightboxProps> = ({
@@ -25,10 +32,22 @@ export const Lightbox: React.FC<LightboxProps> = ({
   isOpen,
   onClose,
   onNavigate,
+  onDownloadDriveItem,
+  downloadingItemPath,
+  onOpenExternal,
 }) => {
   const [zoomLevel, setZoomLevel] = useState<number>(1);
+  const [imgLoading, setImgLoading] = useState<boolean>(false);
 
   const currentItem = items[currentIndex];
+
+  useEffect(() => {
+    if (isOpen && currentItem?.source === 'drive') {
+      setImgLoading(true);
+    } else {
+      setImgLoading(false);
+    }
+  }, [isOpen, currentItem?.path, currentItem?.source]);
 
   const handlePrev = useCallback(() => {
     if (currentIndex > 0) {
@@ -106,8 +125,44 @@ export const Lightbox: React.FC<LightboxProps> = ({
           </div>
         </div>
 
-        {/* Right: Actions (Zoom, Close) */}
-        <div className="flex items-center gap-3">
+        {/* Right: Actions (Drive, Zoom, Close) */}
+        <div className="flex items-center gap-2 sm:gap-3">
+          {currentItem.source === 'drive' && (
+            <div className="flex items-center gap-1.5">
+              <span className="hidden md:inline-flex items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/15 px-2 py-1 text-[11px] font-bold text-sky-300">
+                <Cloud className="h-3 w-3" />
+                <span>Preview từ Drive</span>
+              </span>
+              {onDownloadDriveItem && (
+                <button
+                  type="button"
+                  onClick={() => void onDownloadDriveItem(currentItem)}
+                  disabled={Boolean(downloadingItemPath)}
+                  className="flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/20 px-2.5 py-1.5 text-xs font-bold text-sky-200 hover:bg-sky-500 hover:text-white disabled:opacity-50 transition-colors"
+                  title="Tải ảnh này về thư mục game trên máy"
+                >
+                  {downloadingItemPath === currentItem.path ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <DownloadCloud className="h-3.5 w-3.5" />
+                  )}
+                  <span>Tải về máy</span>
+                </button>
+              )}
+              {currentItem.driveWebViewLink && onOpenExternal && (
+                <button
+                  type="button"
+                  onClick={() => onOpenExternal(currentItem.driveWebViewLink!)}
+                  className="flex items-center gap-1 rounded-lg border border-amd-border bg-amd-card px-2.5 py-1.5 text-xs font-semibold text-amd-muted hover:text-white transition-colors"
+                  title="Mở ảnh trên Google Drive"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Mở trên Drive</span>
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Zoom controls */}
           <div className="flex items-center gap-1 bg-amd-card rounded-lg border border-amd-border p-0.5">
             <button
@@ -161,10 +216,20 @@ export const Lightbox: React.FC<LightboxProps> = ({
         )}
 
         {/* Scaled Image */}
-        <div className="max-h-full max-w-full overflow-auto flex items-center justify-center">
+        <div className="relative max-h-full max-w-full overflow-auto flex items-center justify-center">
+          {imgLoading && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-10">
+              <div className="flex items-center gap-2 rounded-xl bg-black/75 border border-sky-500/30 px-4 py-2 text-xs text-sky-300 backdrop-blur-md">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Đang tải ảnh gốc từ Drive...</span>
+              </div>
+            </div>
+          )}
           <img
             src={currentItem.url}
             alt={currentItem.name}
+            onLoad={() => setImgLoading(false)}
+            onError={() => setImgLoading(false)}
             style={{
               transform: `scale(${zoomLevel})`,
               transition: zoomLevel === 1 ? 'transform 0.2s ease-out' : 'none',
@@ -207,7 +272,7 @@ export const Lightbox: React.FC<LightboxProps> = ({
                 }`}
               >
                 <img
-                  src={item.url + (item.url.includes('?') ? '&' : '?') + 'thumb=1&w=240'}
+                  src={item.thumbUrl || (item.url + (item.url.includes('?') ? '&' : '?') + 'thumb=1&w=240')}
                   alt={item.name}
                   loading="lazy"
                   decoding="async"

@@ -73,6 +73,7 @@ export function loadAppSettings(customDb?: DatabaseSync): AppSettings {
   const hddModeStr = getSetting('hdd_mode', customDb);
   const communityNotifyStr = getSetting('community_notify_enabled', customDb);
   const communityNotifyIntervalStr = getSetting('community_notify_interval_min', customDb);
+  const shareNowPlayingStr = getSetting('share_now_playing_enabled', customDb);
   const highlightCaptureStr = getSetting('highlight_capture_enabled', customDb);
   const autoBackupSavesStr = getSetting('auto_backup_saves', customDb);
   const googleApiKey = decryptSecretString(getSetting('google_api_key', customDb) || '');
@@ -121,6 +122,7 @@ export function loadAppSettings(customDb?: DatabaseSync): AppSettings {
     communityNotifyIntervalMinutes: communityNotifyIntervalStr
       ? Math.min(60, Math.max(5, parseInt(communityNotifyIntervalStr, 10) || 10))
       : 10,
+    shareNowPlayingEnabled: shareNowPlayingStr === null ? true : shareNowPlayingStr === 'true',
     highlightCaptureEnabled: highlightCaptureStr === null ? true : highlightCaptureStr === 'true',
     autoBackupSaves: autoBackupSavesStr === null ? true : autoBackupSavesStr === 'true',
     googleApiKey,
@@ -289,6 +291,9 @@ export function saveAppSettings(patch: Partial<AppSettings>, customDb?: Database
   if (patch.communityNotifyIntervalMinutes !== undefined) {
     const minutes = Math.min(60, Math.max(5, Math.round(patch.communityNotifyIntervalMinutes) || 10));
     setSetting('community_notify_interval_min', String(minutes), customDb);
+  }
+  if (patch.shareNowPlayingEnabled !== undefined) {
+    setSetting('share_now_playing_enabled', patch.shareNowPlayingEnabled ? 'true' : 'false', customDb);
   }
   if (patch.highlightCaptureEnabled !== undefined) {
     setSetting('highlight_capture_enabled', patch.highlightCaptureEnabled ? 'true' : 'false', customDb);
