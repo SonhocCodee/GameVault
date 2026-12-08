@@ -49,7 +49,7 @@ export const MONITOR_PRESETS: readonly MonitorPreset[] = [
   { namePattern: /NITRO\s*VG240|XF243Y/i, ratedWatts: 21, label: 'Acer 24" 1080p' },
   { namePattern: /VIEWSONIC.*VX27|XG27/i, ratedWatts: 30, label: 'ViewSonic 27"' },
   { namePattern: /VIEWSONIC.*VX24|XG24/i, ratedWatts: 20, label: 'ViewSonic 24"' },
-  { namePattern: /XIAOMI.*G27|A27|REDMI.*G27/i, ratedWatts: 28, label: 'Xiaomi 27"' },
+  { monitorKeys: ['XMI27A1'], namePattern: /XIAOMI.*G27|A27|REDMI.*G27/i, ratedWatts: 28, label: 'Xiaomi 27"' },
   { namePattern: /XIAOMI.*34|G34WQI/i, ratedWatts: 44, label: 'Xiaomi 34" Ultrawide' },
 
   // Common Laptop Internal eDP Panels

@@ -6,6 +6,30 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-08 20:25] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Release `v1.0.38` — Sửa đo công suất màn hình (lọc màn hình tắt / HDMI dummy plug), thêm preset `XMI27A1` và sửa chỉ số cảm biến AMD ADL/ADLX**:
+  - **Lọc màn hình thực tế & chặn dummy plug (`src/main/power/monitor-power.ts`)**: thêm `queryActiveDisplayPaths()` dùng Windows `QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS)` + `DisplayConfigGetDeviceInfo` và `normalizeDisplayDevicePath()` để loại bỏ các bản ghi WMI không đang xuất hình (ví dụ khi Windows chọn *PC screen only*); thêm `isDummyOrVirtualMonitor()` chặn `BBC0104` / `HDP-V104`, `TMV0000`, `MTT1337`, `PSC0001`, `LNX0000`, `Parsec VDD`, `Dummy Plug`...; giữ fallback bỏ qua WMI không ghép được với `screen.getAllDisplays()` và chỉ dùng màn ảo `Default Display` khi `wmiList.length === 0`.
+  - **Preset Xiaomi 27" (`src/shared/monitor-presets.ts`)**: bổ sung `monitorKeys: ['XMI27A1']` cho preset `Xiaomi 27"` (`28 W`) để `Mi Monitor` nhận trực tiếp `preset` thay vì fallback heuristic `32.6 W`.
+  - **Sửa cảm biến AMD `ADL_PMLOG_SENSORS` (`src/main/power/gpu-power.ts`)**: export `ADL_PMLOG_SENSOR` + `parseAdlPmLogSensors()` dùng đúng index theo `adl_defines.h` (`BOARD_POWER = 73`, `ASIC_POWER = 23`, `GFX_POWER = 30`, `SOC_POWER = 17`, `TEMPERATURE_EDGE = 8`, `TEMPERATURE_HOTSPOT = 27`, `TEMPERATURE_GFX = 28`, `INFO_ACTIVITY_GFX = 19`) thay cho các index sai trước đó (`48`/`25`/`1`/`12` gây báo `0.0 W` và `126°C` trên RX 7800 XT), đồng thời chọn adapter công suất cao nhất qua tất cả adapter AMD đang hoạt động.
+  - **Nâng `version` `1.0.37` → `1.0.38` trong `package.json`, `package-lock.json` và cập nhật `src/shared/changelog.ts`.**
+
+### File chính đã thay đổi
+- `src/main/power/monitor-power.ts`, `src/main/power/gpu-power.ts`, `src/shared/monitor-presets.ts`, `src/shared/changelog.ts`
+- `tests/power-monitor-edid.test.js`, `tests/power-calculations.test.js`
+- `package.json`, `package-lock.json`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS (exit 0)
+- `npm run build`: PASS (`node scripts/build.js` 88ms + `vite build` 2213 modules in 4.06s; đã xóa `dist-electron/cloud-config.json`, `dist-electron/*.map`)
+- `npx cross-env ELECTRON_RUN_AS_NODE=1 electron --test tests/power-calculations.test.js tests/power-monitor-edid.test.js tests/power-db.test.js tests/power-ui.test.js tests/power-overlay-optimization.test.js tests/power-challenger.test.js`: PASS (**68/68** pass across 25 suites, 0 failed, 0 skipped)
+- `npx cross-env ELECTRON_RUN_AS_NODE=1 electron scripts/probe-power-hardware.mjs` (live trên máy `DESKTOP-BU4IIOC` / RX 7800 XT + Mi Monitor `XMI27A1` + dummy `HDP-V104`): PASS (`monitors`: còn 1 màn `XMI27A1` `28 W` preset, loại bỏ hoàn toàn `BBC0104`; `gpu`: `74 W`, `Load 19%`, `51°C`, `source: "adlx"`)
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã push `main` và tag `v1.0.38` lên `origin` để GitHub Actions (`.github/workflows/release.yml`) build & phát hành bản cài đặt Windows auto-update (không có thay đổi Worker).
+- Lưu ý trên máy `DESKTOP-BU4IIOC` còn `stash@{0}` (`WIP local changes before pull 2026-12-08`) giữ nguyên chưa đụng tới.
+
 ## [2026-12-08 17:41] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc

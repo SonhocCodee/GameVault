@@ -14,6 +14,19 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.38',
+    date: '2026-12-08',
+    summary:
+      'Sửa triệt để lỗi đo công suất màn hình cộng nhầm HDMI dummy plug / màn hình đang tắt (PC screen only), bổ sung preset màn hình Xiaomi 27" (XMI27A1) và sửa chỉ số cảm biến AMD ADL/ADLX cho GPU Radeon RX 7000 series.',
+    improvements: [
+      'Bổ sung mã EDID XMI27A1 (Mi Monitor 27") vào preset Xiaomi 27" (28 W) thay vì fallback ước tính heuristic.',
+    ],
+    fixes: [
+      'Lọc chính xác màn hình đang xuất hình thực tế qua Windows QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS) và loại bỏ HDMI dummy plug / màn hình ảo (như HDP-V104 / BBC0104, Parsec VDD...) để không bị cộng nhầm 20 W khi đã chọn PC screen only hoặc dùng dummy plug.',
+      'Sửa đúng chỉ số cảm biến AMD ADL_PMLOG_SENSORS (BOARD_POWER = 73, ASIC_POWER = 23, GFX_POWER = 30, TEMPERATURE_EDGE = 8, INFO_ACTIVITY_GFX = 19) và chọn adapter công suất cao nhất, khắc phục triệt để lỗi GPU Radeon (như RX 7800 XT) báo 0.0 W, Load -- và nhiệt độ ảo 126°C.',
+    ],
+  },
+  {
     version: '1.0.37',
     date: '2026-12-08',
     summary:

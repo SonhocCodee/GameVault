@@ -83,8 +83,9 @@ export interface MonitorPowerManagerOptions {
   getAuthToken?: () => Promise<string | null>;
   wmiProvider?: () => Promise<WmiMonitorRecord[]>;
   wmiBrightnessProvider?: () => Promise<Map<string, number>>;
-  ddcProvider?: () => DdcMonitorReading[];
+  ddcProvider?: (skipIndices?: Set<number>) => DdcMonitorReading[];
   screenProvider?: () => ScreenDisplayInfo[];
+  activePathsProvider?: () => Set<string> | null;
   nowFn?: () => number;
 }
 
@@ -136,6 +137,55 @@ export function buildMonitorKey(
   }
 
   return { monitorKey: 'VIRTUAL_DISPLAY', isSynthetic: true };
+}
+
+const KNOWN_DUMMY_OR_VIRTUAL_KEYS = new Set([
+  'BBC0104', // HDP-V104 HDMI dummy plug
+  'TMV0000', // TeamViewer Virtual
+  'MTT1337', // Virtual Display Driver
+  'PSC0001', // Parsec VDD
+  'LNX0000',
+]);
+
+const DUMMY_OR_VIRTUAL_NAME_PATTERNS: readonly RegExp[] = [
+  /\bHDP[-_\s]?V\d+/i,
+  /\b(HDMI|DP|VGA|DVI)?[\s_-]*DUMMY(\s*PLUG)?\b/i,
+  /\b(HEADLESS|GHOST\s*DISPLAY|VIRTUAL\s*DISPLAY|PARSEC\s*VDD|IDD\s*SAMPLE|SPACEDESK|SUNSHINE\s*VIRTUAL|VDD\s*BY\s*MTT|SUDOMAKER)\b/i,
+];
+
+/**
+ * Normalizes a WMI `InstanceName` or Windows `QueryDisplayConfig` target device path
+ * so both formats match (e.g. `display\xmi27a1\7&224dc68&1&uid264`).
+ */
+export function normalizeDisplayDevicePath(raw: string): string {
+  if (typeof raw !== 'string') return '';
+  let normalized = raw.trim().toLowerCase();
+  if (!normalized) return '';
+  normalized = normalized.replace(/^\\\\[?.]\\/, '');
+  normalized = normalized.replace(/#\{[0-9a-f-]+\}$/i, '');
+  normalized = normalized.replace(/#/g, '\\');
+  normalized = normalized.replace(/_\d+$/, '');
+  return normalized;
+}
+
+/**
+ * Detects known HDMI/DP dummy plugs and virtual display adapters so they are excluded from power draw.
+ */
+export function isDummyOrVirtualMonitor(
+  wmi: Pick<WmiMonitorRecord, 'manufacturer' | 'productCode' | 'friendlyName' | 'instanceName'>,
+): boolean {
+  const { monitorKey } = buildMonitorKey(wmi.manufacturer, wmi.productCode, wmi.friendlyName);
+  if (KNOWN_DUMMY_OR_VIRTUAL_KEYS.has(monitorKey)) {
+    return true;
+  }
+  const friendly = (wmi.friendlyName || '').trim();
+  const instance = (wmi.instanceName || '').trim();
+  for (const pattern of DUMMY_OR_VIRTUAL_NAME_PATTERNS) {
+    if ((friendly && pattern.test(friendly)) || (instance && pattern.test(instance))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function encodePsScript(script: string): string {
@@ -558,6 +608,190 @@ export function queryDdcCiMonitors(skipIndices?: Set<number>): DdcMonitorReading
   return results;
 }
 
+interface Win32DisplayConfigBindings {
+  GetDisplayConfigBufferSizes: any;
+  QueryDisplayConfig: any;
+  DisplayConfigGetDeviceInfo: any;
+  GV_QDC_TARGET_DEVICE_NAME: any;
+  targetDeviceNameSize: number;
+}
+
+let cachedDisplayConfigBindings: Win32DisplayConfigBindings | null | undefined;
+
+function getWin32DisplayConfigBindings(): Win32DisplayConfigBindings | null {
+  if (cachedDisplayConfigBindings !== undefined) return cachedDisplayConfigBindings;
+  if (process.platform !== 'win32') {
+    cachedDisplayConfigBindings = null;
+    return null;
+  }
+
+  try {
+    const koffi = require('koffi');
+    const user32 = koffi.load('user32.dll');
+
+    const LUID = koffi.struct('GV_QDC_LUID', {
+      LowPart: 'uint32',
+      HighPart: 'int32',
+    });
+    const RATIONAL = koffi.struct('GV_QDC_RATIONAL', {
+      Numerator: 'uint32',
+      Denominator: 'uint32',
+    });
+    const PATH_SOURCE_INFO = koffi.struct('GV_QDC_PATH_SOURCE_INFO', {
+      adapterId: LUID,
+      id: 'uint32',
+      modeInfoIdx: 'uint32',
+      statusFlags: 'uint32',
+    });
+    const PATH_TARGET_INFO = koffi.struct('GV_QDC_PATH_TARGET_INFO', {
+      adapterId: LUID,
+      id: 'uint32',
+      modeInfoIdx: 'uint32',
+      outputTechnology: 'uint32',
+      rotation: 'uint32',
+      scaling: 'uint32',
+      refreshRate: RATIONAL,
+      scanLineOrdering: 'uint32',
+      targetAvailable: 'int32',
+      statusFlags: 'uint32',
+    });
+    const PATH_INFO = koffi.struct('GV_QDC_PATH_INFO', {
+      sourceInfo: PATH_SOURCE_INFO,
+      targetInfo: PATH_TARGET_INFO,
+      flags: 'uint32',
+    });
+    const DEVICE_HEADER = koffi.struct('GV_QDC_DEVICE_HEADER', {
+      type: 'uint32',
+      size: 'uint32',
+      adapterId: LUID,
+      id: 'uint32',
+    });
+    const GV_QDC_TARGET_DEVICE_NAME = koffi.struct('GV_QDC_TARGET_DEVICE_NAME', {
+      header: DEVICE_HEADER,
+      flags: 'uint32',
+      outputTechnology: 'uint32',
+      edidManufactureId: 'uint16',
+      edidProductCodeId: 'uint16',
+      connectorInstance: 'uint32',
+      monitorFriendlyDeviceName: koffi.array('char16_t', 64, 'String'),
+      monitorDevicePath: koffi.array('char16_t', 128, 'String'),
+    });
+
+    const GetDisplayConfigBufferSizes = user32.func(
+      'int32 __stdcall GetDisplayConfigBufferSizes(uint32 flags, _Out_ uint32 *numPathArrayElements, _Out_ uint32 *numModeInfoArrayElements)',
+    );
+    const QueryDisplayConfig = user32.func(
+      'int32 __stdcall QueryDisplayConfig(uint32 flags, _Inout_ uint32 *numPathArrayElements, _Out_ GV_QDC_PATH_INFO *pathArray, _Inout_ uint32 *numModeInfoArrayElements, _Out_ uint8 *modeInfoArray, void *currentTopologyId)',
+    );
+    const DisplayConfigGetDeviceInfo = user32.func(
+      'int32 __stdcall DisplayConfigGetDeviceInfo(_Inout_ GV_QDC_TARGET_DEVICE_NAME *requestPacket)',
+    );
+
+    cachedDisplayConfigBindings = {
+      GetDisplayConfigBufferSizes,
+      QueryDisplayConfig,
+      DisplayConfigGetDeviceInfo,
+      GV_QDC_TARGET_DEVICE_NAME,
+      targetDeviceNameSize: koffi.sizeof(GV_QDC_TARGET_DEVICE_NAME),
+    };
+  } catch {
+    cachedDisplayConfigBindings = null;
+  }
+
+  return cachedDisplayConfigBindings;
+}
+
+/**
+ * Queries Windows `QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS)` for currently active output target device paths.
+ * Returns `null` when unavailable or if paths cannot be resolved so callers can fall back safely.
+ */
+export function queryActiveDisplayPaths(): Set<string> | null {
+  const win = getWin32DisplayConfigBindings();
+  if (!win) return null;
+
+  const QDC_ONLY_ACTIVE_PATHS = 0x00000002;
+  const DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME = 2;
+  const ERROR_INSUFFICIENT_BUFFER = 122;
+
+  try {
+    const numPaths = [0];
+    const numModes = [0];
+    let paths: any[] = [];
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (win.GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, numPaths, numModes) !== 0) {
+        return null;
+      }
+      const pathCount = Math.max(0, Math.min(64, numPaths[0]));
+      if (pathCount === 0) {
+        return new Set<string>();
+      }
+
+      paths = Array.from({ length: pathCount }, () => ({
+        sourceInfo: { adapterId: { LowPart: 0, HighPart: 0 }, id: 0, modeInfoIdx: 0, statusFlags: 0 },
+        targetInfo: {
+          adapterId: { LowPart: 0, HighPart: 0 },
+          id: 0,
+          modeInfoIdx: 0,
+          outputTechnology: 0,
+          rotation: 0,
+          scaling: 0,
+          refreshRate: { Numerator: 0, Denominator: 0 },
+          scanLineOrdering: 0,
+          targetAvailable: 0,
+          statusFlags: 0,
+        },
+        flags: 0,
+      }));
+      const modesBuf = Buffer.alloc(Math.max(1, numModes[0]) * 64);
+
+      const rc = win.QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, numPaths, paths, numModes, modesBuf, null);
+      if (rc === 0) {
+        break;
+      }
+      if (rc === ERROR_INSUFFICIENT_BUFFER && attempt === 0) {
+        continue;
+      }
+      return null;
+    }
+
+    const activeCount = Math.min(paths.length, numPaths[0]);
+    const activeSet = new Set<string>();
+    for (let i = 0; i < activeCount; i++) {
+      const target = paths[i]?.targetInfo;
+      if (!target) continue;
+      const req = {
+        header: {
+          type: DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+          size: win.targetDeviceNameSize,
+          adapterId: target.adapterId,
+          id: target.id,
+        },
+        flags: 0,
+        outputTechnology: 0,
+        edidManufactureId: 0,
+        edidProductCodeId: 0,
+        connectorInstance: 0,
+        monitorFriendlyDeviceName: '',
+        monitorDevicePath: '',
+      };
+      if (win.DisplayConfigGetDeviceInfo(req) === 0 && req.monitorDevicePath) {
+        const normalized = normalizeDisplayDevicePath(req.monitorDevicePath);
+        if (normalized) {
+          activeSet.add(normalized);
+        }
+      }
+    }
+
+    if (activeCount > 0 && activeSet.size === 0) {
+      return null;
+    }
+    return activeSet;
+  } catch {
+    return null;
+  }
+}
+
 export class MonitorPowerManager {
   private dbOverride: DatabaseSync | undefined;
   private fetchImpl: typeof fetch;
@@ -567,6 +801,7 @@ export class MonitorPowerManager {
   private wmiBrightnessProvider: () => Promise<Map<string, number>>;
   private ddcProvider: (skipIndices?: Set<number>) => DdcMonitorReading[];
   private screenProvider: () => ScreenDisplayInfo[];
+  private activePathsProvider: () => Set<string> | null;
   private nowFn: () => number;
   private quietMode = false;
 
@@ -619,6 +854,8 @@ export class MonitorPowerManager {
     this.wmiBrightnessProvider = options.wmiBrightnessProvider ?? queryWmiBrightnessOnlyFromPowerShell;
     this.ddcProvider = options.ddcProvider ?? queryDdcCiMonitors;
     this.screenProvider = options.screenProvider ?? (() => this.readElectronDisplays());
+    this.activePathsProvider =
+      options.activePathsProvider ?? (options.wmiProvider ? () => null : queryActiveDisplayPaths);
     this.nowFn = options.nowFn ?? (() => Date.now());
   }
 
@@ -987,6 +1224,26 @@ export class MonitorPowerManager {
         this.wmiProvider().catch(() => [] as WmiMonitorRecord[]),
         Promise.resolve(this.screenProvider()),
       ]);
+      const activePaths = (() => {
+        try {
+          return this.activePathsProvider();
+        } catch {
+          return null;
+        }
+      })();
+
+      const filteredWmi = wmiList.filter((wmi) => {
+        if (isDummyOrVirtualMonitor(wmi)) {
+          return false;
+        }
+        if (activePaths !== null && activePaths.size > 0) {
+          const normalizedInstance = normalizeDisplayDevicePath(wmi.instanceName);
+          if (!normalizedInstance || !activePaths.has(normalizedInstance)) {
+            return false;
+          }
+        }
+        return true;
+      });
 
       const nowIso = new Date().toISOString();
       const matchedDisplayIndices = new Set<number>();
@@ -1024,9 +1281,13 @@ export class MonitorPowerManager {
         return null;
       };
 
-      for (let i = 0; i < wmiList.length; i++) {
-        const wmi = wmiList[i];
+      for (let i = 0; i < filteredWmi.length; i++) {
+        const wmi = filteredWmi[i];
         const disp = matchDisplay(wmi);
+        // When DisplayConfig active paths are unavailable, skip unmatched WMI monitors if Electron reports active desktop displays
+        if (activePaths === null && displays.length > 0 && disp === null) {
+          continue;
+        }
         const { monitorKey, isSynthetic } = buildMonitorKey(
           wmi.manufacturer,
           wmi.productCode,
@@ -1081,8 +1342,8 @@ export class MonitorPowerManager {
         });
       }
 
-      // Fallback when WMI returns nothing (e.g., virtual display or non-Windows environment)
-      if (profiles.length === 0) {
+      // Fallback only when WMI itself returned nothing (e.g., virtual display or non-Windows environment)
+      if (wmiList.length === 0) {
         if (displays.length > 0) {
           for (let i = 0; i < displays.length; i++) {
             const disp = displays[i];

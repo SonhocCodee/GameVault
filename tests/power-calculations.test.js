@@ -152,6 +152,11 @@ describe('Power Calculations & Presets Suite', () => {
     assert.ok(byName !== null);
     assert.equal(byName.ratedWatts, 33);
 
+    const xiaomiByKey = lookupMonitorPreset('XMI27A1', 'Mi Monitor');
+    assert.ok(xiaomiByKey !== null);
+    assert.equal(xiaomiByKey.ratedWatts, 28);
+    assert.equal(xiaomiByKey.label, 'Xiaomi 27"');
+
     const desktop27 = estimateMonitorWattsHeuristic({
       diagonalInches: 27,
       widthPx: 2560,

@@ -67,6 +67,83 @@ interface IgclContext {
 const NVIDIA_SMI_MIN_INTERVAL_MS = 2000;
 const NVIDIA_SMI_MISSING_BACKOFF_MS = 5 * 60_000;
 
+/**
+ * ADL SDK (`adl_defines.h`) `ADL_PMLOG_SENSORS` indices.
+ */
+export const ADL_PMLOG_SENSOR = {
+  TEMPERATURE_EDGE: 8,
+  SOC_POWER: 17,
+  INFO_ACTIVITY_GFX: 19,
+  ASIC_POWER: 23,
+  TEMPERATURE_HOTSPOT: 27,
+  TEMPERATURE_GFX: 28,
+  GFX_POWER: 30,
+  BOARD_POWER: 73,
+} as const;
+
+export interface AdlSensorSlot {
+  supported?: number;
+  value?: number;
+}
+
+/**
+ * Parses `ADLPMLogDataOutput.sensors` using the official `ADL_PMLOG_SENSORS` indices.
+ * Returns `null` when no positive power sensor (> 0 W) is available so callers can try Overdrive6 / other adapters.
+ */
+export function parseAdlPmLogSensors(
+  sensors: ReadonlyArray<AdlSensorSlot | null | undefined>,
+  gpuNameHint: string | null = null,
+): GpuPowerReading | null {
+  if (!Array.isArray(sensors) || sensors.length === 0) return null;
+
+  const powerOrder = [
+    ADL_PMLOG_SENSOR.BOARD_POWER,
+    ADL_PMLOG_SENSOR.ASIC_POWER,
+    ADL_PMLOG_SENSOR.GFX_POWER,
+    ADL_PMLOG_SENSOR.SOC_POWER,
+  ];
+  let watts: number | null = null;
+  for (const idx of powerOrder) {
+    const slot = sensors[idx];
+    const val = Number(slot?.value);
+    if (slot?.supported && Number.isFinite(val) && val > 0 && val < 2000) {
+      watts = val;
+      break;
+    }
+  }
+  if (watts === null) return null;
+
+  const tempOrder = [
+    ADL_PMLOG_SENSOR.TEMPERATURE_EDGE,
+    ADL_PMLOG_SENSOR.TEMPERATURE_HOTSPOT,
+    ADL_PMLOG_SENSOR.TEMPERATURE_GFX,
+  ];
+  let tempC: number | null = null;
+  for (const idx of tempOrder) {
+    const slot = sensors[idx];
+    const val = Number(slot?.value);
+    if (slot?.supported && Number.isFinite(val) && val > 0 && val < 150) {
+      tempC = Math.round(val);
+      break;
+    }
+  }
+
+  const activitySlot = sensors[ADL_PMLOG_SENSOR.INFO_ACTIVITY_GFX];
+  const activityVal = Number(activitySlot?.value);
+  const loadPct =
+    activitySlot?.supported && Number.isFinite(activityVal)
+      ? clampNumber(activityVal, 0, 100, 0)
+      : null;
+
+  return {
+    watts: Math.round(watts * 10) / 10,
+    source: 'adlx',
+    loadPct,
+    tempC,
+    name: gpuNameHint,
+  };
+}
+
 export function parseNvidiaSmiOutput(stdout: string): GpuPowerReading | null {
   if (!stdout || !stdout.trim()) return null;
   let best: GpuPowerReading | null = null;
@@ -390,57 +467,45 @@ export class GpuPowerMonitor {
 
       const count = Math.min(16, numPtr[0]);
       const outputSize = adl.koffi.sizeof(adl.pmLogOutputType);
+      let best: GpuPowerReading | null = null;
+
       for (let i = 0; i < count; i++) {
         const activePtr = [0];
         if (adl.ADL2_Adapter_Active_Get(adl.contextHandle, i, activePtr) !== 0 || activePtr[0] === 0) {
           continue;
         }
 
+        let candidate: GpuPowerReading | null = null;
         const sensors = new Array(256).fill(null).map(() => ({ supported: 0, value: 0 }));
         const pmOut = { size: outputSize, sensors };
         if (adl.ADL2_New_QueryPMLogData_Get(adl.contextHandle, i, pmOut) === 0) {
-          // ADL PMLog sensor indices: 48 = ASIC power (W), 25 = GFX power (W), 1 = Edge Temp (C), 12 = GFX Activity (%)
-          const asicPower = pmOut.sensors[48];
-          const gfxPower = pmOut.sensors[25];
-          const tempEdge = pmOut.sensors[1];
-          const activityGfx = pmOut.sensors[12];
-
-          let watts: number | null = null;
-          if (asicPower?.supported && asicPower.value >= 0 && asicPower.value < 2000) {
-            watts = asicPower.value;
-          } else if (gfxPower?.supported && gfxPower.value >= 0 && gfxPower.value < 2000) {
-            watts = gfxPower.value;
-          }
-
-          if (watts !== null) {
-            return {
-              watts: Math.round(watts * 10) / 10,
-              source: 'adlx',
-              loadPct: activityGfx?.supported ? clampNumber(activityGfx.value, 0, 100, 0) : null,
-              tempC: tempEdge?.supported && tempEdge.value > 0 && tempEdge.value < 150 ? tempEdge.value : null,
-              name: this.gpuNameHint,
-            };
-          }
+          candidate = parseAdlPmLogSensors(pmOut.sensors, this.gpuNameHint);
         }
 
         // Overdrive 6 fallback (value in 1/256 Watts)
-        try {
-          const odPowerPtr = [0];
-          if (adl.ADL2_Overdrive6_CurrentPower_Get(adl.contextHandle, i, 0, odPowerPtr) === 0 && odPowerPtr[0] > 0) {
-            const watts = Math.round((odPowerPtr[0] / 256) * 10) / 10;
-            if (watts >= 0 && watts < 2000) {
-              return {
-                watts,
-                source: 'adlx',
-                loadPct: null,
-                tempC: null,
-                name: this.gpuNameHint,
-              };
+        if (!candidate) {
+          try {
+            const odPowerPtr = [0];
+            if (adl.ADL2_Overdrive6_CurrentPower_Get(adl.contextHandle, i, 0, odPowerPtr) === 0 && odPowerPtr[0] > 0) {
+              const watts = Math.round((odPowerPtr[0] / 256) * 10) / 10;
+              if (watts >= 0 && watts < 2000) {
+                candidate = {
+                  watts,
+                  source: 'adlx',
+                  loadPct: null,
+                  tempC: null,
+                  name: this.gpuNameHint,
+                };
+              }
             }
-          }
-        } catch {}
+          } catch {}
+        }
+
+        if (candidate && (!best || candidate.watts > best.watts)) {
+          best = candidate;
+        }
       }
-      return null;
+      return best;
     } catch {
       return null;
     }

@@ -17,6 +17,8 @@ import {
   decodeEdidUint16Array,
   computeDiagonalInches,
   buildMonitorKey,
+  normalizeDisplayDevicePath,
+  isDummyOrVirtualMonitor,
   parseWmiMonitorJson,
   MonitorPowerManager,
 } from '../src/main/power/monitor-power.ts';
@@ -25,6 +27,8 @@ import {
   CpuPowerMonitor,
 } from '../src/main/power/cpu-power.ts';
 import {
+  ADL_PMLOG_SENSOR,
+  parseAdlPmLogSensors,
   parseNvidiaSmiOutput,
   GpuPowerMonitor,
 } from '../src/main/power/gpu-power.ts';
@@ -353,6 +357,108 @@ describe('Monitor EDID, DDC/CI & Resolution Chain', () => {
     assert.equal(skipCountObserved, 0);
     mgr.dispose();
   });
+
+  it('normalizes Windows DisplayConfig paths, excludes inactive WMI monitors and dummy plugs without synthetic fallback', async () => {
+    const qdcPath = '\\\\?\\DISPLAY#XMI27A1#7&224dc68&1&UID264#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}';
+    const wmiPath = 'DISPLAY\\XMI27A1\\7&224dc68&1&UID264_0';
+    assert.equal(normalizeDisplayDevicePath(qdcPath), normalizeDisplayDevicePath(wmiPath));
+    assert.equal(normalizeDisplayDevicePath(wmiPath), 'display\\xmi27a1\\7&224dc68&1&uid264');
+
+    assert.equal(
+      isDummyOrVirtualMonitor({
+        instanceName: 'DISPLAY\\BBC0104\\7&224dc68&1&UID265_0',
+        manufacturer: 'BBC',
+        productCode: '0104',
+        friendlyName: 'HDP-V104',
+      }),
+      true,
+    );
+    assert.equal(
+      isDummyOrVirtualMonitor({
+        instanceName: wmiPath,
+        manufacturer: 'XMI',
+        productCode: '27A1',
+        friendlyName: 'Mi Monitor',
+      }),
+      false,
+    );
+
+    const xmiRecord = {
+      instanceName: wmiPath,
+      manufacturer: 'XMI',
+      productCode: '27A1',
+      friendlyName: 'Mi Monitor',
+      serialNumber: '6305910043869',
+      diagonalInches: 27,
+      isLaptopInternal: false,
+      wmiBrightnessPct: null,
+    };
+    const dummyRecord = {
+      instanceName: 'DISPLAY\\BBC0104\\7&224dc68&1&UID265_0',
+      manufacturer: 'BBC',
+      productCode: '0104',
+      friendlyName: 'HDP-V104',
+      serialNumber: '2576980377',
+      diagonalInches: null,
+      isLaptopInternal: false,
+      wmiBrightnessPct: null,
+    };
+    const secondRealRecord = {
+      instanceName: 'DISPLAY\\DEL41C6\\7&224dc68&1&UID266_0',
+      manufacturer: 'DEL',
+      productCode: '41C6',
+      friendlyName: 'DELL U2723QE',
+      serialNumber: 'SN2',
+      diagonalInches: 27,
+      isLaptopInternal: false,
+      wmiBrightnessPct: null,
+    };
+
+    // 1. "PC screen only": QueryDisplayConfig returns only XMI27A1, and even if BBC0104 is in activePaths it's excluded as dummy
+    const mgrPcOnly = new MonitorPowerManager({
+      db,
+      wmiProvider: async () => [xmiRecord, dummyRecord, secondRealRecord],
+      screenProvider: () => [
+        { id: 1, label: 'Mi Monitor', bounds: { x: 0, y: 0, width: 2560, height: 1440 }, size: { width: 2560, height: 1440 }, displayFrequency: 100, internal: false },
+      ],
+      activePathsProvider: () => new Set([normalizeDisplayDevicePath(qdcPath), normalizeDisplayDevicePath(dummyRecord.instanceName)]),
+      ddcProvider: () => [],
+    });
+    const snapPcOnly = await mgrPcOnly.sample();
+    assert.equal(snapPcOnly.monitors.length, 1);
+    assert.equal(snapPcOnly.monitors[0].monitorKey, 'XMI27A1');
+    assert.equal(snapPcOnly.monitors[0].source, 'preset');
+    assert.equal(snapPcOnly.totalMonitorWatts, 28);
+    mgrPcOnly.dispose();
+
+    // 2. Fallback when activePathsProvider returns null: unmatched WMI monitor is skipped when screenProvider has fewer active displays
+    const mgrFallback = new MonitorPowerManager({
+      db,
+      wmiProvider: async () => [xmiRecord, secondRealRecord],
+      screenProvider: () => [
+        { id: 1, label: 'Mi Monitor', bounds: { x: 0, y: 0, width: 2560, height: 1440 }, size: { width: 2560, height: 1440 }, displayFrequency: 100, internal: false },
+      ],
+      activePathsProvider: () => null,
+      ddcProvider: () => [],
+    });
+    const snapFallback = await mgrFallback.sample();
+    assert.equal(snapFallback.monitors.length, 1);
+    assert.equal(snapFallback.monitors[0].monitorKey, 'XMI27A1');
+    mgrFallback.dispose();
+
+    // 3. When WMI returns only dummy plugs, totalMonitorWatts stays 0 without spawning synthetic 20W Default Display
+    const mgrDummyOnly = new MonitorPowerManager({
+      db,
+      wmiProvider: async () => [dummyRecord],
+      screenProvider: () => [],
+      activePathsProvider: () => new Set([normalizeDisplayDevicePath(dummyRecord.instanceName)]),
+      ddcProvider: () => [],
+    });
+    const snapDummyOnly = await mgrDummyOnly.sample();
+    assert.equal(snapDummyOnly.monitors.length, 0);
+    assert.equal(snapDummyOnly.totalMonitorWatts, 0);
+    mgrDummyOnly.dispose();
+  });
 });
 
 describe('Hardware Sensor Parsers & PowerService 24/7 Loop', () => {
@@ -391,6 +497,36 @@ describe('Hardware Sensor Parsers & PowerService 24/7 Loop', () => {
     assert.equal(smi.watts, 192.4);
     assert.equal(smi.loadPct, 88);
     assert.equal(smi.tempC, 67);
+  });
+
+  it('parses AMD ADL PMLog sensors using official ADL_PMLOG_SENSORS indices (RDNA3 & RDNA2)', () => {
+    // RDNA3 RX 7800 XT live sensor pattern: idx 1 (GFXCLK)=1338, idx 8 (Edge Temp)=52, idx 19 (GFX Activity)=21, idx 27 (Hotspot)=60, idx 48 (SSAPU)=0, idx 73 (Board Power)=57
+    const rdna3Sensors = Array.from({ length: 256 }, () => ({ supported: 0, value: 0 }));
+    rdna3Sensors[1] = { supported: 1, value: 1338 };
+    rdna3Sensors[8] = { supported: 1, value: 52 };
+    rdna3Sensors[19] = { supported: 1, value: 21 };
+    rdna3Sensors[27] = { supported: 1, value: 60 };
+    rdna3Sensors[48] = { supported: 1, value: 0 };
+    rdna3Sensors[ADL_PMLOG_SENSOR.BOARD_POWER] = { supported: 1, value: 57 };
+
+    const rdna3 = parseAdlPmLogSensors(rdna3Sensors, 'AMD Radeon RX 7800 XT');
+    assert.ok(rdna3);
+    assert.equal(rdna3.source, 'adlx');
+    assert.equal(rdna3.watts, 57);
+    assert.equal(rdna3.tempC, 52);
+    assert.equal(rdna3.loadPct, 21);
+
+    // RDNA2 fallback when BOARD_POWER (73) is unsupported -> ASIC_POWER (23)
+    const rdna2Sensors = Array.from({ length: 256 }, () => ({ supported: 0, value: 0 }));
+    rdna2Sensors[ADL_PMLOG_SENSOR.ASIC_POWER] = { supported: 1, value: 145 };
+    rdna2Sensors[ADL_PMLOG_SENSOR.TEMPERATURE_EDGE] = { supported: 1, value: 68 };
+    rdna2Sensors[ADL_PMLOG_SENSOR.INFO_ACTIVITY_GFX] = { supported: 1, value: 95 };
+
+    const rdna2 = parseAdlPmLogSensors(rdna2Sensors, 'AMD Radeon RX 6800');
+    assert.ok(rdna2);
+    assert.equal(rdna2.watts, 145);
+    assert.equal(rdna2.tempC, 68);
+    assert.equal(rdna2.loadPct, 95);
   });
 
   it('FpsMonitor.getLiveMetrics tails PresentMon CSV incrementally, handles partial lines, and never locks file', () => {
