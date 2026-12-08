@@ -19,19 +19,56 @@ export function getManagedPresentMonPath(): string {
 }
 
 /**
+ * Permanent per-user managed PresentMon path shared across Dev, Prod, and Portable builds.
+ */
+export function getSharedManagedPresentMonPath(): string | null {
+  const appData = process.env.APPDATA;
+  if (!appData) return null;
+  return path.join(appData, 'game-vault', 'bin', 'PresentMon.exe');
+}
+
+function normalizePathForCompare(p: string): string {
+  return path.resolve(p).toLowerCase();
+}
+
+/**
+ * Returns true when `candidate` is one of GameVault's managed official Intel
+ * PresentMon installs (which support --process_name targeting).
+ */
+export function isManagedPresentMonPath(candidate: string | null | undefined): boolean {
+  if (!candidate) return false;
+  const normalized = normalizePathForCompare(candidate);
+  if (normalized === normalizePathForCompare(getManagedPresentMonPath())) {
+    return true;
+  }
+  const shared = getSharedManagedPresentMonPath();
+  return Boolean(shared && normalized === normalizePathForCompare(shared));
+}
+
+/**
  * Builds the search candidates on every call (env override stays testable).
- * Priority: explicit override > GameVault-managed download > vendor bundles.
+ * Priority: explicit override > GameVault-managed download > shared per-user download > vendor bundles.
  */
 function buildCandidates(): string[] {
   const pf = process.env['ProgramFiles'] || 'C:\\Program Files';
-  return [
+  const raw = [
     process.env.GAMEVAULT_PRESENTMON_PATH,
     getManagedPresentMonPath(),
+    getSharedManagedPresentMonPath(),
     path.join(pf, 'AMD', 'CNext', 'CNext', 'PresentMon-x64.exe'),
     path.join(pf, 'AMD', 'CNext', 'CNext', 'PresentMon.exe'),
     path.join(pf, 'Intel', 'PresentMon', 'PresentMon.exe'),
     path.join(pf, 'Intel', 'PresentMon', 'PresentMon-x64.exe'),
   ].filter((p): p is string => Boolean(p));
+  const seen = new Set<string>();
+  const deduped: string[] = [];
+  for (const item of raw) {
+    const key = normalizePathForCompare(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(item);
+  }
+  return deduped;
 }
 
 export function findPresentMon(): string | null {

@@ -94,6 +94,26 @@
   .gv-theme-backdrop-art { animation: none; }
 }
 
+.gv-theme-backdrop[data-paused='true'] .gv-theme-backdrop-art,
+:root[data-gv-gaming='true'] .gv-theme-backdrop-art {
+  animation-play-state: paused !important;
+  will-change: auto;
+}
+
+:root[data-gv-gaming='true'] .gv-shop-rgb,
+:root[data-gv-gaming='true'] .gv-shop-motion,
+:root[data-gv-gaming='true'] .gv-shop-motion > *,
+:root[data-gv-gaming='true'] .gv-shop-frame-ink,
+:root[data-gv-gaming='true'] .gv-shop-banner-art,
+:root[data-gv-gaming='true'] .gv-shop-banner-flow,
+:root[data-gv-gaming='true'] .gv-live-dot,
+:root[data-gv-gaming='true'] .gv-comment-vip-aurora,
+:root[data-gv-gaming='true'] .animate-pulse,
+:root[data-gv-gaming='true'] .animate-ping,
+:root[data-gv-gaming='true'] .animate-bounce {
+  animation-play-state: paused !important;
+}
+
 [data-gamevault-theme] .gv-app-shell > header,
 [data-gamevault-theme] .gv-app-shell > nav {
   background-color: color-mix(in srgb, var(--gv-app-base) 66%, transparent);
@@ -192,6 +212,17 @@ body {
   user-select: none;
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Transparent Overlay Window Mode (?mode=overlay) */
+html.gv-overlay-mode,
+html.gv-overlay-mode body,
+html.gv-overlay-mode #root {
+  background: transparent !important;
+  background-color: transparent !important;
+  overflow: hidden !important;
+  margin: 0 !important;
+  padding: 0 !important;
 }
 
 /* Crimson Glow Utilities */

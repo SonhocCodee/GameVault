@@ -56,7 +56,7 @@
 
       <nav class="hidden md:flex items-center gap-1 text-sm font-semibold" aria-label="Primary">
         <a href="/" aria-current="page" class="px-3 py-1.5 rounded-lg bg-white/[0.07] text-white transition-colors" data-i18n="navHome">Trang chủ</a>
-        <a href="https://game-vault-worker.gamevault-son.workers.dev/community/" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors" data-i18n="navCommunity">Cộng đồng ↗</a>
+        <a href="/community/" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors" data-i18n="navCommunity">Cộng đồng ↗</a>
         <a href="/privacy" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors" data-i18n="navPrivacy">Bảo mật</a>
         <a href="/terms" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors" data-i18n="navTerms">Điều khoản</a>
       </nav>
@@ -83,7 +83,7 @@
     </div>
     <nav class="md:hidden border-t border-white/[0.06] bg-[#0c0e13]/95 px-5 py-2 flex items-center gap-2 overflow-x-auto text-xs font-semibold" aria-label="Mobile navigation">
       <a href="/" aria-current="page" class="px-2.5 py-1 rounded-md bg-white/[0.07] text-white shrink-0" data-i18n="navHome">Trang chủ</a>
-      <a href="https://game-vault-worker.gamevault-son.workers.dev/community/" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0" data-i18n="navCommunity">Cộng đồng ↗</a>
+      <a href="/community/" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0" data-i18n="navCommunity">Cộng đồng ↗</a>
       <a href="/dashboard?tab=profile" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0" data-i18n="navProfileShort">Hồ sơ</a>
       <a href="/privacy" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0" data-i18n="navPrivacy">Bảo mật</a>
       <a href="/terms" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0" data-i18n="navTerms">Điều khoản</a>
@@ -138,8 +138,8 @@
         </div>
 
         <div class="lg:col-span-6">
-          <button type="button" onclick="openLightbox('https://game-vault-worker.gamevault-son.workers.dev/community/screenshots/library.jpg', currentLang === 'vi' ? 'Thư viện & Game chơi gần đây' : 'Library & Recent Games')" class="block w-full text-left rounded-2xl overflow-hidden border border-white/15 bg-[#13161f] shadow-2xl shadow-black/60 hover:border-[#ff2a44]/50 transition-all group">
-            <img src="https://game-vault-worker.gamevault-son.workers.dev/community/screenshots/library.jpg" alt="GameVault Desktop Library" class="w-full h-auto block group-hover:scale-[1.01] transition-transform duration-300">
+          <button type="button" onclick="openLightbox('/community/screenshots/library.jpg', currentLang === 'vi' ? 'Thư viện & Game chơi gần đây' : 'Library & Recent Games')" class="block w-full text-left rounded-2xl overflow-hidden border border-white/15 bg-[#13161f] shadow-2xl shadow-black/60 hover:border-[#ff2a44]/50 transition-all group">
+            <img src="/community/screenshots/library.jpg" alt="GameVault Desktop Library" class="w-full h-auto block group-hover:scale-[1.01] transition-transform duration-300">
           </button>
         </div>
       </div>
@@ -195,9 +195,9 @@
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <button type="button" onclick="openLightbox('https://game-vault-worker.gamevault-son.workers.dev/community/screenshots/library.jpg', currentLang === 'vi' ? 'Thư viện & Game chơi gần đây' : 'Library & Recent Games')" class="text-left rounded-2xl gv-card gv-card-hover overflow-hidden transition-all group">
+        <button type="button" onclick="openLightbox('/community/screenshots/library.jpg', currentLang === 'vi' ? 'Thư viện & Game chơi gần đây' : 'Library & Recent Games')" class="text-left rounded-2xl gv-card gv-card-hover overflow-hidden transition-all group">
           <div class="aspect-video overflow-hidden bg-[#090b10] border-b border-white/[0.08]">
-            <img src="https://game-vault-worker.gamevault-son.workers.dev/community/screenshots/library.jpg" alt="Library" loading="lazy" class="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300">
+            <img src="/community/screenshots/library.jpg" alt="Library" loading="lazy" class="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300">
           </div>
           <div class="p-4">
             <h3 class="text-sm sm:text-base font-bold text-white mb-1" data-i18n="s1Title">Thư viện &amp; Game chơi gần đây</h3>
@@ -205,9 +205,9 @@
           </div>
         </button>
 
-        <button type="button" onclick="openLightbox('https://game-vault-worker.gamevault-son.workers.dev/community/screenshots/timeline.jpg', currentLang === 'vi' ? 'Dòng thời gian phá đảo' : 'Completion Timeline')" class="text-left rounded-2xl gv-card gv-card-hover overflow-hidden transition-all group">
+        <button type="button" onclick="openLightbox('/community/screenshots/timeline.jpg', currentLang === 'vi' ? 'Dòng thời gian phá đảo' : 'Completion Timeline')" class="text-left rounded-2xl gv-card gv-card-hover overflow-hidden transition-all group">
           <div class="aspect-video overflow-hidden bg-[#090b10] border-b border-white/[0.08]">
-            <img src="https://game-vault-worker.gamevault-son.workers.dev/community/screenshots/timeline.jpg" alt="Timeline" loading="lazy" class="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300">
+            <img src="/community/screenshots/timeline.jpg" alt="Timeline" loading="lazy" class="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300">
           </div>
           <div class="p-4">
             <h3 class="text-sm sm:text-base font-bold text-white mb-1" data-i18n="s2Title">Dòng thời gian phá đảo</h3>
@@ -215,9 +215,9 @@
           </div>
         </button>
 
-        <button type="button" onclick="openLightbox('https://game-vault-worker.gamevault-son.workers.dev/community/screenshots/community.jpg', currentLang === 'vi' ? 'Bảng tin Cộng đồng' : 'Community Feed')" class="text-left rounded-2xl gv-card gv-card-hover overflow-hidden transition-all group">
+        <button type="button" onclick="openLightbox('/community/screenshots/community.jpg', currentLang === 'vi' ? 'Bảng tin Cộng đồng' : 'Community Feed')" class="text-left rounded-2xl gv-card gv-card-hover overflow-hidden transition-all group">
           <div class="aspect-video overflow-hidden bg-[#090b10] border-b border-white/[0.08]">
-            <img src="https://game-vault-worker.gamevault-son.workers.dev/community/screenshots/community.jpg" alt="Community" loading="lazy" class="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300">
+            <img src="/community/screenshots/community.jpg" alt="Community" loading="lazy" class="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300">
           </div>
           <div class="p-4">
             <h3 class="text-sm sm:text-base font-bold text-white mb-1" data-i18n="s3Title">Bảng tin Cộng đồng</h3>
@@ -225,9 +225,9 @@
           </div>
         </button>
 
-        <button type="button" onclick="openLightbox('https://game-vault-worker.gamevault-son.workers.dev/community/screenshots/leaderboard.jpg', currentLang === 'vi' ? 'Top người chơi GameVault' : 'Top Players Leaderboard')" class="text-left rounded-2xl gv-card gv-card-hover overflow-hidden transition-all group">
+        <button type="button" onclick="openLightbox('/community/screenshots/leaderboard.jpg', currentLang === 'vi' ? 'Top người chơi GameVault' : 'Top Players Leaderboard')" class="text-left rounded-2xl gv-card gv-card-hover overflow-hidden transition-all group">
           <div class="aspect-video overflow-hidden bg-[#090b10] border-b border-white/[0.08]">
-            <img src="https://game-vault-worker.gamevault-son.workers.dev/community/screenshots/leaderboard.jpg" alt="Leaderboard" loading="lazy" class="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300">
+            <img src="/community/screenshots/leaderboard.jpg" alt="Leaderboard" loading="lazy" class="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300">
           </div>
           <div class="p-4">
             <h3 class="text-sm sm:text-base font-bold text-white mb-1" data-i18n="s4Title">Top người chơi GameVault</h3>
@@ -303,7 +303,7 @@
         <a href="/" class="text-slate-300 transition-colors" data-i18n="navHome">Trang chủ</a>
         <a href="/downloads/latest" class="hover:text-slate-300 transition-colors" data-i18n="navDownload">Tải về</a>
         <a href="/dashboard?tab=profile#delete-account" class="hover:text-slate-300 transition-colors" data-i18n="footerAccount">Hồ sơ &amp; Xóa tài khoản</a>
-        <a href="https://game-vault-worker.gamevault-son.workers.dev/community/" target="_blank" rel="noopener noreferrer" class="hover:text-slate-300 transition-colors" data-i18n="navCommunity">Cộng đồng ↗</a>
+        <a href="/community/" class="hover:text-slate-300 transition-colors" data-i18n="navCommunity">Cộng đồng ↗</a>
         <a href="/privacy" class="hover:text-slate-300 transition-colors" data-i18n="navPrivacy">Bảo mật</a>
         <a href="/terms" class="hover:text-slate-300 transition-colors" data-i18n="navTerms">Điều khoản</a>
         <a href="mailto:son62320@gmail.com" class="hover:text-slate-300 transition-colors" data-i18n="footerContact">Liên hệ</a>

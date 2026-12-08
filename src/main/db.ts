@@ -7,7 +7,25 @@ import {
   MAX_PLAYTIME_MINUTES,
   normalizePlaytimeTotal,
 } from '../shared/playtime.ts';
-import type { Game, Session, GameFilter, GameStatus, SessionSource, SavePathConfig, SaveBackup } from '../shared/types.js';
+import { sanitizeMonitorKey } from '../shared/power.ts';
+import {
+  AUTO_PAUSE_IDLE_DAYS,
+  parseGameTimestampMs,
+} from '../shared/completion-reminder.ts';
+import type {
+  Game,
+  Session,
+  GameFilter,
+  GameStatus,
+  SessionSource,
+  SavePathConfig,
+  SaveBackup,
+  PowerPeriodSummary,
+  PowerTimeBucketPoint,
+  GamePowerRankingEntry,
+  SessionPowerEntry,
+  PowerStatsDashboardData,
+} from '../shared/types.js';
 
 let dbInstance: DatabaseSync | null = null;
 let currentDbPath: string = '';
@@ -132,6 +150,27 @@ function migrateSchema(db: DatabaseSync): void {
     if (!columns.some((c: any) => c.name === 'fps_1pct_low')) {
       db.exec(`ALTER TABLE sessions ADD COLUMN fps_1pct_low REAL DEFAULT NULL`);
     }
+    if (!columns.some((c: any) => c.name === 'energy_wh')) {
+      db.exec(`ALTER TABLE sessions ADD COLUMN energy_wh REAL DEFAULT NULL`);
+    }
+    if (!columns.some((c: any) => c.name === 'vga_wh')) {
+      db.exec(`ALTER TABLE sessions ADD COLUMN vga_wh REAL DEFAULT NULL`);
+    }
+    if (!columns.some((c: any) => c.name === 'cpu_wh')) {
+      db.exec(`ALTER TABLE sessions ADD COLUMN cpu_wh REAL DEFAULT NULL`);
+    }
+    if (!columns.some((c: any) => c.name === 'monitor_wh')) {
+      db.exec(`ALTER TABLE sessions ADD COLUMN monitor_wh REAL DEFAULT NULL`);
+    }
+    if (!columns.some((c: any) => c.name === 'psu_loss_wh')) {
+      db.exec(`ALTER TABLE sessions ADD COLUMN psu_loss_wh REAL DEFAULT NULL`);
+    }
+    if (!columns.some((c: any) => c.name === 'cost_vnd')) {
+      db.exec(`ALTER TABLE sessions ADD COLUMN cost_vnd REAL DEFAULT NULL`);
+    }
+    if (!columns.some((c: any) => c.name === 'avg_watts')) {
+      db.exec(`ALTER TABLE sessions ADD COLUMN avg_watts REAL DEFAULT NULL`);
+    }
   } catch {
     // Best-effort: a failure here means the column check itself failed;
     // tracker writes are wrapped so the app keeps running regardless
@@ -226,6 +265,8 @@ function createTables(db: DatabaseSync): void {
       origin_id INTEGER DEFAULT -1,
       amd_game_id INTEGER DEFAULT NULL,
       last_played_at TEXT DEFAULT NULL,
+      classification TEXT DEFAULT NULL,
+      manual_status_at TEXT DEFAULT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
     );
@@ -248,6 +289,13 @@ function createTables(db: DatabaseSync): void {
       fps_avg REAL DEFAULT NULL,
       fps_samples INTEGER DEFAULT NULL,
       fps_1pct_low REAL DEFAULT NULL,
+      energy_wh REAL DEFAULT NULL,
+      vga_wh REAL DEFAULT NULL,
+      cpu_wh REAL DEFAULT NULL,
+      monitor_wh REAL DEFAULT NULL,
+      psu_loss_wh REAL DEFAULT NULL,
+      cost_vnd REAL DEFAULT NULL,
+      avg_watts REAL DEFAULT NULL,
       source TEXT NOT NULL DEFAULT 'tracker',
       created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
     );
@@ -327,6 +375,51 @@ function createTables(db: DatabaseSync): void {
       exe_name TEXT DEFAULT NULL,
       deleted_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
     );
+
+    -- 24/7 & Per-Game 1-minute Power Telemetry Buckets
+    CREATE TABLE IF NOT EXISTS power_buckets (
+      slot_key TEXT PRIMARY KEY,
+      bucket_start TEXT NOT NULL,
+      local_date TEXT NOT NULL,
+      local_month TEXT NOT NULL,
+      game_id INTEGER DEFAULT NULL REFERENCES games(id) ON DELETE SET NULL,
+      session_id INTEGER DEFAULT NULL REFERENCES sessions(id) ON DELETE SET NULL,
+      duration_seconds REAL NOT NULL DEFAULT 0,
+      vga_wh REAL NOT NULL DEFAULT 0,
+      cpu_wh REAL NOT NULL DEFAULT 0,
+      monitor_wh REAL NOT NULL DEFAULT 0,
+      psu_loss_wh REAL NOT NULL DEFAULT 0,
+      total_wh REAL NOT NULL DEFAULT 0,
+      cost_vnd REAL NOT NULL DEFAULT 0,
+      rate_vnd_per_kwh REAL NOT NULL DEFAULT 3000,
+      avg_vga_w REAL NOT NULL DEFAULT 0,
+      avg_cpu_w REAL NOT NULL DEFAULT 0,
+      avg_monitor_w REAL NOT NULL DEFAULT 0,
+      avg_total_w REAL NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_power_buckets_date ON power_buckets(local_date);
+    CREATE INDEX IF NOT EXISTS idx_power_buckets_month ON power_buckets(local_month);
+    CREATE INDEX IF NOT EXISTS idx_power_buckets_game ON power_buckets(game_id, local_date);
+    CREATE INDEX IF NOT EXISTS idx_power_buckets_session ON power_buckets(session_id);
+
+    -- Detected Monitors & Cached/Manual Wattage Overrides
+    CREATE TABLE IF NOT EXISTS monitor_profiles (
+      monitor_key TEXT PRIMARY KEY,
+      friendly_name TEXT NOT NULL,
+      manufacturer TEXT NOT NULL DEFAULT '',
+      product_code TEXT NOT NULL DEFAULT '',
+      diagonal_inches REAL DEFAULT NULL,
+      width_px INTEGER DEFAULT NULL,
+      height_px INTEGER DEFAULT NULL,
+      refresh_hz INTEGER DEFAULT NULL,
+      estimated_watts REAL NOT NULL,
+      manual_watts REAL DEFAULT NULL,
+      source TEXT NOT NULL DEFAULT 'heuristic',
+      ddc_supported INTEGER DEFAULT NULL,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
   `);
 
   try {
@@ -337,6 +430,12 @@ function createTables(db: DatabaseSync): void {
   } catch {}
   try {
     db.exec('ALTER TABLE save_backups ADD COLUMN drive_synced_at TEXT DEFAULT NULL');
+  } catch {}
+  try {
+    db.exec('ALTER TABLE games ADD COLUMN classification TEXT DEFAULT NULL');
+  } catch {}
+  try {
+    db.exec('ALTER TABLE games ADD COLUMN manual_status_at TEXT DEFAULT NULL');
   } catch {}
 }
 
@@ -541,11 +640,13 @@ export function createGame(game: Partial<Game>): Game {
     INSERT INTO games (
       title, exe_name, exe_path, playtime_minutes, user_rating,
       status, cover_url, banner_url, media_folder, completed_at,
-      notes, steam_id, uplay_id, origin_id, amd_game_id, last_played_at, manual_playtime_minutes
+      notes, steam_id, uplay_id, origin_id, amd_game_id, last_played_at,
+      classification, manual_status_at, manual_playtime_minutes
     ) VALUES (
       ?, ?, ?, ?, ?,
       ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?, ?, ?
+      ?, ?, ?, ?, ?, ?,
+      ?, ?, ?
     )
   `);
 
@@ -569,6 +670,8 @@ export function createGame(game: Partial<Game>): Game {
     game.origin_id ?? -1,
     game.amd_game_id ?? null,
     game.last_played_at ?? null,
+    game.classification ?? null,
+    game.manual_status_at ?? null,
     Math.max(0, (game.playtime_minutes ?? 0) - Math.max(0, Math.min(
       game.playtime_minutes ?? 0,
       game.recorded_playtime_minutes ?? game.playtime_minutes ?? 0
@@ -629,7 +732,8 @@ export function updateGame(id: number, data: Partial<Game>): Game {
   const allowedFields: Array<keyof Game> = [
     'title', 'exe_name', 'exe_path', 'playtime_minutes', 'user_rating',
     'status', 'cover_url', 'banner_url', 'media_folder', 'completed_at',
-    'notes', 'steam_id', 'uplay_id', 'origin_id', 'amd_game_id', 'last_played_at'
+    'notes', 'steam_id', 'uplay_id', 'origin_id', 'amd_game_id', 'last_played_at',
+    'classification', 'manual_status_at'
   ];
 
   for (const field of allowedFields) {
@@ -679,6 +783,81 @@ export function updateGame(id: number, data: Partial<Game>): Game {
     throw new Error(`Failed to retrieve updated game with id ${id}`);
   }
   return updated;
+}
+
+/**
+ * Transitions inactive 'playing' games (>= idleDays since last real session)
+ * to 'paused', respecting active sessions and recent manual status changes.
+ */
+export function autoPauseInactiveGames(
+  db: DatabaseSync = getDb(),
+  options?: {
+    nowMs?: number;
+    idleDays?: number;
+    activeGameIds?: ReadonlySet<number>;
+  },
+): Game[] {
+  const nowMs = options?.nowMs ?? Date.now();
+  const idleDays = Math.max(1, options?.idleDays ?? AUTO_PAUSE_IDLE_DAYS);
+  const idleMs = idleDays * 24 * 60 * 60 * 1000;
+  const activeIds = options?.activeGameIds;
+
+  const rows = db.prepare(`
+    SELECT
+      games.id,
+      games.manual_status_at,
+      COALESCE(
+        (SELECT MAX(start_time) FROM sessions WHERE sessions.game_id = games.id AND COALESCE(sessions.source, '') != 'manual'),
+        games.last_played_at
+      ) AS effective_last_played_at
+    FROM games
+    WHERE games.status = 'playing'
+  `).all() as Array<{
+    id: number;
+    manual_status_at?: string | null;
+    effective_last_played_at?: string | null;
+  }>;
+
+  const pauseStmt = db.prepare(`
+    UPDATE games
+    SET status = 'paused', updated_at = datetime('now', 'localtime')
+    WHERE id = ? AND status = 'playing'
+  `);
+  const getByIdStmt = db.prepare(`
+    SELECT
+      games.*,
+      COALESCE(
+        (SELECT MAX(start_time) FROM sessions WHERE sessions.game_id = games.id AND COALESCE(sessions.source, '') != 'manual'),
+        games.last_played_at
+      ) AS last_played_at,
+      (SELECT ROUND(SUM(s.fps_avg * s.fps_samples) / NULLIF(SUM(s.fps_samples), 0), 1)
+       FROM sessions s WHERE s.game_id = games.id AND s.is_running = 0 AND s.fps_avg > 0 AND s.fps_samples > 0) AS fps_avg,
+      (SELECT ROUND(SUM(s.fps_1pct_low * s.fps_samples) / NULLIF(SUM(CASE WHEN s.fps_1pct_low IS NOT NULL AND s.fps_1pct_low > 0 THEN s.fps_samples ELSE 0 END), 0), 1)
+       FROM sessions s WHERE s.game_id = games.id AND s.is_running = 0 AND s.fps_avg > 0 AND s.fps_samples > 0) AS fps_1pct_low
+    FROM games
+    WHERE id = ?
+  `);
+
+  const pausedGames: Game[] = [];
+  for (const row of rows) {
+    const id = Number(row.id);
+    if (!Number.isFinite(id) || id <= 0) continue;
+    if (activeIds?.has(id)) continue;
+
+    const lastPlayedMs = parseGameTimestampMs(row.effective_last_played_at);
+    if (lastPlayedMs === null || nowMs - lastPlayedMs < idleMs) continue;
+
+    const manualStatusMs = parseGameTimestampMs(row.manual_status_at);
+    if (manualStatusMs !== null && nowMs - manualStatusMs < idleMs) continue;
+
+    const res = pauseStmt.run(id);
+    if (res.changes > 0) {
+      const updated = getByIdStmt.get(id) as unknown as Game | undefined;
+      if (updated) pausedGames.push(updated);
+    }
+  }
+
+  return pausedGames;
 }
 
 export function deleteGame(id: number): boolean {
@@ -1407,6 +1586,8 @@ export function mergeFragmentedSessions(
     return summary;
   }
   const hasFps = columns.some((c) => c.name === 'fps_avg');
+  const hasPowerCols = columns.some((c) => c.name === 'energy_wh');
+  const hasPowerBuckets = !!db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='power_buckets'").get();
   const fpsSelect = hasFps ? ', fps_avg, fps_samples, fps_1pct_low' : '';
   const hasContextTable = !!db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='performance_session_context'").get();
   const contextSelect = hasContextTable
@@ -1489,19 +1670,86 @@ export function mergeFragmentedSessions(
         ? Math.round((sumWeightedLow / samples) * 10) / 10
         : null;
 
-      updateStmt.run(
-        toIso(startMs),
-        toIso(endMs),
-        Math.max(1, Math.round((endMs - startMs) / 60000)),
-        toIso(pollMs),
-        last.pid != null ? last.pid : null,
-        fpsAvg,
-        samples > 0 ? samples : null,
-        fpsLow,
-        first.id
-      );
-      for (let i = 1; i < chain.length; i++) {
-        deleteStmt.run(chain[i].id);
+      db.exec('SAVEPOINT merge_session_chain');
+      try {
+        updateStmt.run(
+          toIso(startMs),
+          toIso(endMs),
+          Math.max(1, Math.round((endMs - startMs) / 60000)),
+          toIso(pollMs),
+          last.pid != null ? last.pid : null,
+          fpsAvg,
+          samples > 0 ? samples : null,
+          fpsLow,
+          first.id
+        );
+
+        if (hasPowerBuckets) {
+          const selectBucketsStmt = db.prepare('SELECT * FROM power_buckets WHERE session_id = ?');
+          const findTargetStmt = db.prepare('SELECT * FROM power_buckets WHERE slot_key = ?');
+          const mergeTargetStmt = db.prepare(`
+            UPDATE power_buckets
+            SET duration_seconds = ?,
+                vga_wh = ?,
+                cpu_wh = ?,
+                monitor_wh = ?,
+                psu_loss_wh = ?,
+                total_wh = ?,
+                cost_vnd = ?,
+                avg_vga_w = ?,
+                avg_cpu_w = ?,
+                avg_monitor_w = ?,
+                avg_total_w = ?,
+                updated_at = datetime('now', 'localtime')
+            WHERE slot_key = ?
+          `);
+          const deleteBucketStmt = db.prepare('DELETE FROM power_buckets WHERE slot_key = ?');
+          const reassignBucketStmt = db.prepare(`
+            UPDATE power_buckets
+            SET slot_key = ?, session_id = ?, updated_at = datetime('now', 'localtime')
+            WHERE slot_key = ?
+          `);
+
+          for (let i = 1; i < chain.length; i++) {
+            const oldSessionId = chain[i].id;
+            const buckets = selectBucketsStmt.all(oldSessionId) as any[];
+            for (const b of buckets) {
+              const targetSlotKey = `${b.bucket_start}|${b.game_id ?? 0}|${first.id}`;
+              if (targetSlotKey === b.slot_key) continue;
+              const existingTarget = findTargetStmt.get(targetSlotKey) as any;
+              if (existingTarget) {
+                const dur = Number(existingTarget.duration_seconds || 0) + Number(b.duration_seconds || 0);
+                const vga = Number(existingTarget.vga_wh || 0) + Number(b.vga_wh || 0);
+                const cpu = Number(existingTarget.cpu_wh || 0) + Number(b.cpu_wh || 0);
+                const mon = Number(existingTarget.monitor_wh || 0) + Number(b.monitor_wh || 0);
+                const psu = Number(existingTarget.psu_loss_wh || 0) + Number(b.psu_loss_wh || 0);
+                const tot = Number(existingTarget.total_wh || 0) + Number(b.total_wh || 0);
+                const cost = Number(existingTarget.cost_vnd || 0) + Number(b.cost_vnd || 0);
+                const avgVga = dur > 0 ? (vga * 3600) / dur : 0;
+                const avgCpu = dur > 0 ? (cpu * 3600) / dur : 0;
+                const avgMon = dur > 0 ? (mon * 3600) / dur : 0;
+                const avgTot = dur > 0 ? (tot * 3600) / dur : 0;
+                mergeTargetStmt.run(dur, vga, cpu, mon, psu, tot, cost, avgVga, avgCpu, avgMon, avgTot, targetSlotKey);
+                deleteBucketStmt.run(b.slot_key);
+              } else {
+                reassignBucketStmt.run(targetSlotKey, first.id, b.slot_key);
+              }
+            }
+          }
+        }
+
+        for (let i = 1; i < chain.length; i++) {
+          deleteStmt.run(chain[i].id);
+        }
+
+        if (hasPowerBuckets && hasPowerCols) {
+          recalculateSessionPower(first.id, db);
+        }
+        db.exec('RELEASE SAVEPOINT merge_session_chain');
+      } catch (err) {
+        db.exec('ROLLBACK TO SAVEPOINT merge_session_chain');
+        db.exec('RELEASE SAVEPOINT merge_session_chain');
+        throw err;
       }
       summary.mergedGroups++;
       summary.removedRows += chain.length - 1;
@@ -1562,4 +1810,676 @@ export function deleteSetting(key: string, customDb?: DatabaseSync): boolean {
   const db = customDb || getDb();
   const res = db.prepare('DELETE FROM app_settings WHERE key = ?').run(key);
   return res.changes > 0;
+}
+
+// ==========================================
+// 24/7 & Per-Game Power Telemetry Persistence
+// ==========================================
+
+export interface PowerBucketDeltaInput {
+  bucketStart: string; // 'YYYY-MM-DDTHH:MM:00'
+  localDate: string;   // 'YYYY-MM-DD'
+  localMonth: string;  // 'YYYY-MM'
+  gameId: number | null;
+  sessionId: number | null;
+  durationSeconds: number;
+  vgaWh: number;
+  cpuWh: number;
+  monitorWh: number;
+  psuLossWh: number;
+  totalWh: number;
+  costVnd: number;
+  rateVndPerKwh: number;
+}
+
+export interface StoredMonitorProfileRow {
+  monitor_key: string;
+  friendly_name: string;
+  manufacturer: string;
+  product_code: string;
+  diagonal_inches: number | null;
+  width_px: number | null;
+  height_px: number | null;
+  refresh_hz: number | null;
+  estimated_watts: number;
+  manual_watts: number | null;
+  source: string;
+  ddc_supported: number | null;
+  updated_at: string;
+}
+
+export function makePowerBucketSlotKey(
+  bucketStart: string,
+  gameId: number | null,
+  sessionId: number | null,
+): string {
+  return `${bucketStart}|${gameId ?? 0}|${sessionId ?? 0}`;
+}
+
+export function recalculateSessionPower(sessionId: number, customDb?: DatabaseSync): void {
+  const db = customDb || getDb();
+  const row = db
+    .prepare(
+      `SELECT
+         COALESCE(SUM(duration_seconds), 0) AS duration_seconds,
+         COALESCE(SUM(vga_wh), 0) AS vga_wh,
+         COALESCE(SUM(cpu_wh), 0) AS cpu_wh,
+         COALESCE(SUM(monitor_wh), 0) AS monitor_wh,
+         COALESCE(SUM(psu_loss_wh), 0) AS psu_loss_wh,
+         COALESCE(SUM(total_wh), 0) AS total_wh,
+         COALESCE(SUM(cost_vnd), 0) AS cost_vnd
+       FROM power_buckets
+       WHERE session_id = ?`,
+    )
+    .get(sessionId) as any;
+
+  const durationSeconds = Number(row?.duration_seconds || 0);
+  const totalWh = Number(row?.total_wh || 0);
+  if (durationSeconds <= 0 && totalWh <= 0) {
+    db.prepare(
+      `UPDATE sessions
+       SET energy_wh = NULL, vga_wh = NULL, cpu_wh = NULL, monitor_wh = NULL,
+           psu_loss_wh = NULL, cost_vnd = NULL, avg_watts = NULL
+       WHERE id = ?`,
+    ).run(sessionId);
+    return;
+  }
+
+  const avgWatts = durationSeconds > 0 ? (totalWh * 3600) / durationSeconds : 0;
+  db.prepare(
+    `UPDATE sessions
+     SET energy_wh = ?,
+         vga_wh = ?,
+         cpu_wh = ?,
+         monitor_wh = ?,
+         psu_loss_wh = ?,
+         cost_vnd = ?,
+         avg_watts = ?
+     WHERE id = ?`,
+  ).run(
+    totalWh,
+    Number(row?.vga_wh || 0),
+    Number(row?.cpu_wh || 0),
+    Number(row?.monitor_wh || 0),
+    Number(row?.psu_loss_wh || 0),
+    Number(row?.cost_vnd || 0),
+    avgWatts,
+    sessionId,
+  );
+}
+
+export function flushPowerBuckets(deltas: PowerBucketDeltaInput[], customDb?: DatabaseSync): void {
+  if (!Array.isArray(deltas) || deltas.length === 0) return;
+  const db = customDb || getDb();
+
+  const upsertStmt = db.prepare(`
+    INSERT INTO power_buckets (
+      slot_key, bucket_start, local_date, local_month, game_id, session_id,
+      duration_seconds, vga_wh, cpu_wh, monitor_wh, psu_loss_wh, total_wh,
+      cost_vnd, rate_vnd_per_kwh, avg_vga_w, avg_cpu_w, avg_monitor_w, avg_total_w, updated_at
+    ) VALUES (
+      ?, ?, ?, ?, ?, ?,
+      ?, ?, ?, ?, ?, ?,
+      ?, ?, ?, ?, ?, ?, datetime('now', 'localtime')
+    )
+    ON CONFLICT(slot_key) DO UPDATE SET
+      duration_seconds = power_buckets.duration_seconds + excluded.duration_seconds,
+      vga_wh = power_buckets.vga_wh + excluded.vga_wh,
+      cpu_wh = power_buckets.cpu_wh + excluded.cpu_wh,
+      monitor_wh = power_buckets.monitor_wh + excluded.monitor_wh,
+      psu_loss_wh = power_buckets.psu_loss_wh + excluded.psu_loss_wh,
+      total_wh = power_buckets.total_wh + excluded.total_wh,
+      cost_vnd = power_buckets.cost_vnd + excluded.cost_vnd,
+      rate_vnd_per_kwh = excluded.rate_vnd_per_kwh,
+      avg_vga_w = CASE
+        WHEN (power_buckets.duration_seconds + excluded.duration_seconds) > 0
+        THEN ((power_buckets.vga_wh + excluded.vga_wh) * 3600.0) / (power_buckets.duration_seconds + excluded.duration_seconds)
+        ELSE 0 END,
+      avg_cpu_w = CASE
+        WHEN (power_buckets.duration_seconds + excluded.duration_seconds) > 0
+        THEN ((power_buckets.cpu_wh + excluded.cpu_wh) * 3600.0) / (power_buckets.duration_seconds + excluded.duration_seconds)
+        ELSE 0 END,
+      avg_monitor_w = CASE
+        WHEN (power_buckets.duration_seconds + excluded.duration_seconds) > 0
+        THEN ((power_buckets.monitor_wh + excluded.monitor_wh) * 3600.0) / (power_buckets.duration_seconds + excluded.duration_seconds)
+        ELSE 0 END,
+      avg_total_w = CASE
+        WHEN (power_buckets.duration_seconds + excluded.duration_seconds) > 0
+        THEN ((power_buckets.total_wh + excluded.total_wh) * 3600.0) / (power_buckets.duration_seconds + excluded.duration_seconds)
+        ELSE 0 END,
+      updated_at = datetime('now', 'localtime')
+  `);
+
+  const touchedSessions = new Set<number>();
+
+  db.exec('SAVEPOINT flush_power_buckets');
+  try {
+    // Verify referenced game_id and session_id rows still exist inside the savepoint.
+    // A <10s fleeting_launch session (or deleted game) may be removed concurrently before
+    // the 15s flush runs; downgrade missing FKs to NULL matching ON DELETE SET NULL semantics.
+    const candidateGameIds = new Set<number>();
+    const candidateSessionIds = new Set<number>();
+    for (const d of deltas) {
+      if (typeof d.gameId === 'number' && Number.isFinite(d.gameId) && d.gameId > 0) {
+        candidateGameIds.add(d.gameId);
+      }
+      if (typeof d.sessionId === 'number' && Number.isFinite(d.sessionId) && d.sessionId > 0) {
+        candidateSessionIds.add(d.sessionId);
+      }
+    }
+
+    const validGameIds = new Set<number>();
+    if (candidateGameIds.size > 0) {
+      const gIds = [...candidateGameIds];
+      const placeholders = gIds.map(() => '?').join(',');
+      const gRows = db.prepare(`SELECT id FROM games WHERE id IN (${placeholders})`).all(...gIds) as Array<{ id: number }>;
+      for (const r of gRows) validGameIds.add(Number(r.id));
+    }
+
+    const validSessionIds = new Set<number>();
+    if (candidateSessionIds.size > 0) {
+      const sIds = [...candidateSessionIds];
+      const placeholders = sIds.map(() => '?').join(',');
+      const sRows = db.prepare(`SELECT id FROM sessions WHERE id IN (${placeholders})`).all(...sIds) as Array<{ id: number }>;
+      for (const r of sRows) validSessionIds.add(Number(r.id));
+    }
+
+    // Normalize and merge any colliding slot_keys within the batch (e.g. after FK downgrade to null)
+    const mergedBatch = new Map<
+      string,
+      {
+        slotKey: string;
+        bucketStart: string;
+        localDate: string;
+        localMonth: string;
+        gameId: number | null;
+        sessionId: number | null;
+        durationSeconds: number;
+        vgaWh: number;
+        cpuWh: number;
+        monitorWh: number;
+        psuLossWh: number;
+        totalWh: number;
+        costVnd: number;
+        rateVnd: number;
+      }
+    >();
+
+    for (const d of deltas) {
+      const durationSeconds = Number.isFinite(d.durationSeconds) && d.durationSeconds > 0 ? d.durationSeconds : 0;
+      const vgaWh = Number.isFinite(d.vgaWh) && d.vgaWh > 0 ? d.vgaWh : 0;
+      const cpuWh = Number.isFinite(d.cpuWh) && d.cpuWh > 0 ? d.cpuWh : 0;
+      const monitorWh = Number.isFinite(d.monitorWh) && d.monitorWh > 0 ? d.monitorWh : 0;
+      const psuLossWh = Number.isFinite(d.psuLossWh) && d.psuLossWh > 0 ? d.psuLossWh : 0;
+      const totalWh = Math.max(vgaWh + cpuWh + monitorWh + psuLossWh, Number.isFinite(d.totalWh) && d.totalWh > 0 ? d.totalWh : 0);
+      const reconciledPsuLossWh = Math.max(0, totalWh - (vgaWh + cpuWh + monitorWh));
+      const costVnd = Number.isFinite(d.costVnd) && d.costVnd > 0 ? d.costVnd : 0;
+      const rateVnd = Number.isFinite(d.rateVndPerKwh) && d.rateVndPerKwh > 0 ? d.rateVndPerKwh : 3000;
+
+      if (durationSeconds <= 0 && totalWh <= 0) continue;
+
+      const rawGameId = typeof d.gameId === 'number' && Number.isFinite(d.gameId) && d.gameId > 0 ? d.gameId : null;
+      const rawSessionId = typeof d.sessionId === 'number' && Number.isFinite(d.sessionId) && d.sessionId > 0 ? d.sessionId : null;
+      const gameId = rawGameId !== null && validGameIds.has(rawGameId) ? rawGameId : null;
+      const sessionId = rawSessionId !== null && validSessionIds.has(rawSessionId) ? rawSessionId : null;
+      const slotKey = makePowerBucketSlotKey(d.bucketStart, gameId, sessionId);
+
+      const existing = mergedBatch.get(slotKey);
+      if (existing) {
+        existing.durationSeconds += durationSeconds;
+        existing.vgaWh += vgaWh;
+        existing.cpuWh += cpuWh;
+        existing.monitorWh += monitorWh;
+        existing.psuLossWh += reconciledPsuLossWh;
+        existing.totalWh += totalWh;
+        existing.costVnd += costVnd;
+        existing.rateVnd = rateVnd;
+      } else {
+        mergedBatch.set(slotKey, {
+          slotKey,
+          bucketStart: d.bucketStart,
+          localDate: d.localDate,
+          localMonth: d.localMonth,
+          gameId,
+          sessionId,
+          durationSeconds,
+          vgaWh,
+          cpuWh,
+          monitorWh,
+          psuLossWh: reconciledPsuLossWh,
+          totalWh,
+          costVnd,
+          rateVnd,
+        });
+      }
+    }
+
+    for (const item of mergedBatch.values()) {
+      const avgVga = item.durationSeconds > 0 ? (item.vgaWh * 3600) / item.durationSeconds : 0;
+      const avgCpu = item.durationSeconds > 0 ? (item.cpuWh * 3600) / item.durationSeconds : 0;
+      const avgMon = item.durationSeconds > 0 ? (item.monitorWh * 3600) / item.durationSeconds : 0;
+      const avgTot = item.durationSeconds > 0 ? (item.totalWh * 3600) / item.durationSeconds : 0;
+
+      upsertStmt.run(
+        item.slotKey,
+        item.bucketStart,
+        item.localDate,
+        item.localMonth,
+        item.gameId,
+        item.sessionId,
+        item.durationSeconds,
+        item.vgaWh,
+        item.cpuWh,
+        item.monitorWh,
+        item.psuLossWh,
+        item.totalWh,
+        item.costVnd,
+        item.rateVnd,
+        avgVga,
+        avgCpu,
+        avgMon,
+        avgTot,
+      );
+
+      if (item.sessionId !== null) {
+        touchedSessions.add(item.sessionId);
+      }
+    }
+
+    for (const sessionId of touchedSessions) {
+      recalculateSessionPower(sessionId, db);
+    }
+
+    db.exec('RELEASE SAVEPOINT flush_power_buckets');
+  } catch (err) {
+    db.exec('ROLLBACK TO SAVEPOINT flush_power_buckets');
+    db.exec('RELEASE SAVEPOINT flush_power_buckets');
+    throw err;
+  }
+}
+
+export function getPowerTodayTotals(
+  localDate: string,
+  customDb?: DatabaseSync,
+): { todayKwh: number; todayCostVnd: number } {
+  const db = customDb || getDb();
+  const row = db
+    .prepare(
+      `SELECT COALESCE(SUM(total_wh), 0) AS total_wh, COALESCE(SUM(cost_vnd), 0) AS cost_vnd
+       FROM power_buckets
+       WHERE local_date = ?`,
+    )
+    .get(localDate) as any;
+  return {
+    todayKwh: Number(row?.total_wh || 0) / 1000,
+    todayCostVnd: Number(row?.cost_vnd || 0),
+  };
+}
+
+export function getSessionPowerTotals(
+  sessionId: number,
+  customDb?: DatabaseSync,
+): { sessionKwh: number; sessionCostVnd: number } {
+  const db = customDb || getDb();
+  const row = db
+    .prepare(
+      `SELECT COALESCE(SUM(total_wh), 0) AS total_wh, COALESCE(SUM(cost_vnd), 0) AS cost_vnd
+       FROM power_buckets
+       WHERE session_id = ?`,
+    )
+    .get(sessionId) as any;
+  return {
+    sessionKwh: Number(row?.total_wh || 0) / 1000,
+    sessionCostVnd: Number(row?.cost_vnd || 0),
+  };
+}
+
+function formatLocalDateKey(d: Date): string {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function formatLocalMonthKey(d: Date): string {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  return `${yyyy}-${mm}`;
+}
+
+function buildPeriodSummary(row: any): PowerPeriodSummary {
+  const durationSeconds = Number(row?.duration_seconds || 0);
+  const vgaWh = Number(row?.vga_wh || 0);
+  const cpuWh = Number(row?.cpu_wh || 0);
+  const monitorWh = Number(row?.monitor_wh || 0);
+  const psuLossWh = Number(row?.psu_loss_wh || 0);
+  const totalWh = Number(row?.total_wh || 0);
+  const totalCostVnd = Number(row?.cost_vnd || 0);
+  const gamingWh = Number(row?.gaming_wh || 0);
+  const idleWh = Number(row?.idle_wh || 0);
+
+  const denom = totalWh > 0 ? totalWh : 0;
+  const vgaCostVnd = denom > 0 ? totalCostVnd * (vgaWh / denom) : 0;
+  const cpuCostVnd = denom > 0 ? totalCostVnd * (cpuWh / denom) : 0;
+  const monitorCostVnd = denom > 0 ? totalCostVnd * (monitorWh / denom) : 0;
+  const psuLossCostVnd = denom > 0 ? totalCostVnd * (psuLossWh / denom) : 0;
+
+  return {
+    totalKwh: totalWh / 1000,
+    totalCostVnd,
+    vgaKwh: vgaWh / 1000,
+    cpuKwh: cpuWh / 1000,
+    monitorKwh: monitorWh / 1000,
+    psuLossKwh: psuLossWh / 1000,
+    vgaCostVnd,
+    cpuCostVnd,
+    monitorCostVnd,
+    psuLossCostVnd,
+    avgWatts: durationSeconds > 0 ? (totalWh * 3600) / durationSeconds : 0,
+    trackedHours: durationSeconds / 3600,
+    gamingKwh: gamingWh / 1000,
+    idleKwh: idleWh / 1000,
+  };
+}
+
+export function getPowerStatsDashboard(
+  options?: { days?: number; months?: number; referenceDate?: Date },
+  customDb?: DatabaseSync,
+): PowerStatsDashboardData {
+  const db = customDb || getDb();
+  const refDate = options?.referenceDate ?? new Date();
+  const daysLimit = Math.min(365, Math.max(1, Math.round(options?.days ?? 30)));
+  const monthsLimit = Math.min(60, Math.max(1, Math.round(options?.months ?? 12)));
+
+  const todayKey = formatLocalDateKey(refDate);
+  const monthKey = formatLocalMonthKey(refDate);
+
+  const summaryCols = `
+    COALESCE(SUM(duration_seconds), 0) AS duration_seconds,
+    COALESCE(SUM(vga_wh), 0) AS vga_wh,
+    COALESCE(SUM(cpu_wh), 0) AS cpu_wh,
+    COALESCE(SUM(monitor_wh), 0) AS monitor_wh,
+    COALESCE(SUM(psu_loss_wh), 0) AS psu_loss_wh,
+    COALESCE(SUM(total_wh), 0) AS total_wh,
+    COALESCE(SUM(cost_vnd), 0) AS cost_vnd,
+    COALESCE(SUM(CASE WHEN game_id IS NOT NULL THEN total_wh ELSE 0 END), 0) AS gaming_wh,
+    COALESCE(SUM(CASE WHEN game_id IS NULL THEN total_wh ELSE 0 END), 0) AS idle_wh
+  `;
+
+  const todayRow = db
+    .prepare(`SELECT ${summaryCols} FROM power_buckets WHERE local_date = ?`)
+    .get(todayKey);
+  const monthRow = db
+    .prepare(`SELECT ${summaryCols} FROM power_buckets WHERE local_month = ?`)
+    .get(monthKey);
+  const allTimeRow = db
+    .prepare(`SELECT ${summaryCols} FROM power_buckets`)
+    .get();
+
+  const dailyRows = db
+    .prepare(
+      `SELECT
+         local_date AS period_key,
+         COALESCE(SUM(duration_seconds), 0) AS duration_seconds,
+         COALESCE(SUM(vga_wh), 0) AS vga_wh,
+         COALESCE(SUM(cpu_wh), 0) AS cpu_wh,
+         COALESCE(SUM(monitor_wh), 0) AS monitor_wh,
+         COALESCE(SUM(psu_loss_wh), 0) AS psu_loss_wh,
+         COALESCE(SUM(total_wh), 0) AS total_wh,
+         COALESCE(SUM(cost_vnd), 0) AS cost_vnd
+       FROM power_buckets
+       GROUP BY local_date
+       ORDER BY local_date DESC
+       LIMIT ?`,
+    )
+    .all(daysLimit) as any[];
+
+  const monthlyRows = db
+    .prepare(
+      `SELECT
+         local_month AS period_key,
+         COALESCE(SUM(duration_seconds), 0) AS duration_seconds,
+         COALESCE(SUM(vga_wh), 0) AS vga_wh,
+         COALESCE(SUM(cpu_wh), 0) AS cpu_wh,
+         COALESCE(SUM(monitor_wh), 0) AS monitor_wh,
+         COALESCE(SUM(psu_loss_wh), 0) AS psu_loss_wh,
+         COALESCE(SUM(total_wh), 0) AS total_wh,
+         COALESCE(SUM(cost_vnd), 0) AS cost_vnd
+       FROM power_buckets
+       GROUP BY local_month
+       ORDER BY local_month DESC
+       LIMIT ?`,
+    )
+    .all(monthsLimit) as any[];
+
+  const mapBucketPoint = (r: any): PowerTimeBucketPoint => {
+    const dur = Number(r.duration_seconds || 0);
+    const totalWh = Number(r.total_wh || 0);
+    return {
+      periodKey: String(r.period_key),
+      vgaKwh: Number(r.vga_wh || 0) / 1000,
+      cpuKwh: Number(r.cpu_wh || 0) / 1000,
+      monitorKwh: Number(r.monitor_wh || 0) / 1000,
+      psuLossKwh: Number(r.psu_loss_wh || 0) / 1000,
+      totalKwh: totalWh / 1000,
+      totalCostVnd: Number(r.cost_vnd || 0),
+      avgWatts: dur > 0 ? (totalWh * 3600) / dur : 0,
+      trackedHours: dur / 3600,
+    };
+  };
+
+  const gameRows = db
+    .prepare(
+      `SELECT
+         g.id AS game_id,
+         g.title AS title,
+         g.cover_url AS cover_url,
+         COUNT(DISTINCT pb.session_id) AS session_count,
+         COALESCE(SUM(pb.duration_seconds), 0) AS duration_seconds,
+         COALESCE(SUM(pb.vga_wh), 0) AS vga_wh,
+         COALESCE(SUM(pb.cpu_wh), 0) AS cpu_wh,
+         COALESCE(SUM(pb.monitor_wh), 0) AS monitor_wh,
+         COALESCE(SUM(pb.psu_loss_wh), 0) AS psu_loss_wh,
+         COALESCE(SUM(pb.total_wh), 0) AS total_wh,
+         COALESCE(SUM(pb.cost_vnd), 0) AS cost_vnd,
+         MAX(pb.updated_at) AS last_played_at
+       FROM power_buckets pb
+       JOIN games g ON g.id = pb.game_id
+       WHERE pb.game_id IS NOT NULL
+       GROUP BY pb.game_id
+       HAVING total_wh > 0 OR duration_seconds > 0
+       ORDER BY total_wh DESC, cost_vnd DESC
+       LIMIT 50`,
+    )
+    .all() as any[];
+
+  const topGames: GamePowerRankingEntry[] = gameRows.map((r) => {
+    const dur = Number(r.duration_seconds || 0);
+    const totalWh = Number(r.total_wh || 0);
+    return {
+      gameId: Number(r.game_id),
+      title: String(r.title || ''),
+      coverUrl: r.cover_url ?? null,
+      sessionCount: Number(r.session_count || 0),
+      trackedHours: dur / 3600,
+      avgWatts: dur > 0 ? (totalWh * 3600) / dur : 0,
+      vgaKwh: Number(r.vga_wh || 0) / 1000,
+      cpuKwh: Number(r.cpu_wh || 0) / 1000,
+      monitorKwh: Number(r.monitor_wh || 0) / 1000,
+      psuLossKwh: Number(r.psu_loss_wh || 0) / 1000,
+      totalKwh: totalWh / 1000,
+      totalCostVnd: Number(r.cost_vnd || 0),
+      lastPlayedAt: r.last_played_at ?? null,
+    };
+  });
+
+  const sessionRows = db
+    .prepare(
+      `SELECT
+         s.id AS session_id,
+         s.game_id AS game_id,
+         g.title AS game_title,
+         g.cover_url AS cover_url,
+         s.start_time AS start_time,
+         s.end_time AS end_time,
+         s.duration_minutes AS duration_minutes,
+         COALESCE(s.avg_watts, 0) AS avg_watts,
+         COALESCE(s.vga_wh, 0) AS vga_wh,
+         COALESCE(s.cpu_wh, 0) AS cpu_wh,
+         COALESCE(s.monitor_wh, 0) AS monitor_wh,
+         COALESCE(s.psu_loss_wh, 0) AS psu_loss_wh,
+         COALESCE(s.energy_wh, 0) AS energy_wh,
+         COALESCE(s.cost_vnd, 0) AS cost_vnd
+       FROM sessions s
+       JOIN games g ON g.id = s.game_id
+       WHERE s.energy_wh IS NOT NULL AND s.energy_wh > 0
+       ORDER BY s.start_time DESC, s.id DESC
+       LIMIT 50`,
+    )
+    .all() as any[];
+
+  const recentSessions: SessionPowerEntry[] = sessionRows.map((r) => ({
+    sessionId: Number(r.session_id),
+    gameId: Number(r.game_id),
+    gameTitle: String(r.game_title || ''),
+    coverUrl: r.cover_url ?? null,
+    startTime: String(r.start_time),
+    endTime: r.end_time ?? null,
+    durationMinutes: Number(r.duration_minutes || 0),
+    avgWatts: Number(r.avg_watts || 0),
+    vgaKwh: Number(r.vga_wh || 0) / 1000,
+    cpuKwh: Number(r.cpu_wh || 0) / 1000,
+    monitorKwh: Number(r.monitor_wh || 0) / 1000,
+    psuLossKwh: Number(r.psu_loss_wh || 0) / 1000,
+    totalKwh: Number(r.energy_wh || 0) / 1000,
+    totalCostVnd: Number(r.cost_vnd || 0),
+  }));
+
+  return {
+    today: buildPeriodSummary(todayRow),
+    thisMonth: buildPeriodSummary(monthRow),
+    allTime: buildPeriodSummary(allTimeRow),
+    dailySeries: dailyRows.reverse().map(mapBucketPoint),
+    monthlySeries: monthlyRows.reverse().map(mapBucketPoint),
+    topGames,
+    recentSessions,
+  };
+}
+
+// ==========================================
+// Monitor Profiles CRUD
+// ==========================================
+
+export function getStoredMonitorProfile(
+  monitorKey: string,
+  customDb?: DatabaseSync,
+): StoredMonitorProfileRow | null {
+  const key = sanitizeMonitorKey(monitorKey);
+  if (!key) return null;
+  const db = customDb || getDb();
+  const row = db
+    .prepare('SELECT * FROM monitor_profiles WHERE monitor_key = ? LIMIT 1')
+    .get(key);
+  return (row as unknown as StoredMonitorProfileRow) || null;
+}
+
+export function getAllStoredMonitorProfiles(customDb?: DatabaseSync): StoredMonitorProfileRow[] {
+  const db = customDb || getDb();
+  return db
+    .prepare('SELECT * FROM monitor_profiles ORDER BY updated_at DESC, monitor_key ASC')
+    .all() as unknown as StoredMonitorProfileRow[];
+}
+
+export function upsertMonitorProfile(
+  profile: {
+    monitorKey: string;
+    friendlyName: string;
+    manufacturer?: string;
+    productCode?: string;
+    diagonalInches?: number | null;
+    widthPx?: number | null;
+    heightPx?: number | null;
+    refreshHz?: number | null;
+    estimatedWatts: number;
+    manualWatts?: number | null;
+    source: string;
+    ddcSupported?: boolean | null;
+  },
+  customDb?: DatabaseSync,
+): StoredMonitorProfileRow {
+  const key = sanitizeMonitorKey(profile.monitorKey);
+  if (!key) {
+    throw new Error(`Invalid monitor_key: ${profile.monitorKey}`);
+  }
+  const db = customDb || getDb();
+  const ddcVal =
+    profile.ddcSupported === true ? 1 : profile.ddcSupported === false ? 0 : null;
+  const hasManual = profile.manualWatts !== undefined;
+  const manualVal =
+    profile.manualWatts !== null && profile.manualWatts !== undefined && Number.isFinite(profile.manualWatts)
+      ? Math.min(500, Math.max(3, profile.manualWatts))
+      : null;
+  const estimatedVal = Number.isFinite(profile.estimatedWatts)
+    ? Math.min(500, Math.max(3, profile.estimatedWatts))
+    : 25;
+
+  db.prepare(`
+    INSERT INTO monitor_profiles (
+      monitor_key, friendly_name, manufacturer, product_code,
+      diagonal_inches, width_px, height_px, refresh_hz,
+      estimated_watts, manual_watts, source, ddc_supported, updated_at
+    ) VALUES (
+      ?, ?, ?, ?,
+      ?, ?, ?, ?,
+      ?, ?, ?, ?, datetime('now', 'localtime')
+    )
+    ON CONFLICT(monitor_key) DO UPDATE SET
+      friendly_name = excluded.friendly_name,
+      manufacturer = excluded.manufacturer,
+      product_code = excluded.product_code,
+      diagonal_inches = COALESCE(excluded.diagonal_inches, monitor_profiles.diagonal_inches),
+      width_px = COALESCE(excluded.width_px, monitor_profiles.width_px),
+      height_px = COALESCE(excluded.height_px, monitor_profiles.height_px),
+      refresh_hz = COALESCE(excluded.refresh_hz, monitor_profiles.refresh_hz),
+      estimated_watts = excluded.estimated_watts,
+      manual_watts = CASE WHEN ? THEN excluded.manual_watts ELSE monitor_profiles.manual_watts END,
+      source = excluded.source,
+      ddc_supported = COALESCE(excluded.ddc_supported, monitor_profiles.ddc_supported),
+      updated_at = datetime('now', 'localtime')
+  `).run(
+    key,
+    (profile.friendlyName || key).trim().slice(0, 120),
+    (profile.manufacturer || '').trim().slice(0, 64),
+    (profile.productCode || '').trim().slice(0, 64),
+    profile.diagonalInches ?? null,
+    profile.widthPx ?? null,
+    profile.heightPx ?? null,
+    profile.refreshHz ?? null,
+    estimatedVal,
+    manualVal,
+    (profile.source || 'heuristic').trim().slice(0, 32),
+    ddcVal,
+    hasManual ? 1 : 0,
+  );
+
+  return getStoredMonitorProfile(key, db)!;
+}
+
+export function setMonitorManualWattsDb(
+  monitorKey: string,
+  watts: number | null,
+  customDb?: DatabaseSync,
+): StoredMonitorProfileRow | null {
+  const key = sanitizeMonitorKey(monitorKey);
+  if (!key) return null;
+  const db = customDb || getDb();
+  const manualVal =
+    watts !== null && Number.isFinite(watts) ? Math.min(500, Math.max(3, watts)) : null;
+  db.prepare(`
+    UPDATE monitor_profiles
+    SET manual_watts = ?,
+        updated_at = datetime('now', 'localtime')
+    WHERE monitor_key = ?
+  `).run(manualVal, key);
+  return getStoredMonitorProfile(key, db);
 }

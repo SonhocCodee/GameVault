@@ -16,6 +16,7 @@ import {
   normalizePlaytimeTotal,
 } from '../../../src/shared/playtime.ts';
 import { isNonGameEntry, isNonGameKey } from '../../../src/shared/non-game-filter.ts';
+import { canonicalNonSteamGameKeySql } from '../../../src/shared/game-identity.ts';
 
 const VALID_STATUSES = new Set<GameLibraryStatus>([
   'playing',
@@ -23,6 +24,13 @@ const VALID_STATUSES = new Set<GameLibraryStatus>([
   'paused',
   'dropped',
   'backlog',
+]);
+
+const VALID_CLASSIFICATIONS = new Set<'online' | 'hybrid' | 'offline' | 'unknown'>([
+  'online',
+  'hybrid',
+  'offline',
+  'unknown',
 ]);
 
 function mapRowToItem(row: any): UserLibraryItem {
@@ -39,6 +47,7 @@ function mapRowToItem(row: any): UserLibraryItem {
     completedAt: row.completed_at || null,
     userScore: row.user_score != null ? Number(row.user_score) : null,
     userNotes: row.user_notes || null,
+    classification: VALID_CLASSIFICATIONS.has(row.classification) ? row.classification : null,
     isDeleted: Boolean(row.is_deleted),
     clientUpdatedAt: row.client_updated_at,
     serverUpdatedAt: row.server_updated_at,
@@ -188,22 +197,32 @@ async function fetchUserLibraryResponse(
     LEFT JOIN game_covers gc ON gc.game_key = LOWER(ul.game_key)
     LEFT JOIN game_covers gc_steam
       ON ul.steam_id > 0 AND ul.steam_id < 2147483647 AND gc_steam.game_key = ('s_' || ul.steam_id)
+    LEFT JOIN game_metadata gm
+      ON gm.game_key = CASE
+        WHEN ul.steam_id > 0 AND ul.steam_id < 2147483647 THEN CAST(ul.steam_id AS TEXT)
+        WHEN LOWER(ul.game_key) GLOB 's_[0-9]*' THEN SUBSTR(ul.game_key, 3)
+        ELSE ul.game_key
+      END
+    LEFT JOIN game_metadata gm_canonical
+      ON gm.game_key IS NULL AND gm_canonical.game_key = ${canonicalNonSteamGameKeySql('ul.game_key')}
   `;
 
   const query = isDelta
     ? `
       SELECT ul.game_key, ul.title, ul.steam_id,
              ${coverSelect},
+             COALESCE(gm.classification, gm_canonical.classification) AS classification,
              ul.status, ul.playtime_minutes, ul.recorded_playtime_minutes, ul.last_played, ul.completed_at, ul.user_score, ul.user_notes,
              ul.is_deleted, ul.client_updated_at, ul.server_updated_at
       FROM user_library ul
       ${coverJoins}
-      WHERE ul.uid = ? AND (ul.server_updated_at >= ? OR gc.updated_at >= ? OR gc_steam.updated_at >= ?)
+      WHERE ul.uid = ? AND (ul.server_updated_at >= ? OR gc.updated_at >= ? OR gc_steam.updated_at >= ? OR gm.updated_at >= ? OR gm_canonical.updated_at >= ?)
       ORDER BY ul.server_updated_at DESC
     `
     : `
       SELECT ul.game_key, ul.title, ul.steam_id,
              ${coverSelect},
+             COALESCE(gm.classification, gm_canonical.classification) AS classification,
              ul.status, ul.playtime_minutes, ul.recorded_playtime_minutes, ul.last_played, ul.completed_at, ul.user_score, ul.user_notes,
              ul.is_deleted, ul.client_updated_at, ul.server_updated_at
       FROM user_library ul
@@ -213,7 +232,7 @@ async function fetchUserLibraryResponse(
     `;
 
   const stmt = isDelta
-    ? env.DB.prepare(query).bind(uid, since, since, since)
+    ? env.DB.prepare(query).bind(uid, since, since, since, since, since)
     : env.DB.prepare(query).bind(uid);
   const { results } = await stmt.all<any>();
   const games = (results || []).map(mapRowToItem);

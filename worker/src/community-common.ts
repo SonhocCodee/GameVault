@@ -1,6 +1,6 @@
 import { authenticate, isAdminUser } from "./auth.ts";
 import type { AuthUser, Env } from "./types.ts";
-import { errorResponse } from "./utils.ts";
+import { errorResponse, getPublicOrigin } from "./utils.ts";
 import {
   canonicalNonSteamGameKey,
   canonicalNonSteamGameKeySql,
@@ -318,9 +318,9 @@ export async function ensureProfile(env: Env, user: AuthUser): Promise<boolean> 
   return false;
 }
 
-export function communityAvatar(request: Request, value: unknown): string | null {
+export function communityAvatar(request: Request, value: unknown, env?: Env): string | null {
   if (typeof value === "string" && /^\/community\/profile-presets\/avatars\/[a-z-]+\.svg$/.test(value))
-    return new URL(value, request.url).href;
+    return new URL(value, getPublicOrigin(request, env)).href;
   return publicUrl(value);
 }
 export async function rateLimit(

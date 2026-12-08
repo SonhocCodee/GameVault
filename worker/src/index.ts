@@ -1,13 +1,21 @@
 import { Router } from './router.ts';
 import { checkApiRateLimit } from './request-limits.ts';
 import { servePublicRankings } from './public-cache.ts';
-import { corsHeaders, errorResponse, PayloadTooLargeError, StorageCapacityError } from './utils.ts';
+import {
+  applySecurityHeaders,
+  buildCorsHeaders,
+  errorResponse,
+  getPublicOrigin,
+  PayloadTooLargeError,
+  StorageCapacityError,
+} from './utils.ts';
 import type { Env, RouteContext } from './types.ts';
 export { CommunityLive } from './community-live.ts';
 import { registerCommunityRoutes } from './routes/community.ts';
 import { registerShopRoutes } from './routes/shop.ts';
 import { registerCommentStickerRoutes } from './routes/comment-stickers.ts';
 import { registerDiscoveryRoutes } from './routes/discovery.ts';
+import { registerPowerRoutes, maybeAutoRefreshPricing } from './routes/power.ts';
 
 // Routes
 import { handleHealth } from './routes/health.ts';
@@ -51,6 +59,7 @@ registerCommunityRoutes(router);
 registerShopRoutes(router);
 registerCommentStickerRoutes(router);
 registerDiscoveryRoutes(router);
+registerPowerRoutes(router);
 
 // Health checks
 router.get('/health', handleHealth);
@@ -144,19 +153,34 @@ async function serveAdminAsset(request: Request, env: Env, url: URL): Promise<Re
     return null;
   }
 
-  if (url.pathname === '/community') return Response.redirect(`${url.origin}/community/${url.search}`, 302);
+  const publicOrigin = getPublicOrigin(request, env);
+  const publicUrl = new URL(publicOrigin);
+
+  const finalizeAsset = (res: Response): Response => {
+    const headers = new Headers(res.headers);
+    const contentType = (headers.get('Content-Type') || '').toLowerCase();
+    applySecurityHeaders(headers, publicUrl, url.pathname, contentType.includes('text/html'));
+    return new Response(res.body, {
+      status: res.status,
+      statusText: res.statusText,
+      headers,
+    });
+  };
+
+  if (url.pathname === '/community') return Response.redirect(`${publicOrigin}/community/${url.search}`, 302);
   if (url.pathname.startsWith('/community/')) {
     const subPath = url.pathname.slice('/community/'.length);
     const assetPath = /\.[a-zA-Z0-9]+$/.test(subPath) ? `/community/${subPath}` : '/community/index.html';
-    return env.ASSETS.fetch(new Request(new URL(assetPath + url.search, url.origin), { method: request.method, headers: request.headers }));
+    const res = await env.ASSETS.fetch(new Request(new URL(assetPath + url.search, url.origin), { method: request.method, headers: request.headers }));
+    return finalizeAsset(res);
   }
 
   // Redirect /admin -> /admin/ so relative or base paths stay consistent
   if (url.pathname === '/admin') {
-    return Response.redirect(`${url.origin}/admin/${url.search}`, 302);
+    return Response.redirect(`${publicOrigin}/admin/${url.search}`, 302);
   }
   if (url.pathname === '/status' || url.pathname === '/status/') {
-    return Response.redirect(`${url.origin}/admin/?tab=status`, 302);
+    return Response.redirect(`${publicOrigin}/admin/?tab=status`, 302);
   }
 
   if (url.pathname.startsWith('/admin/')) {
@@ -169,23 +193,69 @@ async function serveAdminAsset(request: Request, env: Env, url: URL): Promise<Re
       headers: request.headers,
     }));
     if (assetRes.status !== 404 || !hasFileExt) {
-      return assetRes;
+      return finalizeAsset(assetRes);
     }
   }
 
   return null;
 }
 
+function mergeVaryHeader(headers: Headers, valueToAdd: string): void {
+  const existing = headers.get('Vary');
+  if (!existing) {
+    headers.set('Vary', valueToAdd);
+    return;
+  }
+  const parts = existing.split(',').map((p) => p.trim()).filter(Boolean);
+  if (!parts.some((p) => p.toLowerCase() === valueToAdd.toLowerCase())) {
+    parts.push(valueToAdd);
+    headers.set('Vary', parts.join(', '));
+  }
+}
+
+function finalizeApiResponse(
+  response: Response,
+  request: Request,
+  env: Env,
+  url: URL,
+  cors: { allowed: boolean; headers: Record<string, string> }
+): Response {
+  const finalHeaders = new Headers(response.headers);
+  const publicUrl = new URL(getPublicOrigin(request, env));
+  for (const [key, value] of Object.entries(cors.headers)) {
+    if (key.toLowerCase() === 'vary') {
+      mergeVaryHeader(finalHeaders, value);
+    } else if (!finalHeaders.has(key)) {
+      finalHeaders.set(key, value);
+    }
+  }
+  if (!cors.allowed) {
+    finalHeaders.delete('Access-Control-Allow-Origin');
+  }
+  applySecurityHeaders(finalHeaders, publicUrl, url.pathname, false);
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: finalHeaders,
+  });
+}
+
 export default {
   async fetch(request: Request, env: Env, executionCtx?: any): Promise<Response> {
+    const url = new URL(request.url);
+    const cors = buildCorsHeaders(request, env, url.pathname);
+
     // 1. CORS Preflight
     if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: corsHeaders });
+      if (!cors.allowed) {
+        const headers = new Headers({ 'Content-Type': 'application/json', ...cors.headers });
+        applySecurityHeaders(headers, new URL(getPublicOrigin(request, env)), url.pathname, false);
+        return new Response(JSON.stringify({ error: 'Origin not allowed' }), { status: 403, headers });
+      }
+      return new Response(null, { status: 204, headers: cors.headers });
     }
 
     try {
-      const url = new URL(request.url);
-
       // Serve standalone Admin Web Dashboard under /admin
       const adminAssetResponse = await serveAdminAsset(request, env, url);
       if (adminAssetResponse) {
@@ -195,11 +265,19 @@ export default {
       const match = router.match(request.method, url.pathname);
 
       if (!match) {
-        return errorResponse(`Route not found: ${request.method} ${url.pathname}`, 404);
+        return finalizeApiResponse(
+          errorResponse(`Route not found: ${request.method} ${url.pathname}`, 404),
+          request,
+          env,
+          url,
+          cors
+        );
       }
 
-        const limited = await checkApiRateLimit(request, env, url.pathname);
-        if (limited) return limited;
+      const limited = await checkApiRateLimit(request, env, url.pathname);
+      if (limited) {
+        return finalizeApiResponse(limited, request, env, url, cors);
+      }
 
       const ctx: RouteContext = {
         params: match.params,
@@ -207,27 +285,30 @@ export default {
         executionCtx,
       };
 
-        const response = await servePublicRankings(request, url, executionCtx, async () => match.handler(request, env, ctx));
+      const response = await servePublicRankings(request, url, executionCtx, async () => match.handler(request, env, ctx));
       if (response.status === 101) return response;
 
-      // Ensure CORS headers are attached to every response
-      const finalHeaders = new Headers(response.headers);
-      for (const [key, value] of Object.entries(corsHeaders)) {
-        if (!finalHeaders.has(key)) {
-          finalHeaders.set(key, value);
-        }
-      }
-
-      return new Response(response.body, {
-        status: response.status,
-        statusText: response.statusText,
-        headers: finalHeaders,
-      });
+      return finalizeApiResponse(response, request, env, url, cors);
     } catch (err: any) {
-        if (err instanceof PayloadTooLargeError) return errorResponse(err.message, 413);
-        if (err instanceof StorageCapacityError) return errorResponse(err.message, 507);
+      if (err instanceof PayloadTooLargeError) {
+        return finalizeApiResponse(errorResponse(err.message, 413), request, env, url, cors);
+      }
+      if (err instanceof StorageCapacityError) {
+        return finalizeApiResponse(errorResponse(err.message, 507), request, env, url, cors);
+      }
       console.error('[Worker Error]', err);
-      return errorResponse('Internal Server Error', 500);
+      return finalizeApiResponse(errorResponse('Internal Server Error', 500), request, env, url, cors);
+    }
+  },
+
+  async scheduled(_event: any, env: Env, executionCtx: any): Promise<void> {
+    const task = maybeAutoRefreshPricing(env).catch((err) => {
+      console.error('[Worker Scheduled Error]', err);
+    });
+    if (executionCtx && typeof executionCtx.waitUntil === 'function') {
+      executionCtx.waitUntil(task);
+    } else {
+      await task;
     }
   },
 };

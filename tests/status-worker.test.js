@@ -92,3 +92,69 @@ test('/api/public-summary enforces PUBLIC_SUMMARY_RATE_LIMITER', async () => {
   assert.equal(res.status, 429);
   assert.equal(res.headers.get('Retry-After'), '60');
 });
+
+test('status-worker proxies /admin/, /community/, /api/* and api.gametracking.id.vn with trusted proxy headers and Location rewrite', async (t) => {
+  const originalFetch = globalThis.fetch;
+  const captured = [];
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  globalThis.fetch = async (input, init = {}) => {
+    const reqUrl = typeof input === 'string' ? input : input.url;
+    const headers = new Headers(init.headers || (typeof input !== 'string' ? input.headers : undefined));
+    captured.push({ url: reqUrl, method: init.method || 'GET', headers, redirect: init.redirect });
+    if (reqUrl.endsWith('/admin')) {
+      return new Response(null, {
+        status: 302,
+        headers: { Location: 'https://game-vault-worker.gamevault-son.workers.dev/admin/' },
+      });
+    }
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  const proxyEnv = {
+    GAMEVAULT_API_URL: 'https://game-vault-worker.gamevault-son.workers.dev',
+    PROXY_AUTH_SECRET: 'test-proxy-secret-value-at-least-32-chars',
+  };
+
+  const adminRedirect = await statusWorker.fetch(
+    new Request(`${origin}/admin`, {
+      headers: {
+        'CF-Connecting-IP': '198.51.100.22',
+        'X-GameVault-Client-IP': '1.2.3.4',
+        'X-GameVault-Proxy-Auth': 'spoofed',
+        'X-GameVault-Forwarded-Origin': 'https://evil.example',
+      },
+    }),
+    proxyEnv
+  );
+  assert.equal(adminRedirect.status, 302);
+  assert.equal(adminRedirect.headers.get('Location'), 'https://gametracking.id.vn/admin/');
+  assert.equal(captured[0].url, 'https://game-vault-worker.gamevault-son.workers.dev/admin');
+  assert.equal(captured[0].headers.get('X-GameVault-Proxy-Auth'), proxyEnv.PROXY_AUTH_SECRET);
+  assert.equal(captured[0].headers.get('X-GameVault-Client-IP'), '198.51.100.22');
+  assert.equal(captured[0].headers.get('X-GameVault-Forwarded-Origin'), 'https://gametracking.id.vn');
+
+  const commRes = await statusWorker.fetch(new Request(`${origin}/community/posts?limit=5`, {
+    headers: { 'CF-Connecting-IP': '198.51.100.23' },
+  }), proxyEnv);
+  assert.equal(commRes.status, 200);
+  assert.equal(captured[1].url, 'https://game-vault-worker.gamevault-son.workers.dev/community/posts?limit=5');
+
+  const apiHealth = await statusWorker.fetch(new Request(`${origin}/api/health`, {
+    headers: { 'CF-Connecting-IP': '198.51.100.24' },
+  }), proxyEnv);
+  assert.equal(apiHealth.status, 200);
+  assert.equal(captured[2].url, 'https://game-vault-worker.gamevault-son.workers.dev/api/health');
+
+  const apiSubdomain = await statusWorker.fetch(new Request('https://api.gametracking.id.vn/api/leaderboard', {
+    headers: { 'CF-Connecting-IP': '198.51.100.25' },
+  }), proxyEnv);
+  assert.equal(apiSubdomain.status, 200);
+  assert.equal(captured[3].url, 'https://game-vault-worker.gamevault-son.workers.dev/api/leaderboard');
+  assert.equal(captured[3].headers.get('X-GameVault-Forwarded-Origin'), 'https://api.gametracking.id.vn');
+});

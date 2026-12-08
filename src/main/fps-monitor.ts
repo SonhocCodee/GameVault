@@ -1,16 +1,130 @@
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
 import { getDb, getDbDir, getSetting, updateSessionFps } from './db.ts';
-import { findPresentMon, downloadPresentMon, getManagedPresentMonPath } from './presentmon.ts';
+import { findPresentMon, downloadPresentMon, isManagedPresentMonPath } from './presentmon.ts';
 import type { FpsStatus } from '../shared/types.js';
 
 const TASK_NAME = 'GameVaultFPS';
 
-/** Compares Windows paths the way schtasks reports them. */
-function normalizeActionPath(value: string): string {
-  return value.toLowerCase().replace(/\//g, '\\');
+export interface ParsedTaskAction {
+  command: string;
+  launcherPath: string | null;
+  helperPath: string | null;
+  configPath: string | null;
+}
+
+/**
+ * Decodes `schtasks /Query /XML` output accurately without concatenating UTF-8
+ * and UTF-16LE views together.
+ */
+export function decodeSchtasksXml(stdout: Buffer | string): string {
+  if (typeof stdout === 'string') {
+    return stdout.replace(/^\uFEFF/, '');
+  }
+  const hasUtf16Bom = stdout.length >= 2 && stdout[0] === 0xff && stdout[1] === 0xfe;
+  const hasNullBytes = stdout.includes(0x00);
+  const decoded = hasUtf16Bom || hasNullBytes ? stdout.toString('utf16le') : stdout.toString('utf8');
+  return decoded.replace(/^\uFEFF/, '');
+}
+
+function unescapeXmlEntities(text: string): string {
+  const map: Record<string, string> = {
+    quot: '"',
+    apos: "'",
+    lt: '<',
+    gt: '>',
+    amp: '&',
+  };
+  return text.replace(/&(quot|apos|lt|gt|amp);/g, (m, key) => map[key] ?? m);
+}
+
+/**
+ * Parses the `<Exec>` action from `schtasks /Query /TN GameVaultFPS /XML`.
+ * Supports both the silent `wscript.exe` launcher and legacy `powershell.exe` args.
+ */
+export function parseScheduledTaskAction(xml: string): ParsedTaskAction | null {
+  if (!xml) return null;
+  const cmdMatch = xml.match(/<Command>([\s\S]*?)<\/Command>/i);
+  if (!cmdMatch) return null;
+
+  const command = unescapeXmlEntities(cmdMatch[1].trim());
+  if (!command) return null;
+
+  const argsMatch = xml.match(/<Arguments>([\s\S]*?)<\/Arguments>/i);
+  const argsRaw = argsMatch ? unescapeXmlEntities(argsMatch[1].trim()) : '';
+
+  const tokens: string[] = [];
+  const tokenRegex = /"([^"]+)"|(\S+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = tokenRegex.exec(argsRaw)) !== null) {
+    tokens.push(m[1] ?? m[2]);
+  }
+
+  let launcherPath: string | null = null;
+  let helperPath: string | null = null;
+  let configPath: string | null = null;
+
+  if (command.toLowerCase().includes('wscript')) {
+    const positional = tokens.filter((t) => !t.startsWith('/'));
+    launcherPath = positional[0] || null;
+    helperPath = positional[1] || null;
+    configPath = positional[2] || null;
+  } else {
+    for (let i = 0; i < tokens.length; i++) {
+      const lower = tokens[i].toLowerCase();
+      if (lower === '-file' && i + 1 < tokens.length) {
+        helperPath = tokens[++i];
+      } else if (lower === '-configfile' && i + 1 < tokens.length) {
+        configPath = tokens[++i];
+      }
+    }
+  }
+
+  return { command, launcherPath, helperPath, configPath };
+}
+
+/**
+ * Permanent per-user directory for FPS helper scripts and handoff config,
+ * shared across Dev, Installed Prod, Portable builds, and app updates.
+ */
+export function getFpsRuntimeDir(): string {
+  if (process.platform === 'win32' && process.env.APPDATA) {
+    return path.join(process.env.APPDATA, 'game-vault', 'fps-runtime');
+  }
+  return path.join(getDbDir(), 'fps-runtime');
+}
+
+/**
+ * Evaluates whether a parsed `GameVaultFPS` Scheduled Task action is still valid
+ * and usable by any GameVault instance on this machine.
+ */
+export function evaluateRegisteredTaskAction(action: ParsedTaskAction | null): {
+  valid: boolean;
+  configPath: string | null;
+} {
+  if (!action || !action.helperPath || !fs.existsSync(action.helperPath)) {
+    return { valid: false, configPath: null };
+  }
+  if (
+    action.command.toLowerCase().includes('wscript') &&
+    (!action.launcherPath || !fs.existsSync(action.launcherPath))
+  ) {
+    return { valid: false, configPath: null };
+  }
+  if (!action.configPath || !action.configPath.toLowerCase().endsWith('.json')) {
+    return { valid: false, configPath: null };
+  }
+  try {
+    const parentDir = path.dirname(action.configPath);
+    fs.mkdirSync(parentDir, { recursive: true });
+    fs.accessSync(parentDir, fs.constants.W_OK);
+  } catch {
+    return { valid: false, configPath: null };
+  }
+  return { valid: true, configPath: action.configPath };
 }
 
 /**
@@ -46,6 +160,37 @@ export interface FpsSetupResult {
   error?: string;
 }
 
+export interface LiveFpsMetrics {
+  fpsCurrent: number | null;
+  fps1PctLow: number | null;
+  frametimeMs: number | null;
+}
+
+interface LiveCsvTailState {
+  sessionId: number;
+  csvPath: string;
+  lastReadAt: number;
+  offset: number;
+  partialLine: string;
+  decoder: StringDecoder;
+  headerParsed: boolean;
+  timeIdx: number;
+  appIdx: number;
+  pidIdx: number;
+  frameTimes: number[];
+  lastMetrics: LiveFpsMetrics;
+}
+
+const LIVE_TAIL_THROTTLE_MS = 500;
+const LIVE_TAIL_MAX_BYTES = 2 * 1024 * 1024;
+const LIVE_TAIL_MAX_FRAMES = 600;
+const LIVE_TAIL_MIN_SAMPLES = 5;
+const EMPTY_LIVE_FPS: LiveFpsMetrics = {
+  fpsCurrent: null,
+  fps1PctLow: null,
+  frametimeMs: null,
+};
+
 /** Info about the session whose frames are being captured right now. */
 interface ActiveCapture {
   sessionId: number;
@@ -54,6 +199,7 @@ interface ActiveCapture {
   donePath: string;
   startedAt: Date;
   exeName: string | null;
+  processId?: number | null;
 }
 
 /** Minimal session shape needed to start a capture. */
@@ -175,23 +321,26 @@ export class FpsMonitor {
    *  them so a stale finish never deletes a fresh capture's handoff files. */
   private finishingSessions: Set<number> = new Set();
   private warnedStaleTask = false;
+  private cachedElevation: boolean | null = null;
+  private liveTailState: LiveCsvTailState | null = null;
 
   public getStatus(): FpsStatus {
     const platformSupported = process.platform === 'win32';
     const presentMonPath = platformSupported ? findPresentMon() : null;
-    const taskInstalled = platformSupported ? this.isTaskInstalled() : false;
-    const taskStale = taskInstalled ? this.isTaskStale() : false;
+    const task = platformSupported
+      ? this.inspectRegisteredTask()
+      : { installed: false, stale: false, configPath: null };
     return {
       platformSupported,
       presentMonFound: Boolean(presentMonPath),
       presentMonPath,
-      taskInstalled,
-      taskStale,
+      taskInstalled: task.installed,
+      taskStale: task.stale,
       ready:
         platformSupported &&
         Boolean(presentMonPath) &&
-        taskInstalled &&
-        !taskStale,
+        task.installed &&
+        !task.stale,
     };
   }
 
@@ -208,27 +357,94 @@ export class FpsMonitor {
   }
 
   /**
-   * One-time elevation setup: registers the Scheduled Task via a UAC prompt.
-   * The task itself runs every future capture elevated with NO further prompts.
+   * Copies bundled FPS helper scripts into a permanent per-user runtime folder
+   * so the Scheduled Task survives app updates, Portable temp extraction, and
+   * switching between Dev and Prod builds.
+   */
+  public syncRuntimeScripts(runtimeDir: string = getFpsRuntimeDir()): {
+    helperPath: string | null;
+    launcherPath: string | null;
+  } {
+    const bundledHelper = this.resolveHelperPath();
+    const bundledLauncher = this.resolveLauncherPath();
+    if (!bundledHelper) {
+      return { helperPath: null, launcherPath: bundledLauncher };
+    }
+
+    const syncOne = (srcPath: string | null, fileName: string): string | null => {
+      if (!srcPath) return null;
+      const destPath = path.join(runtimeDir, fileName);
+      try {
+        const srcBuf = fs.readFileSync(srcPath);
+        let needsCopy = true;
+        if (fs.existsSync(destPath)) {
+          try {
+            const destBuf = fs.readFileSync(destPath);
+            if (Buffer.compare(srcBuf, destBuf) === 0) {
+              needsCopy = false;
+            }
+          } catch {}
+        }
+        if (needsCopy) {
+          fs.mkdirSync(runtimeDir, { recursive: true });
+          fs.writeFileSync(destPath, srcBuf);
+        }
+        return destPath;
+      } catch {
+        return srcPath;
+      }
+    };
+
+    return {
+      helperPath: syncOne(bundledHelper, 'fps-helper.ps1'),
+      launcherPath: syncOne(bundledLauncher, 'fps-launcher.vbs'),
+    };
+  }
+
+  /**
+   * Ensures the `GameVaultFPS` task is ready on startup without ever triggering
+   * a UAC prompt: keeps shared runtime scripts updated, reuses any valid
+   * existing task, and auto-registers silently if this process is elevated.
+   */
+  public async ensureTaskReadySilently(): Promise<boolean> {
+    if (process.platform !== 'win32') return false;
+    this.syncRuntimeScripts();
+    const task = this.inspectRegisteredTask();
+    if (task.installed && !task.stale) {
+      return true;
+    }
+    if (this.isProcessElevated()) {
+      const res = await this.setupElevation();
+      return res.ok;
+    }
+    return false;
+  }
+
+  /**
+   * One-time elevation setup: registers the Scheduled Task into the shared
+   * runtime folder. When the current process is already elevated, registers
+   * silently without triggering UAC.
    */
   public async setupElevation(): Promise<FpsSetupResult> {
     if (process.platform !== 'win32') {
       return { ok: false, taskCreated: false, error: 'FPS measurement is only supported on Windows' };
     }
-    const helperPath = this.resolveHelperPath();
+    const { helperPath, launcherPath } = this.syncRuntimeScripts();
     if (!helperPath) {
       return { ok: false, taskCreated: false, error: 'fps-helper.ps1 not found' };
     }
-    if (this.isTaskInstalled() && !this.isTaskStale()) {
+    const existing = this.inspectRegisteredTask();
+    if (existing.installed && !existing.stale) {
       return { ok: true, taskCreated: true };
     }
 
     const workDir = getDbDir();
     fs.mkdirSync(workDir, { recursive: true });
+    const runtimeDir = getFpsRuntimeDir();
+    fs.mkdirSync(runtimeDir, { recursive: true });
     const setupPath = path.join(workDir, 'fps-task-setup.ps1');
-    const configPath = this.getConfigPath();
+    const configPath = path.join(runtimeDir, 'fps-task.json');
 
-    const launcherPath = this.resolveLauncherPath();
     const actionArgument = launcherPath
       ? `//nologo "${launcherPath}" "${helperPath}" "${configPath}"`
       : `-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${helperPath}" -ConfigFile "${configPath}"`;
@@ -247,7 +463,9 @@ export class FpsMonitor {
     fs.writeFileSync(setupPath, '\uFEFF' + setupScript, 'utf8');
 
     try {
-      const exitCode = await this.runElevated(setupPath);
+      const exitCode = this.isProcessElevated()
+        ? await this.runDirect(setupPath)
+        : await this.runElevated(setupPath);
       if (exitCode !== 0) {
         return {
           ok: false,
@@ -261,8 +479,13 @@ export class FpsMonitor {
       try { fs.unlinkSync(setupPath); } catch {}
     }
 
-    const created = this.isTaskInstalled();
-    return { ok: created, taskCreated: created, error: created ? undefined : 'Scheduled task not found after setup' };
+    const registered = this.inspectRegisteredTask();
+    const ok = registered.installed && !registered.stale;
+    return {
+      ok,
+      taskCreated: registered.installed,
+      error: ok ? undefined : 'Scheduled task not found after setup',
+    };
   }
 
   public hasActiveCapture(): boolean {
@@ -289,7 +512,7 @@ export class FpsMonitor {
       if (status.taskStale && !this.warnedStaleTask) {
         this.warnedStaleTask = true;
         console.warn(
-          '[fps] GameVaultFPS task points at another data folder; ' +
+          '[fps] GameVaultFPS task points at missing helper scripts; ' +
             're-register it from Settings > Performance to capture FPS',
         );
       }
@@ -304,14 +527,16 @@ export class FpsMonitor {
       const csvPath = path.join(workDir, `fps-session-${target.sessionId}.csv`);
       const stopPath = path.join(workDir, `fps-session-${target.sessionId}.stop`);
       const donePath = path.join(workDir, `fps-session-${target.sessionId}.done`);
-      const configPath = this.getConfigPath();
+      const registeredTask = this.inspectRegisteredTask();
+      const configPath = registeredTask.configPath || this.getConfigPath();
+      fs.mkdirSync(path.dirname(configPath), { recursive: true });
 
       // Record ONLY the game's frames when we can: the official Intel
       // PresentMon handles --process_name correctly, which keeps a 2-hour
       // session's CSV at a few MB instead of hundreds (every process on
       // screen presents frames). The Adrenalin-bundled fork ignores/breaks
       // on targeting, so it keeps the record-all + filter-on-parse path.
-      const useProcessTargeting = status.presentMonPath === getManagedPresentMonPath();
+      const useProcessTargeting = isManagedPresentMonPath(status.presentMonPath);
 
       const config = {
         sessionId: target.sessionId,
@@ -363,7 +588,9 @@ export class FpsMonitor {
         donePath,
         startedAt: new Date(),
         exeName: target.exeName || null,
+        processId: target.processId != null && target.processId > 0 ? target.processId : null,
       };
+      this.resetLiveTailState(this.activeCapture);
       console.log(`[fps] Capture started for session ${target.sessionId} (${target.exeName})`);
       return true;
     } catch (err) {
@@ -382,6 +609,7 @@ export class FpsMonitor {
     if (!cap) return;
     if (result?.sessionId && result.sessionId !== cap.sessionId) return; // stale close event
     this.activeCapture = null;
+    this.liveTailState = null;
     this.finishingSessions.add(cap.sessionId);
 
     try {
@@ -407,6 +635,7 @@ export class FpsMonitor {
           // Targeted captures only hold the game's rows, which also match.
           metrics = parsePresentMonCsv(fs.readFileSync(cap.csvPath, 'utf8'), {
             applicationName: cap.exeName,
+            processId: cap.processId ?? null,
           });
         }
       } catch (err) {
@@ -436,17 +665,230 @@ export class FpsMonitor {
     }
   }
 
+  private resetLiveTailState(cap: ActiveCapture): LiveCsvTailState {
+    const state: LiveCsvTailState = {
+      sessionId: cap.sessionId,
+      csvPath: cap.csvPath,
+      lastReadAt: 0,
+      offset: 0,
+      partialLine: '',
+      decoder: new StringDecoder('utf8'),
+      headerParsed: false,
+      timeIdx: -1,
+      appIdx: -1,
+      pidIdx: -1,
+      frameTimes: [],
+      lastMetrics: { ...EMPTY_LIVE_FPS },
+    };
+    this.liveTailState = state;
+    return state;
+  }
+
+  private parseLiveHeaderLine(line: string, state: LiveCsvTailState): void {
+    const header = splitCsvLine(line.replace(/^\uFEFF/, ''))
+      .map((h) => h.trim().toLowerCase().replace(/^"|"$/g, ''));
+    let timeIdx = header.indexOf('frametime');
+    if (timeIdx < 0) timeIdx = header.indexOf('msbetweenpresents');
+    if (timeIdx < 0) timeIdx = header.indexOf('msbetweendisplaychange');
+    state.timeIdx = timeIdx;
+    state.appIdx = header.indexOf('application');
+    state.pidIdx = header.indexOf('processid');
+    state.headerParsed = true;
+  }
+
+  /**
+   * Safely tails the active PresentMon CSV (throttled >= 500ms, never holding an
+   * open file descriptor) and returns live FPS, 1% low, and frametime metrics.
+   */
+  public getLiveMetrics(nowMs: number = Date.now()): LiveFpsMetrics {
+    const cap = this.activeCapture;
+    if (!cap || !cap.csvPath) {
+      return { ...EMPTY_LIVE_FPS };
+    }
+
+    let state = this.liveTailState;
+    if (!state || state.sessionId !== cap.sessionId || state.csvPath !== cap.csvPath) {
+      state = this.resetLiveTailState(cap);
+    }
+
+    if (state.lastReadAt > 0 && nowMs - state.lastReadAt < LIVE_TAIL_THROTTLE_MS) {
+      return { ...state.lastMetrics };
+    }
+    state.lastReadAt = nowMs;
+
+    let fd: number | null = null;
+    let newText = '';
+
+    try {
+      fd = fs.openSync(cap.csvPath, 'r');
+      const stat = fs.fstatSync(fd);
+      if (stat.size < state.offset) {
+        // File rotated or truncated
+        state.offset = 0;
+        state.partialLine = '';
+        state.decoder = new StringDecoder('utf8');
+        state.headerParsed = false;
+        state.timeIdx = -1;
+        state.appIdx = -1;
+        state.pidIdx = -1;
+        state.frameTimes = [];
+        state.lastMetrics = { ...EMPTY_LIVE_FPS };
+      }
+
+      const bytesToRead = stat.size - state.offset;
+      if (bytesToRead > 0) {
+        // If initial/backlog tail jumps past the start of a >2MB file, parse the CSV header at offset 0 first
+        if (bytesToRead > LIVE_TAIL_MAX_BYTES && !state.headerParsed) {
+          const hdrCap = Math.min(4096, stat.size);
+          const hdrBuf = Buffer.allocUnsafe(hdrCap);
+          let hdrRead = 0;
+          while (hdrRead < hdrCap) {
+            const n = fs.readSync(fd, hdrBuf, hdrRead, hdrCap - hdrRead, hdrRead);
+            if (n <= 0) break;
+            hdrRead += n;
+          }
+          if (hdrRead > 0) {
+            const hdrText = hdrBuf.toString('utf8', 0, hdrRead).replace(/^\uFEFF/, '');
+            const nlIdx = hdrText.indexOf('\n');
+            const firstLine = (nlIdx >= 0 ? hdrText.slice(0, nlIdx) : hdrText).trim();
+            if (firstLine) {
+              this.parseLiveHeaderLine(firstLine, state);
+            }
+          }
+        }
+
+        const maxChunk = Math.min(bytesToRead, LIVE_TAIL_MAX_BYTES);
+        const startOffset = bytesToRead > maxChunk ? stat.size - maxChunk : state.offset;
+        const jumped = startOffset > state.offset;
+        if (jumped) {
+          state.partialLine = '';
+          state.decoder = new StringDecoder('utf8');
+        }
+
+        const buf = Buffer.allocUnsafe(maxChunk);
+        let totalRead = 0;
+        while (totalRead < maxChunk) {
+          const n = fs.readSync(fd, buf, totalRead, maxChunk - totalRead, startOffset + totalRead);
+          if (n <= 0) break;
+          totalRead += n;
+        }
+        state.offset = startOffset + totalRead;
+        if (totalRead > 0) {
+          newText = state.decoder.write(buf.subarray(0, totalRead));
+          if (jumped) {
+            const firstNl = newText.indexOf('\n');
+            newText = firstNl >= 0 ? newText.slice(firstNl + 1) : '';
+          } else if (startOffset === 0) {
+            newText = newText.replace(/^\uFEFF/, '');
+          }
+        }
+      }
+    } catch {
+      return { ...state.lastMetrics };
+    } finally {
+      if (fd !== null) {
+        try {
+          fs.closeSync(fd);
+        } catch {}
+      }
+    }
+
+    if (newText) {
+      const combined = state.partialLine + newText;
+      const endsWithNewline = combined.endsWith('\n') || combined.endsWith('\r');
+      const lines = combined.split(/\r?\n/);
+      if (!endsWithNewline) {
+        state.partialLine = lines.pop() ?? '';
+      } else {
+        state.partialLine = '';
+      }
+
+      const wantApp = (cap.exeName || '').trim().toLowerCase();
+      const wantAppNoExt = wantApp.replace(/\.exe$/i, '');
+      const wantPid = cap.processId != null && cap.processId > 0 ? Number(cap.processId) : null;
+      const hasFilter = Boolean(wantApp) || wantPid !== null;
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) continue;
+
+        if (!state.headerParsed) {
+          this.parseLiveHeaderLine(line, state);
+          continue;
+        }
+
+        if (state.timeIdx < 0) continue;
+        const cols = splitCsvLine(line);
+        if (hasFilter) {
+          let matched = false;
+          if (wantApp && state.appIdx >= 0) {
+            const colApp = (cols[state.appIdx] || '').trim().toLowerCase();
+            const colAppNoExt = colApp.replace(/\.exe$/i, '');
+            matched = colApp === wantApp || (wantAppNoExt.length > 0 && colAppNoExt === wantAppNoExt);
+          }
+          if (!matched && wantPid !== null && state.pidIdx >= 0) {
+            matched = parseInt(cols[state.pidIdx], 10) === wantPid;
+          }
+          if (!matched) continue;
+        }
+
+        const ft = parseFloat(cols[state.timeIdx]);
+        if (Number.isFinite(ft) && ft > 0 && ft < 10_000) {
+          state.frameTimes.push(ft);
+        }
+      }
+
+      if (state.frameTimes.length > LIVE_TAIL_MAX_FRAMES) {
+        state.frameTimes.splice(0, state.frameTimes.length - LIVE_TAIL_MAX_FRAMES);
+      }
+    }
+
+    if (state.frameTimes.length < LIVE_TAIL_MIN_SAMPLES) {
+      state.lastMetrics = { ...EMPTY_LIVE_FPS };
+      return { ...EMPTY_LIVE_FPS };
+    }
+
+    const recentCount = Math.min(60, state.frameTimes.length);
+    let recentSum = 0;
+    for (let i = state.frameTimes.length - recentCount; i < state.frameTimes.length; i++) {
+      recentSum += state.frameTimes[i];
+    }
+    const recentMean = recentSum / recentCount;
+    const fpsCurrent = recentMean > 0 ? Math.round((1000 / recentMean) * 10) / 10 : null;
+    const frametimeMs = recentMean > 0 ? Math.round(recentMean * 100) / 100 : null;
+
+    const sorted = [...state.frameTimes].sort((a, b) => a - b);
+    const worstCount = Math.max(1, Math.ceil(sorted.length * 0.01));
+    let worstSum = 0;
+    for (let i = sorted.length - worstCount; i < sorted.length; i++) {
+      worstSum += sorted[i];
+    }
+    const worstMean = worstSum / worstCount;
+    const fps1PctLow = worstMean > 0 ? Math.round((1000 / worstMean) * 10) / 10 : null;
+
+    state.lastMetrics = {
+      fpsCurrent,
+      fps1PctLow,
+      frametimeMs,
+    };
+    return { ...state.lastMetrics };
+  }
+
   /** Removes leftover handoff files on app start (crash recovery). */
   public recoverOrphans(): void {
     if (process.platform !== 'win32') return;
     try {
       const workDir = getDbDir();
       this.cleanupStaleFiles(workDir, Number.POSITIVE_INFINITY);
+      const runtimeDir = getFpsRuntimeDir();
+      if (path.resolve(runtimeDir) !== path.resolve(workDir)) {
+        this.cleanupStaleFiles(runtimeDir, Number.POSITIVE_INFINITY);
+      }
     } catch {}
   }
 
   private getConfigPath(): string {
-    return path.join(getDbDir(), 'fps-task.json');
+    return path.join(getFpsRuntimeDir(), 'fps-task.json');
   }
 
   private resolveResourceFile(fileName: string): string | null {
@@ -487,23 +929,29 @@ export class FpsMonitor {
   }
 
   /**
-   * A task registered by another build (for example the dev app) keeps the
-   * same name but hands the helper a config path inside a different data
-   * folder, so every capture ends with no frames. Compare the registered
-   * action with the helper and config paths this process actually writes.
+   * Inspects the registered `GameVaultFPS` Scheduled Task. Any valid task
+   * whose helper/launcher scripts exist on disk and whose config folder is
+   * writable is reused seamlessly across Dev, Prod, and Portable builds.
    */
-  private isTaskStale(): boolean {
+  private inspectRegisteredTask(): {
+    installed: boolean;
+    stale: boolean;
+    configPath: string | null;
+  } {
+    if (!this.isTaskInstalled()) {
+      return { installed: false, stale: false, configPath: null };
+    }
     const xml = this.readTaskXml();
-    if (!xml) return false;
-    const action = normalizeActionPath(xml);
-    if (!action.includes(normalizeActionPath(this.getConfigPath()))) {
-      return true;
+    if (!xml) {
+      // Transient schtasks /XML error — keep safe behavior (do not falsely mark stale)
+      return { installed: true, stale: false, configPath: null };
     }
-    const helperPath = this.resolveHelperPath();
-    if (helperPath && !action.includes(normalizeActionPath(helperPath))) {
-      return true;
+    const parsed = parseScheduledTaskAction(xml);
+    const evalResult = evaluateRegisteredTaskAction(parsed);
+    if (!evalResult.valid) {
+      return { installed: true, stale: true, configPath: null };
     }
-    return false;
+    return { installed: true, stale: false, configPath: evalResult.configPath };
   }
 
   private readTaskXml(): string | null {
@@ -518,11 +966,38 @@ export class FpsMonitor {
       const buffer = Buffer.isBuffer(res.stdout)
         ? res.stdout
         : Buffer.from(String(res.stdout));
-      // schtasks prints UTF-16 on some Windows builds and UTF-8 on others.
-      return `${buffer.toString('utf8')} ${buffer.toString('utf16le')}`;
+      return decodeSchtasksXml(buffer);
     } catch {
       return null;
     }
+  }
+
+  private isProcessElevated(): boolean {
+    if (process.platform !== 'win32') return false;
+    if (this.cachedElevation !== null) return this.cachedElevation;
+    try {
+      const res = spawnSync('net', ['session'], { windowsHide: true, stdio: 'ignore' });
+      this.cachedElevation = res.status === 0;
+    } catch {
+      this.cachedElevation = false;
+    }
+    return this.cachedElevation;
+  }
+
+  /** Runs a .ps1 directly when the current process already has admin privileges. */
+  private runDirect(scriptPath: string): Promise<number> {
+    return new Promise((resolve, reject) => {
+      spawn(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath],
+        {
+          windowsHide: true,
+          stdio: 'ignore',
+        },
+      )
+        .on('exit', (code) => resolve(code ?? 1))
+        .on('error', reject);
+    });
   }
 
   /** Runs a .ps1 elevated (one UAC prompt) and resolves with its exit code. */

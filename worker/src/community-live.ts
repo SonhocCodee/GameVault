@@ -10,7 +10,7 @@ import {
 } from "../../src/shared/community-live.ts";
 import type { Env, RouteHandler } from "./types.ts";
 import { base64UrlEncode } from "./auth.ts";
-import { errorResponse, jsonResponse } from "./utils.ts";
+import { errorResponse, getClientIp, jsonResponse } from "./utils.ts";
 
 declare const WebSocketPair: new () => { 0: WebSocket; 1: WebSocket };
 
@@ -269,7 +269,7 @@ export class CommunityLive {
       return errorResponse("WebSocket upgrade required", 426);
     }
 
-    const ip = request.headers.get("CF-Connecting-IP");
+    const ip = request.headers.get("X-Internal-Client-IP") || request.headers.get("CF-Connecting-IP");
     const visitor = ip ? await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip)) : null;
     const visitorTag = visitor ? `visitor:${base64UrlEncode(visitor)}` : null;
     if ((visitorTag && this.state.getWebSockets(visitorTag).length >= MAX_LIVE_CONNECTIONS_PER_VISITOR) ||
@@ -311,7 +311,16 @@ export const handleCommunityLive: RouteHandler = (request, env) => {
   if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
     return errorResponse("WebSocket upgrade required", 426);
   }
-  return liveHub(env)?.fetch(request) ?? errorResponse("Live feed unavailable", 503);
+  const hub = liveHub(env);
+  if (!hub) return errorResponse("Live feed unavailable", 503);
+  const headers = new Headers(request.headers);
+  headers.delete("X-Internal-Client-IP");
+  headers.set("X-Internal-Client-IP", getClientIp(request, env));
+  const forwarded = new Request(request.url, {
+    method: request.method,
+    headers,
+  });
+  return hub.fetch(forwarded);
 };
 
 export async function broadcastCommunityPost(env: Env, postId: string) {

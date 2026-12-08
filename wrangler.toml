@@ -47,7 +47,6 @@ binding = "ASSETS"
 # Existing public files bypass the Worker. API routes and SPA fallbacks still run it.
 run_worker_first = [
   "/*",
-  "!/admin/",
   "!/admin/assets/*",
   "!/community/",
   "!/community/assets/*",
@@ -89,6 +88,9 @@ class_name = "CommunityLive"
 [[migrations]]
 tag = "community-live-v1"
 new_sqlite_classes = ["CommunityLive"]
+
+[triggers]
+crons = ["0 2 * * *"]
 
 # Cloudflare R2 Images Bucket Binding (Enable if you activate R2 in Cloudflare dashboard)
 # [[r2_buckets]]

@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type {
   AuthStatus,
-  FpsStatus,
   Game,
   HighlightPromptPayload,
   LocalGameScanPreview,
@@ -15,7 +14,7 @@ import { Navbar } from './components/Navbar.js';
 import { GameCard } from './components/GameCard.js';
 import { SyncModal } from './components/SyncModal.js';
 import { WishlistModal } from './components/WishlistModal.js';
-import { SettingsModal } from './components/SettingsModal.js';
+import { SettingsModal, type SettingsTab } from './components/SettingsModal.js';
 import { AdminCoversModal } from './components/AdminCoversModal.js';
 import { FirstRunSetupModal } from './components/FirstRunSetupModal.js';
 import { setupFpsCapture } from './fps-setup.js';
@@ -58,15 +57,15 @@ import {
   SlidersHorizontal,
   Compass,
   Trash2,
-  Gauge,
 } from 'lucide-react';
 
 import { useShopTheme } from './shop-theme.ts';
-import { ThemeBackdrop } from './components/ThemeBackdrop.js';
+import { ThemeBackdrop, hasActiveRunningGame } from './components/ThemeBackdrop.js';
 
 const GameDetail = React.lazy(() => import('./components/GameDetail.js').then(m => ({ default: m.GameDetail })));
 const CommunityView = React.lazy(() => import('./components/CommunityView.js').then(m => ({ default: m.CommunityView })));
 const TimelineView = React.lazy(() => import('./components/TimelineView.js').then(m => ({ default: m.TimelineView })));
+const PowerStatsView = React.lazy(() => import('./components/PowerStatsView.js').then(m => ({ default: m.PowerStatsView })));
 const titleCollator = new Intl.Collator('vi', { sensitivity: 'base' });
 
 // Normalizes a title for alphanumeric matching (library titles vs Steam results)
@@ -101,7 +100,7 @@ export default function App() {
   const [onboardingChecked, setOnboardingChecked] = useState<boolean>(false);
   const [featureTourOpen, setFeatureTourOpen] = useState<boolean>(false);
   const [tourCanSkip, setTourCanSkip] = useState<boolean>(false);
-  const [view, setView] = useState<'library' | 'detail' | 'community'>('library');
+  const [view, setView] = useState<'library' | 'detail' | 'community' | 'power'>('library');
   const [communitySearch, setCommunitySearch] = useState<CommunitySearchRequest>();
   const [selectedGameId, setSelectedGameId] = useState<number | null>(null);
   const [communityGame, setCommunityGame] = useState<PublicGame | null>(null);
@@ -111,10 +110,6 @@ export default function App() {
   const [highlightPrompt, setHighlightPrompt] = useState<{ key: number; payload: HighlightPromptPayload } | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const [fpsBannerStatus, setFpsBannerStatus] = useState<FpsStatus | null>(null);
-  const [fpsBannerDismissed, setFpsBannerDismissed] = useState<boolean>(false);
-  const [fpsBannerBusy, setFpsBannerBusy] = useState<boolean>(false);
-  const [fpsBannerError, setFpsBannerError] = useState<string>('');
   const [completionSnoozes, setCompletionSnoozes] = useState<Record<string, number>>({});
   const [completionBusyGameId, setCompletionBusyGameId] = useState<number | null>(null);
   const [updateBanner, setUpdateBanner] = useState<{
@@ -297,6 +292,14 @@ export default function App() {
 
   // Tracker status
   const [trackerStatus, setTrackerStatus] = useState<TrackerStatus | null>(null);
+  const isGamingActive = useMemo(() => hasActiveRunningGame(trackerStatus), [trackerStatus]);
+
+  useEffect(() => {
+    document.documentElement.dataset.gvGaming = isGamingActive ? 'true' : 'false';
+    return () => {
+      document.documentElement.dataset.gvGaming = 'false';
+    };
+  }, [isGamingActive]);
 
   // Modals
   const [syncModalOpen, setSyncModalOpen] = useState<boolean>(false);
@@ -304,6 +307,7 @@ export default function App() {
   const [addGameModalOpen, setAddGameModalOpen] = useState<boolean>(false);
   const [wishlistModalOpen, setWishlistModalOpen] = useState<boolean>(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState<boolean>(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab | undefined>(undefined);
   const [adminCoversModalOpen, setAdminCoversModalOpen] = useState<boolean>(false);
   const [bugModalOpen, setBugModalOpen] = useState<boolean>(false);
   const [bugModalTab, setBugModalTab] = useState<'bugs' | 'updates'>('bugs');
@@ -562,7 +566,6 @@ export default function App() {
 
     setFirstRunOpen(false);
     fetchGames();
-    void refreshFpsBannerStatus();
     if (pendingScanPreview) {
       setScanPreview(pendingScanPreview);
     } else if (fpsAutoCaptureEnabled) {
@@ -573,62 +576,6 @@ export default function App() {
             : 'Đã bật đo FPS tự động. Kết quả được lưu trên máy này.'
           : 'Thiết lập xong; đo FPS chưa bật. Bạn có thể thử lại trong Cài đặt → Hiệu năng & Phần cứng.',
       );
-    }
-  };
-
-  const refreshFpsBannerStatus = useCallback(async () => {
-    if (
-      !authStatus?.loggedIn ||
-      !onboardingChecked ||
-      firstRunOpen ||
-      !window.electronAPI?.getFpsStatus
-    ) {
-      setFpsBannerStatus(null);
-      return;
-    }
-    try {
-      const [status, settings] = await Promise.all([
-        window.electronAPI.getFpsStatus(),
-        window.electronAPI.getSettings ? window.electronAPI.getSettings().catch(() => null) : Promise.resolve(null),
-      ]);
-      if (status?.platformSupported && !status.ready && settings?.fpsAutoCaptureEnabled !== false) {
-        setFpsBannerStatus(status);
-      } else {
-        setFpsBannerStatus(null);
-      }
-    } catch {
-      setFpsBannerStatus(null);
-    }
-  }, [authStatus?.loggedIn, onboardingChecked, firstRunOpen]);
-
-  useEffect(() => {
-    void refreshFpsBannerStatus();
-  }, [refreshFpsBannerStatus]);
-
-  const handleEnableFpsFromBanner = async () => {
-    setFpsBannerBusy(true);
-    setFpsBannerError('');
-    try {
-      const res = await setupFpsCapture();
-      if (!res.ok) {
-        setFpsBannerError(
-          res.error || 'Không thể bật đo FPS. Hãy xác nhận quyền Windows (UAC) để kích hoạt.',
-        );
-        return;
-      }
-      await window.electronAPI?.saveSettings?.({
-        fpsAutoCaptureEnabled: true,
-        fpsAutoShareEnabled: true,
-      });
-      window.electronAPI?.syncAllPerformance?.().catch(() => {});
-      setFpsBannerStatus(null);
-      showToast('Đã bật đo FPS tự động! Kết quả FPS sẽ được chia sẻ công khai lên Cộng đồng sau mỗi phiên chơi.');
-    } catch (err: any) {
-      setFpsBannerError(
-        err?.message || 'Không thể bật đo FPS. Hãy xác nhận quyền Windows (UAC) để kích hoạt.',
-      );
-    } finally {
-      setFpsBannerBusy(false);
     }
   };
 
@@ -685,22 +632,44 @@ export default function App() {
     };
   }, [searchQuery, view]);
 
-  // Periodic Tracker status polling (every 5 seconds)
+  // Real-time tracker status push + fallback poll (skipped while hidden)
   useEffect(() => {
+    let mounted = true;
     const checkTracker = async () => {
       try {
         if (window.electronAPI?.getTrackerStatus) {
           const status = await window.electronAPI.getTrackerStatus();
-          setTrackerStatus(status);
+          if (mounted) setTrackerStatus(status);
         }
       } catch (err) {
         // Ignore tracker poll errors
       }
     };
 
-    checkTracker();
-    const interval = setInterval(checkTracker, 5000);
-    return () => clearInterval(interval);
+    const unsubTracker = window.electronAPI?.onTrackerStatusChanged?.((status) => {
+      if (mounted) setTrackerStatus(status);
+    });
+
+    void checkTracker();
+    const interval = setInterval(() => {
+      if (!document.hidden) {
+        void checkTracker();
+      }
+    }, 5000);
+
+    const onVisibilityChange = () => {
+      if (!document.hidden) {
+        void checkTracker();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      mounted = false;
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      unsubTracker?.();
+    };
   }, []);
 
   // Real-time Event Subscriptions (Auto Game Detected & F6 Screenshot Synced)
@@ -727,7 +696,7 @@ export default function App() {
       showToast(`📸 F6 Capture: Đã đồng bộ ảnh vào "${info.gameTitle}"`);
     });
 
-    const unsubNotify = window.electronAPI?.onCommunityNotifyOpen?.(() => {
+    const openCommunityNotifications = () => {
       setCommunitySearch(undefined);
       setProfileRequest(0);
       setDiscoverRequest(0);
@@ -735,7 +704,12 @@ export default function App() {
       setNotificationRequest((request) => request + 1);
       setView('community');
       window.scrollTo({ top: 0 });
-    });
+    };
+
+    const unsubNotify = window.electronAPI?.onCommunityNotifyOpen?.(openCommunityNotifications);
+    window.electronAPI?.consumeCommunityNotifyOpen?.().then((pending) => {
+      if (pending) openCommunityNotifications();
+    }).catch(() => {});
 
     const openHighlightPrompt = (payload: HighlightPromptPayload) => {
       setCommunitySearch(undefined);
@@ -765,7 +739,7 @@ export default function App() {
   // Global ESC key handling for library return
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && (view === 'detail' || view === 'community')) {
+      if (e.key === 'Escape' && (view === 'detail' || view === 'community' || view === 'power')) {
         setView('library');
         setSelectedGameId(null);
       }
@@ -1049,7 +1023,7 @@ export default function App() {
   );
 
   const handleQuickCompletionStatus = useCallback(
-    async (game: Game, nextStatus: 'completed' | 'dropped') => {
+    async (game: Game, nextStatus: 'completed' | 'paused' | 'dropped') => {
       if (!window.electronAPI?.updateGame) return;
       setCompletionBusyGameId(game.id);
       try {
@@ -1057,13 +1031,15 @@ export default function App() {
           game.id,
           nextStatus === 'completed'
             ? { status: 'completed', completed_at: resolveCompletedDateIso(game) }
-            : { status: 'dropped' },
+            : { status: nextStatus },
         );
         handleGameUpdated(updated);
         showToast(
           nextStatus === 'completed'
             ? `Đã đánh dấu "${game.title}" là Đã phá đảo!`
-            : `Đã đánh dấu "${game.title}" là Drop (Bỏ dở).`,
+            : nextStatus === 'paused'
+              ? `Đã chuyển "${game.title}" sang Tạm dừng (sẽ tự quay lại Gần đây khi bạn mở lại).`
+              : `Đã đánh dấu "${game.title}" là Drop (Bỏ dở).`,
         );
         if (authStatus?.loggedIn) {
           window.electronAPI?.syncLibrary?.().catch(() => {});
@@ -1152,7 +1128,7 @@ export default function App() {
 
   return (
     <div className="gv-app-shell min-h-screen bg-amd-dark text-amd-text">
-      <ThemeBackdrop />
+      <ThemeBackdrop paused={isGamingActive} />
       {/* Top Navbar */}
       <Navbar
         onCommunitySearch={setCommunitySearch}
@@ -1191,7 +1167,10 @@ export default function App() {
         }}
         onOpenAddGameModal={openAddGameModal}
         onOpenWishlistModal={() => setWishlistModalOpen(true)}
-        onOpenSettingsModal={() => setSettingsModalOpen(true)}
+        onOpenSettingsModal={() => {
+          setSettingsInitialTab(undefined);
+          setSettingsModalOpen(true);
+        }}
         onOpenAdminModal={() => setAdminCoversModalOpen(true)}
         onOpenBugAndUpdateModal={(tab = 'bugs') => {
           setBugModalTab(tab);
@@ -1214,6 +1193,11 @@ export default function App() {
           setView('community');
           window.scrollTo({ top: 0 });
         }}
+        onOpenPower={() => {
+          setSelectedGameId(null);
+          setView('power');
+          window.scrollTo({ top: 0 });
+        }}
         onOpenProfile={() => {
           setCommunitySearch(undefined);
           setCommunityGame(null);
@@ -1225,55 +1209,6 @@ export default function App() {
         }}
       />
 
-      {/* One-click FPS Activation Banner for upgrading/non-ready Windows users */}
-      {fpsBannerStatus && !fpsBannerDismissed && (
-        <div className="mx-auto max-w-7xl px-6 pt-4">
-          <div className="flex flex-col gap-3 rounded-2xl border border-emerald-500/35 bg-emerald-950/35 px-4 py-3 text-xs text-white shadow-lg sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3">
-              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-emerald-400/30 bg-emerald-500/15 text-emerald-300">
-                <Gauge className="h-4 w-4" />
-              </div>
-              <div className="min-w-0">
-                <p className="font-bold text-white">
-                  {fpsBannerStatus.taskStale
-                    ? 'Tác vụ đo FPS cần cập nhật lại đường dẫn'
-                    : 'Kích hoạt đo FPS tự động & chia sẻ Cộng đồng'}
-                </p>
-                <p className="mt-0.5 text-[11px] text-emerald-100/80">
-                  {fpsBannerStatus.taskStale
-                    ? 'Bấm kích hoạt (xác nhận UAC 1 lần) để tiếp tục tự đo FPS và chia sẻ lên Cộng đồng.'
-                    : 'Hỗ trợ mọi GPU (NVIDIA / AMD / Intel). Chỉ cần xác nhận Windows UAC 1 lần duy nhất — các phiên chơi sau tự đo ngầm.'}
-                </p>
-                {fpsBannerError && (
-                  <p className="mt-1 text-[11px] font-medium text-rose-300" role="alert">
-                    {fpsBannerError}
-                  </p>
-                )}
-              </div>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                disabled={fpsBannerBusy}
-                onClick={() => void handleEnableFpsFromBanner()}
-                className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-md shadow-emerald-600/20 hover:bg-emerald-500 disabled:opacity-50 transition-all"
-              >
-                {fpsBannerBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Gauge className="h-3.5 w-3.5" />}
-                <span>{fpsBannerBusy ? 'Đang kích hoạt...' : 'Bật đo FPS ngay'}</span>
-              </button>
-              <button
-                type="button"
-                disabled={fpsBannerBusy}
-                onClick={() => setFpsBannerDismissed(true)}
-                className="rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-amd-muted hover:text-white hover:bg-white/10 disabled:opacity-50 transition-colors"
-              >
-                Để sau
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Completion / Drop Reminder Banner (>= 10h played & >= 7 days idle) */}
       {view === 'library' &&
         authStatus?.loggedIn &&
@@ -1284,6 +1219,7 @@ export default function App() {
             candidates={completionReminders}
             busyGameId={completionBusyGameId}
             onMarkCompleted={(game) => void handleQuickCompletionStatus(game, 'completed')}
+            onMarkPaused={(game) => void handleQuickCompletionStatus(game, 'paused')}
             onMarkDropped={(game) => void handleQuickCompletionStatus(game, 'dropped')}
             onOpenDetail={(gameId) => handleSelectGame(gameId)}
             onSnooze={handleSnoozeCompletionReminder}
@@ -1295,6 +1231,14 @@ export default function App() {
         <React.Suspense fallback={<div role="status" aria-busy="true" className="grid min-h-[50vh] place-items-center"><Loader2 className="h-8 w-8 animate-spin text-amd-red" /></div>}>
         {view === 'community' ? (
           <CommunityView searchRequest={communitySearch} onBack={() => setView('library')} authStatus={authStatus} initialGame={communityGame} profileRequest={profileRequest} notificationRequest={notificationRequest} discoverRequest={discoverRequest} highlightPrompt={highlightPrompt} onLocalGame={(id) => { setSelectedGameId(id); setView('detail'); window.scrollTo({ top: 0 }); }} />
+        ) : view === 'power' ? (
+          <PowerStatsView
+            onSelectGame={handleSelectGame}
+            onOpenOverlaySettings={() => {
+              setSettingsInitialTab('overlay');
+              setSettingsModalOpen(true);
+            }}
+          />
         ) : view === 'detail' && selectedGameId !== null ? (
           <GameDetail
             gameId={selectedGameId}
@@ -1821,16 +1765,17 @@ export default function App() {
       {/* Settings & Hotkey Customization Modal */}
       <SettingsModal
         isOpen={settingsModalOpen}
+        initialTab={settingsInitialTab}
         onClose={() => {
           setSettingsModalOpen(false);
-          void refreshFpsBannerStatus();
+          setSettingsInitialTab(undefined);
         }}
         onSaved={() => {
           fetchGames();
-          void refreshFpsBannerStatus();
         }}
         onOpenSyncCenter={() => {
           setSettingsModalOpen(false);
+          setSettingsInitialTab(undefined);
           setSyncModalOpen(true);
         }}
       />
@@ -1988,13 +1933,13 @@ export default function App() {
       <FeatureTourOverlay
         isOpen={featureTourOpen}
         canSkip={tourCanSkip}
-        currentView={view}
+        currentView={view === 'power' ? 'library' : view}
         selectedGameId={selectedGameId}
         searchQuery={searchQuery}
         isLoggedIn={Boolean(authStatus?.loggedIn)}
         addGameModalOpen={addGameModalOpen}
         bugModalOpen={bugModalOpen}
-        pausedByModal={addGameModalOpen || bugModalOpen || syncModalOpen || wishlistModalOpen}
+        pausedByModal={addGameModalOpen || bugModalOpen || syncModalOpen || wishlistModalOpen || view === 'power'}
         onSwitchView={handleTourSwitchView}
         onOpenGameDetail={handleTourOpenGameDetail}
         onSetLibraryLayout={handleTourSetLibraryLayout}

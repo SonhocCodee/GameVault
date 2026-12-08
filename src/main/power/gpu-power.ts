@@ -1,0 +1,762 @@
+import { execFile } from 'node:child_process';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { clampNumber, type PowerSensorSource } from '../../shared/power.ts';
+import {
+  readHwinfoSensors,
+  getCachedLhmSensors,
+  maybeRefreshLhmSensors,
+  SENSOR_TYPE_POWER,
+  SENSOR_TYPE_TEMP,
+  SENSOR_TYPE_USAGE,
+} from './cpu-power.ts';
+
+const require = createRequire(import.meta.url);
+
+export interface GpuPowerReading {
+  watts: number;
+  source: PowerSensorSource;
+  loadPct: number | null;
+  tempC: number | null;
+  name: string | null;
+}
+
+interface NvmlContext {
+  lib: any;
+  koffi: any;
+  initialized: boolean;
+  nvmlShutdown: any;
+  nvmlDeviceGetCount_v2: any;
+  nvmlDeviceGetHandleByIndex_v2: any;
+  nvmlDeviceGetName: any;
+  nvmlDeviceGetPowerUsage: any;
+  nvmlDeviceGetUtilizationRates: any;
+  nvmlDeviceGetTemperature: any;
+}
+
+interface AdlContext {
+  lib: any;
+  koffi: any;
+  contextHandle: any;
+  mallocCb: any;
+  ADL2_Main_Control_Destroy: any;
+  ADL2_Adapter_NumberOfAdapters_Get: any;
+  ADL2_Adapter_Active_Get: any;
+  ADL2_New_QueryPMLogData_Get: any;
+  ADL2_Overdrive6_CurrentPower_Get: any;
+  pmLogOutputType: any;
+}
+
+interface IgclDomainState {
+  handle: any;
+  lastEnergyUj: bigint | null;
+  lastTimestampUs: bigint | null;
+  lastWatts: number | null;
+}
+
+interface IgclContext {
+  lib: any;
+  koffi: any;
+  apiHandle: any;
+  ctlClose: any;
+  ctlPowerGetEnergyCounter: any;
+  domains: IgclDomainState[];
+  energyCounterType: any;
+}
+
+const NVIDIA_SMI_MIN_INTERVAL_MS = 2000;
+const NVIDIA_SMI_MISSING_BACKOFF_MS = 5 * 60_000;
+
+export function parseNvidiaSmiOutput(stdout: string): GpuPowerReading | null {
+  if (!stdout || !stdout.trim()) return null;
+  let best: GpuPowerReading | null = null;
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const parts = line.split(',').map((p) => p.trim());
+    if (parts.length < 3) continue;
+    const wattsNum = parseFloat(parts[0]);
+    const loadNum = parseFloat(parts[1]);
+    const tempNum = parseFloat(parts[2]);
+    const name = parts.slice(3).join(', ').trim() || null;
+
+    if (!Number.isFinite(wattsNum) || wattsNum < 0 || wattsNum > 2000) continue;
+    const reading: GpuPowerReading = {
+      watts: Math.round(wattsNum * 10) / 10,
+      source: 'nvidia_smi',
+      loadPct: Number.isFinite(loadNum) ? clampNumber(loadNum, 0, 100, 0) : null,
+      tempC: Number.isFinite(tempNum) && tempNum > 0 && tempNum < 150 ? Math.round(tempNum) : null,
+      name,
+    };
+    if (!best || reading.watts > best.watts) {
+      best = reading;
+    }
+  }
+  return best;
+}
+
+export class GpuPowerMonitor {
+  private gpuNameHint: string | null = null;
+
+  private nvmlChecked = false;
+  private nvml: NvmlContext | null = null;
+
+  private adlChecked = false;
+  private adl: AdlContext | null = null;
+
+  private igclChecked = false;
+  private igcl: IgclContext | null = null;
+
+  private lastSmiPollAt = 0;
+  private smiMissingUntil = 0;
+  private inFlightSmi: Promise<GpuPowerReading | null> | null = null;
+  private lastSmiReading: GpuPowerReading | null = null;
+
+  constructor(gpuNameHint?: string | null) {
+    this.gpuNameHint = gpuNameHint?.trim() || null;
+  }
+
+  public setGpuHint(gpuName: string | null): void {
+    if (gpuName && gpuName.trim()) {
+      this.gpuNameHint = gpuName.trim();
+    }
+  }
+
+  private initNvml(): NvmlContext | null {
+    if (this.nvmlChecked) return this.nvml;
+    this.nvmlChecked = true;
+    if (process.platform !== 'win32') return null;
+
+    let koffi: any;
+    try {
+      koffi = require('koffi');
+    } catch {
+      return null;
+    }
+
+    const pf = process.env['ProgramFiles'] || 'C:\\Program Files';
+    const sysRoot = process.env['SystemRoot'] || 'C:\\Windows';
+    const candidates = [
+      'nvml.dll',
+      path.join(pf, 'NVIDIA Corporation', 'NVSMI', 'nvml.dll'),
+      path.join(sysRoot, 'System32', 'nvml.dll'),
+    ];
+
+    for (const dllPath of candidates) {
+      let lib: any = null;
+      try {
+        lib = koffi.load(dllPath);
+        const nvmlInit_v2 = lib.func('int __cdecl nvmlInit_v2()');
+        const nvmlShutdown = lib.func('int __cdecl nvmlShutdown()');
+        const nvmlDeviceGetCount_v2 = lib.func('int __cdecl nvmlDeviceGetCount_v2(_Out_ uint32 *deviceCount)');
+        const nvmlDeviceGetHandleByIndex_v2 = lib.func('int __cdecl nvmlDeviceGetHandleByIndex_v2(uint32 index, _Out_ void **device)');
+        const nvmlDeviceGetName = lib.func('int __cdecl nvmlDeviceGetName(void *device, _Out_ uint8 *name, uint32 length)');
+        const nvmlDeviceGetPowerUsage = lib.func('int __cdecl nvmlDeviceGetPowerUsage(void *device, _Out_ uint32 *power)');
+        const NVML_UTIL = koffi.struct('GV_NVML_UTIL', {
+          gpu: 'uint32',
+          memory: 'uint32',
+        });
+        const nvmlDeviceGetUtilizationRates = lib.func('int __cdecl nvmlDeviceGetUtilizationRates(void *device, _Out_ GV_NVML_UTIL *utilization)');
+        const nvmlDeviceGetTemperature = lib.func('int __cdecl nvmlDeviceGetTemperature(void *device, int sensorType, _Out_ uint32 *temp)');
+
+        const rc = nvmlInit_v2();
+        if (rc === 0) {
+          this.nvml = {
+            lib,
+            koffi,
+            initialized: true,
+            nvmlShutdown,
+            nvmlDeviceGetCount_v2,
+            nvmlDeviceGetHandleByIndex_v2,
+            nvmlDeviceGetName,
+            nvmlDeviceGetPowerUsage,
+            nvmlDeviceGetUtilizationRates,
+            nvmlDeviceGetTemperature,
+          };
+          return this.nvml;
+        }
+        try { lib.unload?.(); } catch {}
+      } catch {
+        if (lib) {
+          try { lib.unload?.(); } catch {}
+        }
+      }
+    }
+
+    return null;
+  }
+
+  private sampleNvml(): GpuPowerReading | null {
+    const ctx = this.initNvml();
+    if (!ctx) return null;
+    try {
+      const countPtr = [0];
+      if (ctx.nvmlDeviceGetCount_v2(countPtr) !== 0 || countPtr[0] <= 0) {
+        return null;
+      }
+
+      let best: GpuPowerReading | null = null;
+      const count = Math.min(8, countPtr[0]);
+      for (let i = 0; i < count; i++) {
+        const handlePtr: any[] = [null];
+        if (ctx.nvmlDeviceGetHandleByIndex_v2(i, handlePtr) !== 0 || !handlePtr[0]) {
+          continue;
+        }
+        const dev = handlePtr[0];
+        const powerPtr = [0];
+        if (ctx.nvmlDeviceGetPowerUsage(dev, powerPtr) !== 0) {
+          continue;
+        }
+        const watts = Math.round((powerPtr[0] / 1000) * 10) / 10;
+        if (!Number.isFinite(watts) || watts < 0 || watts > 2000) continue;
+
+        let loadPct: number | null = null;
+        try {
+          const util = { gpu: 0, memory: 0 };
+          if (ctx.nvmlDeviceGetUtilizationRates(dev, util) === 0) {
+            loadPct = clampNumber(util.gpu, 0, 100, 0);
+          }
+        } catch {}
+
+        let tempC: number | null = null;
+        try {
+          const tempPtr = [0];
+          if (ctx.nvmlDeviceGetTemperature(dev, 0, tempPtr) === 0 && tempPtr[0] > 0 && tempPtr[0] < 150) {
+            tempC = tempPtr[0];
+          }
+        } catch {}
+
+        let name: string | null = this.gpuNameHint;
+        try {
+          const nameBuf = Buffer.alloc(96);
+          if (ctx.nvmlDeviceGetName(dev, nameBuf, nameBuf.length) === 0) {
+            const nullIdx = nameBuf.indexOf(0);
+            const rawName = nameBuf.toString('utf8', 0, nullIdx >= 0 ? nullIdx : nameBuf.length).trim();
+            if (rawName) name = rawName;
+          }
+        } catch {}
+
+        const reading: GpuPowerReading = {
+          watts,
+          source: 'nvml',
+          loadPct,
+          tempC,
+          name,
+        };
+        if (!best || reading.watts > best.watts) {
+          best = reading;
+        }
+      }
+      return best;
+    } catch {
+      return null;
+    }
+  }
+
+  private async sampleNvidiaSmi(): Promise<GpuPowerReading | null> {
+    if (process.platform !== 'win32') return null;
+    // Skip nvidia-smi unless GPU hint looks like NVIDIA or no hint is available
+    if (this.gpuNameHint && !/nvidia|geforce|rtx|gtx|quadro/i.test(this.gpuNameHint)) {
+      return null;
+    }
+
+    const now = Date.now();
+    if (now < this.smiMissingUntil) {
+      return null;
+    }
+    if (this.inFlightSmi) {
+      return this.inFlightSmi;
+    }
+    if (now - this.lastSmiPollAt < NVIDIA_SMI_MIN_INTERVAL_MS && this.lastSmiReading) {
+      return this.lastSmiReading;
+    }
+
+    this.lastSmiPollAt = now;
+    this.inFlightSmi = new Promise<GpuPowerReading | null>((resolve) => {
+      const child = execFile(
+        'nvidia-smi',
+        ['--query-gpu=power.draw,utilization.gpu,temperature.gpu,name', '--format=csv,noheader,nounits'],
+        { timeout: 2500, windowsHide: true },
+        (err, stdout) => {
+          if (err) {
+            const code = (err as any)?.code;
+            if (code === 'ENOENT' || /not recognized|cannot find/i.test(err.message || '')) {
+              this.smiMissingUntil = Date.now() + NVIDIA_SMI_MISSING_BACKOFF_MS;
+            }
+            resolve(this.lastSmiReading);
+            return;
+          }
+          const parsed = parseNvidiaSmiOutput(String(stdout || ''));
+          if (parsed) {
+            this.lastSmiReading = parsed;
+          }
+          resolve(parsed);
+        },
+      );
+      child.stderr?.resume();
+    }).finally(() => {
+      this.inFlightSmi = null;
+    });
+
+    return this.inFlightSmi;
+  }
+
+  private initAdl(): AdlContext | null {
+    if (this.adlChecked) return this.adl;
+    this.adlChecked = true;
+    if (process.platform !== 'win32') return null;
+    if (this.gpuNameHint && /nvidia/i.test(this.gpuNameHint) && !/amd|radeon/i.test(this.gpuNameHint)) {
+      return null;
+    }
+
+    let koffi: any;
+    try {
+      koffi = require('koffi');
+    } catch {
+      return null;
+    }
+
+    for (const dllName of ['atiadlxx.dll', 'atiadlxy.dll']) {
+      let lib: any = null;
+      let mallocCb: any = null;
+      try {
+        const kernel32 = koffi.load('kernel32.dll');
+        const GetProcessHeap = kernel32.func('void * __stdcall GetProcessHeap()');
+        const HeapAlloc = kernel32.func('void * __stdcall HeapAlloc(void *hHeap, uint32 dwFlags, size_t dwBytes)');
+        const hHeap = GetProcessHeap();
+
+        lib = koffi.load(dllName);
+        const ADL_MAIN_MALLOC_CALLBACK = koffi.proto('void * __stdcall ADL_MAIN_MALLOC_CALLBACK(int size)');
+        mallocCb = koffi.register((size: number) => HeapAlloc(hHeap, 0x08, Math.max(1, size)), koffi.pointer(ADL_MAIN_MALLOC_CALLBACK));
+
+        const ADL2_Main_Control_Create = lib.func(
+          'int __cdecl ADL2_Main_Control_Create(ADL_MAIN_MALLOC_CALLBACK *callback, int iEnumConnectedAdapters, _Out_ void **context)',
+        );
+        const ADL2_Main_Control_Destroy = lib.func('int __cdecl ADL2_Main_Control_Destroy(void *context)');
+        const ADL2_Adapter_NumberOfAdapters_Get = lib.func('int __cdecl ADL2_Adapter_NumberOfAdapters_Get(void *context, _Out_ int *lpNumAdapters)');
+        const ADL2_Adapter_Active_Get = lib.func('int __cdecl ADL2_Adapter_Active_Get(void *context, int iAdapterIndex, _Out_ int *lpStatus)');
+        const ADL2_Overdrive6_CurrentPower_Get = lib.func(
+          'int __cdecl ADL2_Overdrive6_CurrentPower_Get(void *context, int iAdapterIndex, int iPowerType, _Out_ int *lpCurrentValue)',
+        );
+
+        const ADLSingleSensorData = koffi.struct('GV_ADLSingleSensorData', {
+          supported: 'int',
+          value: 'int',
+        });
+        const ADLPMLogDataOutput = koffi.struct('GV_ADLPMLogDataOutput', {
+          size: 'int',
+          sensors: koffi.array(ADLSingleSensorData, 256),
+        });
+        const ADL2_New_QueryPMLogData_Get = lib.func(
+          'int __cdecl ADL2_New_QueryPMLogData_Get(void *context, int iAdapterIndex, _Inout_ GV_ADLPMLogDataOutput *lpPMLogDataOutput)',
+        );
+
+        const ctxPtr: any[] = [null];
+        if (ADL2_Main_Control_Create(mallocCb, 1, ctxPtr) === 0 && ctxPtr[0]) {
+          this.adl = {
+            lib,
+            koffi,
+            contextHandle: ctxPtr[0],
+            mallocCb,
+            ADL2_Main_Control_Destroy,
+            ADL2_Adapter_NumberOfAdapters_Get,
+            ADL2_Adapter_Active_Get,
+            ADL2_New_QueryPMLogData_Get,
+            ADL2_Overdrive6_CurrentPower_Get,
+            pmLogOutputType: ADLPMLogDataOutput,
+          };
+          return this.adl;
+        }
+      } catch {}
+      if (mallocCb) {
+        try { koffi.unregister(mallocCb); } catch {}
+      }
+      if (lib) {
+        try { lib.unload?.(); } catch {}
+      }
+    }
+
+    return null;
+  }
+
+  private sampleAdl(): GpuPowerReading | null {
+    const adl = this.initAdl();
+    if (!adl) return null;
+    try {
+      const numPtr = [0];
+      if (adl.ADL2_Adapter_NumberOfAdapters_Get(adl.contextHandle, numPtr) !== 0 || numPtr[0] <= 0) {
+        return null;
+      }
+
+      const count = Math.min(16, numPtr[0]);
+      const outputSize = adl.koffi.sizeof(adl.pmLogOutputType);
+      for (let i = 0; i < count; i++) {
+        const activePtr = [0];
+        if (adl.ADL2_Adapter_Active_Get(adl.contextHandle, i, activePtr) !== 0 || activePtr[0] === 0) {
+          continue;
+        }
+
+        const sensors = new Array(256).fill(null).map(() => ({ supported: 0, value: 0 }));
+        const pmOut = { size: outputSize, sensors };
+        if (adl.ADL2_New_QueryPMLogData_Get(adl.contextHandle, i, pmOut) === 0) {
+          // ADL PMLog sensor indices: 48 = ASIC power (W), 25 = GFX power (W), 1 = Edge Temp (C), 12 = GFX Activity (%)
+          const asicPower = pmOut.sensors[48];
+          const gfxPower = pmOut.sensors[25];
+          const tempEdge = pmOut.sensors[1];
+          const activityGfx = pmOut.sensors[12];
+
+          let watts: number | null = null;
+          if (asicPower?.supported && asicPower.value >= 0 && asicPower.value < 2000) {
+            watts = asicPower.value;
+          } else if (gfxPower?.supported && gfxPower.value >= 0 && gfxPower.value < 2000) {
+            watts = gfxPower.value;
+          }
+
+          if (watts !== null) {
+            return {
+              watts: Math.round(watts * 10) / 10,
+              source: 'adlx',
+              loadPct: activityGfx?.supported ? clampNumber(activityGfx.value, 0, 100, 0) : null,
+              tempC: tempEdge?.supported && tempEdge.value > 0 && tempEdge.value < 150 ? tempEdge.value : null,
+              name: this.gpuNameHint,
+            };
+          }
+        }
+
+        // Overdrive 6 fallback (value in 1/256 Watts)
+        try {
+          const odPowerPtr = [0];
+          if (adl.ADL2_Overdrive6_CurrentPower_Get(adl.contextHandle, i, 0, odPowerPtr) === 0 && odPowerPtr[0] > 0) {
+            const watts = Math.round((odPowerPtr[0] / 256) * 10) / 10;
+            if (watts >= 0 && watts < 2000) {
+              return {
+                watts,
+                source: 'adlx',
+                loadPct: null,
+                tempC: null,
+                name: this.gpuNameHint,
+              };
+            }
+          }
+        } catch {}
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  private initIgcl(): IgclContext | null {
+    if (this.igclChecked) return this.igcl;
+    this.igclChecked = true;
+    if (process.platform !== 'win32') return null;
+
+    let koffi: any;
+    try {
+      koffi = require('koffi');
+    } catch {
+      return null;
+    }
+
+    let lib: any = null;
+    try {
+      lib = koffi.load('ControlLib.dll');
+      const ctl_init_args_t = koffi.struct('GV_ctl_init_args_t', {
+        Size: 'uint32',
+        Version: 'uint8',
+        AppVersion: 'uint32',
+        flags: 'uint32',
+        SupportedVersion: 'uint32',
+        ApplicationUID: koffi.array('uint8', 16),
+      });
+      const ctl_power_energy_counter_t = koffi.struct('GV_ctl_power_energy_counter_t', {
+        Size: 'uint32',
+        Version: 'uint8',
+        energy: 'uint64',
+        timestamp: 'uint64',
+      });
+
+      const ctlInit = lib.func('int __cdecl ctlInit(_Inout_ GV_ctl_init_args_t *pInitDesc, _Out_ void **phAPIHandle)');
+      const ctlClose = lib.func('int __cdecl ctlClose(void *hAPIHandle)');
+      const ctlEnumerateDevices = lib.func('int __cdecl ctlEnumerateDevices(void *hAPIHandle, _Inout_ uint32 *pCount, _Out_ void **phDevices)');
+      const ctlEnumPowerDomains = lib.func('int __cdecl ctlEnumPowerDomains(void *hDeviceAdapter, _Inout_ uint32 *pCount, _Out_ void **phPower)');
+      const ctlPowerGetEnergyCounter = lib.func(
+        'int __cdecl ctlPowerGetEnergyCounter(void *hPower, _Inout_ GV_ctl_power_energy_counter_t *pEnergyCounter)',
+      );
+
+      const initArgs = {
+        Size: koffi.sizeof(ctl_init_args_t),
+        Version: 0,
+        AppVersion: 0x00010000,
+        flags: 0,
+        SupportedVersion: 0,
+        ApplicationUID: new Array(16).fill(0),
+      };
+      const apiPtr: any[] = [null];
+      if (ctlInit(initArgs, apiPtr) !== 0 || !apiPtr[0]) {
+        try { lib.unload?.(); } catch {}
+        return null;
+      }
+
+      const apiHandle = apiPtr[0];
+      const devCount = [0];
+      if (ctlEnumerateDevices(apiHandle, devCount, null) !== 0 || devCount[0] <= 0) {
+        try { ctlClose(apiHandle); } catch {}
+        try { lib.unload?.(); } catch {}
+        return null;
+      }
+      const nDevs = Math.min(8, devCount[0]);
+      const devHandles = new Array(nDevs).fill(null);
+      if (ctlEnumerateDevices(apiHandle, devCount, devHandles) !== 0) {
+        try { ctlClose(apiHandle); } catch {}
+        try { lib.unload?.(); } catch {}
+        return null;
+      }
+
+      const domains: IgclDomainState[] = [];
+      for (const dev of devHandles) {
+        if (!dev) continue;
+        const domCount = [0];
+        if (ctlEnumPowerDomains(dev, domCount, null) !== 0 || domCount[0] <= 0) continue;
+        const nDoms = Math.min(8, domCount[0]);
+        const domHandles = new Array(nDoms).fill(null);
+        if (ctlEnumPowerDomains(dev, domCount, domHandles) !== 0) continue;
+        for (const hDom of domHandles) {
+          if (hDom) {
+            domains.push({
+              handle: hDom,
+              lastEnergyUj: null,
+              lastTimestampUs: null,
+              lastWatts: null,
+            });
+          }
+        }
+      }
+
+      if (domains.length === 0) {
+        try { ctlClose(apiHandle); } catch {}
+        try { lib.unload?.(); } catch {}
+        return null;
+      }
+
+      this.igcl = {
+        lib,
+        koffi,
+        apiHandle,
+        ctlClose,
+        ctlPowerGetEnergyCounter,
+        domains,
+        energyCounterType: ctl_power_energy_counter_t,
+      };
+      return this.igcl;
+    } catch {
+      if (lib) {
+        try { lib.unload?.(); } catch {}
+      }
+      return null;
+    }
+  }
+
+  private sampleIgcl(): GpuPowerReading | null {
+    const igcl = this.initIgcl();
+    if (!igcl) return null;
+
+    try {
+      const structSize = igcl.koffi.sizeof(igcl.energyCounterType);
+      let bestWatts: number | null = null;
+
+      for (const dom of igcl.domains) {
+        const counter = {
+          Size: structSize,
+          Version: 0,
+          energy: 0n,
+          timestamp: 0n,
+        };
+        if (igcl.ctlPowerGetEnergyCounter(dom.handle, counter) !== 0) continue;
+        const curEnergy = BigInt(counter.energy);
+        const curTs = BigInt(counter.timestamp);
+
+        if (dom.lastEnergyUj !== null && dom.lastTimestampUs !== null && curTs > dom.lastTimestampUs && curEnergy >= dom.lastEnergyUj) {
+          const dEnergy = Number(curEnergy - dom.lastEnergyUj); // microjoules
+          const dTime = Number(curTs - dom.lastTimestampUs); // microseconds
+          if (dTime > 0) {
+            const watts = dEnergy / dTime; // uJ / us === W
+            if (Number.isFinite(watts) && watts >= 0 && watts <= 1000) {
+              dom.lastWatts = Math.round(watts * 10) / 10;
+            }
+          }
+        }
+
+        dom.lastEnergyUj = curEnergy;
+        dom.lastTimestampUs = curTs;
+
+        if (dom.lastWatts !== null && (bestWatts === null || dom.lastWatts > bestWatts)) {
+          bestWatts = dom.lastWatts;
+        }
+      }
+
+      if (bestWatts !== null) {
+        return {
+          watts: bestWatts,
+          source: 'igcl',
+          loadPct: null,
+          tempC: null,
+          name: this.gpuNameHint,
+        };
+      }
+    } catch {}
+
+    return null;
+  }
+
+  private sampleHwinfoGpu(): GpuPowerReading | null {
+    const hwinfo = readHwinfoSensors();
+    if (!hwinfo) return null;
+
+    let powerW: number | null = null;
+    let loadPct: number | null = null;
+    let tempC: number | null = null;
+    let sensorName: string | null = null;
+
+    for (const r of hwinfo.readings) {
+      const isGpu = /gpu/i.test(r.sensorName) || /gpu/i.test(r.label);
+      if (!isGpu) continue;
+      if (r.readingType === SENSOR_TYPE_POWER && (r.unit === 'W' || r.unit === '')) {
+        if (/gpu\s*(power|package|chip|total|asic)/i.test(r.label) && !/limit|rail|fan/i.test(r.label)) {
+          if (powerW === null && Number.isFinite(r.value) && r.value >= 0 && r.value <= 2000) {
+            powerW = r.value;
+            sensorName = r.sensorName || this.gpuNameHint;
+          }
+        }
+      } else if (r.readingType === SENSOR_TYPE_USAGE && /gpu\s*(core|d3d\s*3d)\s*load|gpu\s*utilization/i.test(r.label)) {
+        if (loadPct === null) loadPct = clampNumber(r.value, 0, 100, 0);
+      } else if (r.readingType === SENSOR_TYPE_TEMP && /gpu\s*(temperature|core|edge)/i.test(r.label)) {
+        if (tempC === null && r.value > 0 && r.value < 150) tempC = Math.round(r.value);
+      }
+    }
+
+    if (powerW === null) return null;
+    return {
+      watts: Math.round(powerW * 10) / 10,
+      source: 'hwinfo',
+      loadPct,
+      tempC,
+      name: sensorName || this.gpuNameHint,
+    };
+  }
+
+  public async sample(): Promise<GpuPowerReading> {
+    // 1. NVIDIA NVML (direct user-mode DLL)
+    const nvml = this.sampleNvml();
+    if (nvml) return nvml;
+
+    // 2. NVIDIA nvidia-smi async fallback (throttled >= 2s)
+    const smi = await this.sampleNvidiaSmi();
+    if (smi) return smi;
+
+    // 3. AMD ADL / ADLX (user-mode DLL)
+    const adl = this.sampleAdl();
+    if (adl) return adl;
+
+    // 4. Intel IGCL (ControlLib.dll)
+    const igcl = this.sampleIgcl();
+    if (igcl) return igcl;
+
+    // 5. Optional HWiNFO Shared Memory
+    const hwinfo = this.sampleHwinfoGpu();
+    if (hwinfo) return hwinfo;
+
+    // 6. Cached LHM / OHM WMI GPU Power Sensor (never blocks 1s tick)
+    void maybeRefreshLhmSensors(false);
+    const lhm = getCachedLhmSensors();
+    if (lhm && lhm.gpuPowerWatts !== null) {
+      return {
+        watts: Math.round(lhm.gpuPowerWatts * 10) / 10,
+        source: 'lhm_wmi',
+        loadPct: lhm.gpuLoadPct,
+        tempC: lhm.gpuTempC !== null ? Math.round(lhm.gpuTempC) : null,
+        name: this.gpuNameHint,
+      };
+    }
+
+    // 7. Clean fallback when no GPU power telemetry source is available
+    if (lhm && lhm.gpuLoadPct !== null) {
+      const estTdp = this.estimateGpuTdpFromName(this.gpuNameHint);
+      if (estTdp > 0) {
+        const idle = Math.max(5, estTdp * 0.08);
+        const estW = idle + (estTdp - idle) * (lhm.gpuLoadPct / 100);
+        return {
+          watts: Math.round(estW * 10) / 10,
+          source: 'estimated',
+          loadPct: lhm.gpuLoadPct,
+          tempC: lhm.gpuTempC !== null ? Math.round(lhm.gpuTempC) : null,
+          name: this.gpuNameHint,
+        };
+      }
+    }
+
+    return {
+      watts: 0,
+      source: 'unavailable',
+      loadPct: null,
+      tempC: null,
+      name: this.gpuNameHint,
+    };
+  }
+
+  private estimateGpuTdpFromName(name: string | null): number {
+    if (!name) return 0;
+    if (/4090|7900\s*xtx/i.test(name)) return 400;
+    if (/4080|3090|7900\s*xt|6900|6950/i.test(name)) return 320;
+    if (/4070\s*ti|3080|7800|6800/i.test(name)) return 260;
+    if (/4070|3070|7700|6700/i.test(name)) return 200;
+    if (/4060|3060|7600|6600|arc\s*a7/i.test(name)) return 150;
+    if (/3050|1660|1650|6500|6400/i.test(name)) return 90;
+    if (/radeon\(tm\)\s*graphics|uhd\s*graphics|iris|vega/i.test(name)) return 15;
+    return 0;
+  }
+
+  public dispose(): void {
+    if (this.nvml) {
+      try {
+        if (this.nvml.initialized) this.nvml.nvmlShutdown();
+      } catch {}
+      try {
+        this.nvml.lib.unload?.();
+      } catch {}
+      this.nvml = null;
+      this.nvmlChecked = false;
+    }
+
+    if (this.adl) {
+      try {
+        if (this.adl.contextHandle) {
+          this.adl.ADL2_Main_Control_Destroy(this.adl.contextHandle);
+        }
+      } catch {}
+      try {
+        if (this.adl.mallocCb) {
+          this.adl.koffi.unregister(this.adl.mallocCb);
+        }
+      } catch {}
+      try {
+        this.adl.lib.unload?.();
+      } catch {}
+      this.adl = null;
+      this.adlChecked = false;
+    }
+
+    if (this.igcl) {
+      try {
+        if (this.igcl.apiHandle) {
+          this.igcl.ctlClose(this.igcl.apiHandle);
+        }
+      } catch {}
+      try {
+        this.igcl.lib.unload?.();
+      } catch {}
+      this.igcl = null;
+      this.igclChecked = false;
+    }
+  }
+}

@@ -665,10 +665,18 @@ export async function updateGameAndSyncReview(id: number, data: Partial<Game>): 
     if (uid) assertLibraryAccount(uid, db);
   };
   assertContext();
-  // Renderer edits cannot mint app-recorded time; only internal sync carries it.
+  // Renderer edits cannot mint app-recorded time or spoof classification/manual markers.
   data = { ...data };
   delete data.recorded_playtime_minutes;
   delete data.manual_playtime_minutes;
+  delete data.classification;
+  delete data.manual_status_at;
+  if ('status' in data) {
+    const existing = getGameById(id);
+    if (existing && (data.status !== existing.status || data.status === 'playing')) {
+      data.manual_status_at = new Date().toISOString();
+    }
+  }
   const game = updateGame(id, data);
   if (!('user_rating' in data || 'notes' in data || 'status' in data)) return game;
   let reviewSync = await syncLocalReviews();
@@ -1303,6 +1311,14 @@ async function runSyncLibraryWithCloud(options?: LibrarySyncOptions): Promise<Li
       existing = getGameByTitle(remote.title);
     }
 
+    const remoteClassification =
+      remote.classification === 'online' ||
+      remote.classification === 'hybrid' ||
+      remote.classification === 'offline' ||
+      remote.classification === 'unknown'
+        ? remote.classification
+        : null;
+
     if (!existing) {
       // Game exists on cloud (from another machine) but not locally
       const created = createGame({
@@ -1316,6 +1332,7 @@ async function runSyncLibraryWithCloud(options?: LibrarySyncOptions): Promise<Li
         user_rating: remote.userScore,
         notes: remote.userNotes,
         completed_at: remote.completedAt || null,
+        classification: remoteClassification,
         media_folder: remote.title.replace(/[<>:"/\\|?*]/g, '').trim() || 'Unknown_Game',
       });
       matchedLocalGameIds.add(created.id);
@@ -1328,6 +1345,10 @@ async function runSyncLibraryWithCloud(options?: LibrarySyncOptions): Promise<Li
       const existingNonSteam = isKnownNonSteam || Boolean(findNonSteamIdentityByTitle(existing.title || ''));
       if (existingNonSteam && existing.steam_id && existing.steam_id > 0) {
         patch.steam_id = -1;
+        needsUpdate = true;
+      }
+      if (remoteClassification && remoteClassification !== (existing.classification || null)) {
+        patch.classification = remoteClassification;
         needsUpdate = true;
       }
       const remoteMs = parseTimestampMs(remote.clientUpdatedAt);

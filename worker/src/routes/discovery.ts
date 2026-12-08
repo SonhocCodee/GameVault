@@ -1,7 +1,7 @@
 import type { Router } from "../router.ts";
 import type { Env, RouteHandler } from "../types.ts";
 import { authenticate } from "../auth.ts";
-import { jsonResponse } from "../utils.ts";
+import { getClientIp, jsonResponse } from "../utils.ts";
 import {
   boundedBody,
   communityFailure,
@@ -347,7 +347,7 @@ async function discoveryRate(request: Request, env: Env) {
         await crypto.subtle.digest(
           "SHA-256",
           new TextEncoder().encode(
-            request.headers.get("CF-Connecting-IP") || "unknown",
+            getClientIp(request, env),
           ),
         ),
       ),
@@ -1031,7 +1031,7 @@ export function registerDiscoveryRoutes(router: Router) {
       true,
     );
     return jsonResponse(page(rows.map(r => {
-      const avatar = communityAvatar(request, r.avatar_url);
+      const avatar = communityAvatar(request, r.avatar_url, env);
       return {
         uid: r.uid, nickname: safeName(r.nickname),
         ...(avatar ? { avatarUrl: avatar } : {}),
@@ -1109,7 +1109,7 @@ export function registerDiscoveryRoutes(router: Router) {
           id: r.id,
           uid: r.uid,
           nickname: safeName(r.nickname),
-          avatarUrl: communityAvatar(request, r.avatar_url),
+          avatarUrl: communityAvatar(request, r.avatar_url, env),
           ...(looks.has(r.uid) ? { shopLook: looks.get(r.uid) } : {}),
         })),
         limit,

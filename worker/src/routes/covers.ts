@@ -1,5 +1,5 @@
 import type { RouteHandler, Env, CoverCachePayload, AuthUser } from '../types.ts';
-import { jsonResponse, errorResponse, PayloadTooLargeError, readBoundedBody, readJsonBody } from '../utils.ts';
+import { jsonResponse, errorResponse, PayloadTooLargeError, readBoundedBody, readJsonBody, readOptionalJsonBody } from '../utils.ts';
 import {
   saveImageToCloud,
   getImageFromCloud,
@@ -1049,8 +1049,9 @@ export const handleAdminUpdateCover: RouteHandler = async (request, env, ctx) =>
 
   let body: any;
   try {
-    body = await request.json();
-  } catch {
+    body = await readJsonBody(request, 32 * 1024);
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) return errorResponse(err.message, 413);
     return errorResponse('Invalid JSON body', 400);
   }
 
@@ -1355,8 +1356,11 @@ export const handleAdminIgdbSearch: RouteHandler = async (request, env) => {
 
   let body: any = {};
   try {
-    body = await request.json();
-  } catch {}
+    body = await readOptionalJsonBody(request, 16 * 1024);
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) return errorResponse(err.message, 413);
+    body = {};
+  }
 
   const query = String(body?.query || '').trim();
   const steamId = body?.steamId ? Number(body.steamId) : null;
@@ -1498,8 +1502,11 @@ export const handleAdminHealthCheck: RouteHandler = async (request, env) => {
 
   let body: any = {};
   try {
-    body = await request.json();
-  } catch {}
+    body = await readOptionalJsonBody(request, 32 * 1024);
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) return errorResponse(err.message, 413);
+    body = {};
+  }
 
   const requestedKeys = Array.isArray(body?.gameKeys)
     ? body.gameKeys.map((k: any) => sanitizeGameKey(String(k))).filter(Boolean)
@@ -1592,8 +1599,11 @@ export const handleAdminBatchIngest: RouteHandler = async (request, env) => {
 
   let body: any = {};
   try {
-    body = await request.json();
-  } catch {}
+    body = await readOptionalJsonBody(request, 32 * 1024);
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) return errorResponse(err.message, 413);
+    body = {};
+  }
 
   // Keep <= 5 games per batch to stay safely under Cloudflare Worker's 50-subrequest limit
   // even when each game checks Steam CDN + Twitch OAuth + IGDB + IGDB images.
@@ -1782,8 +1792,11 @@ export const handleAdminSyncAll: RouteHandler = async (request, env) => {
 
   let body: any = {};
   try {
-    body = await request.json();
-  } catch {}
+    body = await readOptionalJsonBody(request, 16 * 1024);
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) return errorResponse(err.message, 413);
+    body = {};
+  }
 
   const singleKey = body?.gameKey ? sanitizeGameKey(String(body.gameKey)) : null;
   const rows = singleKey

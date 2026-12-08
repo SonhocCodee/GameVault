@@ -38,7 +38,7 @@ export function registerFollowRoutes(add: (method: string, path: string, handler
       uid: p.uid,
       nickname: safeName(p.nickname),
       bio: p.bio,
-      avatarUrl: communityAvatar(request, p.avatar_url),
+      avatarUrl: communityAvatar(request, p.avatar_url, env),
       ...(looks.has(p.uid) ? { shopLook: looks.get(p.uid) } : {}),
       shareLibrary: !!p.share_library,
       isFollowing: !!p.following,

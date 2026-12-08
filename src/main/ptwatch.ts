@@ -3,6 +3,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { getDb, getDbDir, recalculatePlaytime } from './db.ts';
 import { getTracker } from './tracker.ts';
+import { ensureGameFolder } from './media.ts';
 import { canImportDeviceHistory, ownedSessionSlices } from './account-library.ts';
 
 /**
@@ -51,6 +52,9 @@ export class PlaytimeWatchImporter {
   // never misses a cycle
   private lastLogStamp: bigint | null = null;
   private checkInterval: NodeJS.Timeout | null = null;
+  private started: boolean = false;
+  private paused: boolean = false;
+  private pollMs: number = 5000;
   /** Unknown exes auto-register like the in-app tracker does when enabled. */
   public autoRegisterGames: boolean = true;
 
@@ -159,14 +163,68 @@ export class PlaytimeWatchImporter {
       try {
         recalculatePlaytime(db, [...touched]);
       } catch {}
+      try {
+        const selectStatusStmt = db.prepare('SELECT id, title, status FROM games WHERE id = ?');
+        const promoteStmt = db.prepare(`
+          UPDATE games
+          SET status = 'playing', manual_status_at = NULL, updated_at = datetime('now', 'localtime')
+          WHERE id = ?
+        `);
+        for (const id of touched) {
+          const row = selectStatusStmt.get(id) as { id: number; title: string; status: string } | undefined;
+          if (!row) continue;
+          if (row.status === 'backlog' || row.status === 'paused' || row.status === 'dropped') {
+            promoteStmt.run(id);
+            if (row.status === 'backlog') {
+              try {
+                ensureGameFolder(row.title);
+              } catch {}
+            }
+          }
+        }
+      } catch {}
     }
 
     summary.updated = true;
     return summary;
   }
 
+  public isPaused(): boolean {
+    return this.paused;
+  }
+
+  public setPaused(paused: boolean): void {
+    const next = Boolean(paused);
+    if (this.paused === next) return;
+    this.paused = next;
+    if (!this.started) return;
+
+    if (next) {
+      if (this.checkInterval) {
+        clearInterval(this.checkInterval);
+        this.checkInterval = null;
+      }
+      return;
+    }
+
+    if (!this.checkInterval) {
+      try {
+        this.checkAndSync();
+      } catch {}
+      this.checkInterval = setInterval(() => {
+        try {
+          this.checkAndSync();
+        } catch {}
+      }, this.pollMs);
+    }
+  }
+
   public start(intervalMs: number = 5000): void {
-    if (this.checkInterval) return;
+    if (this.started) return;
+    this.started = true;
+    this.pollMs = intervalMs > 0 ? intervalMs : 5000;
+    if (this.paused) return;
+
     // Initial import of everything the watchdog recorded while the app was off
     try {
       this.checkAndSync();
@@ -175,10 +233,12 @@ export class PlaytimeWatchImporter {
       try {
         this.checkAndSync();
       } catch {}
-    }, intervalMs);
+    }, this.pollMs);
   }
 
   public stop(): void {
+    this.started = false;
+    this.paused = false;
     if (this.checkInterval) {
       clearInterval(this.checkInterval);
       this.checkInterval = null;

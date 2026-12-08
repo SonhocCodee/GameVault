@@ -1,5 +1,5 @@
 import type { Env, RateLimiter } from './types.ts';
-import { errorResponse } from './utils.ts';
+import { errorResponse, getClientIp } from './utils.ts';
 
 const EXPENSIVE_ROUTES = new Set([
   '/api/library',
@@ -29,7 +29,7 @@ export async function checkRateLimit(binding: RateLimiter | undefined, key: stri
 }
 
 export async function checkApiRateLimit(request: Request, env: Env, pathname: string): Promise<Response | null> {
-  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const ip = getClientIp(request, env);
   const apiLimit = await checkRateLimit(env.API_RATE_LIMITER, ip);
   if (apiLimit) return apiLimit;
   const path = pathname.replace(/\/+$/, '');

@@ -1,6 +1,25 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { LogIn, LogOut, Cpu, ChevronDown, Loader2, User, ShieldCheck, Globe, Settings, RefreshCw, Monitor, Check, Palette } from 'lucide-react';
+import {
+  LogIn,
+  LogOut,
+  Cpu,
+  ChevronDown,
+  Loader2,
+  User,
+  ShieldCheck,
+  Globe,
+  Settings,
+  RefreshCw,
+  Monitor,
+  Check,
+  Palette,
+  Zap,
+  FolderSync,
+  Gamepad2,
+  Sparkles,
+  BookmarkPlus,
+} from 'lucide-react';
 import { type AuthStatus, type HardwareInfo, isAdminEmail } from '../../shared/types.js';
 import { type PublicProfile } from '../../shared/community.js';
 import { SHOP_THEMES, type ShopState } from '../../shared/shop.js';
@@ -12,13 +31,30 @@ interface AuthBadgeProps {
   onChanged?: (status: AuthStatus) => void;
   onOpenAdminModal?: () => void;
   onOpenProfile?: () => void;
+  onOpenSyncModal?: (tab?: 'library' | 'drive_media' | 'local_f6') => void;
+  onScanLocalGames?: () => void | Promise<void>;
+  scanningLocalGames?: boolean;
+  onEnrichCovers?: () => void | Promise<void>;
+  onOpenWishlistModal?: () => void;
+  onOpenBugAndUpdateModal?: (tab?: 'bugs' | 'updates') => void;
 }
 
 /**
  * Navbar identity widget: "Đăng nhập" button when logged out (opens the system
  * browser via OAuth loopback), avatar + dropdown when logged in.
  */
-export const AuthBadge: React.FC<AuthBadgeProps> = ({ onChanged, onOpenAdminModal, onOpenProfile, onOpenSettingsModal }) => {
+export const AuthBadge: React.FC<AuthBadgeProps> = ({
+  onChanged,
+  onOpenAdminModal,
+  onOpenProfile,
+  onOpenSettingsModal,
+  onOpenSyncModal,
+  onScanLocalGames,
+  scanningLocalGames = false,
+  onEnrichCovers,
+  onOpenWishlistModal,
+  onOpenBugAndUpdateModal,
+}) => {
   const [status, setStatus] = useState<AuthStatus | null>(null);
   const [communityProfile, setCommunityProfile] = useState<PublicProfile | null>(null);
   const [busy, setBusy] = useState<boolean>(false);
@@ -195,6 +231,13 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({ onChanged, onOpenAdminModa
   const profile = status?.profile;
   const displayName = communityProfile?.nickname || profile?.displayName || 'Tài khoản';
   const avatarUrl = communityProfile?.avatarUrl || profile?.photoUrl;
+  const hasTools = Boolean(
+    onOpenSyncModal ||
+    onScanLocalGames ||
+    onEnrichCovers ||
+    onOpenWishlistModal ||
+    onOpenBugAndUpdateModal,
+  );
 
   return (
     <>
@@ -225,7 +268,7 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({ onChanged, onOpenAdminModa
             <ChevronDown className="h-3 w-3 text-amd-muted" />
           </button>
           {menuOpen && (
-            <div className="absolute right-0 top-full z-50 mt-1 w-56 rounded-xl border border-amd-border bg-amd-card p-1.5 shadow-2xl">
+            <div className="absolute right-0 top-full z-50 mt-1 w-64 max-h-[calc(100vh-5rem)] overflow-y-auto rounded-xl border border-amd-border bg-amd-card p-1.5 shadow-2xl">
               <div className="px-2.5 py-1.5 text-[10px] text-amd-muted border-b border-amd-border/60 mb-1">
                 <div className="font-semibold text-amd-text truncate">{profile ? displayName : 'Khách'}</div>
                 <div className="truncate">{profile?.email}</div>
@@ -282,6 +325,107 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({ onChanged, onOpenAdminModa
                 <Cpu className="h-3.5 w-3.5" />
                 Cấu hình máy của tôi
               </button>
+              </>}
+              {hasTools && (
+                <div className="my-1 border-t border-amd-border/60 pt-1">
+                  <div className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-amd-muted">
+                    <Zap className="h-3 w-3 text-amber-400" />
+                    Công cụ
+                  </div>
+                  {onOpenSyncModal && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onOpenSyncModal('library');
+                        }}
+                        title="Đồng bộ Thư viện Cloud, Drive Media & F6"
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-amd-text transition hover:bg-amd-dark hover:text-sky-400"
+                      >
+                        <Zap className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                        <span className="truncate">Trung tâm Đồng bộ</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onOpenSyncModal('local_f6');
+                        }}
+                        title="Cut ảnh sang HDD E & đẩy lên Google Drive"
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-amd-text transition hover:bg-amd-dark hover:text-amber-400"
+                      >
+                        <FolderSync className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                        <span className="truncate">Gom ảnh (C: ➔ E: &amp; G:)</span>
+                      </button>
+                    </>
+                  )}
+                  {onScanLocalGames && (
+                    <button
+                      type="button"
+                      disabled={scanningLocalGames}
+                      onClick={async () => {
+                        setMenuOpen(false);
+                        await onScanLocalGames();
+                      }}
+                      title="Steam, Epic... (game ngoài tự bắt khi mở)"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-amd-text transition hover:bg-amd-dark hover:text-amd-red disabled:opacity-50"
+                    >
+                      {scanningLocalGames ? (
+                        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-amd-red" />
+                      ) : (
+                        <Gamepad2 className="h-3.5 w-3.5 shrink-0 text-amd-red" />
+                      )}
+                      <span className="truncate">
+                        {scanningLocalGames ? 'Đang quét game trên máy...' : 'Quét game trên máy'}
+                      </span>
+                    </button>
+                  )}
+                  {onEnrichCovers && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setMenuOpen(false);
+                        await onEnrichCovers();
+                      }}
+                      title="Tự động tải ảnh game còn thiếu"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-amd-text transition hover:bg-amd-dark hover:text-amber-400"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                      <span className="truncate">Tìm nạp ảnh bìa (Enrich)</span>
+                    </button>
+                  )}
+                  {onOpenWishlistModal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenWishlistModal();
+                      }}
+                      title="Thêm game chờ chơi hoặc đã phá đảo"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-amd-text transition hover:bg-amd-dark hover:text-purple-400"
+                    >
+                      <BookmarkPlus className="h-3.5 w-3.5 shrink-0 text-purple-400" />
+                      <span className="truncate">Thêm game từ Steam</span>
+                    </button>
+                  )}
+                  {onOpenBugAndUpdateModal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenBugAndUpdateModal('updates');
+                      }}
+                      title="Xem nhật ký bản mới & kiểm tra update"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-amd-text transition hover:bg-amd-dark hover:text-emerald-400"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      <span className="truncate">Cập nhật &amp; Đã fix gì</span>
+                    </button>
+                  )}
+                </div>
+              )}
+              {profile && <>
               <div className="my-1 border-t border-amd-border/60 pt-1">
                 <div className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-amd-muted">
                   <Palette className="h-3 w-3" />

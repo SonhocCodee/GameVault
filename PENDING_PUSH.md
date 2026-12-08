@@ -4,5 +4,5 @@
 > Sau khi push & deploy xong toàn bộ các mục bên dưới, session thực hiện phải **tự làm sạch** nội dung danh sách này.
 
 <!-- PENDING_ITEMS_START -->
-_(Trống — đã đẩy và deploy toàn bộ)_
+_(Không có thay đổi tồn đọng — mọi thay đổi đã được push và deploy.)_
 <!-- PENDING_ITEMS_END -->

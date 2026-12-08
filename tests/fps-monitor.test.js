@@ -1,6 +1,18 @@
 import test, { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePresentMonCsv, percentileSorted, FpsMonitor, buildElevatedSetupEncodedCommand } from '../src/main/fps-monitor.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  parsePresentMonCsv,
+  percentileSorted,
+  FpsMonitor,
+  buildElevatedSetupEncodedCommand,
+  decodeSchtasksXml,
+  parseScheduledTaskAction,
+  evaluateRegisteredTaskAction,
+  getFpsRuntimeDir,
+} from '../src/main/fps-monitor.ts';
 import {
   initDb,
   closeDb,
@@ -266,5 +278,113 @@ describe('FpsMonitor lifecycle helpers', () => {
     assert.equal(decoded, script);
     assert.ok(decoded.includes(scriptPath));
     assert.ok(decoded.includes('-File "\' + $scriptPath + \'"'));
+  });
+});
+
+describe('Scheduled Task XML parsing & shared runtime resilience', () => {
+  let tempDir;
+
+  beforeEach(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gv_fps_task_test_'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it('decodeSchtasksXml cleanly decodes UTF-16LE buffers with BOM and UTF-8 buffers', () => {
+    const xml = '<?xml version="1.0"?><Task><Actions><Exec><Command>wscript.exe</Command></Exec></Actions></Task>';
+    const utf16Buf = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(xml, 'utf16le')]);
+    const utf8Buf = Buffer.from(xml, 'utf8');
+    assert.equal(decodeSchtasksXml(utf16Buf), xml);
+    assert.equal(decodeSchtasksXml(utf8Buf), xml);
+  });
+
+  it('parseScheduledTaskAction parses wscript.exe XML with XML entities, spaces, and Unicode paths', () => {
+    const xml = `
+      <Task>
+        <Actions Context="Author">
+          <Exec>
+            <Command>wscript.exe</Command>
+            <Arguments>//nologo &quot;C:\\Users\\Đạt Vũ\\AppData\\Roaming\\game-vault\\fps-runtime\\fps-launcher.vbs&quot; &quot;C:\\Users\\Đạt Vũ\\AppData\\Roaming\\game-vault\\fps-runtime\\fps-helper.ps1&quot; &quot;C:\\Users\\Đạt Vũ\\AppData\\Roaming\\game-vault\\fps-runtime\\fps-task.json&quot;</Arguments>
+          </Exec>
+        </Actions>
+      </Task>
+    `;
+    const parsed = parseScheduledTaskAction(xml);
+    assert.ok(parsed);
+    assert.equal(parsed.command, 'wscript.exe');
+    assert.equal(parsed.launcherPath, 'C:\\Users\\Đạt Vũ\\AppData\\Roaming\\game-vault\\fps-runtime\\fps-launcher.vbs');
+    assert.equal(parsed.helperPath, 'C:\\Users\\Đạt Vũ\\AppData\\Roaming\\game-vault\\fps-runtime\\fps-helper.ps1');
+    assert.equal(parsed.configPath, 'C:\\Users\\Đạt Vũ\\AppData\\Roaming\\game-vault\\fps-runtime\\fps-task.json');
+  });
+
+  it('parseScheduledTaskAction parses legacy powershell.exe XML', () => {
+    const xml = `
+      <Task>
+        <Actions>
+          <Exec>
+            <Command>powershell.exe</Command>
+            <Arguments>-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "D:\\GameVault\\resources\\fps-helper.ps1" -ConfigFile "C:\\Users\\Admin\\AppData\\Roaming\\game-vault-dev\\fps-task.json"</Arguments>
+          </Exec>
+        </Actions>
+      </Task>
+    `;
+    const parsed = parseScheduledTaskAction(xml);
+    assert.ok(parsed);
+    assert.equal(parsed.command, 'powershell.exe');
+    assert.equal(parsed.launcherPath, null);
+    assert.equal(parsed.helperPath, 'D:\\GameVault\\resources\\fps-helper.ps1');
+    assert.equal(parsed.configPath, 'C:\\Users\\Admin\\AppData\\Roaming\\game-vault-dev\\fps-task.json');
+  });
+
+  it('evaluateRegisteredTaskAction reuses a working task pointing to another data dir (e.g. game-vault-dev)', () => {
+    const devDir = path.join(tempDir, 'game-vault-dev');
+    const scriptsDir = path.join(tempDir, 'scripts');
+    fs.mkdirSync(devDir, { recursive: true });
+    fs.mkdirSync(scriptsDir, { recursive: true });
+    const launcherPath = path.join(scriptsDir, 'fps-launcher.vbs');
+    const helperPath = path.join(scriptsDir, 'fps-helper.ps1');
+    fs.writeFileSync(launcherPath, "' launcher stub");
+    fs.writeFileSync(helperPath, '# helper stub');
+
+    const configPath = path.join(devDir, 'fps-task.json');
+    const evalRes = evaluateRegisteredTaskAction({
+      command: 'wscript.exe',
+      launcherPath,
+      helperPath,
+      configPath,
+    });
+    assert.equal(evalRes.valid, true);
+    assert.equal(evalRes.configPath, configPath);
+  });
+
+  it('evaluateRegisteredTaskAction marks task stale when fps-helper.ps1 is missing on disk', () => {
+    const launcherPath = path.join(tempDir, 'fps-launcher.vbs');
+    fs.writeFileSync(launcherPath, "' launcher stub");
+    const evalRes = evaluateRegisteredTaskAction({
+      command: 'wscript.exe',
+      launcherPath,
+      helperPath: path.join(tempDir, 'missing-fps-helper.ps1'),
+      configPath: path.join(tempDir, 'fps-task.json'),
+    });
+    assert.equal(evalRes.valid, false);
+    assert.equal(evalRes.configPath, null);
+  });
+
+  it('syncRuntimeScripts copies bundled fps-helper.ps1 and fps-launcher.vbs into runtimeDir cleanly', () => {
+    const monitor = new FpsMonitor();
+    const runtimeDir = path.join(tempDir, 'fps-runtime');
+    const first = monitor.syncRuntimeScripts(runtimeDir);
+    assert.ok(first.helperPath && fs.existsSync(first.helperPath));
+    assert.ok(first.launcherPath && fs.existsSync(first.launcherPath));
+    assert.equal(path.dirname(first.helperPath), runtimeDir);
+    assert.equal(path.dirname(first.launcherPath), runtimeDir);
+
+    // Second call with identical content should remain valid and idempotent
+    const second = monitor.syncRuntimeScripts(runtimeDir);
+    assert.equal(second.helperPath, first.helperPath);
+    assert.equal(second.launcherPath, first.launcherPath);
+    assert.ok(getFpsRuntimeDir().toLowerCase().endsWith('fps-runtime'));
   });
 });

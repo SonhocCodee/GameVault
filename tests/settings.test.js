@@ -41,6 +41,8 @@ describe('Settings & Customizable Screenshot Hotkey Suite', () => {
     assert.equal(s.pollIntervalSeconds, 5);
     assert.equal(s.hddMode, true);
     assert.equal(s.autoBackupSaves, true);
+    assert.equal(s.closeToTray, true);
+    assert.equal(s.autoUpdateInBackground, true);
     assert.equal(s.appStartupEnabled, true);
     assert.equal(s.shareNowPlayingEnabled, true);
     assert.equal(s.vaultRoot, path.resolve('E:\\SaveVault'));
@@ -62,6 +64,16 @@ describe('Settings & Customizable Screenshot Hotkey Suite', () => {
 
     saveAppSettings({ appStartupEnabled: true }, db);
     assert.equal(loadAppSettings(db).appStartupEnabled, true);
+  });
+
+  it('keeps autoUpdateInBackground on by default and persists explicit opt-out', () => {
+    assert.equal(loadAppSettings(db).autoUpdateInBackground, true);
+
+    saveAppSettings({ autoUpdateInBackground: false }, db);
+    assert.equal(loadAppSettings(db).autoUpdateInBackground, false);
+
+    saveAppSettings({ autoUpdateInBackground: true }, db);
+    assert.equal(loadAppSettings(db).autoUpdateInBackground, true);
   });
 
   it('keeps vaultRoot alongside mediaBaseDir when mediaBaseDir changes unless customized', () => {

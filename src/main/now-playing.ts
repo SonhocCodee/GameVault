@@ -1,10 +1,31 @@
 import { NOW_PLAYING_REFRESH_MS } from '../shared/community-live.ts';
 import { canonicalNonSteamGameKeyFromTitle } from '../shared/game-identity.ts';
 import { isNonGameEntry } from '../shared/non-game-filter.ts';
-import type { Game } from '../shared/types.ts';
+import type { Game, TrackerStatus } from '../shared/types.js';
 import { getAuthStatus } from './auth.ts';
 import { sendCommunityNowPlaying } from './cloud-db.ts';
 import { loadAppSettings } from './settings.ts';
+
+export const DEFAULT_NOW_PLAYING_DEBOUNCE_MS = 3_000;
+
+export function pickPrimaryNowPlayingGame(
+  status: Pick<TrackerStatus, 'activeGames'> | null | undefined,
+  resolveLocalGame: (gameId: number) => Game | null,
+): { game: Pick<Game, 'title' | 'steam_id' | 'cover_url'>; startedAt?: Date } | null {
+  const primary = status?.activeGames?.[0];
+  if (!primary || !primary.title) return null;
+  const localGame = primary.gameId > 0 ? resolveLocalGame(primary.gameId) : null;
+  const parsedStart = primary.sessionStartTime ? Date.parse(primary.sessionStartTime) : NaN;
+  const startedAt = Number.isFinite(parsedStart) ? new Date(parsedStart) : undefined;
+  return {
+    game: localGame ?? {
+      title: primary.title,
+      steam_id: undefined,
+      cover_url: undefined,
+    },
+    startedAt,
+  };
+}
 
 export type NowPlayingPayload =
   | { playing: false }
@@ -75,7 +96,7 @@ export class NowPlayingPublisher {
 
   constructor(deps: NowPlayingPublisherDeps) {
     this.deps = deps;
-    this.debounceMs = deps.debounceMs ?? 15_000;
+    this.debounceMs = deps.debounceMs ?? DEFAULT_NOW_PLAYING_DEBOUNCE_MS;
     this.refreshMs = deps.refreshMs ?? NOW_PLAYING_REFRESH_MS;
   }
 

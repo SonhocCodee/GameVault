@@ -102,6 +102,12 @@ export async function verifySessionToken(token: string, secret: string): Promise
   const [encodedHeader, encodedPayload, encodedSignature] = parts;
 
   try {
+    const headerJson = new TextDecoder().decode(base64UrlDecode(encodedHeader));
+    const header = JSON.parse(headerJson) as { alg?: unknown; typ?: unknown };
+    if (!header || header.alg !== 'HS256' || (header.typ !== undefined && header.typ !== 'JWT')) {
+      return null;
+    }
+
     const key = await getHmacKey(secret);
     const data = new TextEncoder().encode(`${encodedHeader}.${encodedPayload}`);
     const signature = base64UrlDecode(encodedSignature);
@@ -299,15 +305,30 @@ export async function handleRefreshSession(request: Request, env: Env): Promise<
     return errorResponse('Invalid or expired session token', 401, { 'Cache-Control': 'no-store' });
   }
 
-  let userRow: Partial<UserProfile> | null = null;
+  let userRow: (Partial<UserProfile> & { suspended?: number }) | null = null;
   try {
+    userRow = await env.DB.prepare(
+      `SELECT u.display_name AS displayName, u.photo_url AS photoUrl, u.gpu, u.cpu, u.ram_gb AS ramGb,
+              COALESCE(cp.suspended, 0) AS suspended
+       FROM users u
+       LEFT JOIN community_profiles cp ON cp.uid = u.uid
+       WHERE u.uid = ?`
+    )
+      .bind(authUser.uid)
+      .first<UserProfile & { suspended?: number }>();
+  } catch {
     userRow = await env.DB.prepare(
       `SELECT display_name AS displayName, photo_url AS photoUrl, gpu, cpu, ram_gb AS ramGb FROM users WHERE uid = ?`
     )
       .bind(authUser.uid)
       .first<UserProfile>();
-  } catch {
-    // Best-effort profile enrichment; keep token refresh working even if profile row is missing
+  }
+
+  if (!userRow) {
+    return errorResponse('Account not found', 401, { 'Cache-Control': 'no-store' });
+  }
+  if (Number(userRow.suspended) === 1) {
+    return errorResponse('Account is suspended', 403, { 'Cache-Control': 'no-store' });
   }
 
   const user: UserProfile = {

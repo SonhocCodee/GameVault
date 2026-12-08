@@ -2,7 +2,7 @@ import type { CommunityAdapter } from "../../shared/community.ts";
 import { localProfilePresetUrl } from "./profile-presets.ts";
 
 export const DEFAULT_WORKER_API_BASE =
-  "https://game-vault-worker.gamevault-son.workers.dev";
+  "https://api.gametracking.id.vn";
 
 const IGDB_PROXY_URL_RE =
   /^https:\/\/images\.igdb\.com\/igdb\/image\/upload\/(t_cover_big_2x|t_cover_big|t_1080p|t_720p)\/([a-z0-9_]{4,32}\.jpg)$/i;

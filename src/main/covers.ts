@@ -286,6 +286,10 @@ export interface LiveResolveOptions {
   cacheDir?: string;
   /** Politeness delay between live lookups in bulk loops (ms). */
   throttleMs?: number;
+  /** Cooperative pause predicate (e.g. Gaming Quiet Mode). */
+  shouldPause?: () => boolean;
+  /** Called when bulk cover work exits early because `shouldPause()` returned true. */
+  onPaused?: () => void;
 }
 
 export interface AppIdCacheEntry {
@@ -2095,6 +2099,10 @@ async function repairDeadWebCovers(db: any, opts: LiveResolveOptions): Promise<n
       .all() as any[];
 
     for (const g of rows) {
+      if (opts.shouldPause?.()) {
+        opts.onPaused?.();
+        break;
+      }
       const deadFields: Array<'cover_url' | 'banner_url'> = [];
       if (g.cover_url && g.cover_url.startsWith('http') && !(await isUrlHealthy(g.cover_url, opts))) {
         deadFields.push('cover_url');
@@ -2104,8 +2112,13 @@ async function repairDeadWebCovers(db: any, opts: LiveResolveOptions): Promise<n
       }
       if (deadFields.length === 0) continue;
 
+      if (opts.shouldPause?.()) {
+        opts.onPaused?.();
+        break;
+      }
+
       const resolved = await resolveWebCoversForGame(db, g, opts);
-      if (throttleMs > 0) await sleep(throttleMs);
+      if (throttleMs > 0 && !opts.shouldPause?.()) await sleep(throttleMs);
       if (!resolved.verified) continue; // offline: leave dead URL alone, retry next run
 
       const updates: Array<[string, string]> = [];
@@ -2189,11 +2202,27 @@ export async function autoEnrichAllGameCovers(
 
   const throttleMs = opts.throttleMs ?? DEFAULT_THROTTLE_MS;
   let updated = 0;
+  let pausedEarly = false;
+  let notifiedPaused = false;
+  const triggerPause = () => {
+    pausedEarly = true;
+    if (!notifiedPaused) {
+      notifiedPaused = true;
+      try {
+        opts.onPaused?.();
+      } catch {}
+    }
+  };
 
   try {
     const games = db.prepare('SELECT id, title, exe_name, exe_path, steam_id, cover_url, banner_url FROM games').all() as any[];
 
     for (const g of games) {
+      if (opts.shouldPause?.()) {
+        triggerPause();
+        break;
+      }
+
       const hasStaleNonSteamId = Boolean(
         g.steam_id && g.steam_id > 0 && isKnownNonSteamTitle(g.title || '')
       );
@@ -2205,7 +2234,7 @@ export async function autoEnrichAllGameCovers(
       }
 
       const { poster, banner } = await resolveWebCoversForGame(db, g, opts);
-      if (throttleMs > 0) await sleep(throttleMs);
+      if (throttleMs > 0 && !opts.shouldPause?.()) await sleep(throttleMs);
 
       const targetPoster = poster || banner;
       const targetBanner = banner || poster;
@@ -2222,10 +2251,24 @@ export async function autoEnrichAllGameCovers(
           "UPDATE games SET banner_url = ?, updated_at = datetime('now', 'localtime') WHERE id = ?"
         ).run(targetBanner, g.id);
       }
+
+      if (opts.shouldPause?.()) {
+        triggerPause();
+        break;
+      }
     }
 
-    const repaired = await repairDeadWebCovers(db, opts);
-    if (opts.includeRepaired) updated += repaired;
+    if (!pausedEarly) {
+      if (opts.shouldPause?.()) {
+        triggerPause();
+      } else {
+        const repaired = await repairDeadWebCovers(db, {
+          ...opts,
+          onPaused: triggerPause,
+        });
+        if (opts.includeRepaired) updated += repaired;
+      }
+    }
   } catch (err) {
     console.error('Error auto-enriching game covers:', err);
   }

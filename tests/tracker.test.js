@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createTestDb, createTempDirectory, cleanupTempDirectory } from './test-helpers.js';
-import { PlaytimeTracker, recoverStaleSessions, isLikelyGame, cleanupNonGameEntries } from '../src/main/tracker.ts';
+import { PlaytimeTracker, recoverStaleSessions, isLikelyGame, cleanupNonGameEntries, KNOWN_LAUNCHER_OR_CLIENT_REGEX } from '../src/main/tracker.ts';
+import { initDb, closeDb, autoPauseInactiveGames } from '../src/main/db.ts';
 import { extractTitleFromExe } from '../src/main/importer.ts';
 import {
   compactDiscordApplications,
@@ -1177,6 +1178,210 @@ describe('Zero-Impact Playtime Tracker Suite (R2)', () => {
       assert.equal(status.activeGames.length, 0);
       assert.equal(tracker.isSystemProcess('LeagueClientUx.exe'), true);
       assert.equal(isLikelyGame('LeagueClientUx.exe', 'C:\\Riot Games\\League of Legends\\LeagueClientUx.exe', db), false);
+    });
+
+    it('auto-detects unique Discord Detectable games running in background while ignoring launchers and generic executables', () => {
+      const tracker = new PlaytimeTracker(db, {
+        autoDetectNewGames: true,
+        getForegroundProcess: () => ({ exeName: 'chrome.exe', pid: 100, exePath: null }),
+        getRunningProcesses: () => [
+          { exeName: 'chrome.exe', pid: 100 },
+          { exeName: 'RiotClientUx.exe', pid: 200 },
+          { exeName: 'client.exe', pid: 300 },
+          { exeName: 'VALORANT-Win64-Shipping.exe', pid: 400 },
+        ],
+      });
+
+      tracker.pollOnce(new Date('2026-12-08T06:00:00.000Z'));
+
+      const games = db.prepare('SELECT title, exe_name FROM games').all();
+      assert.equal(games.length, 1);
+      assert.equal(games[0].title, 'VALORANT');
+      assert.equal(games[0].exe_name, 'VALORANT-Win64-Shipping.exe');
+      assert.equal(tracker.activeSessions.size, 1);
+      assert.equal(tracker.getStatus().activeGameTitle, 'VALORANT');
+    });
+
+    it('blocks generic runtimes (java.exe, javaw.exe, node.exe, python.exe) from matching Discord Detectable entries like Illarion', () => {
+      setDiscordDetectableEntries([
+        { id: '12345', name: 'Illarion', exes: ['java.exe', 'javaw.exe'] },
+      ]);
+
+      assert.equal(matchDiscordDetectableGame('java.exe', null, 'Java'), null);
+      assert.equal(matchDiscordDetectableGame('javaw.exe', null, 'Javaw'), null);
+
+      for (const exe of [
+        'java.exe',
+        'javaw.exe',
+        'node.exe',
+        'python.exe',
+        'pythonw.exe',
+        'dotnet.exe',
+        'wscript.exe',
+        'cscript.exe',
+      ]) {
+        assert.equal(KNOWN_LAUNCHER_OR_CLIENT_REGEX.test(exe), true, `${exe} must match KNOWN_LAUNCHER_OR_CLIENT_REGEX`);
+      }
+
+      const tracker = new PlaytimeTracker(db, {
+        autoDetectNewGames: true,
+        getForegroundProcess: () => ({ exeName: 'java.exe', pid: 500, exePath: 'C:\\Program Files\\Java\\bin\\java.exe' }),
+        getRunningProcesses: () => [
+          { exeName: 'java.exe', pid: 500 },
+          { exeName: 'javaw.exe', pid: 501 },
+          { exeName: 'node.exe', pid: 502 },
+          { exeName: 'python.exe', pid: 503 },
+        ],
+      });
+
+      tracker.pollOnce(new Date('2026-12-08T09:30:00.000Z'));
+
+      assert.equal(db.prepare('SELECT COUNT(*) as c FROM games').get().c, 0);
+      assert.equal(tracker.activeSessions.size, 0);
+      assert.equal(tracker.getStatus().isTracking, false);
+    });
+
+    it('blocks background shell/build tools (sh.exe, ninja.exe, git.exe) from false-matching SUPERHOT/Mini Ninjas while still allowing genuine game folder launches', () => {
+      setDiscordDetectableEntries([
+        { id: 'superhot-id', name: 'SUPERHOT', steamId: 322500, exes: ['sh.exe'] },
+        { id: 'mini-ninjas-id', name: 'Mini Ninjas', steamId: 35000, exes: ['ninja.exe'] },
+      ]);
+
+      // Background / bare exe name must NOT match
+      assert.equal(matchDiscordDetectableGame('sh.exe', null, 'Sh'), null);
+      assert.equal(matchDiscordDetectableGame('ninja.exe', null, 'Ninja'), null);
+      assert.equal(matchDiscordDetectableGame('sh.exe', 'C:\\Program Files\\Git\\usr\\bin\\sh.exe', 'Sh'), null);
+      assert.equal(matchDiscordDetectableGame('ninja.exe', 'C:\\Tools\\cmake\\ninja.exe', 'Ninja'), null);
+
+      // Genuine game folder launch SHOULD still match via folder context disambiguation
+      const realSuperhot = matchDiscordDetectableGame(
+        'SH.exe',
+        'C:\\SteamLibrary\\steamapps\\common\\SUPERHOT\\SH.exe',
+        'Sh',
+      );
+      assert.equal(realSuperhot?.title, 'SUPERHOT');
+      assert.equal(realSuperhot?.confidence, 'disambiguated');
+
+      const realMiniNinjas = matchDiscordDetectableGame(
+        'ninja.exe',
+        'C:\\Games\\Mini Ninjas\\ninja.exe',
+        'Ninja',
+      );
+      assert.equal(realMiniNinjas?.title, 'Mini Ninjas');
+      assert.equal(realMiniNinjas?.confidence, 'disambiguated');
+
+      // Background pollOnce with sh.exe, ninja.exe, git.exe, bash.exe must NOT auto-register
+      const tracker = new PlaytimeTracker(db, {
+        autoDetectNewGames: true,
+        getForegroundProcess: () => ({ exeName: 'chrome.exe', pid: 100, exePath: null }),
+        getRunningProcesses: () => [
+          { exeName: 'chrome.exe', pid: 100 },
+          { exeName: 'sh.exe', pid: 601 },
+          { exeName: 'ninja.exe', pid: 602 },
+          { exeName: 'git.exe', pid: 603 },
+          { exeName: 'bash.exe', pid: 604 },
+        ],
+      });
+
+      tracker.pollOnce(new Date('2026-12-08T10:00:00.000Z'));
+
+      assert.equal(db.prepare('SELECT COUNT(*) as c FROM games').get().c, 0);
+      assert.equal(tracker.activeSessions.size, 0);
+      assert.equal(tracker.getStatus().isTracking, false);
+    });
+  });
+
+  describe('Auto-Pause (>=14 days idle) & Auto-Resume on Play', () => {
+    let realDb;
+
+    beforeEach(() => {
+      realDb = initDb(':memory:');
+    });
+
+    afterEach(() => {
+      closeDb();
+    });
+
+    it('autoPauseInactiveGames transitions idle >=14d playing games to paused while respecting active, recent manual, and non-playing games', () => {
+      const nowMs = Date.parse('2026-12-08T10:00:00Z');
+      // 1) Idle 20 days -> should auto-pause
+      realDb.prepare(`
+        INSERT INTO games (title, exe_name, status, playtime_minutes, last_played_at)
+        VALUES ('Idle Online Game', 'valorant.exe', 'playing', 1500, '2026-11-18T10:00:00Z')
+      `).run();
+      // 2) Idle 10 days (<14d) -> stays playing
+      realDb.prepare(`
+        INSERT INTO games (title, exe_name, status, playtime_minutes, last_played_at)
+        VALUES ('Recent Game', 'recent.exe', 'playing', 900, '2026-11-28T10:00:00Z')
+      `).run();
+      // 3) Idle 20 days but currently active -> stays playing
+      const activeRes = realDb.prepare(`
+        INSERT INTO games (title, exe_name, status, playtime_minutes, last_played_at)
+        VALUES ('Running Idle Game', 'running.exe', 'playing', 900, '2026-11-18T10:00:00Z')
+      `).run();
+      // 4) Idle 20 days but manually set to playing 2 days ago -> stays playing
+      realDb.prepare(`
+        INSERT INTO games (title, exe_name, status, playtime_minutes, last_played_at, manual_status_at)
+        VALUES ('Manual Playing Game', 'manual.exe', 'playing', 900, '2026-11-18T10:00:00Z', '2026-12-06T10:00:00Z')
+      `).run();
+      // 5) Completed / no date -> untouched
+      realDb.prepare(`
+        INSERT INTO games (title, exe_name, status, playtime_minutes, last_played_at)
+        VALUES ('Completed Game', 'done.exe', 'completed', 2000, '2026-10-01T10:00:00Z'),
+               ('No Date Playing', 'nodate.exe', 'playing', 100, NULL)
+      `).run();
+
+      const paused = autoPauseInactiveGames(realDb, {
+        nowMs,
+        activeGameIds: new Set([Number(activeRes.lastInsertRowid)]),
+      });
+
+      assert.deepEqual(paused.map((g) => g.title), ['Idle Online Game']);
+      const rows = Object.fromEntries(
+        realDb.prepare('SELECT title, status FROM games').all().map((r) => [r.title, r.status]),
+      );
+      assert.equal(rows['Idle Online Game'], 'paused');
+      assert.equal(rows['Recent Game'], 'playing');
+      assert.equal(rows['Running Idle Game'], 'playing');
+      assert.equal(rows['Manual Playing Game'], 'playing');
+      assert.equal(rows['Completed Game'], 'completed');
+      assert.equal(rows['No Date Playing'], 'playing');
+    });
+
+    it('PlaytimeTracker auto-resumes paused and dropped games to playing on launch, while keeping completed games completed', () => {
+      realDb.prepare(`
+        INSERT INTO games (title, exe_name, status, playtime_minutes, manual_status_at)
+        VALUES ('Paused Shooter', 'paused_shooter.exe', 'paused', 500, '2026-12-01T00:00:00Z'),
+               ('Dropped RPG', 'dropped_rpg.exe', 'dropped', 300, '2026-12-01T00:00:00Z'),
+               ('Completed Story', 'completed_story.exe', 'completed', 1200, '2026-12-01T00:00:00Z')
+      `).run();
+
+      let currentExe = 'paused_shooter.exe';
+      let currentPid = 1001;
+      const tracker = new PlaytimeTracker(realDb, {
+        autoDetectNewGames: false,
+        getForegroundProcess: () => ({ exeName: currentExe, pid: currentPid, exePath: null }),
+        getRunningProcesses: () => [{ exeName: currentExe, pid: currentPid }],
+      });
+
+      tracker.pollOnce(new Date('2026-12-08T10:00:00Z'));
+
+      currentExe = 'dropped_rpg.exe';
+      currentPid = 1002;
+      tracker.pollOnce(new Date('2026-12-08T10:01:00Z'));
+
+      currentExe = 'completed_story.exe';
+      currentPid = 1003;
+      tracker.pollOnce(new Date('2026-12-08T10:02:00Z'));
+
+      const byTitle = Object.fromEntries(
+        realDb.prepare('SELECT title, status, manual_status_at FROM games').all().map((r) => [r.title, r]),
+      );
+      assert.equal(byTitle['Paused Shooter'].status, 'playing');
+      assert.equal(byTitle['Paused Shooter'].manual_status_at, null);
+      assert.equal(byTitle['Dropped RPG'].status, 'playing');
+      assert.equal(byTitle['Dropped RPG'].manual_status_at, null);
+      assert.equal(byTitle['Completed Story'].status, 'completed');
     });
   });
 });

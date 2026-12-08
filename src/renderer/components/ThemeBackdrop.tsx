@@ -1,6 +1,30 @@
 import React, { useEffect, useRef, useState } from 'react';
+import type { TrackerStatus } from '../../shared/types.js';
 
 type ThemeId = 'theme-neon' | 'theme-rain-library' | 'theme-retro' | 'theme-orbital' | 'theme-forge';
+
+export interface ThemeBackdropProps {
+  paused?: boolean;
+}
+
+export function hasActiveRunningGame(
+  status: Pick<TrackerStatus, 'isTracking' | 'activeGames' | 'activeGameTitle'> | null | undefined,
+): boolean {
+  return (
+    Boolean(status?.isTracking) ||
+    Boolean(status?.activeGames?.some((g) => g.trackingPlaytime !== false)) ||
+    (!status?.activeGames && Boolean(status?.activeGameTitle))
+  );
+}
+
+export function shouldAnimateThemeBackdrop(input: {
+  theme: string | null;
+  paused: boolean;
+  documentHidden: boolean;
+  reducedMotion: boolean;
+}): boolean {
+  return Boolean(input.theme) && !input.paused && !input.documentHidden && !input.reducedMotion;
+}
 
 interface Particle {
   x: number;
@@ -45,20 +69,35 @@ function readActiveTheme(): ThemeId | null {
   return null;
 }
 
-export const ThemeBackdrop: React.FC = () => {
+function readGamingPaused(): boolean {
+  return document.documentElement.dataset.gvGaming === 'true';
+}
+
+export const ThemeBackdrop: React.FC<ThemeBackdropProps> = ({ paused = false }) => {
   const [theme, setTheme] = useState<ThemeId | null>(() =>
     typeof document !== 'undefined' ? readActiveTheme() : null,
   );
+  const [docGamingPaused, setDocGamingPaused] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? readGamingPaused() : false,
+  );
+  const effectivePaused = paused || docGamingPaused;
+  const pausedRef = useRef<boolean>(effectivePaused);
+  pausedRef.current = effectivePaused;
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const artRef = useRef<HTMLDivElement | null>(null);
+  const controllerRef = useRef<{ pause: () => void; resume: () => void } | null>(null);
 
   useEffect(() => {
-    const sync = () => setTheme(readActiveTheme());
+    const sync = () => {
+      setTheme(readActiveTheme());
+      setDocGamingPaused(readGamingPaused());
+    };
     sync();
     const observer = new MutationObserver(sync);
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ['data-gamevault-theme'],
+      attributeFilter: ['data-gamevault-theme', 'data-gv-gaming'],
     });
     window.addEventListener('gv-app-theme', sync);
     return () => {
@@ -74,7 +113,7 @@ export const ThemeBackdrop: React.FC = () => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const reducedMotion = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
     let width = 0;
     let height = 0;
     let dpr = 1;
@@ -83,6 +122,7 @@ export const ThemeBackdrop: React.FC = () => {
     let gridOffset = 0;
     let clock = 0;
     let shootTimer = 1.5;
+    let hasRenderedStaticFrame = false;
 
     const mouse = { x: -9999, y: -9999, nx: 0, ny: 0, active: false };
     const particles: Particle[] = [];
@@ -170,6 +210,7 @@ export const ThemeBackdrop: React.FC = () => {
     };
 
     const onMouseMove = (e: MouseEvent) => {
+      if (pausedRef.current) return;
       mouse.x = e.clientX;
       mouse.y = e.clientY;
       mouse.active = true;
@@ -477,8 +518,8 @@ export const ThemeBackdrop: React.FC = () => {
       }
     };
 
-    const drawFrame = (now: number) => {
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+    const renderFrame = (now: number, forceStaticZeroDt = false) => {
+      const dt = forceStaticZeroDt ? 0 : Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
       lastTime = now;
       clock += dt;
 
@@ -491,33 +532,89 @@ export const ThemeBackdrop: React.FC = () => {
       else drawRetro(dt);
 
       ctx.globalAlpha = 1;
-      if (!reducedMotion && !document.hidden) {
+      hasRenderedStaticFrame = true;
+    };
+
+    const drawFrame = (now: number) => {
+      renderFrame(now, false);
+      if (
+        shouldAnimateThemeBackdrop({
+          theme,
+          paused: pausedRef.current,
+          documentHidden: document.hidden,
+          reducedMotion,
+        })
+      ) {
         rafId = requestAnimationFrame(drawFrame);
+      } else {
+        rafId = 0;
       }
     };
 
     const onVisibility = () => {
       cancelAnimationFrame(rafId);
-      if (!document.hidden && !reducedMotion) {
+      rafId = 0;
+      if (
+        shouldAnimateThemeBackdrop({
+          theme,
+          paused: pausedRef.current,
+          documentHidden: document.hidden,
+          reducedMotion,
+        })
+      ) {
+        lastTime = performance.now();
+        rafId = requestAnimationFrame(drawFrame);
+      }
+    };
+
+    const pauseAnimation = () => {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+      if (!hasRenderedStaticFrame) {
+        renderFrame(performance.now(), true);
+      }
+    };
+
+    const resumeAnimation = () => {
+      if (
+        rafId === 0 &&
+        shouldAnimateThemeBackdrop({
+          theme,
+          paused: pausedRef.current,
+          documentHidden: document.hidden,
+          reducedMotion,
+        })
+      ) {
         lastTime = performance.now();
         rafId = requestAnimationFrame(drawFrame);
       }
     };
 
     resize();
+    controllerRef.current = { pause: pauseAnimation, resume: resumeAnimation };
     window.addEventListener('resize', resize);
     window.addEventListener('mousemove', onMouseMove, { passive: true });
     document.addEventListener('mouseleave', onMouseLeave);
     document.addEventListener('visibilitychange', onVisibility);
 
-    if (reducedMotion) {
-      drawFrame(performance.now());
-    } else if (!document.hidden) {
+    if (pausedRef.current || reducedMotion) {
+      renderFrame(performance.now(), true);
+    } else if (
+      shouldAnimateThemeBackdrop({
+        theme,
+        paused: pausedRef.current,
+        documentHidden: document.hidden,
+        reducedMotion,
+      })
+    ) {
+      lastTime = performance.now();
       rafId = requestAnimationFrame(drawFrame);
     }
 
     return () => {
+      controllerRef.current = null;
       cancelAnimationFrame(rafId);
+      rafId = 0;
       window.removeEventListener('resize', resize);
       window.removeEventListener('mousemove', onMouseMove);
       document.removeEventListener('mouseleave', onMouseLeave);
@@ -525,10 +622,26 @@ export const ThemeBackdrop: React.FC = () => {
     };
   }, [theme]);
 
+  useEffect(() => {
+    pausedRef.current = effectivePaused;
+    if (!theme) return;
+    const ctrl = controllerRef.current;
+    if (!ctrl) return;
+    if (effectivePaused) {
+      ctrl.pause();
+    } else {
+      ctrl.resume();
+    }
+  }, [effectivePaused, theme]);
+
   if (!theme) return null;
 
   return (
-    <div className="gv-theme-backdrop" aria-hidden="true">
+    <div
+      className="gv-theme-backdrop"
+      data-paused={effectivePaused ? 'true' : 'false'}
+      aria-hidden="true"
+    >
       <div ref={artRef} className="gv-theme-backdrop-art" />
       <canvas ref={canvasRef} className="gv-theme-backdrop-canvas" />
       <div className="gv-theme-backdrop-scrim" />

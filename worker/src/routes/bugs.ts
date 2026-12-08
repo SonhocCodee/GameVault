@@ -208,8 +208,9 @@ export const handleAdminUpdateBugReport: RouteHandler = async (request, env, ctx
 
   let body: any;
   try {
-    body = await request.json();
-  } catch {
+    body = await readJsonBody(request, 16 * 1024);
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) return errorResponse(err.message, 413);
     return errorResponse('Invalid JSON payload', 400);
   }
 

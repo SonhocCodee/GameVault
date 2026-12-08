@@ -9,6 +9,14 @@ test('packaged windows trust only the bundled document, including after reload',
   const entry = getRendererEntryUrl(index, true, 'http://localhost:5173');
   assert.equal(entry, pathToFileURL(index).href);
   assert.ok(isRendererDocument(entry + '?theme=dark#library', entry));
+  assert.ok(isRendererDocument(entry + '?mode=overlay', entry));
+  if (process.platform === 'win32') {
+    const toggledDrive = entry.replace(/^file:\/\/\/([a-zA-Z]):\//, (_m, drive) =>
+      `file:///${drive === drive.toUpperCase() ? drive.toLowerCase() : drive.toUpperCase()}:/`
+    );
+    assert.ok(isRendererDocument(toggledDrive + '?mode=overlay', entry));
+    assert.equal(isRendererDocument(toggledDrive.replace(/index\.html$/, '../other/index.html'), entry), false);
+  }
   assert.equal(isRendererDocument(pathToFileURL(path.resolve('other/index.html')).href, entry), false);
   assert.equal(isRendererDocument('http://localhost:5173/', entry), false);
 });

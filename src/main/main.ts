@@ -1,7 +1,7 @@
-import { app, BrowserWindow, ipcMain, shell, dialog, Tray, Menu, powerMonitor, nativeImage } from 'electron';
+import { app, BrowserWindow, ipcMain, shell, dialog, Tray, Menu, powerMonitor, nativeImage, screen } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
-import { getRendererEntryUrl, isRendererDocument, trustedRendererIpc } from './renderer-security.ts';
+import { getRendererEntryUrl, isRendererDocument, trustedRendererIpc, trustedOverlayIpc } from './renderer-security.ts';
 import {
   closeDb,
   getGames,
@@ -17,6 +17,8 @@ import {
   getFpsLeaderboard,
   recalculatePlaytime,
   mergeFragmentedSessions,
+  autoPauseInactiveGames,
+  getPowerStatsDashboard,
   getDb,
   getSetting,
   setSetting,
@@ -26,6 +28,8 @@ import { getTracker, manualEditPlaytime, cleanupNonGameEntries } from './tracker
 import { initDiscordDetectable } from './discord-detectable.js';
 import { communityRequest, communityUploadImage } from './cloud-db.js';
 import {
+  consumePendingCommunityNotifyOpen,
+  setCommunityNotificationsPaused,
   startCommunityNotifications,
   updateCommunityNotificationsConfig,
 } from './community-notifications.js';
@@ -110,7 +114,7 @@ import {
   getDriveStorageQuota,
   getActiveMediaSyncStatus,
 } from './drive.js';
-import { getNowPlayingPublisher } from './now-playing.ts';
+import { getNowPlayingPublisher, pickPrimaryNowPlayingGame } from './now-playing.ts';
 import {
   submitReview,
   syncLocalReviews,
@@ -183,27 +187,232 @@ import {
   getPostUpdateInfo,
   acknowledgePostUpdate,
   fetchGitHubReleases,
+  notifyBackgroundUpdateStateChanged,
+  notifyQuietModeChanged,
 } from './updater.js';
+import { consumeSilentUpdateRestart } from './background-updater.ts';
 import { initLogger, getLogFilePath, sendDiagnosticLogToServer } from './logger.js';
 import { submitBugReport, getBugReports } from './bugs.js';
-import type { GameFilter, Game, Session, AddWishlistPayload, AppSettings } from '../shared/types.js';
+import {
+  getPowerService,
+  DEFAULT_SAMPLE_INTERVAL_MS,
+  BACKGROUND_SAMPLE_INTERVAL_MS,
+} from './power/power-service.ts';
+import { OverlayManager } from './overlay-window.ts';
+import { DEFAULT_OVERLAY_CONFIG, DEFAULT_SERVER_RATE_VND_PER_KWH } from '../shared/power.ts';
+import { createMainWindowLifecycle, shouldStartHidden } from './window-lifecycle.ts';
+import { createGamingQuietModeController, createDefaultPriorityAdapter } from './gaming-quiet-mode.ts';
+import type { GameFilter, Game, Session, AddWishlistPayload, AppSettings, OverlayConfig, LivePowerSnapshot } from '../shared/types.js';
 
 // Register privileged scheme before app ready
 registerMediaProtocolScheme();
 
-let mainWindow: BrowserWindow | null = null;
+let overlayManager: OverlayManager | null = null;
 const rendererEntryUrl = getRendererEntryUrl(
   path.join(__dirname, '../dist/index.html'), app.isPackaged, process.env.VITE_DEV_SERVER_URL
 );
 let changingAccount = false;
 
-function syncNowPlayingState(options?: { immediate?: boolean }): void {
+const quietMode = createGamingQuietModeController({
+  priorityAdapter: createDefaultPriorityAdapter({
+    getAppMetrics: app.getAppMetrics.bind(app),
+    isOverlayVisible: () => overlayManager?.isOverlayVisible() ?? false,
+  }),
+  setF6QuietMode: (active) => getF6CaptureManager().setQuietMode(active),
+  setCommunityNotificationsPaused: (paused) => setCommunityNotificationsPaused(paused),
+  setPlaytimeWatchPaused: (paused) => getPlaytimeWatchImporter().setPaused(paused),
+  setAmdWatcherPaused: (paused) => getAMDWatcher().setPaused(paused),
+  setOverlayQuietMode: (active) => overlayManager?.setQuietMode(active),
+  setPowerQuietMode: (active) => getPowerService().setQuietMode(active),
+  notifyUpdaterQuietModeChanged: (active) => notifyQuietModeChanged(active),
+  deferredTaskHandlers: {
+    coverEnrich: () => {
+      if (changingAccount) return;
+      try {
+        void Promise.resolve(
+          autoEnrichAllGameCovers(undefined, {
+            shouldPause: () => quietMode.isActive(),
+            onPaused: () => quietMode.markDeferred('coverEnrich'),
+          }),
+        ).catch(() => {});
+      } catch {}
+    },
+    warmUpCatalog: () => {
+      try {
+        warmUpAppCatalog();
+      } catch {}
+    },
+    shopPlaySync: () => {
+      if (!changingAccount) {
+        void synchronizeShopPlay();
+      }
+    },
+    sessionRefresh: () => {
+      if (!changingAccount && getAuthStatus().loggedIn) {
+        maybeRefreshSessionInBackground().catch(() => {});
+      }
+    },
+  },
+});
+
+const lifecycle = createMainWindowLifecycle({
+  createWindow: () => createWindow(false),
+  detachWindowPowerHook: () => {
+    try {
+      getPowerService().getMonitorManager().detachWindowPowerHook();
+    } catch {}
+  },
+  destroyOverlay: () => {
+    overlayManager?.destroy();
+  },
+  notifyBackgroundUpdateStateChanged: () => {
+    notifyBackgroundUpdateStateChanged();
+  },
+  focusApp: () => {
+    app.focus({ steal: true });
+  },
+  reapplyQuietModePriority: () => {
+    quietMode.reapplyPriorityIfActive();
+  },
+  onWindowCreated: () => {
+    syncPowerSamplingCadence();
+  },
+  onWindowRevealed: () => {
+    syncPowerSamplingCadence();
+  },
+  initialCloseToTrayEnabled: true,
+  initialHasTray: false,
+});
+
+function resolvePowerSampleIntervalMs(): number {
+  return lifecycle.isWindowVisible() || Boolean(overlayManager?.isOverlayVisible())
+    ? DEFAULT_SAMPLE_INTERVAL_MS
+    : BACKGROUND_SAMPLE_INTERVAL_MS;
+}
+
+function syncPowerSamplingCadence(): void {
+  try {
+    getPowerService().setSampleInterval(resolvePowerSampleIntervalMs());
+  } catch {}
+}
+
+async function showOpenDialogWithOptionalParent(
+  options: Electron.OpenDialogOptions,
+): Promise<Electron.OpenDialogReturnValue> {
+  const win = lifecycle.getWindow() as BrowserWindow | null;
+  if (win && !win.isDestroyed()) {
+    return dialog.showOpenDialog(win, options);
+  }
+  return dialog.showOpenDialog(options);
+}
+
+function resolvePreloadPath(): string {
+  return fs.existsSync(path.join(__dirname, 'preload.cjs'))
+    ? path.join(__dirname, 'preload.cjs')
+    : path.join(__dirname, 'preload.js');
+}
+
+function broadcastOverlayConfig(config: OverlayConfig): void {
+  lifecycle.safeSend('overlay:configChanged', config);
+}
+
+async function resolveLiveSnapshot(): Promise<LivePowerSnapshot> {
+  const powerService = getPowerService();
+  let snapshot = powerService.getLatestSnapshot() ?? (await powerService.sampleOnce());
+  if (!snapshot) {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    snapshot = powerService.getLatestSnapshot() ?? (await powerService.sampleOnce());
+  }
+  if (snapshot) return snapshot;
+  const pricing = powerService.getPricingConfig();
+  return {
+    timestamp: new Date().toISOString(),
+    fpsCurrent: null,
+    fps1PctLow: null,
+    frametimeMs: null,
+    gpuWatts: 0,
+    gpuSource: 'unavailable',
+    gpuLoadPct: null,
+    gpuTempC: null,
+    gpuName: null,
+    cpuWatts: 0,
+    cpuSource: 'unavailable',
+    cpuLoadPct: null,
+    cpuName: null,
+    monitorWatts: 0,
+    monitorSource: 'unavailable',
+    monitorBrightnessPct: null,
+    monitorDisplayState: 'on',
+    monitors: [],
+    rawComponentWatts: 0,
+    psuEfficiencyApplied: 1,
+    psuLossWatts: 0,
+    totalWatts: 0,
+    rateVndPerKwh: pricing.effectiveRateVndPerKwh || DEFAULT_SERVER_RATE_VND_PER_KWH,
+    pricingLayer: pricing.activeLayer,
+    hourlyCostVnd: 0,
+    activeGameId: null,
+    activeGameTitle: null,
+    activeSessionId: null,
+    sessionKwh: 0,
+    sessionCostVnd: 0,
+    todayKwh: 0,
+    todayCostVnd: 0,
+  };
+}
+
+function ensureOverlayManager(): OverlayManager {
+  if (!overlayManager) {
+    overlayManager = new OverlayManager({
+      rendererEntryUrl,
+      preloadPath: resolvePreloadPath(),
+      getConfig: () => loadAppSettings().overlayConfig ?? DEFAULT_OVERLAY_CONFIG,
+      saveConfig: (patch) => {
+        const updated = saveAppSettings({ overlayConfig: patch as OverlayConfig });
+        persistDevicePreferences(app.getPath('userData'));
+        return updated.overlayConfig ?? DEFAULT_OVERLAY_CONFIG;
+      },
+      onConfigChanged: (config) => {
+        broadcastOverlayConfig(config);
+      },
+      onVisibilityChanged: () => {
+        syncPowerSamplingCadence();
+        quietMode.reapplyPriorityIfActive();
+      },
+    });
+  }
+  return overlayManager;
+}
+
+function syncNowPlayingState(options?: {
+  immediate?: boolean;
+  status?: import('../shared/types.js').TrackerStatus;
+}): void {
   if (changingAccount || !getAuthStatus().loggedIn) return;
   try {
-    const primary = getTracker().getActiveSessions()[0];
-    const activeGame = primary ? getGameById(primary.gameId) : null;
-    getNowPlayingPublisher().syncActiveGame(activeGame, primary?.startTime, options);
+    const status = options?.status ?? getTracker().getStatus();
+    const picked = pickPrimaryNowPlayingGame(status, getGameById);
+    getNowPlayingPublisher().syncActiveGame(picked?.game ?? null, picked?.startedAt, options);
   } catch {}
+}
+
+function runAutoPauseInactiveGames(): void {
+  try {
+    const activeGameIds = new Set(
+      (getTracker().getStatus().activeGames || [])
+        .map((g) => g.gameId)
+        .filter((id) => Number.isFinite(id) && id > 0),
+    );
+    const pausedGames = autoPauseInactiveGames(getDb(), { activeGameIds });
+    if (pausedGames.length > 0) {
+      console.log(`[tracker] Auto-paused ${pausedGames.length} inactive game(s) (>= 14 days idle)`);
+      for (const g of pausedGames) {
+        lifecycle.safeSend('game:updated', g);
+      }
+    }
+  } catch (error) {
+    console.warn('[tracker] Auto-pause inactive games failed:', error);
+  }
 }
 
 function stopAccountServices(): void {
@@ -211,6 +420,7 @@ function stopAccountServices(): void {
   getF6CaptureManager().stop();
   getPlaytimeWatchImporter().stop();
   getTracker().stop();
+  getPowerService().pauseAndFlush();
 }
 
 function startAccountServices(): void {
@@ -238,10 +448,15 @@ async function changeAccount<T>(operation: () => Promise<T>): Promise<T> {
   if (getActiveMediaSyncStatus().isRunning) throw new Error('Chờ đồng bộ ảnh hoàn tất trước khi đổi tài khoản');
   changingAccount = true;
   try {
-    await Promise.race([
-      getNowPlayingPublisher().clearNow(),
-      new Promise((resolve) => setTimeout(resolve, 800)),
-    ]);
+    if (getAuthStatus().loggedIn) {
+      await Promise.race([
+        Promise.allSettled([
+          sendPresenceHeartbeat({ offline: true }),
+          getNowPlayingPublisher().clearNow(),
+        ]),
+        new Promise((resolve) => setTimeout(resolve, 1000)),
+      ]);
+    }
     stopAccountServices();
     const result = await operation();
     persistDevicePreferences(app.getPath('userData'));
@@ -249,25 +464,31 @@ async function changeAccount<T>(operation: () => Promise<T>): Promise<T> {
     const db = openAccountLibrary(uid, app.getPath('userData'));
     applyDefaultFpsPublicSharing(db);
     getTracker().useDatabase(db);
+    runAutoPauseInactiveGames();
+    getPowerService().useDatabase(db);
+    overlayManager?.updateConfig(loadAppSettings().overlayConfig ?? DEFAULT_OVERLAY_CONFIG);
     setMediaBaseDir(loadAppSettings().mediaBaseDir);
     if (uid) {
       syncCurrentMachineHardwareProfile(false).catch(() => {});
       sendPresenceHeartbeat({ offline: false }).catch(() => {});
     }
     // Recreate renderer state, pending selections and account-specific caches.
-    setTimeout(() => mainWindow?.webContents.reload(), 0);
+    setTimeout(() => lifecycle.reloadIfAlive(), 0);
     return result;
   } finally {
     changingAccount = false;
     startAccountServices();
+    getPowerService().start(resolvePowerSampleIntervalMs());
+    quietMode.syncFromTrackerStatus(getTracker().getStatus());
   }
 }
 
-// Tray / background state: closing the window hides it instead of quitting so
+// Tray / background state: closing the window destroys it to free RAM/VRAM while
 // playtime tracking, AMD sync and screenshot sync keep running out of sight
 let tray: Tray | null = null;
-let forceQuit = false;
-let closeToTrayEnabled = true;
+let didSendOfflinePresence = false;
+let lastSessionEndedAt: number | null = null;
+let pendingPostSessionWorkCount = 0;
 
 // Isolate dev userData so Dev (`npm run dev`) and Prod (`.exe`) can run side-by-side
 // with separate single-instance locks, databases, and auth sessions.
@@ -291,33 +512,14 @@ if (!gotSingleInstanceLock) {
 
 // Handle second instance if another process is launched
 app.on('second-instance', () => {
-  showMainWindow();
+  lifecycle.showMainWindow();
 });
-
-function showMainWindow(): void {
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    createWindow();
-    return;
-  }
-  if (mainWindow.isMinimized()) {
-    mainWindow.restore();
-  }
-  mainWindow.show();
-  if (process.platform === 'win32') {
-    mainWindow.setAlwaysOnTop(true);
-    mainWindow.focus();
-    mainWindow.setAlwaysOnTop(false);
-  } else {
-    mainWindow.focus();
-  }
-  app.focus({ steal: true });
-}
 
 function refreshTrayMenu(readyUpdateVersion?: string): void {
   if (!tray) return;
   const devSuffix = app.isPackaged ? '' : ' [DEV]';
   const items: Electron.MenuItemConstructorOptions[] = [
-    { label: `Mở GameVault${devSuffix}`, click: () => showMainWindow() },
+    { label: `Mở GameVault${devSuffix}`, click: () => lifecycle.showMainWindow() },
   ];
   if (readyUpdateVersion) {
     items.push({
@@ -330,7 +532,7 @@ function refreshTrayMenu(readyUpdateVersion?: string): void {
     {
       label: 'Thoát hoàn toàn',
       click: () => {
-        forceQuit = true;
+        lifecycle.setForceQuit(true);
         app.quit();
       },
     }
@@ -372,11 +574,20 @@ function repairPackagedWindowsShortcuts(): void {
 }
 
 function createTray(): void {
-  if (tray) return;
-  if (process.platform !== 'win32') return;
+  if (tray) {
+    lifecycle.setHasTray(true);
+    return;
+  }
+  if (process.platform !== 'win32') {
+    lifecycle.setHasTray(false);
+    return;
+  }
   const appIcon = resolveAppIcon();
   const iconPath = path.join(__dirname, '../assets/icon.ico');
-  if (!appIcon && !fs.existsSync(iconPath)) return;
+  if (!appIcon && !fs.existsSync(iconPath)) {
+    lifecycle.setHasTray(false);
+    return;
+  }
 
   const devSuffix = app.isPackaged ? '' : ' [DEV]';
   tray = new Tray(appIcon ?? iconPath);
@@ -384,7 +595,8 @@ function createTray(): void {
     `GameVault${devSuffix} — đang chạy ngầm, theo dõi giờ chơi`
   );
   refreshTrayMenu();
-  tray.on('click', () => showMainWindow());
+  tray.on('click', () => lifecycle.showMainWindow());
+  lifecycle.setHasTray(true);
 }
 
 /** Launch details for the Windows Startup shortcut (dev vs packaged differ). */
@@ -411,13 +623,15 @@ function getAppStartupLaunchInfo(): AppStartupLaunchInfo {
 }
 
 function createWindow(startHidden: boolean = false): BrowserWindow {
-  const preloadPath = fs.existsSync(path.join(__dirname, 'preload.cjs'))
-    ? path.join(__dirname, 'preload.cjs')
-    : path.join(__dirname, 'preload.js');
+  const existing = lifecycle.getWindow() as BrowserWindow | null;
+  if (existing && !existing.isDestroyed()) {
+    return existing;
+  }
 
+  const preloadPath = resolvePreloadPath();
   const appIcon = resolveAppIcon();
 
-  mainWindow = new BrowserWindow({
+  const win = new BrowserWindow({
     width: 1440,
     height: 900,
     minWidth: 1024,
@@ -436,14 +650,14 @@ function createWindow(startHidden: boolean = false): BrowserWindow {
   });
 
   if (process.platform === 'win32' && appIcon) {
-    mainWindow.setIcon(appIcon);
+    win.setIcon(appIcon);
   }
 
   // Remove default classic menu bar (File / Edit / View / Window)
-  mainWindow.removeMenu();
+  win.removeMenu();
 
   // Security: prevent renderer from navigating away or opening arbitrary in-app windows
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+  win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://') || url.startsWith('http://')) {
       shell.openExternal(url).catch(() => {});
     }
@@ -453,62 +667,85 @@ function createWindow(startHidden: boolean = false): BrowserWindow {
   const guardNavigation = (event: { url: string; isMainFrame: boolean; preventDefault(): void }) => {
     if (!event.isMainFrame || !isRendererDocument(event.url, rendererEntryUrl)) event.preventDefault();
   };
-  mainWindow.webContents.on('will-frame-navigate', guardNavigation);
-  mainWindow.webContents.on('will-redirect', guardNavigation);
+  win.webContents.on('will-frame-navigate', guardNavigation);
+  win.webContents.on('will-redirect', guardNavigation);
 
   // In development, keep F12 / Ctrl+Shift+I for DevTools, F5 / Ctrl+R for reload,
   // and tag the window title with [DEV] so it's easy to tell apart from Prod.
   if (!app.isPackaged) {
-    mainWindow.on('page-title-updated', (event, title) => {
+    win.on('page-title-updated', (event, title) => {
       if (!title.includes('[DEV]')) {
         event.preventDefault();
-        mainWindow?.setTitle(`${title} [DEV]`);
+        if (!win.isDestroyed()) {
+          win.setTitle(`${title} [DEV]`);
+        }
       }
     });
-    mainWindow.webContents.on('before-input-event', (event, input) => {
+    win.webContents.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown') return;
       if (input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i')) {
-        mainWindow?.webContents.toggleDevTools();
+        if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+          win.webContents.toggleDevTools();
+        }
         event.preventDefault();
       } else if (input.key === 'F5' || (input.control && input.key.toLowerCase() === 'r')) {
-        mainWindow?.webContents.reload();
+        if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+          win.webContents.reload();
+        }
         event.preventDefault();
       }
     });
   }
 
-  mainWindow.webContents.on('did-finish-load', () => {
+  win.webContents.on('did-finish-load', () => {
     console.log('[main] Window finished loading');
+    quietMode.reapplyPriorityIfActive();
   });
 
-  mainWindow.webContents.on('did-fail-load', (_e, code, desc) => {
+  win.webContents.on('did-fail-load', (_e, code, desc) => {
     console.error('[main] Window failed to load:', code, desc);
   });
 
-  mainWindow.webContents.on('console-message', (_e, level, message, line, sourceId) => {
+  win.webContents.on('console-message', (_e, level, message, line, sourceId) => {
     console.error(`[Renderer Log ${level}] ${message} (${sourceId}:${line})`);
   });
 
-  mainWindow.webContents.on('render-process-gone', (_e, details) => {
+  win.webContents.on('render-process-gone', (_e, details) => {
     console.error('[main] Renderer process gone:', details.reason, 'exitCode=', details.exitCode);
   });
 
-  mainWindow.loadURL(rendererEntryUrl);
+  win.loadURL(rendererEntryUrl);
+  getPowerService().getMonitorManager().attachWindowPowerHook(win);
+  quietMode.reapplyPriorityIfActive();
 
-  // Close = hide to tray (configurable). A real quit only happens through the
-  // tray menu or app.quit(), which sets forceQuit first.
-  mainWindow.on('close', (event) => {
-    if (closeToTrayEnabled && !forceQuit) {
-      event.preventDefault();
-      mainWindow?.hide();
-    }
+  win.on('show', () => {
+    syncPowerSamplingCadence();
   });
 
-  mainWindow.on('closed', () => {
-    mainWindow = null;
+  win.on('hide', () => {
+    syncPowerSamplingCadence();
   });
 
-  return mainWindow;
+  win.on('minimize', () => {
+    syncPowerSamplingCadence();
+  });
+
+  win.on('restore', () => {
+    syncPowerSamplingCadence();
+  });
+
+  // Close = destroy to tray (configurable) so renderer/GPU memory is released.
+  // A real quit only happens through the tray menu or app.quit(), which sets forceQuit first.
+  win.on('close', (event) => {
+    lifecycle.handleWindowClose(win, event);
+  });
+
+  win.on('closed', () => {
+    lifecycle.handleWindowClosed(win);
+    syncPowerSamplingCadence();
+  });
+
+  return win;
 }
 
 function resolvePostImagesDefaultDir(gameTitle?: string): string | undefined {
@@ -538,6 +775,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   ipcMain.handle('shop:pending-play', () => shopPlayPending());
   ipcMain.handle('community:uploadImage', (_event, bytes, mime) => communityUploadImage(bytes, mime));
   ipcMain.handle('community:baseUrl', () => getWorkerBaseUrl(getCloudConfig()));
+  ipcMain.handle('community:consumeNotifyOpen', () => consumePendingCommunityNotifyOpen());
   ipcMain.handle('community:consumeHighlightPrompt', () => consumeLatestHighlightPrompt());
   ipcMain.handle('community:readHighlightImages', async (_event, imagePaths: string[]) => {
     const roots = [resolveMediaRoot(), path.join(app.getPath('userData'), 'highlight-captures')];
@@ -554,10 +792,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
       properties: limit > 1 ? ['openFile', 'multiSelections'] : ['openFile'],
       filters: [{ name: 'Ảnh (JPG, PNG, WebP)', extensions: ['jpg', 'jpeg', 'png', 'webp'] }],
     };
-    const result =
-      mainWindow && !mainWindow.isDestroyed()
-        ? await dialog.showOpenDialog(mainWindow, options)
-        : await dialog.showOpenDialog(options);
+    const result = await showOpenDialogWithOptionalParent(options);
     if (result.canceled || !result.filePaths.length) return [];
     return readHighlightImagesAsBase64(result.filePaths.slice(0, limit));
   });
@@ -660,7 +895,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   });
 
   ipcMain.handle('game:browseExe', async () => {
-    const result = await dialog.showOpenDialog(mainWindow!, {
+    const result = await showOpenDialogWithOptionalParent({
       title: 'Chọn file thực thi của game (.exe)',
       properties: ['openFile'],
       filters: [{ name: 'Game Executable', extensions: ['exe'] }],
@@ -742,10 +977,11 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   });
 
   ipcMain.handle('f6:testCapture', async () => {
-    if (!mainWindow || mainWindow.isDestroyed()) {
+    const win = lifecycle.getWindow() as BrowserWindow | null;
+    if (!win || win.isDestroyed()) {
       throw new Error('Cửa sổ chính chưa sẵn sàng.');
     }
-    const image = await mainWindow.webContents.capturePage();
+    const image = await win.webContents.capturePage();
     const s = loadAppSettings();
     return {
       dataUrl: image.toDataURL(),
@@ -795,12 +1031,12 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     }
     void autoEnrichAllGameCovers()
       .then((enriched) => {
-        if (enriched > 0 && mainWindow && !mainWindow.isDestroyed()) {
+        if (enriched > 0 && lifecycle.getWindow()) {
           for (const g of getGames({})) {
             const prev = beforeCovers.get(g.id);
             const next = `${g.cover_url || ''}\0${g.banner_url || ''}`;
             if (prev !== next) {
-              mainWindow.webContents.send('game:updated', g);
+              lifecycle.safeSend('game:updated', g);
             }
           }
         }
@@ -885,7 +1121,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   });
 
   ipcMain.handle('saves:browseFolder', async () => {
-    const result = await dialog.showOpenDialog(mainWindow!, {
+    const result = await showOpenDialogWithOptionalParent({
       title: 'Chọn folder save game',
       properties: ['openDirectory', 'createDirectory'],
     });
@@ -1012,7 +1248,10 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
 
     // Tray behavior + Windows auto-start + playtime watchdog
     if (patch.closeToTray !== undefined) {
-      closeToTrayEnabled = updated.closeToTray;
+      lifecycle.setCloseToTrayEnabled(updated.closeToTray);
+    }
+    if (patch.autoUpdateInBackground !== undefined) {
+      notifyBackgroundUpdateStateChanged();
     }
     if (
       patch.communityNotifyEnabled !== undefined ||
@@ -1039,7 +1278,61 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     const ptWatch = getPlaytimeWatchImporter();
     ptWatch.autoRegisterGames = updated.autoDetectGames;
 
+    if (patch.powerConfig !== undefined && updated.powerConfig) {
+      getPowerService().updatePowerConfig(updated.powerConfig);
+    }
+    if (patch.overlayConfig !== undefined && updated.overlayConfig) {
+      ensureOverlayManager().updateConfig(updated.overlayConfig);
+      broadcastOverlayConfig(updated.overlayConfig);
+    }
+
     return maskSettingsSecrets(updated);
+  });
+
+  // Live Power, Electricity Pricing & Overlay Management
+  ipcMain.handle('power:getLiveSnapshot', async () => {
+    return resolveLiveSnapshot();
+  });
+
+  ipcMain.handle('power:getStats', async (_event, options?: { days?: number; months?: number }) => {
+    return getPowerStatsDashboard(options);
+  });
+
+  ipcMain.handle('power:getMonitors', async (_event, forceRefresh?: boolean) => {
+    return getPowerService().getMonitors(Boolean(forceRefresh));
+  });
+
+  ipcMain.handle('power:setMonitorManualWatts', async (_event, monitorKey: string, watts: number | null) => {
+    const updated = await getPowerService().setMonitorManualWatts(monitorKey, watts);
+    persistDevicePreferences(app.getPath('userData'));
+    return updated;
+  });
+
+  ipcMain.handle('power:refreshServerPricing', async () => {
+    const pricing = await getPowerService().syncServerPricing(true);
+    persistDevicePreferences(app.getPath('userData'));
+    return pricing;
+  });
+
+  ipcMain.handle('power:getPricingConfig', async () => {
+    return getPowerService().getPricingConfig();
+  });
+
+  ipcMain.handle('overlay:getConfig', async () => {
+    return loadAppSettings().overlayConfig ?? DEFAULT_OVERLAY_CONFIG;
+  });
+
+  ipcMain.handle('overlay:saveConfig', async (_event, patch: Partial<OverlayConfig>) => {
+    const updated = saveAppSettings({ overlayConfig: patch as OverlayConfig });
+    persistDevicePreferences(app.getPath('userData'));
+    const nextConfig = updated.overlayConfig ?? DEFAULT_OVERLAY_CONFIG;
+    ensureOverlayManager().updateConfig(nextConfig);
+    broadcastOverlayConfig(nextConfig);
+    return nextConfig;
+  });
+
+  ipcMain.handle('overlay:toggle', async () => {
+    return ensureOverlayManager().toggle();
   });
 
   ipcMain.handle('settings:testStorageConnection', async (_event, settingsPatch?: Partial<AppSettings>) => {
@@ -1066,7 +1359,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   });
 
   ipcMain.handle('settings:browseFolder', async (_event, defaultPath?: string) => {
-    const result = await dialog.showOpenDialog(mainWindow!, {
+    const result = await showOpenDialogWithOptionalParent({
       title: 'Chọn thư mục',
       defaultPath: defaultPath || undefined,
       properties: ['openDirectory', 'createDirectory'],
@@ -1108,9 +1401,9 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
 
   ipcMain.handle('auth:login', async () => {
     try {
-      return await changeAccount(() => login({ onCallbackReceived: () => showMainWindow() }));
+      return await changeAccount(() => login({ onCallbackReceived: () => lifecycle.showMainWindow() }));
     } finally {
-      showMainWindow();
+      lifecycle.showMainWindow();
     }
   });
 
@@ -1233,7 +1526,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
           if (bannerUrl) patch.banner_url = bannerUrl;
           if (Object.keys(patch).length > 0) {
             const updated = updateGame(g.id, patch);
-            mainWindow?.webContents?.send('game:updated', updated);
+            lifecycle.safeSend('game:updated', updated);
           }
         }
       }
@@ -1267,7 +1560,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     ]) : null;
     if (filePath && !targetPath) throw new Error('Invalid image path');
     if (!filePath) {
-      const res = await dialog.showOpenDialog(mainWindow!, {
+      const res = await showOpenDialogWithOptionalParent({
         title: `Chọn ảnh ${type === 'poster' ? 'Poster (2:3)' : 'Banner (16:9)'}`,
         properties: ['openFile'],
         filters: [{ name: 'Hình ảnh', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'] }],
@@ -1301,11 +1594,12 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
 
   ipcMain.handle('admin:openWebPortal', async () => {
     const baseUrl = getWorkerBaseUrl(getCloudConfig());
+    const webOrigin = baseUrl === 'https://api.gametracking.id.vn' ? 'https://gametracking.id.vn' : baseUrl;
     let token = '';
     try {
       token = await getValidSessionToken();
     } catch {}
-    const portalUrl = token ? `${baseUrl}/admin/#token=${encodeURIComponent(token)}` : `${baseUrl}/admin/`;
+    const portalUrl = token ? `${webOrigin}/admin/#token=${encodeURIComponent(token)}` : `${webOrigin}/admin/`;
     await shell.openExternal(portalUrl);
     return true;
   });
@@ -1316,11 +1610,11 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
       return await uploadMediaToDrive({
         ...options,
         onProgress: (prog) => {
-          mainWindow?.webContents.send('drive:mediaProgress', prog);
+          lifecycle.safeSend('drive:mediaProgress', prog);
         },
       });
     } finally {
-      mainWindow?.webContents.send('drive:mediaProgress', {
+      lifecycle.safeSend('drive:mediaProgress', {
         type: 'upload',
         current: 0,
         total: 0,
@@ -1341,11 +1635,11 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
       return await downloadMediaFromDrive({
         ...options,
         onProgress: (prog) => {
-          mainWindow?.webContents.send('drive:mediaProgress', prog);
+          lifecycle.safeSend('drive:mediaProgress', prog);
         },
       });
     } finally {
-      mainWindow?.webContents.send('drive:mediaProgress', {
+      lifecycle.safeSend('drive:mediaProgress', {
         type: 'download',
         current: 0,
         total: 0,
@@ -1465,7 +1759,32 @@ app.whenReady().then(() => {
   // Adopt an existing Save Vault (fresh install after app reinstall).
   // Lazy: the real init runs on the first saves:* IPC call, so startup
   // never stats the (often HDD-hosted) vault root
-  registerIpcHandlers(trustedRendererIpc(ipcMain, () => mainWindow?.webContents, rendererEntryUrl));
+  registerIpcHandlers(
+    trustedRendererIpc(
+      ipcMain,
+      () => {
+        const win = lifecycle.getWindow();
+        return win && !win.isDestroyed() ? (win.webContents as Electron.WebContents) : undefined;
+      },
+      rendererEntryUrl,
+    ),
+  );
+
+  const overlayIpc = trustedOverlayIpc(
+    ipcMain,
+    () => overlayManager?.getWindow()?.webContents as Electron.WebContents | undefined,
+    rendererEntryUrl,
+  );
+  overlayIpc.handle('overlay:getBootstrap', async () => {
+    const snapshot = await resolveLiveSnapshot();
+    return {
+      config: ensureOverlayManager().getConfig(),
+      snapshot,
+    };
+  });
+  overlayIpc.handle('overlay:resize', async (_event, width: number, height: number) => {
+    ensureOverlayManager().resize(width, height);
+  });
 
   // Settings must be known before the window exists: auto-start launches
   // with --hidden and the window then opens straight into the tray
@@ -1477,10 +1796,11 @@ app.whenReady().then(() => {
     appSettings.fpsAutoCaptureEnabled = true;
     appSettings.fpsAutoShareEnabled = true;
   }
-  closeToTrayEnabled = appSettings.closeToTray;
+  lifecycle.setCloseToTrayEnabled(appSettings.closeToTray);
   // Route every media resolver through the user's chosen storage drive
   setMediaBaseDir(appSettings.mediaBaseDir);
-  const startHidden = process.argv.includes('--hidden') || process.argv.includes('--minimized');
+  const silentRestartHidden = consumeSilentUpdateRestart(app.getPath('userData'));
+  const startHidden = shouldStartHidden(process.argv, silentRestartHidden);
 
   // Disable default application menu bar globally
   Menu.setApplicationMenu(null);
@@ -1489,18 +1809,67 @@ app.whenReady().then(() => {
   // so taskbar icon resolution never falls back to a stale Electron.lnk
   repairPackagedWindowsShortcuts();
 
-  // Create Window immediately for instant UX
-  createWindow(startHidden);
   createTray();
-  startCommunityNotifications(() => mainWindow, showMainWindow);
-  startHighlightCapture(() => mainWindow, showMainWindow);
+  lifecycle.initStartup(startHidden);
+
+  const powerService = getPowerService();
+  const overlay = ensureOverlayManager();
+  powerService.onSnapshot((snapshot) => {
+    overlay.onSnapshot(snapshot);
+    const win = lifecycle.getWindow();
+    if (win && !win.isDestroyed() && win.isVisible() && !win.isMinimized()) {
+      lifecycle.safeSend('power:snapshot', snapshot);
+    }
+  });
+  powerService.start(resolvePowerSampleIntervalMs());
+  overlay.start(50);
+  if (quietMode.isActive()) {
+    overlay.setQuietMode(true);
+    powerService.setQuietMode(true);
+  }
+
+  const onDisplayTopologyChanged = () => {
+    const win = lifecycle.getWindow() as BrowserWindow | null;
+    if (win && !win.isDestroyed()) {
+      powerService.getMonitorManager().attachWindowPowerHook(win);
+    }
+    overlay.reposition();
+  };
+  screen.on('display-added', onDisplayTopologyChanged);
+  screen.on('display-removed', onDisplayTopologyChanged);
+  startCommunityNotifications(
+    () => lifecycle.getWindow() as BrowserWindow | null,
+    () => lifecycle.showMainWindow(),
+  );
+  startHighlightCapture(
+    () => lifecycle.getWindow() as BrowserWindow | null,
+    () => lifecycle.showMainWindow(),
+  );
   initAutoUpdater(
-    () => mainWindow,
+    () => lifecycle.getWindow() as BrowserWindow | null,
     () => {
-      forceQuit = true;
+      lifecycle.setForceQuit(true);
+      didSendOfflinePresence = true;
+      try {
+        persistShopPlay();
+      } catch {}
     },
     (version) => {
       refreshTrayMenu(version);
+    },
+    {
+      isEnabled: () => loadAppSettings().autoUpdateInBackground !== false,
+      shouldDeferAutoCheck: () => quietMode.isActive(),
+      getRuntimeState: () => ({
+        windowVisible: lifecycle.isWindowVisible(),
+        activeGamesCount: getTracker().getStatus().activeGames?.length ?? 0,
+        hasActiveFpsCapture: getFpsMonitor().hasActiveCapture(),
+        hasActiveDriveSync: getActiveMediaSyncStatus().isRunning,
+        hasPendingPostSessionWork: pendingPostSessionWorkCount > 0,
+        changingAccount,
+        lastWindowHiddenAt: lifecycle.getLastWindowHiddenAt(),
+        lastSessionEndedAt,
+      }),
     }
   );
 
@@ -1526,8 +1895,18 @@ app.whenReady().then(() => {
 
   // Auto-enrich covers asynchronously in background without delaying window display
   setTimeout(() => {
+    if (quietMode.isActive()) {
+      quietMode.markDeferred('coverEnrich');
+      quietMode.markDeferred('warmUpCatalog');
+      return;
+    }
     try {
-      autoEnrichAllGameCovers();
+      void Promise.resolve(
+        autoEnrichAllGameCovers(undefined, {
+          shouldPause: () => quietMode.isActive(),
+          onPaused: () => quietMode.markDeferred('coverEnrich'),
+        }),
+      ).catch(() => {});
     } catch {}
     // Pre-warm the Steam catalog mirror so wishlist search has instant
     // results even on networks where Valve's endpoints are ISP-blocked
@@ -1540,15 +1919,26 @@ app.whenReady().then(() => {
   // the backend re-resolves covers that are still empty so "game nào của
   // Steam cũng luôn có ảnh" without any user action.
   setInterval(() => {
+    if (quietMode.isActive()) {
+      quietMode.markDeferred('coverEnrich');
+      return;
+    }
     try {
-      autoEnrichAllGameCovers();
+      void Promise.resolve(
+        autoEnrichAllGameCovers(undefined, {
+          shouldPause: () => quietMode.isActive(),
+          onPaused: () => quietMode.markDeferred('coverEnrich'),
+        }),
+      ).catch(() => {});
     } catch {}
   }, 6 * 60 * 60 * 1000);
 
   // Start AMD Adrenalin Live Auto-Sync Watcher
   const amdWatcher = getAMDWatcher();
+  amdWatcher.shouldDeferCoverEnrich = () => quietMode.isActive();
+  amdWatcher.onDeferredCoverEnrich = () => quietMode.markDeferred('coverEnrich');
   amdWatcher.onGameAdded = (game) => {
-    mainWindow?.webContents.send('game:added', game);
+    lifecycle.safeSend('game:added', game);
   };
   if (appSettings.amdWatcherEnabled && getAuthStatus().loggedIn) {
     amdWatcher.start(5000);
@@ -1557,32 +1947,56 @@ app.whenReady().then(() => {
   // Start Zero-Impact Playtime Tracker
   const tracker = getTracker();
   tracker.autoDetectNewGames = appSettings.autoDetectGames;
+  tracker.shouldDeferBackgroundWork = () => quietMode.isActive();
+  tracker.onDeferredCoverEnrich = () => quietMode.markDeferred('coverEnrich');
   tracker.onConfirmedPlay = (start, end) => {
     if (!changingAccount) recordShopPlay(start, end);
   };
   powerMonitor.on('suspend', () => {
     tracker.resetConfirmedPlay();
     try { persistShopPlay(); } catch (error) { console.warn('[shop] Play queue:', error); }
+    getPowerService().flushNow();
+    sendPresenceHeartbeat({ offline: true }).catch(() => {});
     void getNowPlayingPublisher().clearNow();
   });
   powerMonitor.on('resume', () => {
     tracker.resetConfirmedPlay();
+    runAutoPauseInactiveGames();
     if (!changingAccount && getAuthStatus().loggedIn) {
       maybeRefreshSessionInBackground().catch(() => {});
+      sendPresenceHeartbeat({ offline: false }).catch(() => {});
       syncNowPlayingState();
     }
+    notifyBackgroundUpdateStateChanged();
   });
   setInterval(() => {
     if (!changingAccount && getAuthStatus().loggedIn) {
+      if (quietMode.isActive()) {
+        quietMode.markDeferred('sessionRefresh');
+        return;
+      }
       maybeRefreshSessionInBackground().catch(() => {});
     }
   }, 12 * 60 * 60 * 1000).unref();
   setInterval(() => {
-    if (!changingAccount) void synchronizeShopPlay();
+    if (changingAccount) return;
+    if (quietMode.isActive()) {
+      quietMode.markDeferred('shopPlaySync');
+      return;
+    }
+    void synchronizeShopPlay();
   }, 180_000).unref();
   void synchronizeShopPlay();
   tracker.onCoversUpdated = (game) => {
-    mainWindow?.webContents.send('game:updated', game);
+    lifecycle.safeSend('game:updated', game);
+  };
+  tracker.onActiveGamesChanged = (status) => {
+    lifecycle.safeSend('tracker:statusChanged', status);
+    quietMode.syncFromTrackerStatus(status);
+    syncNowPlayingState({
+      status,
+      immediate: !(status.activeGames && status.activeGames.length > 0),
+    });
   };
   // Dọn các phiên tracker bị vụn (1 phút/phiên do bug foreground detection
   // trước đây) thành phiên liền mạch trước khi tracker start
@@ -1595,6 +2009,12 @@ app.whenReady().then(() => {
       );
     }
   } catch {}
+  runAutoPauseInactiveGames();
+  setInterval(() => {
+    if (!changingAccount && !quietMode.isActive()) {
+      runAutoPauseInactiveGames();
+    }
+  }, 60 * 60 * 1000).unref();
   // FPS capture lifecycle: attach PresentMon khi session bắt đầu, gỡ & lưu
   // metrics vào session row khi session kết thúc (đã setup Scheduled Task)
   const fpsMonitor = getFpsMonitor();
@@ -1603,7 +2023,7 @@ app.whenReady().then(() => {
     try {
       const activeGame = getGameById(info.gameId);
       if (activeGame) {
-        mainWindow?.webContents.send('game:updated', activeGame);
+        lifecycle.safeSend('game:updated', activeGame);
       }
     } catch {}
     capturePerformanceContext(info.sessionId, info.gameId).catch((error) =>
@@ -1624,86 +2044,93 @@ app.whenReady().then(() => {
     if (!changingAccount) void synchronizeShopPlay();
     finishHighlightSession(result);
     syncNowPlayingState({ immediate: true });
+    pendingPostSessionWorkCount++;
     void (async () => {
       try {
-        await fpsMonitor.finishCapture(result);
-      } catch (error) {
-        console.warn('[fps] Session finalization failed:', error);
-      }
-      if (!fpsMonitor.hasActiveCapture()) {
-        const nextSession = tracker.getActiveSessions()[0];
-        if (nextSession?.processName) {
-          fpsMonitor
-            .startCapture({
-              sessionId: nextSession.sessionId,
-              exeName: nextSession.processName,
-              processId: nextSession.pid,
-            })
-            .catch(() => {});
-        }
-      }
-      if (result.discarded || !result.gameId || !result.sessionId) {
-        return;
-      }
-      try {
-        const res = await syncSingleGamePerformanceToCommunity(result.gameId, result.sessionId);
-        if (res.synced > 0) {
-          console.log(`[performance] Auto-shared session ${result.sessionId} for game ${result.gameId}`);
-        }
-      } catch (error) {
-        console.warn('[performance] Automatic community share failed:', error);
-      }
-      if (loadAppSettings().autoBackupSaves !== false) {
         try {
-          // Brief grace delay so the closing game process finishes flushing save files to disk
-          await new Promise((resolve) => setTimeout(resolve, 1500));
-          initSaveVault();
-          const backupRes = await autoBackupAfterSession(result.gameId, {
-            durationMinutes: result.durationMinutes,
-          });
-          if (backupRes.status === 'backed_up' && backupRes.backupId) {
-            console.log(
-              `[save-vault] Auto-backed up game ${result.gameId} (${backupRes.totalFiles || 0} files -> ${backupRes.slotTime})`
-            );
-            try {
-              mainWindow?.webContents.send('saves:autoBackedUp', {
-                gameId: result.gameId,
-                backupId: backupRes.backupId,
-                slotTime: backupRes.slotTime,
-                totalFiles: backupRes.totalFiles || 0,
-              });
-            } catch {}
-            if (!changingAccount && getAuthStatus().loggedIn) {
-              try {
-                const driveRes = await uploadBackupToDrive(backupRes.backupId);
-                console.log(
-                  `[save-vault] Auto-uploaded backup ${backupRes.backupId} to Drive: ${driveRes.drivePath} (${driveRes.filesUploaded} files)`
-                );
-              } catch (driveErr: any) {
-                console.warn('[save-vault] Auto-upload backup to Drive failed:', driveErr?.message || driveErr);
-              }
-            }
-          } else if (backupRes.status === 'skipped_error' && backupRes.error) {
-            console.warn(`[save-vault] Auto-backup failed for game ${result.gameId}:`, backupRes.error);
+          await fpsMonitor.finishCapture(result);
+        } catch (error) {
+          console.warn('[fps] Session finalization failed:', error);
+        }
+        if (!fpsMonitor.hasActiveCapture()) {
+          const nextSession = tracker.getActiveSessions()[0];
+          if (nextSession?.processName) {
+            fpsMonitor
+              .startCapture({
+                sessionId: nextSession.sessionId,
+                exeName: nextSession.processName,
+                processId: nextSession.pid,
+              })
+              .catch(() => {});
+          }
+        }
+        if (result.discarded || !result.gameId || !result.sessionId) {
+          return;
+        }
+        try {
+          const res = await syncSingleGamePerformanceToCommunity(result.gameId, result.sessionId);
+          if (res.synced > 0) {
+            console.log(`[performance] Auto-shared session ${result.sessionId} for game ${result.gameId}`);
           }
         } catch (error) {
-          console.warn('[save-vault] Auto-backup after session close failed:', error);
+          console.warn('[performance] Automatic community share failed:', error);
         }
-      }
-      if (!changingAccount && getAuthStatus().loggedIn) {
-        try {
-          await syncLibraryWithCloud();
-          console.log(`[sync] Auto-synced library & playtime after closing game ${result.gameId}`);
-        } catch (error) {
-          console.warn('[sync] Automatic library sync after session close failed:', error);
+        if (loadAppSettings().autoBackupSaves !== false) {
+          try {
+            // Brief grace delay so the closing game process finishes flushing save files to disk
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+            initSaveVault();
+            const backupRes = await autoBackupAfterSession(result.gameId, {
+              durationMinutes: result.durationMinutes,
+            });
+            if (backupRes.status === 'backed_up' && backupRes.backupId) {
+              console.log(
+                `[save-vault] Auto-backed up game ${result.gameId} (${backupRes.totalFiles || 0} files -> ${backupRes.slotTime})`
+              );
+              try {
+                lifecycle.safeSend('saves:autoBackedUp', {
+                  gameId: result.gameId,
+                  backupId: backupRes.backupId,
+                  slotTime: backupRes.slotTime,
+                  totalFiles: backupRes.totalFiles || 0,
+                });
+              } catch {}
+              if (!changingAccount && getAuthStatus().loggedIn) {
+                try {
+                  const driveRes = await uploadBackupToDrive(backupRes.backupId);
+                  console.log(
+                    `[save-vault] Auto-uploaded backup ${backupRes.backupId} to Drive: ${driveRes.drivePath} (${driveRes.filesUploaded} files)`
+                  );
+                } catch (driveErr: any) {
+                  console.warn('[save-vault] Auto-upload backup to Drive failed:', driveErr?.message || driveErr);
+                }
+              }
+            } else if (backupRes.status === 'skipped_error' && backupRes.error) {
+              console.warn(`[save-vault] Auto-backup failed for game ${result.gameId}:`, backupRes.error);
+            }
+          } catch (error) {
+            console.warn('[save-vault] Auto-backup after session close failed:', error);
+          }
         }
+        if (!changingAccount && getAuthStatus().loggedIn) {
+          try {
+            await syncLibraryWithCloud();
+            console.log(`[sync] Auto-synced library & playtime after closing game ${result.gameId}`);
+          } catch (error) {
+            console.warn('[sync] Automatic library sync after session close failed:', error);
+          }
+        }
+      } finally {
+        pendingPostSessionWorkCount = Math.max(0, pendingPostSessionWorkCount - 1);
+        lastSessionEndedAt = Date.now();
+        notifyBackgroundUpdateStateChanged();
       }
     })();
     if (!result.discarded && result.gameId) {
       try {
         const updated = getGameById(result.gameId);
         if (updated) {
-          mainWindow?.webContents.send('game:updated', updated);
+          lifecycle.safeSend('game:updated', updated);
         }
       } catch {}
     }
@@ -1719,6 +2146,8 @@ app.whenReady().then(() => {
   // Máy NVIDIA không có PresentMon bundle như AMD — tự tải bản chính thức
   // (GitHub GameTechDev/PresentMon) một lần nếu chưa có, cache vào bin/
   fpsMonitor.ensurePresentMon().catch(() => {});
+  // Giữ tác vụ đo FPS ở thư mục runtime cố định và tự đăng ký ngầm nếu đang chạy quyền Admin
+  fpsMonitor.ensureTaskReadySilently().catch(() => {});
 
   // Start Hotkey Screenshot Capture & Auto-sync Engine
   const f6Manager = getF6CaptureManager();
@@ -1728,23 +2157,26 @@ app.whenReady().then(() => {
   f6Manager.setHddMode(appSettings.hddMode);
   f6Manager.onScreenshotSynced = (info) => {
     recordHighlightF6Screenshot(info.gameTitle, info.targetPath);
-    mainWindow?.webContents.send('screenshot:synced', info);
+    lifecycle.safeSend('screenshot:synced', info);
   };
   if (getAuthStatus().loggedIn) f6Manager.start(50);
 
+  quietMode.syncFromTrackerStatus(tracker.getStatus());
+
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-    } else {
-      showMainWindow();
-    }
+    lifecycle.showMainWindow();
   });
 });
 
-let didSendOfflinePresence = false;
 app.on('before-quit', (event) => {
   // Allow the close-to-tray interceptor to let the window die for real
-  forceQuit = true;
+  lifecycle.setForceQuit(true);
+  quietMode.dispose();
+  overlayManager?.destroy();
+  try {
+    getPowerService().getMonitorManager().detachWindowPowerHook();
+    getPowerService().dispose();
+  } catch {}
   try { persistShopPlay(); } catch (error) { console.warn('[shop] Play queue:', error); }
   if (!didSendOfflinePresence && getAuthStatus().loggedIn) {
     didSendOfflinePresence = true;
@@ -1762,14 +2194,31 @@ app.on('before-quit', (event) => {
 });
 
 app.on('will-quit', () => {
+  lifecycle.setForceQuit(true);
+  quietMode.dispose();
+  overlayManager?.destroy();
+  try {
+    getPowerService().getMonitorManager().detachWindowPowerHook();
+    getPowerService().dispose();
+  } catch {}
   // Destroy the tray icon so no ghost icon lingers in the system tray
   try {
     tray?.destroy();
     tray = null;
   } catch {}
+  lifecycle.setHasTray(false);
 });
 
 app.on('window-all-closed', () => {
+  if (!lifecycle.shouldQuitOnWindowAllClosed()) {
+    return;
+  }
+  quietMode.dispose();
+  overlayManager?.destroy();
+  try {
+    getPowerService().getMonitorManager().detachWindowPowerHook();
+    getPowerService().dispose();
+  } catch {}
   getAMDWatcher().stop();
   getF6CaptureManager().stop();
   getTracker().stop();

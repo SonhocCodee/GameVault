@@ -179,7 +179,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ initialError, onLoggedIn }
                       Google Cloud Credentials
                     </a>{' '}
                     → tạo OAuth Client ID loại <strong>Web application</strong> → thêm{' '}
-                    <code className="text-amber-300">https://game-vault-worker.gamevault-son.workers.dev</code> vào{' '}
+                    <code className="text-amber-300">https://gametracking.id.vn</code> vào{' '}
                     <strong>Authorized JavaScript origins</strong> → dán vào{' '}
                     <code className="text-amber-300">WEB_GOOGLE_CLIENT_ID</code> trong <code className="text-amber-300">wrangler.toml</code> rồi chạy <code className="text-amber-300">npm run deploy:worker</code>.
                   </li>
@@ -233,7 +233,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ initialError, onLoggedIn }
                     type="text"
                     value={apiBaseInput}
                     onChange={(e) => setApiBaseInput(e.target.value)}
-                    placeholder="https://game-vault-worker.gamevault-son.workers.dev"
+                    placeholder="https://api.gametracking.id.vn"
                     className="flex-1 rounded-lg border border-[#262b3d] bg-[#131620] px-2.5 py-1.5 text-[11px] text-white font-mono outline-none focus:border-sky-400"
                   />
                   <button

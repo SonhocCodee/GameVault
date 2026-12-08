@@ -971,5 +971,30 @@ describe('Multi-Device Game Library Sync Suite (Cloudflare D1 + Worker)', () => 
         ['t_fortnite']
       );
     });
+
+    test('syncLibraryWithCloud pulls game_metadata.classification into local SQLite without re-uploading on next sync', async () => {
+      const localGame = createGame({
+        title: 'VALORANT',
+        status: 'playing',
+        playtime_minutes: 1200,
+      });
+
+      await d1.prepare(
+        `INSERT INTO game_metadata (game_key, title, steam_id, classification, source, confidence, updated_at)
+         VALUES ('t_valorant', 'VALORANT', NULL, 'online', 'manual', 1, '2026-12-08 00:00:00')`
+      ).run();
+
+      const first = await syncLibraryWithCloud();
+      assert.equal(first.pushed, 1);
+      assert.equal(first.updated, 1);
+
+      const synced = getGames().find((x) => x.id === localGame.id);
+      assert.equal(synced.classification, 'online');
+
+      // Second sync with unchanged data should not re-push due to classification
+      const second = await syncLibraryWithCloud();
+      assert.equal(second.pushed, 0);
+      assert.equal(second.updated, 0);
+    });
   });
 });

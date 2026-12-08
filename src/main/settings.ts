@@ -7,7 +7,13 @@ import { getDb, getDbDir, getSetting, setSetting } from './db.ts';
 import { DEFAULT_SCREENSHOTS_DIR, DEFAULT_MEDIA_DIR } from './sync-screenshots.ts';
 import { SETTING_VAULT_ROOT, DEFAULT_VAULT_ROOT, setVaultRoot, deriveVaultRootFromMediaDir } from './save-manager.ts';
 import { encryptSecretString, decryptSecretString } from './secure-storage.ts';
-import type { AppSettings, PlaytimeWatchStatus } from '../shared/types.js';
+import {
+  DEFAULT_OVERLAY_CONFIG,
+  DEFAULT_POWER_CONFIG,
+  sanitizeOverlayConfig,
+  sanitizePowerConfig,
+} from '../shared/power.ts';
+import type { AppSettings, OverlayConfig, PlaytimeWatchStatus, PowerConfig } from '../shared/types.js';
 
 const execAsync = promisify(exec);
 
@@ -65,6 +71,7 @@ export function loadAppSettings(customDb?: DatabaseSync): AppSettings {
   const amdWatcherStr = getSetting('amd_watcher_enabled', customDb);
   const autoEnrichStr = getSetting('auto_enrich_covers', customDb);
   const closeToTrayStr = getSetting('close_to_tray', customDb);
+  const autoUpdateBgStr = getSetting('auto_update_in_background', customDb);
   const appStartupStr = getSetting('app_startup_enabled', customDb);
   const setupCompletedStr = getSetting('setup_completed', customDb);
   const fpsAutoCaptureStr = getSetting('fps_auto_capture_enabled', customDb);
@@ -94,6 +101,60 @@ export function loadAppSettings(customDb?: DatabaseSync): AppSettings {
     ? parseInt(screenshotHotkeyVkStr, 10)
     : (VK_MAP[screenshotHotkey] || DEFAULT_HOTKEY_VK);
 
+  let rawOverlay: unknown = null;
+  const overlayJsonStr = getSetting('overlay_config_json', customDb);
+  if (overlayJsonStr) {
+    try {
+      rawOverlay = JSON.parse(overlayJsonStr);
+    } catch {
+      rawOverlay = null;
+    }
+  }
+  const overlayConfig = sanitizeOverlayConfig(rawOverlay, VK_MAP, DEFAULT_OVERLAY_CONFIG);
+
+  const psuEffEnabledStr = getSetting('power_psu_efficiency_enabled', customDb);
+  const psuEffStr = getSetting('power_psu_efficiency', customDb);
+  const cpuTdpOverrideStr = getSetting('power_cpu_tdp_override', customDb);
+  const monitorOverridesJsonStr = getSetting('power_monitor_overrides_json', customDb);
+  const customRateEnabledStr = getSetting('electricity_custom_rate_enabled', customDb);
+  const customRateVndStr = getSetting('electricity_custom_rate_vnd', customDb);
+  const serverRateVndStr = getSetting('electricity_server_rate_vnd', customDb);
+  const serverSourceLabel = getSetting('electricity_server_source_label', customDb);
+  const serverUpdatedAt = getSetting('electricity_server_updated_at', customDb);
+
+  let rawMonitorOverrides: unknown = {};
+  if (monitorOverridesJsonStr) {
+    try {
+      rawMonitorOverrides = JSON.parse(monitorOverridesJsonStr);
+    } catch {
+      rawMonitorOverrides = {};
+    }
+  }
+
+  const powerConfig = sanitizePowerConfig({
+    psuEfficiencyEnabled:
+      psuEffEnabledStr === null ? DEFAULT_POWER_CONFIG.psuEfficiencyEnabled : psuEffEnabledStr === 'true',
+    psuEfficiency:
+      psuEffStr !== null ? parseFloat(psuEffStr) : DEFAULT_POWER_CONFIG.psuEfficiency,
+    cpuTdpOverrideWatts:
+      cpuTdpOverrideStr !== null && cpuTdpOverrideStr !== '' ? parseFloat(cpuTdpOverrideStr) : null,
+    monitorOverrides: rawMonitorOverrides,
+    pricing: {
+      serverRateVndPerKwh:
+        serverRateVndStr !== null
+          ? parseFloat(serverRateVndStr)
+          : DEFAULT_POWER_CONFIG.pricing.serverRateVndPerKwh,
+      serverSourceLabel: serverSourceLabel || DEFAULT_POWER_CONFIG.pricing.serverSourceLabel,
+      serverUpdatedAt: serverUpdatedAt || null,
+      customRateEnabled:
+        customRateEnabledStr === null
+          ? DEFAULT_POWER_CONFIG.pricing.customRateEnabled
+          : customRateEnabledStr === 'true',
+      customRateVndPerKwh:
+        customRateVndStr !== null && customRateVndStr !== '' ? parseFloat(customRateVndStr) : null,
+    },
+  });
+
   return {
     screenshotEnabled: screenshotEnabledStr === null ? true : screenshotEnabledStr === 'true',
     screenshotHotkey,
@@ -108,6 +169,7 @@ export function loadAppSettings(customDb?: DatabaseSync): AppSettings {
     // Close-to-tray defaults ON: the tracker only records while the app runs,
     // so silently quitting on window close would silently drop playtime
     closeToTray: closeToTrayStr === null ? true : closeToTrayStr === 'true',
+    autoUpdateInBackground: autoUpdateBgStr === null ? true : autoUpdateBgStr === 'true',
     appStartupEnabled: appStartupStr === null ? true : appStartupStr === 'true',
     setupCompleted: setupCompletedStr === null ? false : setupCompletedStr === 'true',
     fpsAutoCaptureEnabled: fpsAutoCaptureStr === null ? true : fpsAutoCaptureStr === 'true',
@@ -138,6 +200,8 @@ export function loadAppSettings(customDb?: DatabaseSync): AppSettings {
       region: customS3Region,
       publicUrlBase: customS3PublicUrlBase,
     },
+    overlayConfig,
+    powerConfig,
   };
 }
 
@@ -267,6 +331,9 @@ export function saveAppSettings(patch: Partial<AppSettings>, customDb?: Database
   if (patch.closeToTray !== undefined) {
     setSetting('close_to_tray', patch.closeToTray ? 'true' : 'false', customDb);
   }
+  if (patch.autoUpdateInBackground !== undefined) {
+    setSetting('auto_update_in_background', patch.autoUpdateInBackground ? 'true' : 'false', customDb);
+  }
   if (patch.appStartupEnabled !== undefined) {
     setSetting('app_startup_enabled', patch.appStartupEnabled ? 'true' : 'false', customDb);
   }
@@ -349,6 +416,52 @@ export function saveAppSettings(patch: Partial<AppSettings>, customDb?: Database
     if (s3.publicUrlBase !== undefined) {
       setSetting('custom_s3_public_url_base', (s3.publicUrlBase || '').trim(), customDb);
     }
+  }
+
+  if (patch.overlayConfig !== undefined) {
+    const currentOverlay = loadAppSettings(customDb).overlayConfig || DEFAULT_OVERLAY_CONFIG;
+    const incomingOverlay = patch.overlayConfig as Partial<OverlayConfig>;
+    const mergedOverlay = {
+      ...currentOverlay,
+      ...incomingOverlay,
+      metrics: {
+        ...currentOverlay.metrics,
+        ...(incomingOverlay.metrics || {}),
+      },
+    };
+    const sanitizedOverlay = sanitizeOverlayConfig(mergedOverlay, VK_MAP, currentOverlay);
+    setSetting('overlay_config_json', JSON.stringify(sanitizedOverlay), customDb);
+  }
+
+  if (patch.powerConfig !== undefined) {
+    const currentPower = loadAppSettings(customDb).powerConfig || DEFAULT_POWER_CONFIG;
+    const incomingPower = patch.powerConfig as Partial<PowerConfig>;
+    const mergedPower = {
+      ...currentPower,
+      ...incomingPower,
+      pricing: {
+        ...currentPower.pricing,
+        ...(incomingPower.pricing || {}),
+      },
+    };
+    const sanitizedPower = sanitizePowerConfig(mergedPower, currentPower);
+    setSetting('power_psu_efficiency_enabled', sanitizedPower.psuEfficiencyEnabled ? 'true' : 'false', customDb);
+    setSetting('power_psu_efficiency', String(sanitizedPower.psuEfficiency), customDb);
+    setSetting(
+      'power_cpu_tdp_override',
+      sanitizedPower.cpuTdpOverrideWatts !== null ? String(sanitizedPower.cpuTdpOverrideWatts) : '',
+      customDb,
+    );
+    setSetting('power_monitor_overrides_json', JSON.stringify(sanitizedPower.monitorOverrides), customDb);
+    setSetting('electricity_custom_rate_enabled', sanitizedPower.pricing.customRateEnabled ? 'true' : 'false', customDb);
+    setSetting(
+      'electricity_custom_rate_vnd',
+      sanitizedPower.pricing.customRateVndPerKwh !== null ? String(sanitizedPower.pricing.customRateVndPerKwh) : '',
+      customDb,
+    );
+    setSetting('electricity_server_rate_vnd', String(sanitizedPower.pricing.serverRateVndPerKwh), customDb);
+    setSetting('electricity_server_source_label', sanitizedPower.pricing.serverSourceLabel, customDb);
+    setSetting('electricity_server_updated_at', sanitizedPower.pricing.serverUpdatedAt || '', customDb);
   }
 
   return loadAppSettings(customDb);

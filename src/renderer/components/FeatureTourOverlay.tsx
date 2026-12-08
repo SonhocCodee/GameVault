@@ -69,7 +69,7 @@ export const TOUR_STEPS: TourStep[] = [
     title: 'Thành quả trên Dòng thời gian (Tree View)',
     description:
       'Tất cả game bạn đánh dấu "Đã phá đảo" sẽ xếp thành cây lịch sử theo tháng/năm tại đây! Sang bước tiếp theo, chúng ta sẽ xóa game "Tutorial" để không lẫn dữ liệu mẫu.',
-    tip: 'Mẹo tự động: Game đã chơi từ 10 giờ trở lên nhưng 7 ngày chưa mở lại sẽ có thanh nhắc 1 chạm để bạn đánh dấu Đã phá đảo hoặc Drop.',
+    tip: 'Mẹo tự động: Game không chơi 14 ngày sẽ tự chuyển sang Tạm dừng và tự quay lại khi mở game. Sau 7 ngày chưa chơi (>=10h), game offline sẽ nhắc Đã phá đảo/Drop, còn game online sẽ nhắc Tạm dừng.',
   },
   {
     id: 'delete-demo-game',

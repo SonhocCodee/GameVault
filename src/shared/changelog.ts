@@ -14,6 +14,28 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.37',
+    date: '2026-12-08',
+    summary:
+      'Tái thiết kế tab Điện năng tối giản ưu tiên biểu đồ, bổ sung Live FPS & Hardware Overlay (độ trong suốt 0%–100%, áp dụng tức thì), đo công suất & tiền điện 24/7 theo từng game, tự động cập nhật ngầm, tối ưu tài nguyên khi chạy nền/chơi game, dọn gọn thanh điều hướng, tự tạm dừng game không chơi 14 ngày và chuyển hệ thống sang tên miền gametracking.id.vn.',
+    features: [
+      'Hệ thống đo công suất & tiền điện PC 24/7 và theo từng game (VGA + CPU + Màn hình, giá điện 2 lớp EVN/Server + cá nhân) cùng tab Điện năng thiết kế mới tối giản bằng biểu đồ tương tác (sóng công suất realtime, donut phân bổ linh kiện, biểu đồ cột 24/7 theo ngày/tháng, biểu đồ thanh ngang theo game/phiên).',
+      'Live FPS & Hardware Overlay trong game với 3 bố cục (compact / detailed / horizontal), phím nóng toàn cục, độ đậm nền 0%–100% (hỗ trợ hoàn toàn trong suốt) và áp dụng ngay mọi thay đổi mà không cần bấm Lưu.',
+      'Tự động cập nhật trong nền và khởi động lại ẩn xuống system tray (autoUpdateInBackground, kiểm tra quyền ghi tránh bật UAC).',
+      'Tự động chuyển game Đang chơi sang Tạm dừng sau 14 ngày không mở và tự quay lại Đang chơi khi mở lại game; tách riêng banner nhắc cho game Online (Tạm dừng / Drop) so với Offline/Hybrid (Đã phá đảo / Drop).',
+    ],
+    improvements: [
+      'Tối ưu tài nguyên khi chạy nền & chơi game: trì hoãn tạo/hủy cửa sổ khi thu xuống tray (Lazy Window / Destroy-to-Tray), tự đóng băng hiệu ứng nền & CSS animation khi chơi game, Gaming Quiet Mode giảm tải polling/tác vụ nền, tự hủy cửa sổ Overlay sau 5 giây ẩn và giãn chu kỳ đo công suất sang 3 giây khi ẩn.',
+      'Gọn thanh điều hướng: chuyển menu Công cụ vào dropdown Avatar để mở rộng ô tìm kiếm Navbar.',
+      'Nâng độ nhạy phát hiện Đang chơi chuẩn như Discord (debounce 3 giây, hỗ trợ Alt+Tab & sảnh lobby) và chuyển toàn bộ dịch vụ sang tên miền gametracking.id.vn / api.gametracking.id.vn kèm siết chặt bảo mật Worker.',
+    ],
+    fixes: [
+      'Sửa triệt để lỗi hiện banner nhắc bật/cập nhật GameVaultFPS mỗi lần mở app (tự đồng bộ script vào %APPDATA%\\game-vault\\fps-runtime và đăng ký ngầm trong bộ cài NSIS).',
+      'Chặn nhận nhầm các tiến trình CLI/runtime (sh.exe, ninja.exe, git.exe, java.exe, node.exe, python.exe...) thành game (SUPERHOT, Mini Ninjas, Illarion...).',
+      'Sửa lỗi treo trạng thái Online khi đăng xuất, đổi tài khoản hoặc máy sleep.',
+    ],
+  },
+  {
     version: '1.0.36',
     date: '2026-12-08',
     summary:

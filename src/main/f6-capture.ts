@@ -39,11 +39,19 @@ try {
   win32Ready = false;
 }
 
+export const DEFAULT_F6_POLL_MS = 50;
+export const QUIET_F6_POLL_MS = 200;
+
 export interface F6SyncResult {
   file: string;
   gameTitle: string;
   targetPath: string;
   timestamp: string;
+}
+
+export interface F6CaptureOptions {
+  keyStateProvider?: ((vk: number) => number) | null;
+  quietPollMs?: number;
 }
 
 export class F6CaptureManager {
@@ -60,6 +68,14 @@ export class F6CaptureManager {
   private pollInterval: NodeJS.Timeout | null = null;
   private watcher: fs.FSWatcher | null = null;
   private syncDebounceTimer: NodeJS.Timeout | null = null;
+  private syncSweepTimers: Set<NodeJS.Timeout> = new Set();
+  private started: boolean = false;
+  private basePollMs: number = DEFAULT_F6_POLL_MS;
+  private quietMode: boolean = false;
+  private quietPollMs: number = QUIET_F6_POLL_MS;
+  private primedSinceEnable: boolean = false;
+  private keyStateProvider: ((vk: number) => number) | null = null;
+  private captureGeneration: number = 0;
 
   public onScreenshotSynced?: (result: F6SyncResult) => void;
   public onF6Captured?: (info: { gameTitle: string; timestamp: Date }) => void;
@@ -68,12 +84,21 @@ export class F6CaptureManager {
     customDb?: DatabaseSync,
     screenshotsDir: string = DEFAULT_SCREENSHOTS_DIR,
     mediaDir: string = DEFAULT_MEDIA_DIR,
-    gdriveMediaDir?: string | null
+    gdriveMediaDir?: string | null,
+    options?: F6CaptureOptions
   ) {
     this.db = customDb || getDb();
     this.screenshotsDir = screenshotsDir;
     this.mediaDir = mediaDir;
     this.gdriveMediaDir = gdriveMediaDir !== undefined ? gdriveMediaDir : (customDb ? null : getGoogleDriveDesktopMediaDir());
+    this.keyStateProvider =
+      options?.keyStateProvider !== undefined
+        ? options.keyStateProvider
+        : (win32Ready && GetAsyncKeyState ? GetAsyncKeyState : null);
+    this.quietPollMs =
+      options?.quietPollMs && options.quietPollMs > 0
+        ? options.quietPollMs
+        : QUIET_F6_POLL_MS;
   }
 
   public setHotkey(keyName: string, vk?: number): void {
@@ -84,12 +109,48 @@ export class F6CaptureManager {
     console.log(`[F6Capture] Hotkey set to ${keyName} (VK: 0x${this.hotkeyVk.toString(16)})`);
   }
 
-  public setEnabled(enabled: boolean): void {
-    this.isEnabled = enabled;
-    if (!enabled) {
-      this.isF6Down = false;
+  private getEffectivePollMs(): number {
+    return this.quietMode ? this.quietPollMs : this.basePollMs;
+  }
+
+  private rearmPollInterval(): void {
+    if (this.pollInterval) {
+      clearInterval(this.pollInterval);
+      this.pollInterval = null;
     }
-    console.log(`[F6Capture] Hotkey capture ${enabled ? 'ENABLED' : 'DISABLED'}`);
+    if (this.started && this.isEnabled && Boolean(this.keyStateProvider)) {
+      const intervalMs = this.getEffectivePollMs();
+      this.pollInterval = setInterval(() => {
+        this.pollKey();
+      }, intervalMs);
+    }
+  }
+
+  public setEnabled(enabled: boolean): void {
+    const next = Boolean(enabled);
+    this.isEnabled = next;
+    if (!next) {
+      this.isF6Down = false;
+      this.primedSinceEnable = false;
+    }
+    this.rearmPollInterval();
+    console.log(`[F6Capture] Hotkey capture ${next ? 'ENABLED' : 'DISABLED'}`);
+  }
+
+  public setQuietMode(active: boolean): void {
+    const next = Boolean(active);
+    if (this.quietMode === next) return;
+    this.quietMode = next;
+    this.rearmPollInterval();
+  }
+
+  public isQuietMode(): boolean {
+    return this.quietMode;
+  }
+
+  public getPollIntervalMs(): number {
+    if (!this.pollInterval) return 0;
+    return this.getEffectivePollMs();
   }
 
   public setPaths(screenshotsDir?: string, mediaDir?: string): void {
@@ -286,18 +347,35 @@ $bmp.Dispose()
     return null;
   }
 
+  private clearSyncSweepTimers(): void {
+    for (const timer of this.syncSweepTimers) {
+      clearTimeout(timer);
+    }
+    this.syncSweepTimers.clear();
+  }
+
+  private scheduleFallbackSyncSweeps(): void {
+    this.clearSyncSweepTimers();
+    for (const delay of [400, 1200, 2500]) {
+      const timer = setTimeout(() => {
+        this.syncSweepTimers.delete(timer);
+        this.scanAndSync();
+      }, delay);
+      timer.unref?.();
+      this.syncSweepTimers.add(timer);
+    }
+  }
+
   /**
    * Starts periodic polling for configured hotkey and file watching on screenshots directory.
    */
-  public start(pollMs: number = 50): void {
-    if (this.pollInterval) return;
+  public start(pollMs: number = DEFAULT_F6_POLL_MS): void {
+    if (this.started) return;
+    this.started = true;
+    this.basePollMs = pollMs > 0 ? pollMs : DEFAULT_F6_POLL_MS;
+    this.primedSinceEnable = false;
 
-    if (win32Ready && GetAsyncKeyState) {
-      this.pollInterval = setInterval(() => {
-        this.pollKey();
-      }, pollMs);
-    }
-
+    this.rearmPollInterval();
     this.startWatcher();
   }
 
@@ -305,6 +383,11 @@ $bmp.Dispose()
    * Stops polling and closes file watchers.
    */
   public stop(): void {
+    this.started = false;
+    this.isF6Down = false;
+    this.primedSinceEnable = false;
+    this.captureGeneration++;
+
     if (this.pollInterval) {
       clearInterval(this.pollInterval);
       this.pollInterval = null;
@@ -319,23 +402,38 @@ $bmp.Dispose()
       clearTimeout(this.syncDebounceTimer);
       this.syncDebounceTimer = null;
     }
+    this.clearSyncSweepTimers();
   }
 
   /**
    * Polls the physical state of the configured hotkey.
-   * Triggers handleF6Down on keydown transition (low-to-high).
+   * Triggers handleF6Down on keydown transition (low-to-high) or quick tap between polls.
    */
-  public pollKey(): void {
-    if (!this.isEnabled || !GetAsyncKeyState) return;
+  public pollKey(nowMs: number = Date.now()): void {
+    if (!this.isEnabled || !this.keyStateProvider) return;
     try {
-      const state = GetAsyncKeyState(this.hotkeyVk);
+      const state = this.keyStateProvider(this.hotkeyVk);
       const isDown = (state & 0x8000) !== 0;
+      const wasPressed = (state & 0x0001) !== 0;
+
+      if (!this.primedSinceEnable) {
+        this.primedSinceEnable = true;
+        this.isF6Down = isDown;
+        return;
+      }
 
       if (isDown && !this.isF6Down) {
         this.isF6Down = true;
-        this.handleF6Down();
+        this.handleF6Down(new Date(nowMs));
       } else if (!isDown && this.isF6Down) {
         this.isF6Down = false;
+      } else if (
+        !isDown &&
+        !this.isF6Down &&
+        wasPressed &&
+        nowMs - this.lastCaptureTime >= 300
+      ) {
+        this.handleF6Down(new Date(nowMs));
       }
     } catch {
       // Non-throwing guarantee
@@ -367,7 +465,7 @@ $bmp.Dispose()
     }
 
     if (activeGame) {
-      this.lastCaptureTime = Date.now();
+      this.lastCaptureTime = now.getTime();
       const timestampIso = now.toISOString();
       const captureId = recordPendingF6Capture(activeGame.id, activeGame.title, timestampIso, this.db);
       console.log(`[F6Capture] Logged capture token for "${activeGame.title}" at ${timestampIso} (HDD Mode: ${this.hddMode ? 'ON' : 'OFF'})`);
@@ -380,17 +478,23 @@ $bmp.Dispose()
         if (this.hddMode) {
           void this.captureToBufferFolder(now);
         } else {
-          this.captureDirectToGameFolder(activeGame.id, activeGame.title, now, captureId);
+          this.clearSyncSweepTimers();
+          const gen = this.captureGeneration;
+          void this.captureDirectToGameFolder(activeGame.id, activeGame.title, now, captureId)
+            .then((directResult) => {
+              if (gen !== this.captureGeneration || this.hddMode) return;
+              if (!directResult) {
+                this.scheduleFallbackSyncSweeps();
+              }
+            })
+            .catch(() => {
+              if (gen !== this.captureGeneration || this.hddMode) return;
+              this.scheduleFallbackSyncSweeps();
+            });
         }
-      }
-
-      // In SSD mode (HDD mode OFF), proactively schedule sync sweeps to pick up file immediately.
-      // In HDD mode (buffer on SSD & sync later), DO NOT sync during gameplay to allow HDD to remain asleep (spin-down).
-      // Screenshots stay buffered in screenshotsDir on SSD until the session ends or user manually syncs.
-      if (!this.hddMode) {
-        setTimeout(() => this.scanAndSync(), 400);
-        setTimeout(() => this.scanAndSync(), 1200);
-        setTimeout(() => this.scanAndSync(), 2500);
+      } else if (!this.hddMode) {
+        // In SSD mode on non-win32 platforms, proactively schedule coalesced sync sweeps.
+        this.scheduleFallbackSyncSweeps();
       }
 
       return { gameTitle: activeGame.title, timestamp: now };

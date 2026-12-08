@@ -100,6 +100,8 @@ export interface Env {
   SESSION_SECRET: string;
   ENVIRONMENT?: string;
   ALLOW_MOCK_AUTH?: string;
+  PROXY_AUTH_SECRET?: string;
+  ALLOWED_ORIGINS?: string;
   GOOGLE_TOKENINFO_URL?: string;
   ADMIN_EMAILS?: string;
   TWITCH_CLIENT_ID?: string;
@@ -206,6 +208,7 @@ export interface UserLibraryItem {
   completedAt?: string | null;
   userScore?: number | null;
   userNotes?: string | null;
+  classification?: 'online' | 'hybrid' | 'offline' | 'unknown' | null;
   isDeleted?: boolean;
   clientUpdatedAt?: string;
   serverUpdatedAt?: string;

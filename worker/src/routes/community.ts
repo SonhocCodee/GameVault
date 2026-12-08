@@ -191,11 +191,12 @@ async function openPostReportCounts(env: Env, ids: string[]) {
 }
 function moderationPost(
   request: Request,
+  env: Env,
   row: any,
   images: Array<{ post_id: string; key: string }>,
   reports: Map<string, number>,
 ) {
-  const avatar = communityAvatar(request, row.default_avatar);
+  const avatar = communityAvatar(request, row.default_avatar, env);
   return {
     id: row.id,
     uid: row.uid,
@@ -391,7 +392,7 @@ async function listPosts(request: Request, env: Env, url: URL, id?: string) {
     true,
   );
   const items = rows.map((r) => {
-    const avatar = communityAvatar(request, r.avatar_url);
+    const avatar = communityAvatar(request, r.avatar_url, env);
     return {
       id: r.id,
       uid: r.uid,
@@ -479,7 +480,7 @@ export function registerCommunityRoutes(router: Router) {
       nickname: safeName(p.nickname),
       bio: p.bio,
       shopLook: (await shopLooks(env, [user.uid], true)).get(user.uid),
-      avatarUrl: communityAvatar(request, p.avatar_url || user.photoUrl),
+      avatarUrl: communityAvatar(request, p.avatar_url || user.photoUrl, env),
       bannerUrl:
         profilePresetPath("banners", p.banner_preset) ||
         publicUrl(p.banner_game_url) ||
@@ -693,7 +694,7 @@ export function registerCommunityRoutes(router: Router) {
       nickname: safeName(p.nickname),
       bio: p.bio,
       shopLook: (await shopLooks(env, [uid], true)).get(uid),
-      avatarUrl: communityAvatar(request, p.avatar_url),
+      avatarUrl: communityAvatar(request, p.avatar_url, env),
       bannerUrl:
         profilePresetPath("banners", p.banner_preset) ||
         publicUrl(p.banner_game_url) ||
@@ -889,7 +890,7 @@ export function registerCommunityRoutes(router: Router) {
     );
 
     return jsonResponse(page(rows.map(r => {
-      const avatar = communityAvatar(request, r.avatar_url);
+      const avatar = communityAvatar(request, r.avatar_url, env);
       const topGames = includeTopGames ? (topGamesByUid.get(r.uid) || []) : undefined;
       const topBanner = topGames?.find((g) => g.bannerUrl || g.coverUrl);
       return {
@@ -1057,7 +1058,7 @@ export function registerCommunityRoutes(router: Router) {
         profileRow?.nickname || userRow?.display_name || user.displayName,
       ),
       avatarUrl:
-        communityAvatar(request, presetAvatarPath) ||
+        communityAvatar(request, presetAvatarPath, env) ||
         publicUrl(userRow?.photo_url) ||
         null,
       ...(shopLook ? { shopLook } : {}),
@@ -1278,7 +1279,7 @@ export function registerCommunityRoutes(router: Router) {
           parentId: c.parent_id || null,
           uid: c.uid,
           nickname: safeName(c.nickname),
-          avatarUrl: communityAvatar(request, c.avatar_url),
+          avatarUrl: communityAvatar(request, c.avatar_url, env),
           ...(looks.has(c.uid) ? { shopLook: looks.get(c.uid) } : {}),
           body: c.body,
           createdAt: c.created_at,
@@ -1550,7 +1551,7 @@ export function registerCommunityRoutes(router: Router) {
             id: r.id,
             uid: r.uid,
             nickname: safeName(r.nickname),
-            avatarUrl: communityAvatar(request, r.avatar_url),
+            avatarUrl: communityAvatar(request, r.avatar_url, env),
             ...(looks.has(r.uid) ? { shopLook: looks.get(r.uid) } : {}),
             bannerUrl: banner ? new URL(banner, request.url).href : null,
             avatarPreset: r.avatar_preset || null,
@@ -1877,7 +1878,7 @@ export function registerCommunityRoutes(router: Router) {
     return jsonResponse(
       page(
         rows.map((n) => {
-          const avatar = communityAvatar(request, n.avatar_url);
+          const avatar = communityAvatar(request, n.avatar_url, env);
           return {
             id: n.id,
             postId: n.post_id,
@@ -2133,6 +2134,7 @@ export function registerCommunityRoutes(router: Router) {
     return jsonResponse({
       post: moderationPost(
         request,
+        env,
         row,
         images,
         await openPostReportCounts(env, [id]),

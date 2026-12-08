@@ -1,10 +1,52 @@
-import { app, type BrowserWindow } from 'electron';
+import electronModule from 'electron';
+import type { BrowserWindow } from 'electron';
 import { createRequire } from 'node:module';
-import { getSetting, setSetting } from './db.js';
+import { getSetting, setSetting } from './db.ts';
+import {
+  BACKGROUND_UPDATE_POLL_MS,
+  MIN_HIDDEN_GRACE_MS,
+  canWriteInstallDirWithoutElevation,
+  clearSilentUpdateRestart,
+  evaluateBackgroundAutoInstall,
+  markSilentUpdateRestart,
+} from './background-updater.ts';
 import type { AppUpdateStatus, PostUpdateInfo, RemoteReleaseNote } from '../shared/types.js';
 
+const electron = (
+  typeof electronModule === 'object' && electronModule !== null
+    ? electronModule
+    : {}
+) as any;
+const app = electron.app || {
+  isPackaged: false,
+  getVersion: () => '0.0.0',
+  getPath: (_name: string) => '.',
+};
+
+export interface BackgroundAutoUpdaterHooks {
+  isEnabled: () => boolean;
+  shouldDeferAutoCheck?: () => boolean;
+  getRuntimeState: () => {
+    windowVisible: boolean;
+    activeGamesCount: number;
+    hasActiveFpsCapture: boolean;
+    hasActiveDriveSync: boolean;
+    hasPendingPostSessionWork: boolean;
+    changingAccount: boolean;
+    lastWindowHiddenAt: number | null;
+    lastSessionEndedAt: number | null;
+  };
+}
+
 const require = createRequire(import.meta.url);
-const { autoUpdater } = require('electron-updater') as typeof import('electron-updater');
+let cachedAutoUpdater: (typeof import('electron-updater'))['autoUpdater'] | null = null;
+function getAutoUpdater(): (typeof import('electron-updater'))['autoUpdater'] {
+  if (!cachedAutoUpdater) {
+    const mod = require('electron-updater') as typeof import('electron-updater');
+    cachedAutoUpdater = mod.autoUpdater;
+  }
+  return cachedAutoUpdater;
+}
 
 let currentStatus: AppUpdateStatus = {
   state: 'idle',
@@ -14,13 +56,125 @@ let currentStatus: AppUpdateStatus = {
 let getWindowRef: (() => BrowserWindow | null) | null = null;
 let onBeforeInstallRef: (() => void) | null = null;
 let onUpdateDownloadedRef: ((version: string) => void) | null = null;
+let backgroundHooksRef: BackgroundAutoUpdaterHooks | null = null;
 let initialized = false;
 let checkTimer: NodeJS.Timeout | null = null;
+let backgroundInstallTimer: NodeJS.Timeout | null = null;
+let updateDownloadedAt: number | null = null;
+let installInProgress = false;
+let cachedInstallDirWritable: boolean | null = null;
+let deferredAutoCheck = false;
+
+function isInstallDirWritableCached(): boolean {
+  if (cachedInstallDirWritable === null) {
+    cachedInstallDirWritable = canWriteInstallDirWithoutElevation(app.getPath('exe'));
+  }
+  return cachedInstallDirWritable;
+}
+
+function clearBackgroundInstallTimer(): void {
+  if (backgroundInstallTimer) {
+    clearTimeout(backgroundInstallTimer);
+    backgroundInstallTimer = null;
+  }
+}
+
+function scheduleBackgroundInstallCheck(delayMs: number): void {
+  clearBackgroundInstallTimer();
+  if (!app.isPackaged || currentStatus.state !== 'downloaded' || installInProgress) return;
+  const clampedDelay = Math.max(1000, delayMs);
+  backgroundInstallTimer = setTimeout(() => {
+    backgroundInstallTimer = null;
+    evaluateAndMaybeAutoInstall();
+  }, clampedDelay);
+  backgroundInstallTimer.unref?.();
+}
+
+function evaluateAndMaybeAutoInstall(): void {
+  if (!app.isPackaged || currentStatus.state !== 'downloaded' || installInProgress) {
+    clearBackgroundInstallTimer();
+    return;
+  }
+  if (!backgroundHooksRef) return;
+
+  const runtime = backgroundHooksRef.getRuntimeState();
+  const decision = evaluateBackgroundAutoInstall({
+    isPackaged: app.isPackaged,
+    enabled: backgroundHooksRef.isEnabled(),
+    updateDownloaded: currentStatus.state === 'downloaded',
+    installTriggered: installInProgress,
+    canWriteInstallDir: isInstallDirWritableCached(),
+    windowVisible: runtime.windowVisible,
+    activeGamesCount: runtime.activeGamesCount,
+    hasActiveFpsCapture: runtime.hasActiveFpsCapture,
+    hasActiveDriveSync: runtime.hasActiveDriveSync,
+    hasPendingPostSessionWork: runtime.hasPendingPostSessionWork,
+    changingAccount: runtime.changingAccount,
+    lastWindowHiddenAt: runtime.lastWindowHiddenAt,
+    lastSessionEndedAt: runtime.lastSessionEndedAt,
+    updateDownloadedAt,
+  });
+
+  if (decision.shouldInstall) {
+    console.log(
+      `[updater] Auto-installing downloaded update v${currentStatus.latestVersion || '?'} in background (silent restart to tray)`
+    );
+    installUpdate({ silentRestart: true });
+    return;
+  }
+
+  if (
+    decision.reason === 'disabled' ||
+    decision.reason === 'requires_elevation' ||
+    decision.reason === 'already_installing'
+  ) {
+    clearBackgroundInstallTimer();
+    return;
+  }
+
+  const nextDelay =
+    typeof decision.retryAfterMs === 'number'
+      ? decision.retryAfterMs + 500
+      : BACKGROUND_UPDATE_POLL_MS;
+  scheduleBackgroundInstallCheck(nextDelay);
+}
+
+export function notifyBackgroundUpdateStateChanged(): void {
+  if (!app.isPackaged || currentStatus.state !== 'downloaded' || installInProgress) return;
+  evaluateAndMaybeAutoInstall();
+}
+
+export function isAutoUpdateCheckDeferred(): boolean {
+  return deferredAutoCheck;
+}
+
+export function runScheduledUpdateCheck(): boolean {
+  if (backgroundHooksRef?.shouldDeferAutoCheck?.()) {
+    deferredAutoCheck = true;
+    return false;
+  }
+  deferredAutoCheck = false;
+  void checkForUpdates();
+  return true;
+}
+
+export function notifyQuietModeChanged(active: boolean): void {
+  if (active) return;
+  if (!deferredAutoCheck) return;
+  if (backgroundHooksRef?.shouldDeferAutoCheck?.()) return;
+  deferredAutoCheck = false;
+  void checkForUpdates();
+}
 
 function broadcast(next: AppUpdateStatus): void {
   currentStatus = next;
   const win = getWindowRef?.();
-  if (win && !win.isDestroyed()) {
+  if (
+    win &&
+    !win.isDestroyed() &&
+    win.webContents &&
+    !win.webContents.isDestroyed?.()
+  ) {
     win.webContents.send('updater:status', currentStatus);
   }
 }
@@ -128,6 +282,7 @@ export function getUpdateStatus(): AppUpdateStatus {
 }
 
 export async function checkForUpdates(): Promise<AppUpdateStatus> {
+  deferredAutoCheck = false;
   if (!app.isPackaged) {
     broadcast({
       state: 'dev',
@@ -142,7 +297,7 @@ export async function checkForUpdates(): Promise<AppUpdateStatus> {
   }
 
   try {
-    await autoUpdater.checkForUpdates();
+    await getAutoUpdater().checkForUpdates();
   } catch (err: any) {
     broadcast({
       state: 'error',
@@ -153,23 +308,39 @@ export async function checkForUpdates(): Promise<AppUpdateStatus> {
   return currentStatus;
 }
 
-export function installUpdate(): boolean {
-  if (!app.isPackaged || currentStatus.state !== 'downloaded') {
+export function installUpdate(options?: { silentRestart?: boolean }): boolean {
+  if (!app.isPackaged || currentStatus.state !== 'downloaded' || installInProgress) {
     return false;
   }
+  installInProgress = true;
+  clearBackgroundInstallTimer();
+  const userDataDir = app.getPath('userData');
+  if (options?.silentRestart) {
+    markSilentUpdateRestart(userDataDir, { targetVersion: currentStatus.latestVersion });
+  } else {
+    clearSilentUpdateRestart(userDataDir);
+  }
   onBeforeInstallRef?.();
-  autoUpdater.quitAndInstall(true, true);
-  return true;
+  try {
+    getAutoUpdater().quitAndInstall(true, true);
+    return true;
+  } catch (err) {
+    installInProgress = false;
+    clearSilentUpdateRestart(userDataDir);
+    throw err;
+  }
 }
 
 export function initAutoUpdater(
   getWindow: () => BrowserWindow | null,
   onBeforeInstall: () => void,
-  onUpdateDownloaded?: (version: string) => void
+  onUpdateDownloaded?: (version: string) => void,
+  backgroundOptions?: BackgroundAutoUpdaterHooks
 ): void {
   getWindowRef = getWindow;
   onBeforeInstallRef = onBeforeInstall;
   onUpdateDownloadedRef = onUpdateDownloaded ?? null;
+  backgroundHooksRef = backgroundOptions ?? null;
 
   if (initialized) return;
   initialized = true;
@@ -181,6 +352,7 @@ export function initAutoUpdater(
 
   if (!app.isPackaged) return;
 
+  const autoUpdater = getAutoUpdater();
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
 
@@ -223,6 +395,13 @@ export function initAutoUpdater(
   });
 
   autoUpdater.on('update-downloaded', (info) => {
+    updateDownloadedAt = Date.now();
+    const willAutoInstallBg = Boolean(
+      backgroundHooksRef?.isEnabled() && isInstallDirWritableCached()
+    );
+    const message = willAutoInstallBg
+      ? `Bản v${info.version} đã tải xong. Sẽ tự cập nhật ngầm khi cửa sổ ẩn và không chơi game, hoặc bấm Khởi động lại để cập nhật ngay.`
+      : `Bản v${info.version} đã tải xong. Sẽ tự cài ngầm khi thoát hoặc bấm Khởi động lại để cập nhật ngay.`;
     broadcast({
       state: 'downloaded',
       currentVersion: app.getVersion(),
@@ -231,14 +410,17 @@ export function initAutoUpdater(
         extractReleaseNotes((info as any)?.releaseNotes) ??
         currentStatus.releaseNotes,
       percent: 100,
-      message:
-        `Bản v${info.version} đã tải xong. ` +
-        'Sẽ tự cài ngầm khi thoát hoặc bấm Khởi động lại để cập nhật ngay.',
+      message,
     });
     onUpdateDownloadedRef?.(info.version);
+    scheduleBackgroundInstallCheck(MIN_HIDDEN_GRACE_MS + 500);
   });
 
   autoUpdater.on('error', (err) => {
+    if (installInProgress) {
+      installInProgress = false;
+      clearSilentUpdateRestart(app.getPath('userData'));
+    }
     broadcast({
       state: 'error',
       currentVersion: app.getVersion(),
@@ -248,11 +430,11 @@ export function initAutoUpdater(
 
   // Discord-style background auto-update: check shortly after launch, then every 30 minutes
   setTimeout(() => {
-    void checkForUpdates();
+    runScheduledUpdateCheck();
   }, 1500);
 
   if (checkTimer) clearInterval(checkTimer);
   checkTimer = setInterval(() => {
-    void checkForUpdates();
+    runScheduledUpdateCheck();
   }, 30 * 60 * 1000);
 }

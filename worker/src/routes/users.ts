@@ -1,7 +1,7 @@
 import type { RouteHandler, HardwareProfile, HardwareMachineProfile } from '../types.ts';
 import { authenticate, isAdminUser } from '../auth.ts';
 import { checkRateLimit } from '../request-limits.ts';
-import { jsonResponse, errorResponse, readJsonBody, PayloadTooLargeError } from '../utils.ts';
+import { jsonResponse, errorResponse, readJsonBody, readOptionalJsonBody, PayloadTooLargeError } from '../utils.ts';
 import { safeName } from '../community-common.ts';
 import { reconcileHardwareProfiles } from '../hardware-profiles.ts';
 import { deleteCommunityImagesFromCloud } from './images.ts';
@@ -90,8 +90,9 @@ export const handleUpdateHardware: RouteHandler = async (request, env) => {
 
   let body: any;
   try {
-    body = await request.json();
-  } catch {
+    body = await readJsonBody(request, 16 * 1024);
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) return errorResponse(err.message, 413);
     return errorResponse('Invalid JSON body', 400);
   }
 
@@ -180,8 +181,9 @@ export const handleUserHeartbeat: RouteHandler = async (request, env) => {
 
   let body: any = {};
   try {
-    body = await request.json();
-  } catch {
+    body = await readOptionalJsonBody(request, 16 * 1024);
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) return errorResponse(err.message, 413);
     body = {};
   }
 

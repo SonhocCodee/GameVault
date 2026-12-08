@@ -25,6 +25,131 @@ export const GENERIC_GAME_EXE_NAMES = new Set([
   'editor.exe',
   'win64-shipping.exe',
   'win32-shipping.exe',
+  'java.exe',
+  'javaw.exe',
+  'node.exe',
+  'python.exe',
+  'pythonw.exe',
+  'dotnet.exe',
+  'nw.exe',
+  'electron.exe',
+  'wscript.exe',
+  'cscript.exe',
+  'powershell.exe',
+  'pwsh.exe',
+  'cmd.exe',
+  // Shells, build tools, compilers, VCS & CLI utilities that can collide with Discord Detectable names
+  'sh.exe',
+  'bash.exe',
+  'zsh.exe',
+  'fish.exe',
+  'dash.exe',
+  'ash.exe',
+  'csh.exe',
+  'tcsh.exe',
+  'ksh.exe',
+  'mintty.exe',
+  'conhost.exe',
+  'wt.exe',
+  'ninja.exe',
+  'make.exe',
+  'gmake.exe',
+  'nmake.exe',
+  'cmake.exe',
+  'ctest.exe',
+  'cpack.exe',
+  'meson.exe',
+  'bazel.exe',
+  'gradle.exe',
+  'mvn.exe',
+  'msbuild.exe',
+  'git.exe',
+  'ssh.exe',
+  'scp.exe',
+  'sftp.exe',
+  'rsync.exe',
+  'curl.exe',
+  'wget.exe',
+  'tar.exe',
+  'gzip.exe',
+  'unzip.exe',
+  'zip.exe',
+  '7z.exe',
+  '7za.exe',
+  'go.exe',
+  'cargo.exe',
+  'rustc.exe',
+  'rustup.exe',
+  'gcc.exe',
+  'g++.exe',
+  'cc.exe',
+  'clang.exe',
+  'clang++.exe',
+  'cl.exe',
+  'link.exe',
+  'ld.exe',
+  'ar.exe',
+  'as.exe',
+  'nm.exe',
+  'objdump.exe',
+  'strip.exe',
+  'gdb.exe',
+  'lldb.exe',
+  'adb.exe',
+  'fastboot.exe',
+  'esbuild.exe',
+  'tsc.exe',
+  'npm.exe',
+  'npx.exe',
+  'pnpm.exe',
+  'yarn.exe',
+  'bun.exe',
+  'deno.exe',
+  'ruby.exe',
+  'perl.exe',
+  'php.exe',
+  'lua.exe',
+  'awk.exe',
+  'gawk.exe',
+  'sed.exe',
+  'grep.exe',
+  'rg.exe',
+  'fd.exe',
+  'find.exe',
+  'sort.exe',
+  'cat.exe',
+  'ls.exe',
+  'cp.exe',
+  'mv.exe',
+  'rm.exe',
+  'mkdir.exe',
+  'chmod.exe',
+  'env.exe',
+  'expr.exe',
+  'tr.exe',
+  'cut.exe',
+  'head.exe',
+  'tail.exe',
+  'wc.exe',
+  'diff.exe',
+  'patch.exe',
+  'xargs.exe',
+  'm4.exe',
+  'bison.exe',
+  'flex.exe',
+  'jq.exe',
+  'sqlite3.exe',
+  'psql.exe',
+  'mysql.exe',
+  'redis-cli.exe',
+  'kubectl.exe',
+  'helm.exe',
+  'terraform.exe',
+  'wrangler.exe',
+  'ffmpeg.exe',
+  'ffprobe.exe',
+  'magick.exe',
+  'convert.exe',
 ]);
 
 /** Non-game titles that sometimes appear in Discord's detectable list */
@@ -186,6 +311,9 @@ function normalizeExePattern(raw: string): string {
 function isGenericExeName(basename: string): boolean {
   const lower = basename.toLowerCase();
   if (GENERIC_GAME_EXE_NAMES.has(lower)) return true;
+  if (lower.endsWith('.exe') && lower.slice(0, -4).length <= 2) {
+    return true;
+  }
   if (lower.endsWith('-win64-shipping.exe') || lower.endsWith('-win32-shipping.exe')) {
     return true;
   }
@@ -422,7 +550,14 @@ function matchRulesForExe(
   if (!rules || rules.length === 0) return null;
 
   const normalizedFullPath = exePath ? normalizeExePattern(exePath) : null;
-  const contexts = collectContextStrings(exePath, cleanTitle);
+  const stem = base.endsWith('.exe') ? base.slice(0, -4) : base;
+  const effectiveCleanTitle =
+    cleanTitle &&
+    isGenericExeName(base) &&
+    normalizeAlphaNum(cleanTitle) === normalizeAlphaNum(stem)
+      ? null
+      : cleanTitle;
+  const contexts = collectContextStrings(exePath, effectiveCleanTitle);
 
   // 1. Subpath match (e.g. "_retail_/wow.exe" or "bin/x64/witcher3.exe")
   if (normalizedFullPath) {

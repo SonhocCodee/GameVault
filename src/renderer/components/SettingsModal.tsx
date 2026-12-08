@@ -24,6 +24,10 @@ import {
   DownloadCloud,
   ExternalLink,
   ChevronDown,
+  Monitor,
+  Gauge,
+  Cpu,
+  Eye,
 } from 'lucide-react';
 import type {
   AppSettings,
@@ -32,6 +36,29 @@ import type {
   GoogleDriveDesktopStatus,
   DriveStorageQuota,
 } from '../../shared/types.js';
+import {
+  DEFAULT_OVERLAY_CONFIG,
+  DEFAULT_OVERLAY_METRICS_CONFIG,
+  DEFAULT_POWER_CONFIG,
+  MAX_CPU_TDP_WATTS,
+  MAX_ELECTRICITY_RATE_VND,
+  MAX_MONITOR_WATTS,
+  MIN_CPU_TDP_WATTS,
+  MIN_ELECTRICITY_RATE_VND,
+  MIN_MONITOR_WATTS,
+  OVERLAY_LAYOUTS,
+  OVERLAY_POSITIONS,
+  clampNumber,
+  resolveEffectivePricing,
+  sanitizeOverlayConfig,
+  sanitizePowerConfig,
+  type MonitorProfile,
+  type OverlayConfig,
+  type OverlayLayout,
+  type OverlayMetricsConfig,
+  type OverlayPosition,
+  type PowerConfig,
+} from '../../shared/power.ts';
 import { setupFpsCapture } from '../fps-setup.js';
 
 interface SettingsModalProps {
@@ -39,9 +66,10 @@ interface SettingsModalProps {
   onClose: () => void;
   onSaved?: () => void;
   onOpenSyncCenter?: () => void;
+  initialTab?: SettingsTab;
 }
 
-type SettingsTab = 'hotkey' | 'paths' | 'tracker' | 'performance' | 'storage';
+export type SettingsTab = 'hotkey' | 'paths' | 'tracker' | 'performance' | 'overlay' | 'storage';
 type Tone = 'red' | 'emerald' | 'amber' | 'blue' | 'sky' | 'zinc';
 
 const POPULAR_KEYS = [
@@ -53,6 +81,118 @@ const POPULAR_KEYS = [
   { key: 'F7', vk: 0x76, label: 'F7' },
   { key: 'PrintScreen', vk: 0x2c, label: 'PrtScn' },
 ];
+
+export const OVERLAY_HOTKEY_OPTIONS: ReadonlyArray<{ key: string; vk: number; label: string }> = [
+  { key: 'F7', vk: 0x76, label: 'F7' },
+  { key: 'F8', vk: 0x77, label: 'F8' },
+  { key: 'F9', vk: 0x78, label: 'F9' },
+  { key: 'F10', vk: 0x79, label: 'F10' },
+  { key: 'F11', vk: 0x7a, label: 'F11' },
+  { key: 'ScrollLock', vk: 0x91, label: 'ScrollLock' },
+  { key: 'Pause', vk: 0x13, label: 'Pause' },
+];
+
+export const OVERLAY_POSITION_LABELS: Record<OverlayPosition, string> = {
+  'top-left': 'Trên · Trái',
+  'top-right': 'Trên · Phải',
+  'bottom-left': 'Dưới · Trái',
+  'bottom-right': 'Dưới · Phải',
+  'top-center': 'Trên · Giữa',
+};
+
+export const OVERLAY_LAYOUT_LABELS: Record<OverlayLayout, { label: string; hint: string }> = {
+  compact: { label: 'Gọn (Compact)', hint: 'Khối dọc nhỏ gọn' },
+  detailed: { label: 'Chi tiết (Detailed)', hint: 'Hiện tên GPU & thông số đầy đủ' },
+  horizontal: { label: 'Thanh ngang (Horizontal)', hint: 'Một hàng ngang sát cạnh màn hình' },
+};
+
+export const OVERLAY_METRIC_ITEMS: ReadonlyArray<{
+  key: keyof OverlayMetricsConfig;
+  label: string;
+  description: string;
+}> = [
+  { key: 'showFps', label: 'FPS hiện tại', description: 'Khung hình/giây trực tiếp (PresentMon ETW)' },
+  { key: 'showFps1PctLow', label: '1% Low FPS', description: 'Độ mượt 1% khung hình thấp nhất' },
+  { key: 'showFrametime', label: 'Frametime (ms)', description: 'Thời gian dựng 1 khung hình' },
+  { key: 'showGpuWatts', label: 'Công suất VGA (W)', description: 'Điện năng tiêu thụ thực tế của card đồ họa' },
+  { key: 'showGpuLoad', label: 'Tải VGA (%)', description: 'Phần trăm sử dụng GPU' },
+  { key: 'showGpuTemp', label: 'Nhiệt độ VGA (°C)', description: 'Nhiệt độ lõi GPU hiện tại' },
+  { key: 'showCpuWatts', label: 'Công suất CPU (W)', description: 'Điện năng CPU (HWiNFO/LHM hoặc ước tính TDP)' },
+  { key: 'showCpuLoad', label: 'Tải CPU (%)', description: 'Phần trăm sử dụng CPU hệ thống' },
+  { key: 'showMonitorWatts', label: 'Công suất Màn hình (W)', description: 'Ước tính theo model EDID & độ sáng' },
+  { key: 'showMonitorBrightness', label: 'Độ sáng Màn hình (%)', description: 'Độ sáng DDC/CI hiện tại của màn hình' },
+  { key: 'showTotalWatts', label: 'Tổng công suất PC (W)', description: 'VGA + CPU (+ PSU) + Màn hình' },
+  { key: 'showHourlyCost', label: 'Chi phí mỗi giờ (đ/h)', description: 'Tiền điện ước tính mỗi giờ ở mức tải hiện tại' },
+  { key: 'showSessionKwh', label: 'Điện năng phiên (kWh)', description: 'Tổng kWh đã tiêu thụ trong phiên game hiện tại' },
+  { key: 'showSessionCost', label: 'Tiền điện phiên (đ)', description: 'Chi phí VND tích lũy trong phiên game đang chạy' },
+  { key: 'showTodayKwh', label: 'Điện năng hôm nay (kWh)', description: 'Tổng kWh 24/7 trong ngày hôm nay' },
+  { key: 'showTodayCost', label: 'Tiền điện hôm nay (đ)', description: 'Tổng chi phí VND 24/7 trong ngày hôm nay' },
+  { key: 'showActiveGameTitle', label: 'Tên game đang chơi', description: 'Hiển thị tiêu đề game hoặc Desktop / Idle' },
+  { key: 'showPowerSourceBadge', label: 'Nguồn cảm biến', description: 'Hiển thị nguồn đo VGA/CPU/Màn hình (NVML/TDP...)' },
+];
+
+export function hasOverlayScreenshotHotkeyConflict(
+  overlayHotkey: string,
+  overlayVk: number,
+  screenshotHotkey: string,
+  screenshotVk: number,
+): boolean {
+  if (overlayVk > 0 && screenshotVk > 0 && overlayVk === screenshotVk) return true;
+  const a = (overlayHotkey || '').trim().toLowerCase();
+  const b = (screenshotHotkey || '').trim().toLowerCase();
+  return Boolean(a && b && a === b);
+}
+
+export function applyAllOverlayMetricsPreset(): OverlayMetricsConfig {
+  const next = { ...DEFAULT_OVERLAY_METRICS_CONFIG };
+  for (const key of Object.keys(next) as Array<keyof OverlayMetricsConfig>) {
+    next[key] = true;
+  }
+  return next;
+}
+
+export function applyBasicOverlayMetricsPreset(): OverlayMetricsConfig {
+  return { ...DEFAULT_OVERLAY_METRICS_CONFIG };
+}
+
+export function mergeMonitorOverridesFromProfiles(
+  currentOverrides: Record<string, number>,
+  profiles: MonitorProfile[],
+): Record<string, number> {
+  const next: Record<string, number> = { ...currentOverrides };
+  for (const m of profiles) {
+    if (!m.monitorKey) continue;
+    if (m.manualWatts != null && Number.isFinite(m.manualWatts)) {
+      next[m.monitorKey] = m.manualWatts;
+    } else {
+      delete next[m.monitorKey];
+    }
+  }
+  return next;
+}
+
+export function buildPowerConfigForSave(
+  formPower: PowerConfig,
+  latestServerPricing?: Partial<PowerConfig['pricing']> | null,
+): PowerConfig {
+  const merged: PowerConfig = {
+    ...formPower,
+    monitorOverrides: { ...formPower.monitorOverrides },
+    pricing: {
+      ...formPower.pricing,
+      ...(latestServerPricing?.serverRateVndPerKwh != null
+        ? { serverRateVndPerKwh: latestServerPricing.serverRateVndPerKwh }
+        : {}),
+      ...(latestServerPricing?.serverSourceLabel
+        ? { serverSourceLabel: latestServerPricing.serverSourceLabel }
+        : {}),
+      ...(latestServerPricing && 'serverUpdatedAt' in latestServerPricing
+        ? { serverUpdatedAt: latestServerPricing.serverUpdatedAt ?? null }
+        : {}),
+    },
+  };
+  return sanitizePowerConfig(merged, formPower);
+}
 
 const LAST_TAB_KEY = 'gv.settings.lastTab';
 
@@ -306,6 +446,14 @@ const TABS: Array<{
     description: 'Đo FPS bằng PresentMon và thông tin phần cứng.',
   },
   {
+    id: 'overlay',
+    label: 'Overlay & Điện năng',
+    group: 'Hệ thống',
+    icon: Gauge,
+    title: 'Overlay & Điện năng',
+    description: 'Overlay FPS/Wattage trực tiếp, đo công suất VGA/CPU/Màn hình và giá điện VND/kWh.',
+  },
+  {
     id: 'storage',
     label: 'Drive & Đồng bộ',
     group: 'Cloud',
@@ -337,6 +485,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   onSaved,
   onOpenSyncCenter,
+  initialTab,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>(readLastTab);
   const [, setSettings] = useState<AppSettings | null>(null);
@@ -385,6 +534,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [pollIntervalSeconds, setPollIntervalSeconds] = useState<number>(5);
   const [amdWatcherEnabled, setAmdWatcherEnabled] = useState<boolean>(true);
   const [closeToTray, setCloseToTray] = useState<boolean>(true);
+  const [autoUpdateInBackground, setAutoUpdateInBackground] = useState<boolean>(true);
   const [appStartupEnabled, setAppStartupEnabled] = useState<boolean>(false);
   const [playtimeWatchEnabled, setPlaytimeWatchEnabled] = useState<boolean>(true);
   const [communityNotifyEnabled, setCommunityNotifyEnabled] = useState<boolean>(true);
@@ -394,6 +544,70 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [autoBackupSaves, setAutoBackupSaves] = useState<boolean>(true);
   const [fpsAutoCaptureEnabled, setFpsAutoCaptureEnabled] = useState<boolean>(true);
   const [fpsAutoShareEnabled, setFpsAutoShareEnabled] = useState<boolean>(false);
+
+  // Overlay & Power states
+  const [overlayConfig, setOverlayConfig] = useState<OverlayConfig>(() => ({
+    ...DEFAULT_OVERLAY_CONFIG,
+    metrics: { ...DEFAULT_OVERLAY_METRICS_CONFIG },
+  }));
+  const latestOverlayConfigRef = useRef<OverlayConfig>(overlayConfig);
+  latestOverlayConfigRef.current = overlayConfig;
+  const overlaySaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const overlayPendingSaveRef = useRef<boolean>(false);
+
+  const flushPendingOverlaySave = useCallback(() => {
+    if (overlaySaveTimerRef.current) {
+      clearTimeout(overlaySaveTimerRef.current);
+      overlaySaveTimerRef.current = null;
+    }
+    if (overlayPendingSaveRef.current) {
+      overlayPendingSaveRef.current = false;
+      void window.electronAPI?.saveOverlayConfig?.(latestOverlayConfigRef.current)?.catch?.(() => {});
+    }
+  }, []);
+
+  const updateOverlayLive = useCallback(
+    (updater: (prev: OverlayConfig) => OverlayConfig, options?: { debounceMs?: number }) => {
+      const next = sanitizeOverlayConfig(
+        updater(latestOverlayConfigRef.current),
+        undefined,
+        DEFAULT_OVERLAY_CONFIG,
+      );
+      latestOverlayConfigRef.current = next;
+      setOverlayConfig(next);
+
+      if (overlaySaveTimerRef.current) {
+        clearTimeout(overlaySaveTimerRef.current);
+        overlaySaveTimerRef.current = null;
+      }
+
+      const debounceMs = options?.debounceMs ?? 0;
+      if (debounceMs > 0) {
+        overlayPendingSaveRef.current = true;
+        overlaySaveTimerRef.current = setTimeout(() => {
+          overlaySaveTimerRef.current = null;
+          overlayPendingSaveRef.current = false;
+          void window.electronAPI?.saveOverlayConfig?.(latestOverlayConfigRef.current)?.catch?.(() => {});
+        }, debounceMs);
+      } else {
+        overlayPendingSaveRef.current = false;
+        void window.electronAPI?.saveOverlayConfig?.(next)?.catch?.(() => {});
+      }
+    },
+    [],
+  );
+  const [powerConfig, setPowerConfig] = useState<PowerConfig>(() => ({
+    ...DEFAULT_POWER_CONFIG,
+    monitorOverrides: {},
+    pricing: { ...DEFAULT_POWER_CONFIG.pricing },
+  }));
+  const latestServerPricingRef = useRef<PowerConfig['pricing']>({ ...DEFAULT_POWER_CONFIG.pricing });
+  const [monitors, setMonitors] = useState<MonitorProfile[]>([]);
+  const [monitorDraftWatts, setMonitorDraftWatts] = useState<Record<string, string>>({});
+  const [loadingMonitors, setLoadingMonitors] = useState<boolean>(false);
+  const [savingMonitorKey, setSavingMonitorKey] = useState<string | null>(null);
+  const [syncingPricing, setSyncingPricing] = useState<boolean>(false);
+  const [togglingOverlay, setTogglingOverlay] = useState<boolean>(false);
 
   const [updateStatus, setUpdateStatus] = useState<import('../../shared/types').AppUpdateStatus | null>(null);
 
@@ -457,6 +671,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         setPollIntervalSeconds(data.pollIntervalSeconds);
         setAmdWatcherEnabled(data.amdWatcherEnabled);
         setCloseToTray(data.closeToTray);
+        setAutoUpdateInBackground(
+          data.autoUpdateInBackground !== undefined ? data.autoUpdateInBackground : true
+        );
         setAppStartupEnabled(data.appStartupEnabled);
         setPlaytimeWatchEnabled(data.playtimeWatchEnabled);
         setCommunityNotifyEnabled(data.communityNotifyEnabled !== undefined ? data.communityNotifyEnabled : true);
@@ -466,6 +683,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         setAutoBackupSaves(data.autoBackupSaves !== undefined ? data.autoBackupSaves : true);
         setFpsAutoCaptureEnabled(data.fpsAutoCaptureEnabled);
         setFpsAutoShareEnabled(data.fpsAutoShareEnabled);
+        if (data.overlayConfig) {
+          const nextOverlay = sanitizeOverlayConfig(data.overlayConfig, undefined, DEFAULT_OVERLAY_CONFIG);
+          latestOverlayConfigRef.current = nextOverlay;
+          setOverlayConfig(nextOverlay);
+        } else {
+          const nextOverlay = {
+            ...DEFAULT_OVERLAY_CONFIG,
+            metrics: { ...DEFAULT_OVERLAY_METRICS_CONFIG },
+          };
+          latestOverlayConfigRef.current = nextOverlay;
+          setOverlayConfig(nextOverlay);
+        }
+        if (data.powerConfig) {
+          const sanitizedPower = sanitizePowerConfig(data.powerConfig, DEFAULT_POWER_CONFIG);
+          setPowerConfig(sanitizedPower);
+          latestServerPricingRef.current = { ...sanitizedPower.pricing };
+        }
       }
     } catch (err) {
       console.error('Failed to load settings:', err);
@@ -479,6 +713,45 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
     if (window.electronAPI?.getHardwareInfo) {
       window.electronAPI.getHardwareInfo().then(setHardwareInfo).catch(() => {});
+    }
+    if (window.electronAPI?.getMonitors) {
+      setLoadingMonitors(true);
+      window.electronAPI
+        .getMonitors(false)
+        .then((list) => {
+          setMonitors(list || []);
+          const drafts: Record<string, string> = {};
+          for (const m of list || []) {
+            drafts[m.monitorKey] = m.manualWatts != null ? String(m.manualWatts) : '';
+          }
+          setMonitorDraftWatts(drafts);
+        })
+        .catch(() => {})
+        .finally(() => setLoadingMonitors(false));
+    }
+    if (window.electronAPI?.getPricingConfig) {
+      window.electronAPI
+        .getPricingConfig()
+        .then((pricing) => {
+          if (!pricing) return;
+          const nextServer = {
+            serverRateVndPerKwh: pricing.serverRateVndPerKwh,
+            serverSourceLabel: pricing.serverSourceLabel,
+            serverUpdatedAt: pricing.serverUpdatedAt,
+          };
+          latestServerPricingRef.current = {
+            ...latestServerPricingRef.current,
+            ...nextServer,
+          };
+          setPowerConfig((prev) => ({
+            ...prev,
+            pricing: {
+              ...prev.pricing,
+              ...nextServer,
+            },
+          }));
+        })
+        .catch(() => {});
     }
   }, []);
 
@@ -559,14 +832,34 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
+      if (initialTab) setActiveTab(initialTab);
       loadData();
       loadGdriveStatus();
       loadDriveQuota();
     } else {
+      flushPendingOverlaySave();
       setIsListeningKey(false);
       setStatusMsg(null);
     }
-  }, [isOpen, loadData, loadGdriveStatus, loadDriveQuota]);
+    return () => {
+      flushPendingOverlaySave();
+    };
+  }, [isOpen, initialTab, loadData, loadGdriveStatus, loadDriveQuota, flushPendingOverlaySave]);
+
+  // Keep SettingsModal synced when global hotkey toggles overlayConfig.enabled while open
+  useEffect(() => {
+    if (!isOpen) return;
+    const unsub = window.electronAPI?.onOverlayConfigChanged?.((nextCfg) => {
+      setOverlayConfig((prev) => {
+        const next = { ...prev, enabled: nextCfg.enabled };
+        latestOverlayConfigRef.current = next;
+        return next;
+      });
+    });
+    return () => {
+      unsub?.();
+    };
+  }, [isOpen]);
 
   // Global keydown listener when recording hotkey
   useEffect(() => {
@@ -610,12 +903,170 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     };
   }, [isListeningKey]);
 
+  const handleToggleOverlayEnabled = async (nextEnabled: boolean) => {
+    const conflict = hasOverlayScreenshotHotkeyConflict(
+      overlayConfig.toggleHotkey,
+      overlayConfig.toggleHotkeyVk,
+      screenshotHotkey,
+      screenshotHotkeyVk,
+    );
+    if (nextEnabled && conflict) {
+      setStatusMsg({
+        type: 'error',
+        text: `Phím tắt Overlay (${overlayConfig.toggleHotkey}) đang trùng với phím chụp màn hình (${screenshotHotkey}). Hãy đổi phím trước khi bật Overlay.`,
+      });
+      return;
+    }
+
+    const nextLocal = { ...latestOverlayConfigRef.current, enabled: nextEnabled };
+    latestOverlayConfigRef.current = nextLocal;
+    setOverlayConfig(nextLocal);
+    setTogglingOverlay(true);
+    try {
+      if (window.electronAPI?.saveOverlayConfig) {
+        const saved = await window.electronAPI.saveOverlayConfig({ enabled: nextEnabled });
+        setOverlayConfig((prev) => {
+          const next = { ...prev, enabled: saved.enabled };
+          latestOverlayConfigRef.current = next;
+          return next;
+        });
+      } else if (window.electronAPI?.toggleOverlay) {
+        const active = await window.electronAPI.toggleOverlay();
+        setOverlayConfig((prev) => {
+          const next = { ...prev, enabled: active };
+          latestOverlayConfigRef.current = next;
+          return next;
+        });
+      }
+    } catch (err: any) {
+      setOverlayConfig((prev) => {
+        const next = { ...prev, enabled: !nextEnabled };
+        latestOverlayConfigRef.current = next;
+        return next;
+      });
+      setStatusMsg({ type: 'error', text: err?.message || 'Không thể bật/tắt Overlay.' });
+    } finally {
+      setTogglingOverlay(false);
+    }
+  };
+
+  const handleRefreshMonitors = async (forceRefresh: boolean = true) => {
+    if (!window.electronAPI?.getMonitors) return;
+    setLoadingMonitors(true);
+    try {
+      const list = await window.electronAPI.getMonitors(forceRefresh);
+      setMonitors(list || []);
+      const drafts: Record<string, string> = {};
+      for (const m of list || []) {
+        drafts[m.monitorKey] = m.manualWatts != null ? String(m.manualWatts) : '';
+      }
+      setMonitorDraftWatts(drafts);
+      setPowerConfig((prev) => ({
+        ...prev,
+        monitorOverrides: mergeMonitorOverridesFromProfiles(prev.monitorOverrides, list || []),
+      }));
+    } catch (err: any) {
+      setStatusMsg({ type: 'error', text: err?.message || 'Không thể quét danh sách màn hình.' });
+    } finally {
+      setLoadingMonitors(false);
+    }
+  };
+
+  const handleSetMonitorManualWatts = async (monitorKey: string, watts: number | null) => {
+    if (!window.electronAPI?.setMonitorManualWatts) return;
+    if (watts !== null) {
+      if (!Number.isFinite(watts) || watts < MIN_MONITOR_WATTS || watts > MAX_MONITOR_WATTS) {
+        setStatusMsg({
+          type: 'error',
+          text: `Công suất màn hình phải nằm trong khoảng ${MIN_MONITOR_WATTS}–${MAX_MONITOR_WATTS} W.`,
+        });
+        return;
+      }
+    }
+    setSavingMonitorKey(monitorKey);
+    try {
+      const updatedList = await window.electronAPI.setMonitorManualWatts(monitorKey, watts);
+      setMonitors(updatedList || []);
+      setMonitorDraftWatts((prev) => ({
+        ...prev,
+        [monitorKey]: watts !== null ? String(watts) : '',
+      }));
+      setPowerConfig((prev) => ({
+        ...prev,
+        monitorOverrides: mergeMonitorOverridesFromProfiles(prev.monitorOverrides, updatedList || []),
+      }));
+      setStatusMsg({
+        type: 'success',
+        text:
+          watts !== null
+            ? `Đã đặt công suất thủ công ${watts} W cho màn hình ${monitorKey}.`
+            : `Đã khôi phục công suất tự động cho màn hình ${monitorKey}.`,
+      });
+    } catch (err: any) {
+      setStatusMsg({ type: 'error', text: err?.message || 'Không thể cập nhật công suất màn hình.' });
+    } finally {
+      setSavingMonitorKey(null);
+    }
+  };
+
+  const handleRefreshServerPricing = async () => {
+    if (!window.electronAPI?.refreshServerPricing) return;
+    setSyncingPricing(true);
+    try {
+      const pricing = await window.electronAPI.refreshServerPricing();
+      const serverPatch = {
+        serverRateVndPerKwh: pricing.serverRateVndPerKwh,
+        serverSourceLabel: pricing.serverSourceLabel,
+        serverUpdatedAt: pricing.serverUpdatedAt,
+      };
+      latestServerPricingRef.current = {
+        ...latestServerPricingRef.current,
+        ...serverPatch,
+      };
+      setPowerConfig((prev) => ({
+        ...prev,
+        pricing: {
+          ...prev.pricing,
+          ...serverPatch,
+        },
+      }));
+      setStatusMsg({
+        type: 'success',
+        text: `Đã đồng bộ giá điện server: ${pricing.serverRateVndPerKwh.toLocaleString('vi-VN')} đ/kWh.`,
+      });
+    } catch (err: any) {
+      setStatusMsg({ type: 'error', text: err?.message || 'Không thể đồng bộ giá điện từ server.' });
+    } finally {
+      setSyncingPricing(false);
+    }
+  };
+
   // Save changes
   const handleSave = async () => {
+    const hotkeyConflict = hasOverlayScreenshotHotkeyConflict(
+      overlayConfig.toggleHotkey,
+      overlayConfig.toggleHotkeyVk,
+      screenshotHotkey,
+      screenshotHotkeyVk,
+    );
+    if (overlayConfig.enabled && hotkeyConflict) {
+      setStatusMsg({
+        type: 'error',
+        text: `Phím Overlay (${overlayConfig.toggleHotkey}) đang trùng với phím chụp màn hình (${screenshotHotkey}). Vui lòng chọn phím khác trước khi lưu.`,
+      });
+      return;
+    }
+
     setSaving(true);
     setStatusMsg(null);
+    if (overlaySaveTimerRef.current) {
+      clearTimeout(overlaySaveTimerRef.current);
+      overlaySaveTimerRef.current = null;
+    }
+    overlayPendingSaveRef.current = false;
     try {
       if (window.electronAPI?.saveSettings) {
+        const powerPayload = buildPowerConfigForSave(powerConfig, latestServerPricingRef.current);
         const updated = await window.electronAPI.saveSettings({
           screenshotEnabled,
           screenshotHotkey,
@@ -628,6 +1079,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           pollIntervalSeconds,
           amdWatcherEnabled,
           closeToTray,
+          autoUpdateInBackground,
           appStartupEnabled,
           playtimeWatchEnabled,
           communityNotifyEnabled,
@@ -638,8 +1090,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           fpsAutoCaptureEnabled,
           fpsAutoShareEnabled: fpsAutoCaptureEnabled && fpsAutoShareEnabled,
           imageStorageProvider: 'google_drive',
+          overlayConfig: latestOverlayConfigRef.current,
+          powerConfig: powerPayload,
         });
         setSettings(updated);
+        if (updated.overlayConfig) {
+          latestOverlayConfigRef.current = updated.overlayConfig;
+          setOverlayConfig(updated.overlayConfig);
+        }
+        if (updated.powerConfig) {
+          setPowerConfig(updated.powerConfig);
+          latestServerPricingRef.current = { ...updated.powerConfig.pricing };
+        }
         setStatusMsg({ type: 'success', text: 'Đã lưu cài đặt thành công!' });
         if (onSaved) onSaved();
       }
@@ -1431,6 +1893,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           </button>
                         )}
                       </div>
+                      <div className="border-t border-amd-border/60 pt-3">
+                        <SettingRow
+                          bare
+                          title="Tự động cập nhật trong nền"
+                          description="Tự cài bản mới và khởi động lại vào khay hệ thống khi cửa sổ đang ẩn và không chơi game."
+                        >
+                          <ToggleSwitch
+                            checked={autoUpdateInBackground}
+                            onChange={setAutoUpdateInBackground}
+                            label="Tự động cập nhật trong nền"
+                          />
+                        </SettingRow>
+                      </div>
                     </SettingsCard>
                   </>
                 )}
@@ -1486,12 +1961,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </Badge>
                       </div>
                       {fpsStatus?.taskStale && (
-                        <Tip title="Tác vụ đo FPS đang trỏ sai thư mục dữ liệu" tone="amber">
+                        <Tip title="Script tác vụ đo FPS cũ không còn tồn tại" tone="amber">
                           <p>
-                            Máy từng chạy bản dev hoặc đổi thư mục dữ liệu nên tác vụ nền vẫn đọc cấu hình cũ.
-                            Mọi phiên chơi sẽ không ghi được FPS cho tới khi đăng ký lại.
+                            Đường dẫn script cũ của tác vụ GameVaultFPS không còn trên ổ đĩa. Bấm “Bật đo FPS” một lần
+                            để chuyển sang thư mục dùng chung cố định (dùng được cho cả bản cài đặt, Portable và Dev).
                           </p>
-                          <p>Bấm “Bật đo FPS” và xác nhận UAC một lần để sửa.</p>
                         </Tip>
                       )}
                       {!fpsStatus?.ready && !fpsStatus?.taskStale && (
@@ -1594,6 +2068,753 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </SettingsCard>
                   </>
                 )}
+
+                {/* TAB 5: OVERLAY & ELECTRICITY POWER */}
+                {activeTab === 'overlay' && (() => {
+                  const overlayConflict = hasOverlayScreenshotHotkeyConflict(
+                    overlayConfig.toggleHotkey,
+                    overlayConfig.toggleHotkeyVk,
+                    screenshotHotkey,
+                    screenshotHotkeyVk,
+                  );
+                  const effectivePricing = resolveEffectivePricing(powerConfig.pricing);
+                  const enabledMetricCount = Object.values(overlayConfig.metrics).filter(Boolean).length;
+                  return (
+                    <>
+                      {/* Card 1: Overlay Trực tiếp */}
+                      <SettingsCard
+                        icon={<Eye />}
+                        tone="emerald"
+                        title="Overlay Trực tiếp (FPS · Điện năng)"
+                        description="Hiển thị cửa sổ trong suốt luôn nổi trên game mà không can thiệp vào tiến trình game. Mọi thay đổi Overlay áp dụng trực tiếp ngay lập tức."
+                        badge={
+                          <Badge tone={overlayConfig.enabled ? 'emerald' : 'zinc'}>
+                            {overlayConfig.enabled ? 'ĐANG BẬT' : 'ĐANG TẮT'}
+                          </Badge>
+                        }
+                        action={
+                          <ToggleSwitch
+                            checked={overlayConfig.enabled}
+                            onChange={(next) => void handleToggleOverlayEnabled(next)}
+                            disabled={togglingOverlay}
+                            label="Bật / tắt Overlay trực tiếp"
+                          />
+                        }
+                      >
+                        {overlayConflict && (
+                          <ResultBanner ok={false}>
+                            <span className="flex items-center gap-1.5">
+                              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                              <span>
+                                Phím nóng Overlay (<strong>{overlayConfig.toggleHotkey}</strong>) đang trùng với phím chụp màn hình (<strong>{screenshotHotkey}</strong>). Hãy đổi sang phím khác để tránh xung đột.
+                              </span>
+                            </span>
+                          </ResultBanner>
+                        )}
+
+                        <Field
+                          label="Phím nóng bật/tắt Overlay"
+                          hint="Nhấn phím này ngay cả khi đang chơi game để hiện/ẩn Overlay tức thì."
+                          extra={<Badge tone="zinc">Hiện tại: {overlayConfig.toggleHotkey}</Badge>}
+                        >
+                          <div className="flex flex-wrap gap-1.5">
+                            {OVERLAY_HOTKEY_OPTIONS.map((opt) => {
+                              const isSelected = overlayConfig.toggleHotkey === opt.key;
+                              const isConflicting = hasOverlayScreenshotHotkeyConflict(
+                                opt.key,
+                                opt.vk,
+                                screenshotHotkey,
+                                screenshotHotkeyVk,
+                              );
+                              return (
+                                <button
+                                  key={opt.key}
+                                  type="button"
+                                  disabled={isConflicting && !isSelected}
+                                  title={
+                                    isConflicting
+                                      ? `Đang trùng với phím chụp màn hình (${screenshotHotkey})`
+                                      : `Chọn phím ${opt.label}`
+                                  }
+                                  onClick={() => {
+                                    if (isConflicting) {
+                                      setStatusMsg({
+                                        type: 'error',
+                                        text: `Phím ${opt.label} đang được dùng để chụp màn hình.`,
+                                      });
+                                      return;
+                                    }
+                                    updateOverlayLive((prev) => ({
+                                      ...prev,
+                                      toggleHotkey: opt.key,
+                                      toggleHotkeyVk: opt.vk,
+                                    }));
+                                  }}
+                                  className={`rounded-md px-2.5 py-1 font-mono text-[11px] font-bold transition-all ${
+                                    isSelected
+                                      ? isConflicting
+                                        ? 'border border-rose-500 bg-rose-500/20 text-rose-300'
+                                        : 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/30'
+                                      : isConflicting
+                                        ? 'cursor-not-allowed border border-rose-500/30 bg-rose-500/5 text-rose-400/60 line-through'
+                                        : 'border border-amd-border bg-amd-dark text-amd-muted hover:border-emerald-400 hover:text-white'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </Field>
+
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <Field label="Vị trí trên màn hình">
+                            <div className="flex flex-wrap gap-1.5">
+                              {OVERLAY_POSITIONS.map((pos) => (
+                                <button
+                                  key={pos}
+                                  type="button"
+                                  onClick={() => updateOverlayLive((prev) => ({ ...prev, position: pos }))}
+                                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-all ${
+                                    overlayConfig.position === pos
+                                      ? 'bg-amd-red text-white'
+                                      : 'border border-amd-border bg-amd-dark text-amd-muted hover:text-white'
+                                  }`}
+                                >
+                                  {OVERLAY_POSITION_LABELS[pos]}
+                                </button>
+                              ))}
+                            </div>
+                          </Field>
+
+                          <Field label="Kiểu bố cục (Layout)">
+                            <div className="flex flex-wrap gap-1.5">
+                              {OVERLAY_LAYOUTS.map((lay) => (
+                                <button
+                                  key={lay}
+                                  type="button"
+                                  title={OVERLAY_LAYOUT_LABELS[lay].hint}
+                                  onClick={() => updateOverlayLive((prev) => ({ ...prev, layout: lay }))}
+                                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-all ${
+                                    overlayConfig.layout === lay
+                                      ? 'bg-amd-red text-white'
+                                      : 'border border-amd-border bg-amd-dark text-amd-muted hover:text-white'
+                                  }`}
+                                >
+                                  {OVERLAY_LAYOUT_LABELS[lay].label}
+                                </button>
+                              ))}
+                            </div>
+                          </Field>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                          <Field label="Lề ngang X (px)">
+                            <input
+                              type="number"
+                              min={0}
+                              max={400}
+                              value={overlayConfig.offsetX}
+                              onChange={(e) =>
+                                updateOverlayLive(
+                                  (prev) => ({
+                                    ...prev,
+                                    offsetX: Math.round(clampNumber(e.target.value, 0, 400, 16)),
+                                  }),
+                                  { debounceMs: 60 },
+                                )
+                              }
+                              className={INPUT_CLASS}
+                            />
+                          </Field>
+                          <Field label="Lề dọc Y (px)">
+                            <input
+                              type="number"
+                              min={0}
+                              max={400}
+                              value={overlayConfig.offsetY}
+                              onChange={(e) =>
+                                updateOverlayLive(
+                                  (prev) => ({
+                                    ...prev,
+                                    offsetY: Math.round(clampNumber(e.target.value, 0, 400, 16)),
+                                  }),
+                                  { debounceMs: 60 },
+                                )
+                              }
+                              className={INPUT_CLASS}
+                            />
+                          </Field>
+                          <Field
+                            label="Độ đậm nền"
+                            extra={
+                              <span className="font-mono text-[11px] font-bold text-white">
+                                {Math.round(overlayConfig.opacity * 100) === 0
+                                  ? '0% (Trong suốt)'
+                                  : `${Math.round(overlayConfig.opacity * 100)}%`}
+                              </span>
+                            }
+                          >
+                            <div>
+                              <input
+                                type="range"
+                                min={0}
+                                max={100}
+                                step={5}
+                                value={Math.round(overlayConfig.opacity * 100)}
+                                onChange={(e) =>
+                                  updateOverlayLive(
+                                    (prev) => ({
+                                      ...prev,
+                                      opacity: clampNumber(Number(e.target.value) / 100, 0, 1, 0.85),
+                                    }),
+                                    { debounceMs: 40 },
+                                  )
+                                }
+                                className="w-full accent-amd-red"
+                              />
+                              <div className="mt-0.5 flex justify-between text-[9px] text-amd-muted">
+                                <span>Trong suốt</span>
+                                <span>Đậm</span>
+                              </div>
+                            </div>
+                          </Field>
+                          <Field
+                            label="Tỉ lệ (Scale)"
+                            extra={
+                              <span className="font-mono text-[11px] font-bold text-white">
+                                {Math.round(overlayConfig.scale * 100)}%
+                              </span>
+                            }
+                          >
+                            <input
+                              type="range"
+                              min={75}
+                              max={150}
+                              step={5}
+                              value={Math.round(overlayConfig.scale * 100)}
+                              onChange={(e) =>
+                                updateOverlayLive(
+                                  (prev) => ({
+                                    ...prev,
+                                    scale: clampNumber(Number(e.target.value) / 100, 0.75, 1.5, 1),
+                                  }),
+                                  { debounceMs: 40 },
+                                )
+                              }
+                              className="w-full accent-amd-red"
+                            />
+                          </Field>
+                        </div>
+
+                        <div className="divide-y divide-amd-border/60 rounded-lg border border-amd-border/60 bg-amd-dark/50">
+                          <SettingRow
+                            title="Chỉ hiện khi đang chơi game"
+                            description="Tự ẩn Overlay ở màn hình Desktop; việc đo điện năng 24/7 vẫn chạy ngầm bình thường."
+                          >
+                            <ToggleSwitch
+                              checked={overlayConfig.onlyShowWhenPlaying}
+                              onChange={(next) =>
+                                updateOverlayLive((prev) => ({ ...prev, onlyShowWhenPlaying: next }))
+                              }
+                              label="Chỉ hiện khi đang chơi game"
+                            />
+                          </SettingRow>
+                          <SettingRow
+                            title="Xuyên chuột (Click-through)"
+                            description="Chuột bấm xuyên qua Overlay vào thẳng game, không bao giờ cướp focus."
+                          >
+                            <ToggleSwitch
+                              checked={overlayConfig.clickThrough}
+                              onChange={(next) =>
+                                updateOverlayLive((prev) => ({ ...prev, clickThrough: next }))
+                              }
+                              label="Xuyên chuột Overlay"
+                            />
+                          </SettingRow>
+                        </div>
+
+                        {/* PresentMon readiness */}
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amd-border/60 bg-amd-dark px-3 py-2.5">
+                          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                            <span className="font-semibold text-white">Đo FPS (PresentMon / GameVaultFPS):</span>
+                            <Badge tone={fpsStatus?.ready ? 'emerald' : fpsStatus?.taskStale ? 'amber' : 'zinc'}>
+                              {fpsStatus?.ready
+                                ? 'Sẵn sàng'
+                                : fpsStatus?.taskStale
+                                  ? 'Cần cập nhật lại'
+                                  : 'Chưa bật'}
+                            </Badge>
+                          </div>
+                          {!fpsStatus?.ready && (
+                            <button
+                              type="button"
+                              onClick={handleSetupFps}
+                              disabled={settingUpFps}
+                              className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-emerald-500 disabled:opacity-50"
+                            >
+                              {settingUpFps ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Power className="h-3.5 w-3.5" />
+                              )}
+                              <span>{settingUpFps ? 'Đang chờ UAC…' : 'Bật đo FPS'}</span>
+                            </button>
+                          )}
+                        </div>
+
+                        <Tip title="Anti-Cheat & chế độ Borderless Windowed (Không tiêm DLL)" tone="blue">
+                          <p>
+                            GameVault <strong>KHÔNG inject DLL</strong> và không hook vào bộ nhớ game (an toàn với
+                            Vanguard, EAC, BattlEye). Số đo FPS dùng Windows ETW qua PresentMon và hiển thị bằng
+                            cửa sổ trong suốt xuyên chuột.
+                          </p>
+                          <p>
+                            Để Overlay nổi trên game có Anti-Cheat nghiêm ngặt hoặc tránh bị ẩn khi chơi toàn màn
+                            hình, hãy chọn chế độ đồ họa <strong>Borderless Windowed (Toàn màn hình không viền)</strong>{' '}
+                            trong game.
+                          </p>
+                        </Tip>
+                      </SettingsCard>
+
+                      {/* Card 2: Granular Metric Toggles (18 toggles) */}
+                      <SettingsCard
+                        icon={<Sliders />}
+                        tone="sky"
+                        title="Tùy chọn từng chỉ số trên Overlay"
+                        description={`Chọn bật/tắt riêng lẻ từng thông số hiển thị trên Overlay (${enabledMetricCount}/${OVERLAY_METRIC_ITEMS.length} đang bật).`}
+                        action={
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateOverlayLive((prev) => ({
+                                  ...prev,
+                                  metrics: applyBasicOverlayMetricsPreset(),
+                                }))
+                              }
+                              className="rounded-lg border border-amd-border bg-amd-dark px-2.5 py-1 text-[11px] font-semibold text-amd-muted transition-colors hover:border-sky-400 hover:text-white"
+                            >
+                              Chỉ cơ bản
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateOverlayLive((prev) => ({
+                                  ...prev,
+                                  metrics: applyAllOverlayMetricsPreset(),
+                                }))
+                              }
+                              className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-300 transition-colors hover:bg-sky-500/25 hover:text-white"
+                            >
+                              Bật tất cả
+                            </button>
+                          </div>
+                        }
+                      >
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          {OVERLAY_METRIC_ITEMS.map((item) => (
+                            <div
+                              key={item.key}
+                              className="flex items-center justify-between gap-3 rounded-lg border border-amd-border/60 bg-amd-dark/70 px-3 py-2"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-white">{item.label}</div>
+                                <div className="truncate text-[10px] text-amd-muted" title={item.description}>
+                                  {item.description}
+                                </div>
+                              </div>
+                              <ToggleSwitch
+                                checked={Boolean(overlayConfig.metrics[item.key])}
+                                onChange={(next) =>
+                                  updateOverlayLive((prev) => ({
+                                    ...prev,
+                                    metrics: {
+                                      ...prev.metrics,
+                                      [item.key]: next,
+                                    },
+                                  }))
+                                }
+                                label={item.label}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </SettingsCard>
+
+                      {/* Card 3: Hardware & Monitor Power Sources */}
+                      <SettingsCard
+                        icon={<Cpu />}
+                        tone="amber"
+                        title="Nguồn đo Phần cứng & Màn hình"
+                        description="Chỉ đo đúng 3 thành phần chính: VGA + CPU + Màn hình. LED RGB, RAM, SSD và quạt case được loại trừ hoàn toàn."
+                      >
+                        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200/90">
+                          Hệ thống chỉ tổng hợp công suất từ <strong>VGA + CPU + Màn hình</strong> (loại trừ RAM, SSD,
+                          mainboard, LED và quạt case để giữ số đo nhất quán và chính xác).
+                        </div>
+
+                        {/* PSU Efficiency */}
+                        <div className="space-y-2 rounded-lg border border-amd-border/60 bg-amd-dark/60 p-3">
+                          <SettingRow
+                            bare
+                            title="Áp dụng hiệu suất nguồn PSU"
+                            description="Quy đổi từ công suất DC sang điện lưới AC cho CPU + VGA: (VGA + CPU) / Hiệu suất + Màn hình. Màn hình cắm điện AC trực tiếp nên không nhân hệ số PSU."
+                          >
+                            <ToggleSwitch
+                              checked={powerConfig.psuEfficiencyEnabled}
+                              onChange={(next) =>
+                                setPowerConfig((prev) => ({ ...prev, psuEfficiencyEnabled: next }))
+                              }
+                              label="Áp dụng hiệu suất nguồn PSU"
+                            />
+                          </SettingRow>
+
+                          <div className="flex flex-wrap items-center gap-3 pt-1">
+                            <span className="text-[11px] font-semibold text-amd-muted">
+                              Hiệu suất PSU (60%–100%):
+                            </span>
+                            <input
+                              type="range"
+                              min={60}
+                              max={100}
+                              step={1}
+                              disabled={!powerConfig.psuEfficiencyEnabled}
+                              value={Math.round(powerConfig.psuEfficiency * 100)}
+                              onChange={(e) =>
+                                setPowerConfig((prev) => ({
+                                  ...prev,
+                                  psuEfficiency: clampNumber(Number(e.target.value) / 100, 0.6, 1.0, 0.85),
+                                }))
+                              }
+                              className="min-w-[140px] flex-1 accent-amber-400 disabled:opacity-40"
+                            />
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="number"
+                                min={60}
+                                max={100}
+                                disabled={!powerConfig.psuEfficiencyEnabled}
+                                value={Math.round(powerConfig.psuEfficiency * 100)}
+                                onChange={(e) =>
+                                  setPowerConfig((prev) => ({
+                                    ...prev,
+                                    psuEfficiency: clampNumber(Number(e.target.value) / 100, 0.6, 1.0, 0.85),
+                                  }))
+                                }
+                                className="w-16 rounded-lg border border-amd-border bg-amd-dark px-2 py-1 text-right font-mono text-[11px] text-white outline-none focus:border-amber-400 disabled:opacity-40"
+                              />
+                              <span className="font-mono text-[11px] text-amd-muted">%</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* CPU TDP Override */}
+                        <Field
+                          label="Ghi đè TDP CPU (Tùy chọn)"
+                          hint={
+                            hardwareInfo?.cpu_name
+                              ? `CPU phát hiện: ${hardwareInfo.cpu_name}. Để trống để tự động nhận diện theo preset/ước tính.`
+                              : 'Để trống để tự động nhận diện TDP theo dòng CPU.'
+                          }
+                        >
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="number"
+                              min={MIN_CPU_TDP_WATTS}
+                              max={MAX_CPU_TDP_WATTS}
+                              placeholder="Tự động (vd: 65, 125)"
+                              value={powerConfig.cpuTdpOverrideWatts ?? ''}
+                              onChange={(e) => {
+                                const raw = e.target.value.trim();
+                                setPowerConfig((prev) => ({
+                                  ...prev,
+                                  cpuTdpOverrideWatts:
+                                    raw === ''
+                                      ? null
+                                      : Math.round(clampNumber(raw, MIN_CPU_TDP_WATTS, MAX_CPU_TDP_WATTS, 65)),
+                                }));
+                              }}
+                              className={`${INPUT_CLASS} max-w-[220px]`}
+                            />
+                            <span className="text-[11px] text-amd-muted">W</span>
+                            {powerConfig.cpuTdpOverrideWatts !== null && (
+                              <button
+                                type="button"
+                                onClick={() => setPowerConfig((prev) => ({ ...prev, cpuTdpOverrideWatts: null }))}
+                                className="rounded-lg border border-amd-border bg-[#202433] px-2.5 py-1.5 text-[11px] font-semibold text-amd-muted hover:text-white"
+                              >
+                                Về tự động
+                              </button>
+                            )}
+                          </div>
+                        </Field>
+
+                        {/* Detected Monitors List */}
+                        <div className="space-y-2 pt-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <div className="text-[11px] font-bold uppercase tracking-wider text-amd-muted">
+                                Màn hình phát hiện qua EDID ({monitors.length})
+                              </div>
+                              <p className="text-[10px] text-amd-muted">
+                                Công suất trực tiếp tự động nhân theo độ sáng DDC/CI và trạng thái tắt/ngủ màn hình.
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void handleRefreshMonitors(true)}
+                              disabled={loadingMonitors}
+                              className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-[#202433] px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:border-amber-400 disabled:opacity-50"
+                            >
+                              <RefreshCw className={`h-3.5 w-3.5 ${loadingMonitors ? 'animate-spin' : ''}`} />
+                              <span>Quét lại màn hình</span>
+                            </button>
+                          </div>
+
+                          {monitors.length === 0 ? (
+                            <div className="rounded-lg border border-dashed border-amd-border bg-amd-dark/50 px-3 py-4 text-center text-[11px] text-amd-muted">
+                              {loadingMonitors
+                                ? 'Đang đọc thông tin EDID & độ sáng màn hình...'
+                                : 'Chưa phát hiện thông tin màn hình. Bấm “Quét lại màn hình” để thử lại.'}
+                            </div>
+                          ) : (
+                            <div className="space-y-2">
+                              {monitors.map((mon) => {
+                                const draftVal =
+                                  monitorDraftWatts[mon.monitorKey] ??
+                                  (mon.manualWatts != null ? String(mon.manualWatts) : '');
+                                const isBusy = savingMonitorKey === mon.monitorKey;
+                                return (
+                                  <div
+                                    key={mon.instanceId}
+                                    className="rounded-lg border border-amd-border/70 bg-amd-dark p-3"
+                                  >
+                                    <div className="flex flex-wrap items-start justify-between gap-2">
+                                      <div className="min-w-0">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                          <Monitor className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+                                          <span className="truncate text-xs font-bold text-white">
+                                            {mon.friendlyName}
+                                          </span>
+                                          <Badge tone="zinc">{mon.monitorKey}</Badge>
+                                          <Badge
+                                            tone={
+                                              mon.source === 'manual'
+                                                ? 'amber'
+                                                : mon.source === 'cloud_cache'
+                                                  ? 'sky'
+                                                  : mon.source === 'preset'
+                                                    ? 'emerald'
+                                                    : 'zinc'
+                                            }
+                                          >
+                                            {mon.source}
+                                          </Badge>
+                                        </div>
+                                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-amd-muted">
+                                          <span>
+                                            {mon.diagonalInches != null ? `${mon.diagonalInches}"` : '--"'}
+                                          </span>
+                                          <span>·</span>
+                                          <span>
+                                            {mon.widthPx && mon.heightPx
+                                              ? `${mon.widthPx}×${mon.heightPx}`
+                                              : 'Res --'}
+                                            {mon.refreshHz ? ` @ ${mon.refreshHz}Hz` : ''}
+                                          </span>
+                                          <span>·</span>
+                                          <span>
+                                            Độ sáng:{' '}
+                                            {mon.brightnessPct != null ? `${mon.brightnessPct}%` : 'Không hỗ trợ'}
+                                          </span>
+                                          <span>·</span>
+                                          <span>
+                                            Trạng thái:{' '}
+                                            <strong className="text-zinc-200">{mon.displayState}</strong>
+                                          </span>
+                                        </div>
+                                      </div>
+
+                                      <div className="text-right font-mono tabular-nums">
+                                        <div className="text-xs font-bold text-indigo-300">
+                                          Đang tiêu thụ: {mon.liveWatts.toFixed(1)} W
+                                        </div>
+                                        <div className="text-[10px] text-amd-muted">
+                                          Định mức: {mon.effectiveRatedWatts.toFixed(1)} W
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-amd-border/50 pt-2">
+                                      <span className="text-[10px] font-bold uppercase tracking-wider text-amd-muted">
+                                        Công suất định mức (W):
+                                      </span>
+                                      <input
+                                        type="number"
+                                        min={MIN_MONITOR_WATTS}
+                                        max={MAX_MONITOR_WATTS}
+                                        step={0.5}
+                                        placeholder={`Tự động (${mon.estimatedWatts}W)`}
+                                        value={draftVal}
+                                        onChange={(e) =>
+                                          setMonitorDraftWatts((prev) => ({
+                                            ...prev,
+                                            [mon.monitorKey]: e.target.value,
+                                          }))
+                                        }
+                                        className="w-36 rounded-md border border-amd-border bg-[#161822] px-2.5 py-1 font-mono text-[11px] text-white outline-none focus:border-amber-400"
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={isBusy || !draftVal.trim()}
+                                        onClick={() => {
+                                          const num = Number(draftVal);
+                                          void handleSetMonitorManualWatts(mon.monitorKey, num);
+                                        }}
+                                        className="rounded-md bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-black transition-colors hover:bg-amber-400 disabled:opacity-40"
+                                      >
+                                        {isBusy ? 'Đang lưu...' : 'Áp dụng'}
+                                      </button>
+                                      {mon.manualWatts != null && (
+                                        <button
+                                          type="button"
+                                          disabled={isBusy}
+                                          onClick={() => void handleSetMonitorManualWatts(mon.monitorKey, null)}
+                                          className="rounded-md border border-amd-border bg-[#202433] px-2.5 py-1 text-[11px] font-semibold text-amd-muted transition-colors hover:text-white disabled:opacity-40"
+                                        >
+                                          Về tự động
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      </SettingsCard>
+
+                      {/* Card 4: Electricity Pricing (VND/kWh) */}
+                      <SettingsCard
+                        icon={<Zap />}
+                        tone="emerald"
+                        title="Giá điện (VND/kWh)"
+                        description="Hỗ trợ biểu giá mặc định đồng bộ từ Server và giá tự nhập riêng (vd: giá điện phòng trọ)."
+                        badge={
+                          <Badge
+                            tone={
+                              effectivePricing.activeLayer === 'user_override'
+                                ? 'amber'
+                                : effectivePricing.activeLayer === 'server_default'
+                                  ? 'emerald'
+                                  : 'zinc'
+                            }
+                          >
+                            Đang áp dụng: {effectivePricing.effectiveRateVndPerKwh.toLocaleString('vi-VN')} đ/kWh
+                          </Badge>
+                        }
+                        action={
+                          <button
+                            type="button"
+                            onClick={() => void handleRefreshServerPricing()}
+                            disabled={syncingPricing}
+                            className="flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-bold text-emerald-300 transition-colors hover:bg-emerald-500/25 disabled:opacity-50"
+                          >
+                            <RefreshCw className={`h-3.5 w-3.5 ${syncingPricing ? 'animate-spin' : ''}`} />
+                            <span>Đồng bộ giá server</span>
+                          </button>
+                        }
+                      >
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          <div className="rounded-lg border border-amd-border/70 bg-amd-dark px-3 py-2">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-amd-muted">
+                              Giá mặc định từ Server
+                            </div>
+                            <div className="mt-0.5 font-mono text-sm font-bold text-emerald-400">
+                              {effectivePricing.serverRateVndPerKwh.toLocaleString('vi-VN')} đ/kWh
+                            </div>
+                            <div className="mt-0.5 truncate text-[10px] text-amd-muted" title={effectivePricing.serverSourceLabel}>
+                              {effectivePricing.serverSourceLabel}
+                            </div>
+                          </div>
+                          <div className="rounded-lg border border-amd-border/70 bg-amd-dark px-3 py-2">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-amd-muted">
+                              Trạng thái đồng bộ
+                            </div>
+                            <div className="mt-0.5 text-xs font-semibold text-white">
+                              {effectivePricing.activeLayer === 'user_override'
+                                ? 'Đang dùng giá tự nhập'
+                                : effectivePricing.activeLayer === 'server_default'
+                                  ? 'Đang dùng giá Server'
+                                  : 'Mặc định Offline (3.000 đ/kWh)'}
+                            </div>
+                            <div className="mt-0.5 text-[10px] text-amd-muted">
+                              {effectivePricing.serverUpdatedAt
+                                ? `Cập nhật: ${new Date(effectivePricing.serverUpdatedAt).toLocaleString('vi-VN')}`
+                                : 'Chưa đồng bộ trực tuyến'}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="space-y-3 rounded-lg border border-amd-border/60 bg-amd-dark/60 p-3">
+                          <SettingRow
+                            bare
+                            title="Dùng giá điện tự nhập (Ghi đè Server)"
+                            description="Bật nếu bạn muốn tính theo đơn giá thực tế tại nơi ở (vd: 3.500 hoặc 4.000 đ/kWh)."
+                          >
+                            <ToggleSwitch
+                              checked={powerConfig.pricing.customRateEnabled}
+                              onChange={(next) =>
+                                setPowerConfig((prev) => ({
+                                  ...prev,
+                                  pricing: {
+                                    ...prev.pricing,
+                                    customRateEnabled: next,
+                                    customRateVndPerKwh:
+                                      next && prev.pricing.customRateVndPerKwh == null
+                                        ? prev.pricing.serverRateVndPerKwh
+                                        : prev.pricing.customRateVndPerKwh,
+                                  },
+                                }))
+                              }
+                              label="Dùng giá điện tự nhập"
+                            />
+                          </SettingRow>
+
+                          <Field
+                            label="Đơn giá tự nhập (VND / kWh)"
+                            hint={`Cho phép từ ${MIN_ELECTRICITY_RATE_VND.toLocaleString('vi-VN')} đến ${MAX_ELECTRICITY_RATE_VND.toLocaleString('vi-VN')} đ/kWh.`}
+                          >
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="number"
+                                min={MIN_ELECTRICITY_RATE_VND}
+                                max={MAX_ELECTRICITY_RATE_VND}
+                                step={50}
+                                disabled={!powerConfig.pricing.customRateEnabled}
+                                value={powerConfig.pricing.customRateVndPerKwh ?? ''}
+                                placeholder="3500"
+                                onChange={(e) => {
+                                  const raw = e.target.value.trim();
+                                  setPowerConfig((prev) => ({
+                                    ...prev,
+                                    pricing: {
+                                      ...prev.pricing,
+                                      customRateVndPerKwh: raw === '' ? null : Number(raw),
+                                    },
+                                  }));
+                                }}
+                                className={`${INPUT_CLASS} max-w-[200px] disabled:opacity-40`}
+                              />
+                              <span className="text-[11px] font-semibold text-amd-muted">đ/kWh</span>
+                            </div>
+                          </Field>
+                        </div>
+                      </SettingsCard>
+                    </>
+                  );
+                })()}
 
                 {/* TAB 6: GOOGLE DRIVE STORAGE & SYNC */}
                 {activeTab === 'storage' && (

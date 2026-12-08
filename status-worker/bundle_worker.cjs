@@ -49,8 +49,60 @@ function htmlResponse(html, extraHeaders = {}) {
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'strict-origin-when-cross-origin',
       'X-Frame-Options': 'SAMEORIGIN',
+      'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
       ...extraHeaders,
     },
+  });
+}
+
+function buildTrustedProxyHeaders(request, env, origin, baseHeaders = {}) {
+  const headers = new Headers(baseHeaders);
+  headers.delete('host');
+  headers.delete('x-gamevault-client-ip');
+  headers.delete('x-gamevault-proxy-auth');
+  headers.delete('x-gamevault-forwarded-origin');
+  headers.delete('x-internal-client-ip');
+  if (env?.PROXY_AUTH_SECRET) {
+    headers.set('X-GameVault-Proxy-Auth', env.PROXY_AUTH_SECRET);
+    const clientIp = request.headers.get('CF-Connecting-IP');
+    if (clientIp) {
+      headers.set('X-GameVault-Client-IP', clientIp);
+    }
+    if (origin) {
+      headers.set('X-GameVault-Forwarded-Origin', origin);
+    }
+  }
+  return headers;
+}
+
+async function proxyToGameVault(request, env, apiUrl, url) {
+  const upstreamUrl = new URL(url.pathname + url.search, apiUrl);
+  const headers = buildTrustedProxyHeaders(request, env, url.origin, request.headers);
+
+  if (request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
+    return fetch(upstreamUrl.toString(), {
+      method: request.method,
+      headers,
+    });
+  }
+
+  const upstreamRes = await fetch(upstreamUrl.toString(), {
+    method: request.method,
+    headers,
+    body: (request.method === 'GET' || request.method === 'HEAD') ? undefined : request.body,
+    redirect: 'manual',
+  });
+
+  const outHeaders = new Headers(upstreamRes.headers);
+  const location = outHeaders.get('Location');
+  if (location && location.startsWith(apiUrl)) {
+    outHeaders.set('Location', url.origin + location.slice(apiUrl.length));
+  }
+
+  return new Response(upstreamRes.body, {
+    status: upstreamRes.status,
+    statusText: upstreamRes.statusText,
+    headers: outHeaders,
   });
 }
 
@@ -72,12 +124,12 @@ async function fetchJsonWithTiming(url, init = {}) {
   }
 }
 
-async function verifyAdminSession(apiUrl, authHeader) {
+async function verifyAdminSession(apiUrl, authHeader, request, env, origin) {
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return { ok: false, status: 401, error: 'Chưa đăng nhập' };
   }
   const res = await fetchJsonWithTiming(\`\${apiUrl}/api/admin/me\`, {
-    headers: { Authorization: authHeader },
+    headers: buildTrustedProxyHeaders(request, env, origin, { Authorization: authHeader }),
   });
   if (!res.ok || !res.data?.isAdmin) {
     return {
@@ -1033,6 +1085,11 @@ export default {
     const accountId = env.CF_ACCOUNT_ID || DEFAULT_CF_ACCOUNT_ID;
     const d1Id = env.CF_D1_ID || DEFAULT_CF_D1_ID;
     const workerName = env.CF_WORKER_NAME || DEFAULT_CF_WORKER_NAME;
+    const hostname = url.hostname.toLowerCase();
+
+    if (hostname === 'api.gametracking.id.vn') {
+      return proxyToGameVault(request, env, apiUrl, url);
+    }
 
     if (url.pathname === '/api/public-summary') {
       const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
@@ -1041,9 +1098,10 @@ export default {
         response.headers.set('Retry-After', '60');
         return response;
       }
+      const proxyHeaders = buildTrustedProxyHeaders(request, env, url.origin);
       const [gamesRes, playersRes] = await Promise.all([
-        fetchJsonWithTiming(\`\${apiUrl}/api/community/rankings?limit=6\`),
-        fetchJsonWithTiming(\`\${apiUrl}/api/community/players?limit=5&sort=hours\`),
+        fetchJsonWithTiming(\`\${apiUrl}/api/community/rankings?limit=6\`, { headers: proxyHeaders }),
+        fetchJsonWithTiming(\`\${apiUrl}/api/community/players?limit=5&sort=hours\`, { headers: proxyHeaders }),
       ]);
       return json({
         topGames: gamesRes.data?.items || [],
@@ -1052,14 +1110,15 @@ export default {
     }
 
     if (url.pathname === '/api/status') {
-      const authCheck = await verifyAdminSession(apiUrl, request.headers.get('Authorization') || '');
+      const authCheck = await verifyAdminSession(apiUrl, request.headers.get('Authorization') || '', request, env, url.origin);
       if (!authCheck.ok) {
         return json({ error: authCheck.error }, authCheck.status);
       }
 
       const cfToken = env.CF_API_TOKEN || request.headers.get('X-CF-Token') || '';
+      const proxyHeaders = buildTrustedProxyHeaders(request, env, url.origin);
       const [health, cf] = await Promise.all([
-        fetchJsonWithTiming(\`\${apiUrl}/api/health\`),
+        fetchJsonWithTiming(\`\${apiUrl}/api/health\`, { headers: proxyHeaders }),
         fetchCloudflareMetrics(cfToken, accountId, d1Id, workerName),
       ]);
 
@@ -1070,6 +1129,19 @@ export default {
         cloudflare: cf,
         admin: authCheck.admin,
       });
+    }
+
+    if (
+      url.pathname === '/admin' ||
+      url.pathname.startsWith('/admin/') ||
+      url.pathname === '/community' ||
+      url.pathname.startsWith('/community/') ||
+      url.pathname === '/status' ||
+      url.pathname === '/status/' ||
+      url.pathname === '/health' ||
+      url.pathname.startsWith('/api/')
+    ) {
+      return proxyToGameVault(request, env, apiUrl, url);
     }
 
     if (url.pathname.startsWith('/downloads/')) {
@@ -1099,7 +1171,7 @@ export default {
       return htmlResponse(TERMS_HTML);
     }
     if (url.pathname === '/dashboard' || url.pathname === '/dashboard/' || url.pathname === '/profile') {
-      return htmlResponse(renderHtml(apiUrl), { 'Cache-Control': 'no-store' });
+      return htmlResponse(renderHtml(''), { 'Cache-Control': 'no-store' });
     }
     const home = url.pathname === '/'
       ? HOME_HTML.replace('</body>', () => LANDING_REBUILD + '</body>')

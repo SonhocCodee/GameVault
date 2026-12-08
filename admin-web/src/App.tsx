@@ -20,6 +20,7 @@ import {
   Smile,
   ShieldAlert,
   Radio,
+  Zap,
 } from 'lucide-react';
 import {
   type AdminCoverItem,
@@ -52,6 +53,7 @@ import { NowPlayingPanel } from './components/NowPlayingPanel.tsx';
 import { ServerStatusPanel } from './components/ServerStatusPanel.tsx';
 import { CommentStickerPacksPanel } from './components/CommentStickerPacksPanel.tsx';
 import { ModerationPanel } from './components/ModerationPanel.tsx';
+import { PowerPricingPanel } from './components/PowerPricingPanel.tsx';
 
 type AdminTab =
   | 'covers'
@@ -59,6 +61,7 @@ type AdminTab =
   | 'now-playing'
   | 'bugs'
   | 'moderation'
+  | 'power'
   | 'status'
   | 'stickers';
 
@@ -72,6 +75,7 @@ function readInitialAdminTab(): AdminTab {
     'now-playing',
     'bugs',
     'moderation',
+    'power',
     'status',
     'covers',
     'stickers',
@@ -495,6 +499,15 @@ export default function App() {
                 <span>Icon bình luận</span>
               </button>
               <button
+                onClick={() => setAdminTab('power')}
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  adminTab === 'power' ? 'bg-amber-400 text-black' : 'text-[#8e95a5] hover:text-white'
+                }`}
+              >
+                <Zap className="h-3.5 w-3.5" />
+                <span>Giá điện & Màn hình</span>
+              </button>
+              <button
                 onClick={() => setAdminTab('status')}
                 className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
                   adminTab === 'status' ? 'bg-emerald-500 text-black' : 'text-[#8e95a5] hover:text-white'
@@ -546,6 +559,8 @@ export default function App() {
           <UsersPanel nowPlayingByUid={nowPlayingByUid} />
         ) : adminTab === 'stickers' ? (
           <CommentStickerPacksPanel />
+        ) : adminTab === 'power' ? (
+          <PowerPricingPanel />
         ) : adminTab === 'status' ? (
           <ServerStatusPanel />
         ) : (

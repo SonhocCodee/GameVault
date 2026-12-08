@@ -34,8 +34,18 @@ const DEVICE_SETTINGS = new Set([
   'screenshot_enabled', 'screenshot_hotkey', 'screenshot_hotkey_vk',
   'screenshots_dir', 'media_base_dir', 'save_vault_root', 'auto_detect_games',
   'poll_interval_seconds', 'amd_watcher_enabled', 'auto_enrich_covers',
-  'close_to_tray', 'app_startup_enabled', 'setup_completed',
+  'close_to_tray', 'auto_update_in_background', 'app_startup_enabled', 'setup_completed',
   'playtime_watch_enabled', 'hdd_mode',
+  'overlay_config_json',
+  'power_psu_efficiency_enabled',
+  'power_psu_efficiency',
+  'power_cpu_tdp_override',
+  'power_monitor_overrides_json',
+  'electricity_custom_rate_enabled',
+  'electricity_custom_rate_vnd',
+  'electricity_server_rate_vnd',
+  'electricity_server_source_label',
+  'electricity_server_updated_at',
 ]);
 
 export function accountLibraryPath(uid: string, directory = path.dirname(getDefaultDbPath())): string {

@@ -781,3 +781,102 @@ export function subscribeAdminNowPlaying(
     window.removeEventListener('offline', updateConnection);
   };
 }
+
+export interface AdminPowerPricingConfig {
+  defaultRateVndPerKwh: number;
+  currency: 'VND';
+  sourceLabel: string;
+  sourceUrl: string | null;
+  autoRefreshEnabled: boolean;
+  lastRefreshedAt: string | null;
+  updatedAt?: string | null;
+  updatedBy?: string;
+}
+
+export interface AdminMonitorCacheItem {
+  monitorKey: string;
+  manufacturer: string;
+  modelName: string;
+  diagonalInches: number | null;
+  widthPx: number | null;
+  heightPx: number | null;
+  refreshHz: number | null;
+  ratedWatts: number;
+  source: 'admin' | 'preset' | 'heuristic' | 'community';
+  sampleCount: number;
+  updatedAt: string;
+}
+
+export async function fetchAdminPowerPricing(): Promise<{ pricing: AdminPowerPricingConfig }> {
+  return apiRequest('/api/admin/power/pricing', { method: 'GET' }, true);
+}
+
+export async function updateAdminPowerPricing(payload: {
+  defaultRateVndPerKwh: number;
+  sourceLabel: string;
+  sourceUrl: string | null;
+  autoRefreshEnabled: boolean;
+}): Promise<{ success: boolean; pricing: AdminPowerPricingConfig }> {
+  return apiRequest(
+    '/api/admin/power/pricing',
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export async function refreshAdminPowerPricing(): Promise<{
+  refreshed: boolean;
+  fallbackUsed: boolean;
+  pricing: AdminPowerPricingConfig;
+}> {
+  return apiRequest(
+    '/api/admin/power/pricing/refresh',
+    {
+      method: 'POST',
+      body: '{}',
+    },
+    true
+  );
+}
+
+export async function fetchAdminMonitors(params: {
+  query?: string;
+  limit?: number;
+  offset?: number;
+} = {}): Promise<{
+  monitors: AdminMonitorCacheItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}> {
+  const q = new URLSearchParams();
+  if (params.query) q.set('query', params.query);
+  if (params.limit !== undefined) q.set('limit', String(params.limit));
+  if (params.offset !== undefined) q.set('offset', String(params.offset));
+  return apiRequest(`/api/admin/monitors?${q.toString()}`, { method: 'GET' }, true);
+}
+
+export async function updateAdminMonitor(
+  monitorKey: string,
+  payload: {
+    ratedWatts: number;
+    manufacturer?: string;
+    modelName?: string;
+    diagonalInches?: number | null;
+    widthPx?: number | null;
+    heightPx?: number | null;
+    refreshHz?: number | null;
+  }
+): Promise<{ success: boolean; monitor: AdminMonitorCacheItem | null }> {
+  return apiRequest(
+    `/api/admin/monitors/${encodeURIComponent(monitorKey)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}

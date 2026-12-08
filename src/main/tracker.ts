@@ -322,7 +322,7 @@ export const INSTALLER_OR_TOOL_EXE_REGEX =
   /(?:^|[._-])(?:unins\d*|setup|installer?|updater?|crashpad_handler|crashreporter|crashreportclient.*|crashhandler.*|unitycrashhandler.*|bssndrpt\d*|bugsplat.*|vc_redist.*|dxsetup|easyanticheat.*|start_protected_game|eac_eos|battleye.*|belauncher.*|beservice.*|ubisoftanticheat.*|bootstrappackagedgame.*)(?:[._-]|\.exe$)|linkneverdie|^_{1,3}\s*start\s*game/i;
 
 /** Known game launchers, client frontends, IDEs, remote tools, browsers and utilities that are NOT games */
-export const KNOWN_LAUNCHER_OR_CLIENT_REGEX = /^(?:leagueclient.*|riot\s*client.*|riotclient.*|fconline[_-]?launcher.*|garenamessenger.*|googledrive.*|steam|steamwebhelper|steamservice|epicgameslauncher|epicwebhelper|galaxyclient.*|ea|eadesktop|ealauncher|eabackgroundservice|link2ea|battle\.net.*|agent|upc|ubisoftconnect.*|ubisoftgamelauncher.*|ubisoftanticheat.*|garena.*|onedrive.*|dropbox.*|ultraviewer.*|antigravity.*|cursor.*|windsurf.*|code(?:-insiders)?|claude.*|mremoteng.*|putty.*|winscp.*|filezilla.*|postman.*|insomnia.*|figma.*|notion.*|obsidian.*|docker.*|ollama.*|tailscale.*|gamevault.*)\.exe$/i;
+export const KNOWN_LAUNCHER_OR_CLIENT_REGEX = /^(?:leagueclient.*|riot\s*client.*|riotclient.*|fconline[_-]?launcher.*|garenamessenger.*|googledrive.*|steam|steamwebhelper|steamservice|epicgameslauncher|epicwebhelper|galaxyclient.*|ea|eadesktop|ealauncher|eabackgroundservice|link2ea|battle\.net.*|agent|upc|ubisoftconnect.*|ubisoftgamelauncher.*|ubisoftanticheat.*|garena.*|onedrive.*|dropbox.*|ultraviewer.*|antigravity.*|cursor.*|windsurf.*|code(?:-insiders)?|claude.*|mremoteng.*|putty.*|winscp.*|filezilla.*|postman.*|insomnia.*|figma.*|notion.*|obsidian.*|docker.*|ollama.*|tailscale.*|gamevault.*|java|javaw|node|python|pythonw|dotnet|wscript|cscript|bash|zsh|dash|fish|mintty|git|ssh|scp|curl|wget|cmake|msbuild|cargo|rustc|gcc|clang|esbuild|adb|powershell|pwsh|cmd)\.exe$/i;
 
 /** Known non-game title patterns (catches synced/imported utility entries even without exe path) */
 export { NON_GAME_TITLE_REGEX };
@@ -562,6 +562,10 @@ export class PlaytimeTracker {
   public onConfirmedPlay?: (start: number, end: number) => void;
   /** Fired whenever the tracked/lobby activeGames list or state transitions (for UI / WebSocket). */
   public onActiveGamesChanged?: (status: TrackerStatus & { activePid?: number | null }) => void;
+  /** Optional predicate to defer heavy background work (e.g. cover enrichment) during quiet mode. */
+  public shouldDeferBackgroundWork?: () => boolean;
+  /** Called when background cover enrichment is deferred due to quiet mode. */
+  public onDeferredCoverEnrich?: () => void;
   private lastConfirmedPlay: { gameId: number; at: number } | null = null;
   private lastActiveGamesSignature: string = '';
   private suppressActiveGamesEvent: boolean = false;
@@ -861,27 +865,33 @@ export class PlaytimeTracker {
   }
 
   /**
-   * Wishlist ("Chờ chơi") games only get a media folder the moment they
-   * actually run: promote backlog -> playing, then create E:\Game\<title>.
-   * Non-wishlist games pass through untouched.
+   * Auto-resume / wishlist promotion: when a game in 'backlog', 'paused', or
+   * 'dropped' is actually launched, promote it back to 'playing' (and create
+   * E:\Game\<title> if it came from 'backlog'). 'completed' games stay completed.
    */
-  private promoteWishlistGameIfNeeded(game: Game): Game {
-    if (!game || game.status !== 'backlog') return game;
+  private promoteGameToPlayingIfNeeded(game: Game): Game {
+    if (!game) return game;
+    const prevStatus = game.status;
+    if (prevStatus !== 'backlog' && prevStatus !== 'paused' && prevStatus !== 'dropped') {
+      return game;
+    }
     try {
       this.db
         .prepare(`
           UPDATE games
-          SET status = 'playing', updated_at = datetime('now', 'localtime')
+          SET status = 'playing', manual_status_at = NULL, updated_at = datetime('now', 'localtime')
           WHERE id = ?
         `)
         .run(game.id);
-      try {
-        ensureGameFolder(game.title);
-      } catch (err) {
-        console.warn(`[tracker] Failed to create media folder for promoted game ${game.title}:`, err);
+      if (prevStatus === 'backlog') {
+        try {
+          ensureGameFolder(game.title);
+        } catch (err) {
+          console.warn(`[tracker] Failed to create media folder for promoted game ${game.title}:`, err);
+        }
       }
-      console.log(`[tracker] Wishlist game launched — promoted to 'playing': "${game.title}"`);
-      return { ...game, status: 'playing' };
+      console.log(`[tracker] Game launched (${prevStatus} -> playing): "${game.title}"`);
+      return { ...game, status: 'playing', manual_status_at: null };
     } catch {
       return game;
     }
@@ -974,24 +984,33 @@ export class PlaytimeTracker {
           `)
           .run(foregroundExe, exePath || null, detectedSteamId, detectedSteamId, existing.id);
 
-        // Wishlist game just launched: promote to 'playing' (+ create folder)
-        const promoted = this.promoteWishlistGameIfNeeded(existing);
+        // Auto-resume paused/dropped/wishlist game just launched
+        const promoted = this.promoteGameToPlayingIfNeeded(existing);
 
-        // If existing game lacks cover art, enrich it now
+        // If existing game lacks cover art, enrich it now (unless deferred during quiet mode)
         if (!existing.cover_url) {
-          try {
-            const { autoEnrichAllGameCovers } = require('./covers.ts');
-            const db = this.db;
-            autoEnrichAllGameCovers(this.db).then(() => {
-              if (this.db !== db) return;
-              const fresh = this.db
-                .prepare('SELECT * FROM games WHERE id = ?')
-                .get(existing!.id) as unknown as Game;
-              if (fresh?.cover_url && this.onCoversUpdated) {
-                this.onCoversUpdated(fresh);
-              }
-            }).catch(() => {});
-          } catch {}
+          if (this.shouldDeferBackgroundWork?.()) {
+            try {
+              this.onDeferredCoverEnrich?.();
+            } catch {}
+          } else {
+            try {
+              const { autoEnrichAllGameCovers } = require('./covers.ts');
+              const db = this.db;
+              autoEnrichAllGameCovers(this.db, {
+                shouldPause: this.shouldDeferBackgroundWork,
+                onPaused: this.onDeferredCoverEnrich,
+              }).then(() => {
+                if (this.db !== db) return;
+                const fresh = this.db
+                  .prepare('SELECT * FROM games WHERE id = ?')
+                  .get(existing!.id) as unknown as Game;
+                if (fresh?.cover_url && this.onCoversUpdated) {
+                  this.onCoversUpdated(fresh);
+                }
+              }).catch(() => {});
+            } catch {}
+          }
         }
 
         const resolvedSteamId =
@@ -1347,8 +1366,8 @@ export class PlaytimeTracker {
     timestamp: Date,
     isFocused: boolean
   ): ProcessPollResult {
-    // Wishlist game actually running: promote to 'playing' (+ create folder) first
-    const promotedGame = this.promoteWishlistGameIfNeeded(game);
+    // Auto-resume paused/dropped/wishlist game actually running
+    const promotedGame = this.promoteGameToPlayingIfNeeded(game);
 
     const existing = this.activeSessions.get(promotedGame.id);
     if (existing) {
@@ -1646,12 +1665,40 @@ export class PlaytimeTracker {
 
       // 2. Check all running processes in parallel (foreground + background games)
       if (running !== null) {
+        const checkedBackgroundDetectable = new Set<string>();
         for (const proc of running) {
           if (!proc.exeName || proc.pid <= 4) continue;
           if (!proc.exeName.toLowerCase().endsWith('.exe')) continue;
           if (this.isSystemProcess(proc.exeName)) continue;
 
-          const game = this.matchGameFromMap(proc.exeName, null, byExe);
+          let game = this.matchGameFromMap(proc.exeName, null, byExe);
+          if (!game && this.autoDetectNewGames) {
+            const exeKey = proc.exeName.toLowerCase().trim();
+            if (
+              !checkedBackgroundDetectable.has(exeKey) &&
+              !INSTALLER_OR_TOOL_EXE_REGEX.test(proc.exeName) &&
+              !KNOWN_LAUNCHER_OR_CLIENT_REGEX.test(proc.exeName)
+            ) {
+              checkedBackgroundDetectable.add(exeKey);
+              const isNamedUnrealShipping =
+                /-win(?:64|32)-shipping\.exe$/i.test(proc.exeName) &&
+                !/^(?:client|game|app|main|shipping|engine)-win(?:64|32)-shipping\.exe$/i.test(proc.exeName);
+              const extractedBgTitle = isNamedUnrealShipping ? extractTitleFromExe(proc.exeName) : null;
+              const discordMatch = matchDiscordDetectableGame(proc.exeName, null, extractedBgTitle);
+              if (
+                discordMatch &&
+                (discordMatch.confidence === 'exe' ||
+                  (isNamedUnrealShipping && discordMatch.confidence === 'disambiguated'))
+              ) {
+                game = this.autoRegisterNewGame(proc.exeName, null);
+                if (game) {
+                  const list = byExe.get(exeKey);
+                  if (list) list.push(game);
+                  else byExe.set(exeKey, [game]);
+                }
+              }
+            }
+          }
           if (game && !detectedByGameId.has(game.id)) {
             detectedByGameId.set(game.id, {
               game,

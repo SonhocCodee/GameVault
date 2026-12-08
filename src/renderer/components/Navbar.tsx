@@ -9,15 +9,12 @@ import {
   Clock,
   Library,
   X,
-  BookmarkPlus,
   Users,
   ChevronDown,
   LayoutGrid,
   GitCommitVertical,
   RefreshCw,
   Loader2,
-  Sparkles,
-  FolderSync,
   Bug,
   MessageSquareText,
   HelpCircle,
@@ -50,7 +47,7 @@ function formatShortPlaytime(minutes: number): string {
 export interface NavbarProps {
   onCommunitySearch?: (request: CommunitySearchRequest) => void;
   onAuthChanged?: (status: AuthStatus) => void;
-  currentView?: 'library' | 'detail' | 'community';
+  currentView?: 'library' | 'detail' | 'community' | 'power';
   isDetailView?: boolean;
   selectedGameTitle?: string;
   onBackToLibrary?: () => void;
@@ -75,6 +72,7 @@ export interface NavbarProps {
   onOpenFeatureTour?: () => void;
   hasUpdateBadge?: boolean;
   onOpenCommunity?: () => void;
+  onOpenPower?: () => void;
   onOpenProfile?: () => void;
   onEnrichCovers?: () => void | Promise<void>;
   onScanLocalGames?: () => void | Promise<void>;
@@ -127,6 +125,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenFeatureTour,
   hasUpdateBadge = false,
   onOpenCommunity,
+  onOpenPower,
   onOpenProfile,
   onEnrichCovers,
   onScanLocalGames,
@@ -134,9 +133,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   libraryLayout = 'grid',
   onLibraryLayoutChange,
 }) => {
-  const [toolsOpen, setToolsOpen] = useState<boolean>(false);
-  const toolsRef = useRef<HTMLDivElement>(null);
-
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const [libraryMatches, setLibraryMatches] = useState<Game[]>([]);
   const [steamMatches, setSteamMatches] = useState<WishlistSearchResult[]>([]);
@@ -159,26 +155,40 @@ export const Navbar: React.FC<NavbarProps> = ({
   // View state resolution
   const isLibrary = currentView ? currentView === 'library' : !isDetailView;
   const isCommunity = currentView === 'community';
+  const isPower = currentView === 'power';
   const isDetail = currentView ? currentView === 'detail' : isDetailView;
 
   const [isSyncingMedia, setIsSyncingMedia] = useState<boolean>(false);
+  const isSyncingMediaRef = useRef<boolean>(isSyncingMedia);
+  isSyncingMediaRef.current = isSyncingMedia;
 
   useEffect(() => {
     let isMounted = true;
     const checkSyncStatus = () => {
       window.electronAPI?.getActiveMediaSyncStatus?.().then((status) => {
         if (isMounted) {
-          setIsSyncingMedia(!!status?.isRunning);
+          const running = !!status?.isRunning;
+          isSyncingMediaRef.current = running;
+          setIsSyncingMedia(running);
         }
       }).catch(() => {});
     };
 
     checkSyncStatus();
-    const interval = setInterval(checkSyncStatus, 2500);
+    const interval = setInterval(() => {
+      const shouldSkip =
+        (document.hidden || document.documentElement.dataset.gvGaming === 'true') &&
+        !isSyncingMediaRef.current;
+      if (!shouldSkip) {
+        checkSyncStatus();
+      }
+    }, 2500);
 
     const unsub = window.electronAPI?.onDriveMediaProgress?.((p) => {
       if (isMounted) {
-        setIsSyncingMedia(p.percent < 100);
+        const running = p.percent < 100;
+        isSyncingMediaRef.current = running;
+        setIsSyncingMedia(running);
       }
     });
 
@@ -189,27 +199,24 @@ export const Navbar: React.FC<NavbarProps> = ({
     };
   }, []);
 
-  // Click outside listener for Tools dropdown & Global Search dropdown
+  // Click outside listener for Global Search dropdown
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       const targetEl = e.target as HTMLElement | null;
       if (targetEl?.closest?.('[data-tour-card]')) {
         return;
       }
-      if (toolsRef.current && !toolsRef.current.contains(e.target as Node)) {
-        setToolsOpen(false);
-      }
       if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
         setSearchOpen(false);
       }
     };
-    if (toolsOpen || searchOpen) {
+    if (searchOpen) {
       document.addEventListener('mousedown', handleClickOutside);
     }
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, [toolsOpen, searchOpen]);
+  }, [searchOpen]);
 
   // Dual-section search (Game của bạn + Game trên Steam) in Library view
   useEffect(() => {
@@ -288,7 +295,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* Top Main Navigation Row */}
         <div className="mx-auto flex max-w-7xl flex-nowrap items-center justify-between gap-3 px-6 py-3">
         {/* Left: Brand Logo + Primary View Switcher (Thư viện vs Cộng đồng) */}
-          <div className="flex shrink-0 items-center gap-5">
+          <div className="flex shrink-0 items-center gap-3 xl:gap-4">
           <button
             onClick={onBackToLibrary}
             className="flex items-center gap-3 text-left group cursor-pointer"
@@ -337,10 +344,24 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span>Cộng đồng</span>
               </button>
             )}
+
+            {onOpenPower && (
+              <button
+                onClick={onOpenPower}
+                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all ${
+                  isPower
+                    ? 'bg-emerald-500 text-white shadow-sm shadow-emerald-500/30'
+                    : 'text-amd-muted hover:bg-[#202433] hover:text-amd-text'
+                }`}
+              >
+                <Zap className="h-3.5 w-3.5" />
+                <span>Điện năng</span>
+              </button>
+            )}
           </nav>
         </div>
 
-        {/* Center: Search Bar OR Detail/Community Breadcrumb */}
+        {/* Center: Search Bar OR Detail/Community/Power Breadcrumb */}
         {isDetail ? (
           selectedGameTitle ? (
             <div className="hidden lg:flex min-w-0 flex-1 items-center gap-2 text-xs text-amd-muted">
@@ -352,12 +373,19 @@ export const Navbar: React.FC<NavbarProps> = ({
           ) : (
             <div className="flex-1" />
           )
+        ) : isPower ? (
+          <div className="hidden lg:flex min-w-0 flex-1 items-center gap-2 text-xs text-amd-muted">
+            <span className="text-[#4b5563]">/</span>
+            <span className="truncate font-semibold text-emerald-300">
+              Theo dõi công suất &amp; chi phí điện năng 24/7
+            </span>
+          </div>
         ) : isCommunity ? (
             <div className="min-w-0 flex-1 basis-72">
               <CommunitySearch onSearch={(request) => onCommunitySearch?.(request)} />
           </div>
         ) : (
-          <div className="relative min-w-0 flex-1 max-w-md" ref={searchContainerRef} data-tour="navbar-search">
+          <div className="relative min-w-[160px] flex-1 max-w-xl" ref={searchContainerRef} data-tour="navbar-search">
             <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-amd-muted">
               <Search className="h-4 w-4" />
             </div>
@@ -534,7 +562,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Right Section: Prominent Sync Button, Compact Tools Dropdown, Add Game, Settings, Auth */}
         <div className="flex items-center gap-2 shrink-0">
-            {!isCommunity && <>
+            {!isCommunity && !isPower && <>
           {/* Direct Prominent Sync Button */}
           <button
             onClick={() => onOpenSyncModal('library')}
@@ -557,147 +585,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               </>
             )}
           </button>
-
-          {/* Quick Tools Dropdown (F6 Sync, Steam Wishlist) */}
-          <div className="relative shrink-0" ref={toolsRef}>
-            <button
-              onClick={() => setToolsOpen(!toolsOpen)}
-              className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-all shrink-0 whitespace-nowrap ${
-                toolsOpen
-                  ? 'border-amd-red bg-[#202433] text-white ring-1 ring-amd-red/40'
-                  : 'border-amd-border bg-amd-card text-amd-text hover:border-amd-red hover:bg-amd-card-hover hover:text-amd-red'
-              }`}
-              title="Công cụ đồng bộ ảnh F6 và tìm game Steam"
-            >
-              <Zap className="h-3.5 w-3.5 text-amber-400" />
-              <span>Công cụ</span>
-              <ChevronDown
-                className={`h-3 w-3 text-amd-muted transition-transform duration-150 ${
-                  toolsOpen ? 'rotate-180 text-white' : ''
-                }`}
-              />
-            </button>
-
-            {/* Dropdown Menu */}
-            {toolsOpen && (
-              <div className="absolute right-0 mt-2 w-64 rounded-xl border border-amd-border bg-[#161822] p-1.5 shadow-2xl backdrop-blur-md z-50 animate-in fade-in slide-in-from-top-2 duration-150">
-                <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-amd-muted border-b border-amd-border/60 mb-1">
-                  Đồng bộ &amp; Tiện ích
-                </div>
-
-                <button
-                  onClick={() => {
-                    setToolsOpen(false);
-                    onOpenSyncModal('library');
-                  }}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors hover:bg-[#202433] group"
-                >
-                  <div className="flex h-7 w-7 items-center justify-center rounded-md bg-sky-500/10 text-sky-400 group-hover:bg-sky-500 group-hover:text-black transition-colors">
-                    <Zap className="h-3.5 w-3.5" />
-                  </div>
-                  <div>
-                    <div className="font-semibold text-white group-hover:text-sky-400">Trung tâm Đồng bộ</div>
-                    <div className="text-[10px] text-amd-muted">Đồng bộ Thư viện Cloud, Drive Media &amp; F6</div>
-                  </div>
-                </button>
-
-                <button
-                  onClick={() => {
-                    setToolsOpen(false);
-                    onOpenSyncModal('local_f6');
-                  }}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors hover:bg-[#202433] group"
-                >
-                  <div className="flex h-7 w-7 items-center justify-center rounded-md bg-amber-500/10 text-amber-400 group-hover:bg-amber-500 group-hover:text-black transition-colors">
-                    <FolderSync className="h-3.5 w-3.5" />
-                  </div>
-                  <div>
-                    <div className="font-semibold text-white group-hover:text-amber-400">Gom ảnh (C: ➔ E: &amp; G:)</div>
-                    <div className="text-[10px] text-amd-muted">Cut ảnh sang HDD E &amp; đẩy lên Google Drive</div>
-                  </div>
-                </button>
-
-                {onScanLocalGames && (
-                  <button
-                    disabled={scanningLocalGames}
-                    onClick={async () => {
-                      setToolsOpen(false);
-                      await onScanLocalGames();
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors hover:bg-[#202433] disabled:opacity-50 group"
-                  >
-                    <div className="flex h-7 w-7 items-center justify-center rounded-md bg-rose-500/10 text-amd-red group-hover:bg-amd-red group-hover:text-white transition-colors">
-                      {scanningLocalGames ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Gamepad2 className="h-3.5 w-3.5" />
-                      )}
-                    </div>
-                    <div>
-                      <div className="font-semibold text-white group-hover:text-amd-red">
-                        {scanningLocalGames ? 'Đang quét game trên máy...' : 'Quét game trên máy'}
-                      </div>
-                      <div className="text-[10px] text-amd-muted">Steam, Epic... (game ngoài tự bắt khi mở)</div>
-                    </div>
-                  </button>
-                )}
-
-                {onEnrichCovers && (
-                  <button
-                    onClick={async () => {
-                      setToolsOpen(false);
-                      await onEnrichCovers();
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors hover:bg-[#202433] group"
-                  >
-                    <div className="flex h-7 w-7 items-center justify-center rounded-md bg-amber-500/10 text-amber-400 group-hover:bg-amber-500 group-hover:text-black transition-colors">
-                      <Sparkles className="h-3.5 w-3.5" />
-                    </div>
-                    <div>
-                      <div className="font-semibold text-white group-hover:text-amber-400">Tìm nạp ảnh bìa (Enrich)</div>
-                      <div className="text-[10px] text-amd-muted">Tự động tải ảnh game còn thiếu</div>
-                    </div>
-                  </button>
-                )}
-
-                {onOpenWishlistModal && (
-                  <button
-                    onClick={() => {
-                      setToolsOpen(false);
-                      onOpenWishlistModal();
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors hover:bg-[#202433] group"
-                  >
-                    <div className="flex h-7 w-7 items-center justify-center rounded-md bg-purple-500/10 text-purple-400 group-hover:bg-purple-500 group-hover:text-white transition-colors">
-                      <BookmarkPlus className="h-3.5 w-3.5" />
-                    </div>
-                    <div>
-                      <div className="font-semibold text-white group-hover:text-purple-400">Thêm game từ Steam</div>
-                      <div className="text-[10px] text-amd-muted">Thêm game chờ chơi hoặc đã phá đảo</div>
-                    </div>
-                  </button>
-                )}
-
-                {onOpenBugAndUpdateModal && (
-                  <button
-                    onClick={() => {
-                      setToolsOpen(false);
-                      onOpenBugAndUpdateModal('updates');
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors hover:bg-[#202433] group"
-                  >
-                    <div className="flex h-7 w-7 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-400 group-hover:bg-emerald-500 group-hover:text-black transition-colors">
-                      <Sparkles className="h-3.5 w-3.5" />
-                    </div>
-                    <div>
-                      <div className="font-semibold text-white group-hover:text-emerald-400">Cập nhật &amp; Đã fix gì</div>
-                      <div className="text-[10px] text-amd-muted">Xem nhật ký bản mới &amp; kiểm tra update</div>
-                    </div>
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
 
           {/* Bug Report & Changelog Quick Button */}
           {onOpenBugAndUpdateModal && (
@@ -742,7 +629,18 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Google login / avatar */}
           <div className="shrink-0">
-              <AuthBadge onOpenSettingsModal={onOpenSettingsModal} onOpenAdminModal={onOpenAdminModal} onChanged={onAuthChanged} onOpenProfile={onOpenProfile} />
+              <AuthBadge
+                onOpenSettingsModal={onOpenSettingsModal}
+                onOpenAdminModal={onOpenAdminModal}
+                onChanged={onAuthChanged}
+                onOpenProfile={onOpenProfile}
+                onOpenSyncModal={onOpenSyncModal}
+                onScanLocalGames={onScanLocalGames}
+                scanningLocalGames={scanningLocalGames}
+                onEnrichCovers={onEnrichCovers}
+                onOpenWishlistModal={onOpenWishlistModal}
+                onOpenBugAndUpdateModal={onOpenBugAndUpdateModal}
+              />
           </div>
         </div>
       </div>

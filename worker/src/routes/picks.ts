@@ -1,6 +1,6 @@
 import type { RouteHandler, CommunityPick, Env } from '../types.ts';
 import { authenticate } from '../auth.ts';
-import { jsonResponse, errorResponse } from '../utils.ts';
+import { jsonResponse, errorResponse, readJsonBody, PayloadTooLargeError } from '../utils.ts';
 
 function getCurrentMonthString(): string {
   return new Date().toISOString().slice(0, 7); // 'YYYY-MM'
@@ -79,8 +79,9 @@ export const handleVotePick: RouteHandler = async (request, env, ctx) => {
 
   let body: any;
   try {
-    body = await request.json();
-  } catch {
+    body = await readJsonBody(request, 16 * 1024);
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) return errorResponse(err.message, 413);
     return errorResponse('Invalid JSON body', 400);
   }
 

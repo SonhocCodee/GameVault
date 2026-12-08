@@ -15,8 +15,13 @@ export class AMDWatcher {
   private lastBlbMtime: number = 0;
   private lastReportMtime: number = 0;
   private checkInterval: NodeJS.Timeout | null = null;
+  private started: boolean = false;
+  private paused: boolean = false;
+  private pollMs: number = 5000;
   public onGameAdded?: (game: Game) => void;
   public onPlaytimeUpdated?: (info: { gameTitle: string; totalMinutes: number }) => void;
+  public shouldDeferCoverEnrich?: () => boolean;
+  public onDeferredCoverEnrich?: () => void;
 
   constructor(customPath?: string, targetDb?: any) {
     this.amdDbPath = customPath || DEFAULT_AMD_DB_PATH;
@@ -109,18 +114,22 @@ export class AMDWatcher {
           }
         } else if (g.playtime_minutes > (existingMap.get(key) || 0)) {
           // Playtime updated in AMD
-          if (g.status === 'backlog') {
-            // The wishlist game has real playtime now: promote to 'playing', then create folder
+          if (g.status === 'backlog' || g.status === 'paused' || g.status === 'dropped') {
+            // Game has real new playtime: promote/resume to 'playing' (and create folder if from backlog)
+            const prevStatus = g.status;
             try {
               db.prepare(`
                 UPDATE games
-                SET status = 'playing', updated_at = datetime('now', 'localtime')
+                SET status = 'playing', manual_status_at = NULL, updated_at = datetime('now', 'localtime')
                 WHERE id = ?
               `).run(g.id);
-              try {
-                ensureGameFolder(g.title);
-              } catch {}
+              if (prevStatus === 'backlog') {
+                try {
+                  ensureGameFolder(g.title);
+                } catch {}
+              }
               g.status = 'playing';
+              g.manual_status_at = null;
             } catch {}
           }
           if (this.onPlaytimeUpdated) {
@@ -135,19 +144,62 @@ export class AMDWatcher {
     // every mtime change would stat game folders (often on a sleeping HDD)
     // every 5 seconds while a game is running.
     if (newlyAdded > 0) {
-      try {
-        autoEnrichAllGameCovers(db);
-      } catch {}
+      if (this.shouldDeferCoverEnrich?.()) {
+        try {
+          this.onDeferredCoverEnrich?.();
+        } catch {}
+      } else {
+        try {
+          autoEnrichAllGameCovers(db, {
+            shouldPause: this.shouldDeferCoverEnrich,
+            onPaused: this.onDeferredCoverEnrich,
+          });
+        } catch {}
+      }
     }
 
     return { newlyImported: summary.importedGames, updated: true };
+  }
+
+  public isPaused(): boolean {
+    return this.paused;
+  }
+
+  public setPaused(paused: boolean): void {
+    const next = Boolean(paused);
+    if (this.paused === next) return;
+    this.paused = next;
+    if (!this.started) return;
+
+    if (next) {
+      if (this.checkInterval) {
+        clearInterval(this.checkInterval);
+        this.checkInterval = null;
+      }
+      return;
+    }
+
+    if (!this.checkInterval) {
+      try {
+        this.checkAndSync();
+      } catch {}
+      this.checkInterval = setInterval(() => {
+        try {
+          this.checkAndSync();
+        } catch {}
+      }, this.pollMs);
+    }
   }
 
   /**
    * Starts periodic polling of AMD database changes (default every 5 seconds).
    */
   public start(intervalMs: number = 5000): void {
-    if (this.checkInterval) return;
+    if (this.started) return;
+    this.started = true;
+    this.pollMs = intervalMs > 0 ? intervalMs : 5000;
+    if (this.paused) return;
+
     // Initial check and sync
     try {
       this.checkAndSync();
@@ -157,13 +209,15 @@ export class AMDWatcher {
       try {
         this.checkAndSync();
       } catch {}
-    }, intervalMs);
+    }, this.pollMs);
   }
 
   /**
    * Stops polling.
    */
   public stop(): void {
+    this.started = false;
+    this.paused = false;
     if (this.checkInterval) {
       clearInterval(this.checkInterval);
       this.checkInterval = null;

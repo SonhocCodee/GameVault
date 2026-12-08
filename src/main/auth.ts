@@ -83,7 +83,7 @@ export const BUILTIN_CLOUD_CONFIG: CloudConfig = {
     118, 122, 51, 95, 78, 79, 106, 115, 111, 69, 113, 78, 82, 72, 107, 119,
     112
   ),
-  workerApiUrl: 'https://game-vault-worker.gamevault-son.workers.dev',
+  workerApiUrl: 'https://api.gametracking.id.vn',
 };
 
 export function loadCloudConfig(options: AuthOptions = {}): CloudConfig | null {

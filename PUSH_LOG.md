@@ -6,6 +6,38 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-08 17:41] — Máy: CNTT-PM6 — Branch: main
+
+### Tóm tắt công việc
+- **Release `v1.0.37` — Tái thiết kế UI tab Điện năng tối giản ưu tiên biểu đồ, Live FPS & Hardware Overlay + đo công suất/tiền điện 24/7, tối ưu tài nguyên nền/chơi game, tự cập nhật ngầm, dọn Navbar, tự tạm dừng 14 ngày & siết bảo mật tên miền `gametracking.id.vn`**:
+  - **Tái thiết kế tab Điện năng (`PowerStatsView.tsx`, `src/renderer/components/power/power-chart-utils.ts`)**: chuyển sang bố cục 4 tầng tối giản dùng đúng design token của GameVault (`bg-amd-card`, `border-amd-border`, `text-amd-text`, hỗ trợ `theme-retro`); hợp nhất 4 KPI cốt lõi, biểu đồ sóng công suất realtime, biểu đồ donut phân bổ linh kiện, biểu đồ cột xếp chồng 24/7 (theo ngày/tháng) và biểu đồ thanh ngang theo game/phiên chơi kèm tooltip/pin Inspector giữ nguyên toàn bộ thông số.
+  - **Live FPS & Hardware Overlay + Hệ thống đo công suất & tiền điện 24/7 (`src/shared/power.ts`, `src/main/power/*`, `src/main/overlay-window.ts`, `OverlayView.tsx`, `SettingsModal.tsx`, `worker/migrations/0029_power_pricing_and_monitors.sql`, `worker/src/routes/power.ts`, `admin-web/src/components/PowerPricingPanel.tsx`)**: đo VGA + CPU + Màn hình kèm hiệu suất PSU, giá điện 2 lớp EVN/Server + cá nhân, 3 bố cục overlay, độ đậm nền `0%–100%` (trong suốt hoàn toàn khi về 0%), áp dụng tức thì không cần bấm Lưu (`updateOverlayLive`), và quản trị giá điện trên Web Admin.
+  - **Tối ưu tài nguyên Phase 1 & 2 (`window-lifecycle.ts`, `ThemeBackdrop.tsx`, `gaming-quiet-mode.ts`, `overlay-window.ts`, `power-service.ts`, `cpu-power.ts`, `gpu-power.ts`, `monitor-power.ts`)**: Lazy Window / Destroy-to-Tray, đóng băng hiệu ứng nền & CSS animation khi chơi game, Gaming Quiet Mode giảm tải polling & hạ priority process, tự hủy cửa sổ Overlay sau 5s ẩn, giãn chu kỳ đo công suất `1s -> 3s` khi ẩn và backoff LHM/nvidia-smi/DDC-CI.
+  - **Tự động cập nhật trong nền (`background-updater.ts`, `updater.ts`, `main.ts`)**: tự cài đặt bản cập nhật khi app ẩn xuống tray, rảnh việc và thư mục cài đặt ghi được không cần UAC, khởi động lại ẩn vào system tray.
+  - **Sửa lỗi & nâng trải nghiệm (`Navbar.tsx`, `AuthBadge.tsx`, `completion-reminder.ts`, `CompletionReminderBanner.tsx`, `fps-monitor.ts`, `resources/register-fps-task.ps1`, `build/installer.nsh`, `discord-detectable.ts`, `tracker.ts`, `now-playing.ts`)**: chuyển menu `Công cụ` vào Avatar dropdown mở rộng ô tìm kiếm Navbar; tự tạm dừng game `playing -> paused` sau 14 ngày không mở và auto-resume khi chơi lại; tách banner nhắc game Online vs Offline/Hybrid; sửa triệt để lỗi hiện banner nhắc `GameVaultFPS` mỗi lần mở app; chặn nhận nhầm tiến trình CLI/runtime (`sh.exe`, `ninja.exe`, `git.exe`, `java.exe`, `node.exe`, `python.exe`...); sửa lỗi treo `Online` khi đăng xuất/đổi nick/sleep & nâng nhạy Đang chơi 3s; gắn tên miền `gametracking.id.vn` / `api.gametracking.id.vn` & siết CORS/JWT/proxy auth/payload limit cho Worker + `status-worker`.
+  - **Nâng `version` `1.0.36` → `1.0.37` trong `package.json`, `package-lock.json`, cập nhật `src/shared/changelog.ts`, và làm sạch `PENDING_PUSH.md`.**
+
+### File chính đã thay đổi
+- `src/renderer/components/PowerStatsView.tsx`, `src/renderer/components/power/power-chart-utils.ts` (mới), `src/renderer/components/OverlayView.tsx` (mới), `src/renderer/components/Navbar.tsx`, `src/renderer/components/AuthBadge.tsx`, `src/renderer/components/SettingsModal.tsx`, `src/renderer/components/CompletionReminderBanner.tsx`, `src/renderer/components/ThemeBackdrop.tsx`, `src/renderer/App.tsx`, `src/renderer/index.css`, `src/renderer/main.tsx`, `src/renderer/community/client.ts`
+- `src/shared/power.ts` (mới), `src/shared/monitor-presets.ts` (mới), `src/shared/cpu-tdp-presets.ts` (mới), `src/shared/changelog.ts`, `src/shared/completion-reminder.ts`, `src/shared/types.ts`
+- `src/main/power/*` (mới), `src/main/overlay-window.ts` (mới), `src/main/window-lifecycle.ts` (mới), `src/main/gaming-quiet-mode.ts` (mới), `src/main/background-updater.ts` (mới), `src/main/main.ts`, `src/main/db.ts`, `src/main/tracker.ts`, `src/main/discord-detectable.ts`, `src/main/fps-monitor.ts`, `src/main/presentmon.ts`, `src/main/now-playing.ts`, `src/main/updater.ts`, `src/main/settings.ts`, `src/main/account-library.ts`, `src/main/auth.ts`, `src/main/cloud-db.ts`, `src/main/renderer-security.ts`, `src/preload/preload.ts`
+- `worker/migrations/0029_power_pricing_and_monitors.sql` (mới), `worker/src/routes/power.ts` (mới), `worker/schema.sql`, `worker/src/index.ts`, `worker/src/auth.ts`, `worker/src/utils.ts`, `worker/src/request-limits.ts`, `worker/src/routes/*.ts`, `wrangler.toml`
+- `admin-web/src/components/PowerPricingPanel.tsx` (mới), `admin-web/src/App.tsx`, `admin-web/src/api.ts`, `admin-web/src/components/LoginView.tsx`
+- `status-worker/bundle_worker.cjs`, `status-worker/index.js`, `status-worker/pages/*.html`
+- `build/installer.nsh` (mới), `resources/register-fps-task.ps1` (mới), `scripts/probe-power-hardware.mjs` (mới), `.gitignore`, `package.json`, `package-lock.json`, `PUSH_LOG.md`, `PENDING_PUSH.md`
+- `tests/*` (các bộ test cho power, overlay, window-lifecycle, theme-backdrop, gaming-quiet-mode, background-updater, fps-monitor, tracker, completion-reminder, worker-power, worker-public-hardening, status-worker...)
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit` & `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0).
+- `npx cross-env ELECTRON_RUN_AS_NODE=1 electron --test tests/power-ui.test.js tests/power-calculations.test.js tests/power-db.test.js tests/power-monitor-edid.test.js tests/overlay-config.test.js tests/power-overlay-optimization.test.js tests/power-challenger.test.js tests/worker-power.test.js tests/worker-power-challenger.test.js tests/window-lifecycle.test.js tests/theme-backdrop-freeze.test.js tests/gaming-quiet-mode.test.js tests/background-updater.test.js tests/fps-monitor.test.js tests/tracker.test.js tests/completion-reminder.test.js tests/now-playing-publisher.test.js tests/worker-public-hardening.test.js tests/status-worker.test.js tests/renderer-security.test.js`: PASS (**221/221** pass, `63` suites, `0` fail).
+- `node scripts/build.js` & `npx vite build --target esnext --minify false`: PASS (exit 0; đã xóa `dist-electron/cloud-config.json`).
+- Cloudflare kiểm tra live:
+  - `game-vault-worker` (Version ID `3bfca624-683b-464b-a68f-2133b0be654c`, deploy `2026-12-08 17:06+07:00`) đã chạy code mới nhất; D1 `game-vault-d1` còn `0` migration chờ (`0029` đã áp dụng); đủ 5 secrets (`CF_API_TOKEN`, `PROXY_AUTH_SECRET`, `SESSION_SECRET`, `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`).
+  - `muddy-paper-5770` (`gametracking.id.vn`) đang chạy bản deploy `2026-12-08 14:16+07:00`; kiểm tra live `https://api.gametracking.id.vn/health`, `/api/power/pricing`, `https://gametracking.id.vn/admin/`, `/community/` đều trả HTTP `200`.
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã push `main` và tag `v1.0.37` để kích hoạt `.github/workflows/release.yml` (tự động build & publish bản cài đặt Windows auto-update lên GitHub Releases). Kiểm tra tab Actions/Releases trên GitHub để xác nhận bản `v1.0.37` hoàn tất phát hành.
+
 ## [2026-12-08 11:45] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc

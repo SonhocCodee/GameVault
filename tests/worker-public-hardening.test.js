@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import worker from '../worker/src/index.ts';
+import { verifySessionToken } from '../worker/src/auth.ts';
 import { CommunityLive } from '../worker/src/community-live.ts';
 import { publicRankingCacheKey } from '../worker/src/public-cache.ts';
 import { createTestWorkerEnv, createTestSessionToken, authHeader } from './test-helpers-cloudflare.js';
@@ -102,5 +104,168 @@ test('report descriptions and admin replies are visible to the reporter and admi
   assert.equal(publicReport.description, '');
   assert.equal(Object.hasOwn(publicReport, 'admin_note'), false);
   assert.equal((await list('/api/admin/bugs', admin)).admin_note, 'Internal note');
+});
+
+test('CORS allowlist restricts API origins while allowing public asset fetches and non-prod localhost', async (t) => {
+  const { env, d1 } = await createTestWorkerEnv();
+  t.after(() => d1.sqlite.close());
+  env.ENVIRONMENT = 'production';
+
+  for (const allowedOrigin of ['https://gametracking.id.vn', 'https://api.gametracking.id.vn']) {
+    const preflight = await worker.fetch(new Request('https://api.gametracking.id.vn/api/admin/me', {
+      method: 'OPTIONS',
+      headers: { Origin: allowedOrigin },
+    }), env);
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), allowedOrigin);
+    assert.ok((preflight.headers.get('Vary') || '').includes('Origin'));
+  }
+
+  const evilPreflight = await worker.fetch(new Request('https://api.gametracking.id.vn/api/admin/me', {
+    method: 'OPTIONS',
+    headers: { Origin: 'https://evil.example' },
+  }), env);
+  assert.equal(evilPreflight.status, 403);
+  assert.equal(evilPreflight.headers.get('Access-Control-Allow-Origin'), null);
+
+  const evilGet = await worker.fetch(new Request('https://api.gametracking.id.vn/api/health', {
+    headers: { Origin: 'https://evil.example' },
+  }), env);
+  assert.equal(evilGet.status, 200);
+  assert.equal(evilGet.headers.get('Access-Control-Allow-Origin'), null);
+
+  const assetGet = await worker.fetch(new Request('https://api.gametracking.id.vn/api/images/missing.png', {
+    headers: { Origin: 'https://thirdparty.example' },
+  }), env);
+  assert.equal(assetGet.headers.get('Access-Control-Allow-Origin'), '*');
+
+  const prodLocalhost = await worker.fetch(new Request('https://api.gametracking.id.vn/api/health', {
+    method: 'OPTIONS',
+    headers: { Origin: 'http://localhost:5173' },
+  }), env);
+  assert.equal(prodLocalhost.status, 403);
+
+  const devEnv = { ...env, ENVIRONMENT: 'development' };
+  const devLocalhost = await worker.fetch(new Request('https://api.gametracking.id.vn/api/health', {
+    method: 'OPTIONS',
+    headers: { Origin: 'http://localhost:5173' },
+  }), devEnv);
+  assert.equal(devLocalhost.status, 204);
+  assert.equal(devLocalhost.headers.get('Access-Control-Allow-Origin'), 'http://localhost:5173');
+});
+
+test('security headers are applied to API responses and admin HTML assets', async (t) => {
+  const { env, d1 } = await createTestWorkerEnv();
+  t.after(() => d1.sqlite.close());
+  env.ASSETS = {
+    fetch: async () => new Response('<html><body>Admin</body></html>', {
+      status: 200,
+      headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    }),
+  };
+
+  const adminHtml = await worker.fetch(new Request('https://gametracking.id.vn/admin/'), env);
+  assert.equal(adminHtml.status, 200);
+  assert.equal(adminHtml.headers.get('X-Content-Type-Options'), 'nosniff');
+  assert.equal(adminHtml.headers.get('Referrer-Policy'), 'strict-origin-when-cross-origin');
+  assert.equal(adminHtml.headers.get('Strict-Transport-Security'), 'max-age=31536000; includeSubDomains');
+  assert.equal(adminHtml.headers.get('X-Frame-Options'), 'DENY');
+  assert.equal(adminHtml.headers.get('Cache-Control'), 'no-store');
+
+  const adminApi = await worker.fetch(new Request('https://api.gametracking.id.vn/api/admin/me'), env);
+  assert.equal(adminApi.headers.get('X-Content-Type-Options'), 'nosniff');
+  assert.equal(adminApi.headers.get('Referrer-Policy'), 'strict-origin-when-cross-origin');
+  assert.equal(adminApi.headers.get('Strict-Transport-Security'), 'max-age=31536000; includeSubDomains');
+  assert.equal(adminApi.headers.get('Cache-Control'), 'private, no-store');
+});
+
+test('logs, hardware, and picks reject oversized JSON payloads with 413', async (t) => {
+  const { env, d1 } = await createTestWorkerEnv();
+  t.after(() => d1.sqlite.close());
+  const token = await createTestSessionToken({ uid: 'payload_tester', email: 'p@example.com' }, env.SESSION_SECRET);
+
+  const bigLogs = await worker.fetch(new Request(`${origin}/api/logs`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader(token) },
+    body: JSON.stringify({ log_text: 'a'.repeat(260 * 1024) }),
+  }), env);
+  assert.equal(bigLogs.status, 413);
+
+  const bigHardware = await worker.fetch(new Request(`${origin}/api/users/me/hardware`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...authHeader(token) },
+    body: JSON.stringify({ gpu: 'x'.repeat(20 * 1024) }),
+  }), env);
+  assert.equal(bigHardware.status, 413);
+
+  const bigPick = await worker.fetch(new Request(`${origin}/api/picks/vote`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader(token) },
+    body: JSON.stringify({ gameKey: 'k'.repeat(20 * 1024) }),
+  }), env);
+  assert.equal(bigPick.status, 413);
+});
+
+test('JWT alg header is enforced and /api/auth/refresh rejects deleted or suspended accounts', async (t) => {
+  const { env, d1 } = await createTestWorkerEnv();
+  t.after(() => d1.sqlite.close());
+  await d1.exec(readFileSync(new URL('../worker/migrations/0001_community.sql', import.meta.url), 'utf8'));
+
+  const header = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({
+    uid: 'alg_none',
+    email: 'a@example.com',
+    iat: Math.floor(Date.now() / 1000),
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  })).toString('base64url');
+  const hmac = crypto.createHmac('sha256', env.SESSION_SECRET).update(`${header}.${payload}`).digest('base64url');
+  assert.equal(await verifySessionToken(`${header}.${payload}.${hmac}`, env.SESSION_SECRET), null);
+
+  const deletedToken = await createTestSessionToken({ uid: 'missing_user', email: 'missing@example.com' }, env.SESSION_SECRET);
+  const deletedRes = await worker.fetch(new Request(`${origin}/api/auth/refresh`, {
+    method: 'POST',
+    headers: authHeader(deletedToken),
+  }), env);
+  assert.equal(deletedRes.status, 401);
+
+  await d1.prepare('INSERT INTO users (uid, email, display_name) VALUES (?, ?, ?)').bind('sus_user', 's@example.com', 'Suspended').run();
+  await d1.prepare('INSERT INTO community_profiles (uid, nickname, suspended) VALUES (?, ?, 1)').bind('sus_user', 'Suspended').run();
+  const suspendedToken = await createTestSessionToken({ uid: 'sus_user', email: 's@example.com' }, env.SESSION_SECRET);
+  const suspendedRes = await worker.fetch(new Request(`${origin}/api/auth/refresh`, {
+    method: 'POST',
+    headers: authHeader(suspendedToken),
+  }), env);
+  assert.equal(suspendedRes.status, 403);
+});
+
+test('X-GameVault-Client-IP is only trusted when X-GameVault-Proxy-Auth matches PROXY_AUTH_SECRET', async () => {
+  const seenKeys = [];
+  const env = {
+    PROXY_AUTH_SECRET: 'super-secret-proxy-auth-key-at-least-32-chars',
+    API_RATE_LIMITER: {
+      limit: async ({ key }) => {
+        seenKeys.push(key);
+        return { success: true };
+      },
+    },
+  };
+
+  await worker.fetch(new Request(`${origin}/api/health`, {
+    headers: {
+      'CF-Connecting-IP': '198.51.100.10',
+      'X-GameVault-Client-IP': '203.0.113.99',
+      'X-GameVault-Proxy-Auth': 'wrong-secret',
+    },
+  }), env);
+  assert.equal(seenKeys.at(-1), '198.51.100.10');
+
+  await worker.fetch(new Request(`${origin}/api/health`, {
+    headers: {
+      'CF-Connecting-IP': '198.51.100.10',
+      'X-GameVault-Client-IP': '203.0.113.99',
+      'X-GameVault-Proxy-Auth': env.PROXY_AUTH_SECRET,
+    },
+  }), env);
+  assert.equal(seenKeys.at(-1), '203.0.113.99');
 });
 

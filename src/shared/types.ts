@@ -1,4 +1,17 @@
+import type {
+  OverlayConfig,
+  PowerConfig,
+  LivePowerSnapshot,
+  PowerStatsDashboardData,
+  MonitorProfile,
+  ElectricityPricingConfig,
+} from './power.ts';
+
+export type * from './power.ts';
+
 export type GameStatus = 'playing' | 'completed' | 'paused' | 'dropped' | 'backlog';
+
+export type GameClassification = 'online' | 'hybrid' | 'offline' | 'unknown';
 
 export type SessionSource = 'amd_import' | 'tracker' | 'manual';
 
@@ -56,6 +69,8 @@ export interface Game {
   origin_id?: number;
   amd_game_id?: number | null;
   last_played_at?: string | null;
+  classification?: GameClassification | null;
+  manual_status_at?: string | null;
   fps_avg?: number | null;
   fps_1pct_low?: number | null;
   created_at: string;
@@ -87,6 +102,14 @@ export interface Session {
   fps_avg?: number | null; // FPS trung bình cả phiên
   fps_samples?: number | null; // Số frame đã sample (để weighted-average giữa các phiên)
   fps_1pct_low?: number | null; // 1% low FPS (độ mượt)
+  // Power & electricity metrics accumulated during this session
+  energy_wh?: number | null;
+  vga_wh?: number | null;
+  cpu_wh?: number | null;
+  monitor_wh?: number | null;
+  psu_loss_wh?: number | null;
+  cost_vnd?: number | null;
+  avg_watts?: number | null;
 }
 
 // ==========================================
@@ -390,6 +413,7 @@ export interface UserLibraryItem {
   completedAt?: string | null;
   userScore?: number | null;
   userNotes?: string | null;
+  classification?: GameClassification | null;
   isDeleted?: boolean;
   clientUpdatedAt?: string;
   serverUpdatedAt?: string;
@@ -592,6 +616,8 @@ export interface AppSettings {
   autoEnrichCovers: boolean;
   /** Closing the window hides to tray instead of quitting — playtime tracking keeps running. */
   closeToTray: boolean;
+  /** Automatically install downloaded updates and restart hidden in tray when idle and not gaming (default ON). */
+  autoUpdateInBackground: boolean;
   /** Launch GameVault itself at Windows startup (starts hidden in tray). */
   appStartupEnabled: boolean;
   /** One-time setup wizard (choose media/screenshots/vault drives) has been completed. */
@@ -620,6 +646,10 @@ export interface AppSettings {
   customS3Config?: CustomS3Config;
   /** Optional Google Photos album ID */
   googlePhotosAlbumId?: string;
+  /** Live FPS & hardware overlay configuration */
+  overlayConfig?: OverlayConfig;
+  /** 24/7 PC electricity & hardware power configuration */
+  powerConfig?: PowerConfig;
 }
 
 export interface GoogleDriveDesktopStatus {
@@ -860,7 +890,9 @@ export interface ElectronAPI {
   onSaveAutoBackedUp?(callback: (info: { gameId: number; backupId: number; slotTime: string; totalFiles: number }) => void): () => void;
   onScreenshotSynced?(callback: (info: { gameTitle: string; file: string; targetPath: string }) => void): () => void;
   onDriveMediaProgress?(callback: (progress: DriveMediaProgress) => void): () => void;
+  onTrackerStatusChanged?: (callback: (status: TrackerStatus) => void) => () => void;
   onCommunityNotifyOpen?(callback: () => void): () => void;
+  consumeCommunityNotifyOpen?: () => Promise<boolean>;
   onHighlightPrompt?(callback: (payload: HighlightPromptPayload) => void): () => void;
   consumeHighlightPrompt?(): Promise<HighlightPromptPayload | null>;
   readHighlightImages?(imagePaths: string[]): Promise<Array<{ name: string; mimeType: string; dataBase64: string }>>;
@@ -902,6 +934,21 @@ export interface ElectronAPI {
   // Interactive Feature Tour (per-account local + cloud D1)
   getTourStatus?(): Promise<{ completed: boolean }>;
   markTourCompleted?(): Promise<{ completed: boolean }>;
+
+  // Live Power, Overlay & Electricity Statistics
+  getLivePowerSnapshot?: () => Promise<LivePowerSnapshot>;
+  getPowerStats?: (options?: { days?: number; months?: number }) => Promise<PowerStatsDashboardData>;
+  getMonitors?: (forceRefresh?: boolean) => Promise<MonitorProfile[]>;
+  setMonitorManualWatts?: (monitorKey: string, watts: number | null) => Promise<MonitorProfile[]>;
+  getPricingConfig?: () => Promise<ElectricityPricingConfig>;
+  refreshServerPricing?: () => Promise<ElectricityPricingConfig>;
+  getOverlayConfig?: () => Promise<OverlayConfig>;
+  saveOverlayConfig?: (patch: Partial<OverlayConfig>) => Promise<OverlayConfig>;
+  toggleOverlay?: () => Promise<boolean>;
+  getOverlayBootstrap?: () => Promise<{ config: OverlayConfig; snapshot: LivePowerSnapshot }>;
+  resizeOverlay?: (width: number, height: number) => Promise<void>;
+  onPowerSnapshot?: (callback: (snapshot: LivePowerSnapshot) => void) => () => void;
+  onOverlayConfigChanged?: (callback: (config: OverlayConfig) => void) => () => void;
 }
 
 export interface AppUpdateStatus {

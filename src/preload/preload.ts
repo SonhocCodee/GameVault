@@ -56,6 +56,11 @@ import type {
   AdminUpdateCoverPayload,
   AppUpdateStatus,
   LocalGameScanSummary,
+  LivePowerSnapshot,
+  PowerStatsDashboardData,
+  MonitorProfile,
+  ElectricityPricingConfig,
+  OverlayConfig,
 } from '../shared/types.js';
 
 const electronAPI: ElectronAPI = {
@@ -453,12 +458,22 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.removeListener('drive:mediaProgress', handler);
     };
   },
+  onTrackerStatusChanged: (callback: (status: TrackerStatus) => void) => {
+    const handler = (_event: any, status: TrackerStatus) => callback(status);
+    ipcRenderer.on('tracker:statusChanged', handler);
+    return () => {
+      ipcRenderer.removeListener('tracker:statusChanged', handler);
+    };
+  },
   onCommunityNotifyOpen: (callback: () => void) => {
     const handler = () => callback();
     ipcRenderer.on('community:notify-open', handler);
     return () => {
       ipcRenderer.removeListener('community:notify-open', handler);
     };
+  },
+  consumeCommunityNotifyOpen: (): Promise<boolean> => {
+    return ipcRenderer.invoke('community:consumeNotifyOpen');
   },
   onHighlightPrompt: (callback: (payload: HighlightPromptPayload) => void) => {
     const handler = (_event: any, payload: HighlightPromptPayload) => callback(payload);
@@ -525,6 +540,55 @@ const electronAPI: ElectronAPI = {
   },
   markTourCompleted: (): Promise<{ completed: boolean }> => {
     return ipcRenderer.invoke('tour:markCompleted');
+  },
+
+  // Live Power, Overlay & Electricity Statistics
+  getLivePowerSnapshot: (): Promise<LivePowerSnapshot> => {
+    return ipcRenderer.invoke('power:getLiveSnapshot');
+  },
+  getPowerStats: (options?: { days?: number; months?: number }): Promise<PowerStatsDashboardData> => {
+    return ipcRenderer.invoke('power:getStats', options);
+  },
+  getMonitors: (forceRefresh?: boolean): Promise<MonitorProfile[]> => {
+    return ipcRenderer.invoke('power:getMonitors', forceRefresh);
+  },
+  setMonitorManualWatts: (monitorKey: string, watts: number | null): Promise<MonitorProfile[]> => {
+    return ipcRenderer.invoke('power:setMonitorManualWatts', monitorKey, watts);
+  },
+  getPricingConfig: (): Promise<ElectricityPricingConfig> => {
+    return ipcRenderer.invoke('power:getPricingConfig');
+  },
+  refreshServerPricing: (): Promise<ElectricityPricingConfig> => {
+    return ipcRenderer.invoke('power:refreshServerPricing');
+  },
+  getOverlayConfig: (): Promise<OverlayConfig> => {
+    return ipcRenderer.invoke('overlay:getConfig');
+  },
+  saveOverlayConfig: (patch: Partial<OverlayConfig>): Promise<OverlayConfig> => {
+    return ipcRenderer.invoke('overlay:saveConfig', patch);
+  },
+  toggleOverlay: (): Promise<boolean> => {
+    return ipcRenderer.invoke('overlay:toggle');
+  },
+  getOverlayBootstrap: (): Promise<{ config: OverlayConfig; snapshot: LivePowerSnapshot }> => {
+    return ipcRenderer.invoke('overlay:getBootstrap');
+  },
+  resizeOverlay: (width: number, height: number): Promise<void> => {
+    return ipcRenderer.invoke('overlay:resize', width, height);
+  },
+  onPowerSnapshot: (callback: (snapshot: LivePowerSnapshot) => void) => {
+    const handler = (_event: any, snapshot: LivePowerSnapshot) => callback(snapshot);
+    ipcRenderer.on('power:snapshot', handler);
+    return () => {
+      ipcRenderer.removeListener('power:snapshot', handler);
+    };
+  },
+  onOverlayConfigChanged: (callback: (config: OverlayConfig) => void) => {
+    const handler = (_event: any, config: OverlayConfig) => callback(config);
+    ipcRenderer.on('overlay:configChanged', handler);
+    return () => {
+      ipcRenderer.removeListener('overlay:configChanged', handler);
+    };
   },
 };
 

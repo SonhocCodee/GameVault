@@ -1,6 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NowPlayingPublisher, buildNowPlayingPayload } from '../src/main/now-playing.ts';
+import {
+  DEFAULT_NOW_PLAYING_DEBOUNCE_MS,
+  NowPlayingPublisher,
+  buildNowPlayingPayload,
+  pickPrimaryNowPlayingGame,
+} from '../src/main/now-playing.ts';
 
 test('buildNowPlayingPayload filters non-games, normalizes keys, and strips local cover paths', () => {
   assert.equal(buildNowPlayingPayload(null), null);
@@ -88,4 +93,85 @@ test('NowPlayingPublisher debounces start, refreshes periodically, clears on exi
   t.mock.timers.tick(120_000);
   await Promise.resolve();
   assert.equal(sent.length, 3);
+});
+
+test('DEFAULT_NOW_PLAYING_DEBOUNCE_MS is 3 seconds and pickPrimaryNowPlayingGame supports sessions, lobbies, and focus switching', () => {
+  assert.equal(DEFAULT_NOW_PLAYING_DEBOUNCE_MS, 3_000);
+  assert.equal(pickPrimaryNowPlayingGame(null, () => null), null);
+  assert.equal(pickPrimaryNowPlayingGame({ activeGames: [] }, () => null), null);
+
+  // Real local session resolves DB record
+  const localGames = new Map([
+    [10, { id: 10, title: 'VALORANT', steam_id: null, cover_url: '/api/images/val.jpg' }],
+    [20, { id: 20, title: 'Elden Ring', steam_id: 1245620, cover_url: 'https://example.com/er.jpg' }],
+  ]);
+  const pickedSession = pickPrimaryNowPlayingGame(
+    {
+      activeGames: [
+        {
+          gameId: 10,
+          title: 'VALORANT',
+          processName: 'VALORANT-Win64-Shipping.exe',
+          pid: 123,
+          sessionStartTime: '2026-12-08T06:00:00.000Z',
+          isFocused: true,
+        },
+        {
+          gameId: 20,
+          title: 'Elden Ring',
+          processName: 'eldenring.exe',
+          pid: 456,
+          sessionStartTime: '2026-12-08T05:00:00.000Z',
+          isFocused: false,
+        },
+      ],
+    },
+    (id) => localGames.get(id) ?? null,
+  );
+  assert.equal(pickedSession?.game.title, 'VALORANT');
+  assert.equal(pickedSession?.game.cover_url, '/api/images/val.jpg');
+  assert.equal(pickedSession?.startedAt?.toISOString(), '2026-12-08T06:00:00.000Z');
+
+  // Alt+Tab focus switch to second game updates primary game
+  const pickedSwitched = pickPrimaryNowPlayingGame(
+    {
+      activeGames: [
+        {
+          gameId: 20,
+          title: 'Elden Ring',
+          processName: 'eldenring.exe',
+          pid: 456,
+          sessionStartTime: '2026-12-08T05:00:00.000Z',
+          isFocused: true,
+        },
+      ],
+    },
+    (id) => localGames.get(id) ?? null,
+  );
+  assert.equal(pickedSwitched?.game.title, 'Elden Ring');
+  assert.equal(pickedSwitched?.game.steam_id, 1245620);
+
+  // Lobby presence without local DB game (gameId: 0) still reports active game title
+  const pickedLobby = pickPrimaryNowPlayingGame(
+    {
+      activeGames: [
+        {
+          gameId: 0,
+          title: 'League of Legends',
+          processName: 'LeagueClientUx.exe',
+          pid: 789,
+          sessionStartTime: '2026-12-08T06:10:00.000Z',
+          isFocused: true,
+          state: 'lobby',
+          trackingPlaytime: false,
+        },
+      ],
+    },
+    () => null,
+  );
+  assert.deepEqual(pickedLobby?.game, {
+    title: 'League of Legends',
+    steam_id: undefined,
+    cover_url: undefined,
+  });
 });

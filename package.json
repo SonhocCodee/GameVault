@@ -1,6 +1,6 @@
 {
   "name": "game-vault",
-  "version": "1.0.36",
+  "version": "1.0.37",
   "main": "dist-electron/main.js",
   "type": "module",
   "scripts": {
@@ -60,6 +60,7 @@
       "assets/**/*",
       "package.json",
       "!worker/**",
+      "!build/**",
       "!admin-web/**",
       "!community-web/**",
       "!status-worker/**",
@@ -105,11 +106,13 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
+      "include": "build/installer.nsh",
       "artifactName": "GameVault-Setup-${version}.${ext}"
     },
     "nsisWeb": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
+      "include": "build/installer.nsh",
       "artifactName": "GameVault-Web-Setup-${version}.${ext}"
     },
     "portable": {
