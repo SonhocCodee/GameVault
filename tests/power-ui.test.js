@@ -320,6 +320,49 @@ describe('M5 Power UI & Overlay Settings Suite', () => {
       assert.equal(saved.psuEfficiencyEnabled, true);
       assert.equal(saved.psuEfficiency, 0.88);
     });
+
+    it('keeps Band 3/Band 4 hover containers gap-safe and locks Game/Session Inspector heights against layout jitter', () => {
+      const powerStatsSrc = fs.readFileSync(
+        path.join(projectRoot, 'src/renderer/components/PowerStatsView.tsx'),
+        'utf8',
+      );
+
+      // Band 3/4 hover clearing must happen on the parent list/bar container, never per-row/per-bar
+      assert.equal((powerStatsSrc.match(/onMouseLeave=\{\(\) => setHoveredGameId\(null\)\}/g) || []).length, 1);
+      assert.equal((powerStatsSrc.match(/onMouseLeave=\{\(\) => setHoveredSessionId\(null\)\}/g) || []).length, 1);
+      assert.equal((powerStatsSrc.match(/onMouseLeave=\{\(\) => setHoveredBarKey\(null\)\}/g) || []).length, 1);
+
+      assert.equal(powerStatsSrc.includes('onBlur={() => setHoveredGameId(null)}'), false);
+      assert.equal(powerStatsSrc.includes('onBlur={() => setHoveredSessionId(null)}'), false);
+      assert.equal(powerStatsSrc.includes('onBlur={() => setHoveredBarKey(null)}'), false);
+
+      assert.ok(
+        powerStatsSrc.includes('if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {\r\n                      setHoveredGameId(null);') ||
+        powerStatsSrc.includes('if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {\n                      setHoveredGameId(null);'),
+      );
+      assert.ok(
+        powerStatsSrc.includes('if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {\r\n                    setHoveredSessionId(null);') ||
+        powerStatsSrc.includes('if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {\n                    setHoveredSessionId(null);'),
+      );
+      assert.ok(
+        powerStatsSrc.includes('if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {\r\n                        setHoveredBarKey(null);') ||
+        powerStatsSrc.includes('if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {\n                        setHoveredBarKey(null);'),
+      );
+
+      // Both Right Detail Inspectors must lock height to prevent scrollHeight oscillation on hover
+      assert.equal(
+        (powerStatsSrc.match(/flex h-\[528px\] flex-col overflow-hidden p-4 lg:col-span-5 lg:sticky lg:top-20 self-start/g) || []).length,
+        2,
+      );
+      assert.equal(
+        (powerStatsSrc.match(/flex h-7 shrink-0 items-center justify-between gap-2/g) || []).length,
+        2,
+      );
+      assert.equal(
+        (powerStatsSrc.match(/min-h-0 flex-1 space-y-2 overflow-y-auto pr-1/g) || []).length,
+        2,
+      );
+    });
   });
 
   describe('M3 Power Chart Utils (power-chart-utils.ts) & Contracts', () => {

@@ -34,6 +34,7 @@ export interface DiscordActivityWebhookInput {
   brandIconUrl?: string | null;
   communityUrl?: string | null;
   broadcastAll?: boolean;
+  isDirectMessage?: boolean;
   sender: DiscordWebhookParticipant;
   recipients: readonly DiscordWebhookParticipant[];
   note?: string | null;
@@ -66,6 +67,11 @@ export interface DiscordWebhookPayload {
   };
   embeds?: DiscordWebhookEmbed[];
 }
+
+export type DiscordBotMessagePayload = Pick<
+  DiscordWebhookPayload,
+  "content" | "embeds" | "allowed_mentions"
+>;
 
 export function normalizeDiscordId(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -327,17 +333,60 @@ function buildDiscordActivityPayload(
 
   const isInvite = mode === "invite";
   const isBroadcastAll = isInvite && input.broadcastAll === true;
+  const isDirectMessage = !isBroadcastAll && input.isDirectMessage === true;
 
   let content: string;
   let uniqueValidDiscordIds: string[] = [];
-  let targetFieldValue: string;
+  let fields: Array<{ name: string; value: string; inline?: boolean }>;
 
   if (isBroadcastAll) {
     content = `📢 @everyone — ${senderDisplay} đang rủ mọi người vào chơi **${safeTitle}**!`.slice(
       0,
       2000,
     );
-    targetFieldValue = "👥 Tất cả thành viên trong nhóm Discord";
+    fields = [
+      {
+        name: "Trạng thái",
+        value: "📢 Mời tổng cả nhóm • Ai rảnh vào chơi cùng!",
+        inline: false,
+      },
+      {
+        name: "Đối tượng",
+        value: "👥 Tất cả thành viên trong nhóm Discord",
+        inline: false,
+      },
+    ];
+  } else if (isDirectMessage) {
+    content = (
+      isInvite
+        ? `🎮 ${senderDisplay} mời bạn vào trận **${safeTitle}**!`
+        : `📺 ${senderDisplay} muốn xem bạn stream **${safeTitle}**!`
+    ).slice(0, 2000);
+    const senderRecipient = formatDiscordRecipient({
+      discordId: input.sender?.discordId,
+      nickname: input.sender?.nickname || "Player",
+    });
+    fields = [
+      {
+        name: "Người mời",
+        value: senderRecipient.text,
+        inline: false,
+      },
+      {
+        name: isInvite ? "Trạng thái" : "Yêu cầu",
+        value: isInvite
+          ? "🟢 Mời chơi cùng qua GameVault"
+          : "🟣 Mời bật stream Discord",
+        inline: false,
+      },
+    ];
+    if (formattedRecipients.length > 1) {
+      fields.push({
+        name: "Cùng được mời",
+        value: packDiscordRecipients(formattedRecipients, 1024).text,
+        inline: false,
+      });
+    }
   } else {
     const contentPrefix = isInvite
       ? `🎮 ${senderDisplay} mời `
@@ -368,7 +417,21 @@ function buildDiscordActivityPayload(
       }
     }
 
-    targetFieldValue = packDiscordRecipients(formattedRecipients, 1024).text;
+    const targetFieldValue = packDiscordRecipients(formattedRecipients, 1024).text;
+    fields = [
+      {
+        name: isInvite ? "Trạng thái" : "Yêu cầu",
+        value: isInvite
+          ? "🟢 Đang mở game • Mời vào trận"
+          : "🟣 Đang mở game • Mời bật stream Discord",
+        inline: false,
+      },
+      {
+        name: isInvite ? "Người được mời" : "Đang chơi",
+        value: targetFieldValue,
+        inline: false,
+      },
+    ];
   }
 
   return {
@@ -377,7 +440,7 @@ function buildDiscordActivityPayload(
     content,
     allowed_mentions: {
       parse: isBroadcastAll ? ["everyone"] : [],
-      users: isBroadcastAll ? [] : uniqueValidDiscordIds,
+      users: isBroadcastAll || isDirectMessage ? [] : uniqueValidDiscordIds,
     },
     embeds: [
       {
@@ -402,26 +465,7 @@ function buildDiscordActivityPayload(
           : {}),
         color: isBroadcastAll ? 0xf59e0b : isInvite ? 0x0ea5e9 : 0xa855f7,
         ...(thumbUrl ? { thumbnail: { url: thumbUrl } } : {}),
-        fields: [
-          {
-            name: isInvite ? "Trạng thái" : "Yêu cầu",
-            value: isBroadcastAll
-              ? "📢 Mời tổng cả nhóm • Ai rảnh vào chơi cùng!"
-              : isInvite
-                ? "🟢 Đang mở game • Mời vào trận"
-                : "🟣 Đang mở game • Mời bật stream Discord",
-            inline: false,
-          },
-          {
-            name: isBroadcastAll
-              ? "Đối tượng"
-              : isInvite
-                ? "Người được mời"
-                : "Đang chơi",
-            value: targetFieldValue,
-            inline: false,
-          },
-        ],
+        fields,
         ...(mainImageUrl ? { image: { url: mainImageUrl } } : {}),
         footer: {
           text: steamId
@@ -445,4 +489,17 @@ export function buildDiscordStreamRequestWebhookPayload(
   input: DiscordActivityWebhookInput,
 ): DiscordWebhookPayload {
   return buildDiscordActivityPayload("stream_request", input);
+}
+
+export function buildDiscordDirectMessagePayload(
+  mode: "invite" | "stream_request",
+  input: DiscordActivityWebhookInput,
+): DiscordBotMessagePayload {
+  const { username: _username, avatar_url: _avatarUrl, ...payload } =
+    buildDiscordActivityPayload(mode, {
+      ...input,
+      broadcastAll: false,
+      isDirectMessage: true,
+    });
+  return payload;
 }

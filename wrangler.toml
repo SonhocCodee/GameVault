@@ -41,6 +41,7 @@ DISCORD_CLIENT_ID = "1580151810977701962"
 # - TWITCH_CLIENT_ID / TWITCH_CLIENT_SECRET: optional IGDB cover fallback credentials
 # - CF_API_TOKEN: optional read-only Cloudflare API Token (Account Analytics:Read + D1:Read) for quota charts
 # - DISCORD_WEBHOOK_URL: optional Discord channel webhook URL for Now Playing invites & stream requests
+# - DISCORD_BOT_TOKEN: optional Discord Bot Token for private DM delivery of targeted game invites & stream requests (falls back to DISCORD_WEBHOOK_URL if unset)
 # - DISCORD_CLIENT_SECRET: optional Discord OAuth2 Client Secret for 1-click Discord account linking
 # - RELEASE_NOTIFY_SECRET: random >=32-char Bearer secret used by GitHub Release workflow to push update announcements
 # For local `wrangler dev`, place development secrets in `.dev.vars` (gitignored).

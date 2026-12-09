@@ -25,7 +25,7 @@ import {
   type PostUpdateDiscordPrompt,
 } from './community/discord-prompt.js';
 import { Navbar } from './components/Navbar.js';
-import { GameCard } from './components/GameCard.js';
+import { GameCard, formatDisplayUrl } from './components/GameCard.js';
 import { SyncModal } from './components/SyncModal.js';
 import { WishlistModal } from './components/WishlistModal.js';
 import { SettingsModal, type SettingsTab } from './components/SettingsModal.js';
@@ -2499,13 +2499,14 @@ export default function App() {
         open={quickInviteModalOpen}
         initialGame={activeInviteGame}
         localGames={localInviteGames}
+        formatLocalUrl={(url) => formatDisplayUrl(url, { thumb: true, width: 160 }) || ''}
         request={communityModalRequest}
         onSent={(res, gameTitle) => {
           if (res.broadcastAll) {
             showToast(
               res.discordSent
                 ? `📢 Đã gửi mời tổng @everyone cho ${gameTitle} trên Discord!`
-                : `📢 Đã gửi thông báo mời chơi ${gameTitle} trong GameVault.`,
+                : `Không thể gửi mời tổng @everyone lên Discord lúc này. Vui lòng thử lại sau.`,
             );
           } else {
             showToast(

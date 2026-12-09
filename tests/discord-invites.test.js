@@ -14,6 +14,7 @@ import {
   formatDiscordRecipient,
   buildDiscordInviteWebhookPayload,
   buildDiscordStreamRequestWebhookPayload,
+  buildDiscordDirectMessagePayload,
 } from '../src/shared/discord.ts';
 import { resolveNowPlayingPlayMode } from '../src/shared/game-classification.ts';
 import { groupNowPlayingByGame } from '../src/shared/community-live.ts';
@@ -42,6 +43,10 @@ import {
   isActionableCommunityInviteKind,
 } from '../src/renderer/community/discord-prompt.ts';
 import { subscribeToFeed } from '../src/renderer/community/live-feed.ts';
+import {
+  buildInviteGameImageCandidates,
+  resolveInviteDisplayUrl,
+} from '../src/renderer/community/invite-media.ts';
 import {
   configureCommunityNotifications,
   startCommunityNotifications,
@@ -431,6 +436,34 @@ describe('R3: Discord ID/URL Validation, Escaping & Webhook Formatting', () => {
     assert.equal(broadcastPayload.embeds?.[0]?.color, 0xf59e0b);
     assert.equal(broadcastPayload.embeds?.[0]?.author?.name?.includes('Mời tổng cả nhóm'), true);
     assert.equal(broadcastPayload.embeds?.[0]?.description?.includes('@\u200beveryone'), true);
+
+    const dmInvite = buildDiscordDirectMessagePayload('invite', {
+      gameTitle: 'League of Legends',
+      gameKey: 't_leagueoflegends',
+      broadcastAll: true,
+      sender: { uid: 'alice', nickname: 'Alice', discordId: VALID_DISCORD_ID_ALICE },
+      recipients: [
+        { uid: 'bob', nickname: 'Bob', discordId: VALID_DISCORD_ID_BOB },
+        { uid: 'carol', nickname: 'Carol', discordId: null },
+      ],
+      note: 'Vào flex nhé @everyone!',
+    });
+    assert.equal('username' in dmInvite, false);
+    assert.equal('avatar_url' in dmInvite, false);
+    assert.ok(dmInvite.content.includes('mời bạn vào trận **League of Legends**'));
+    assert.deepEqual(dmInvite.allowed_mentions, { parse: [], users: [] });
+    assert.equal(dmInvite.embeds?.[0]?.fields?.[0]?.name, 'Người mời');
+    assert.equal(dmInvite.embeds?.[0]?.fields?.[0]?.value, `<@${VALID_DISCORD_ID_ALICE}>`);
+    assert.equal(dmInvite.embeds?.[0]?.fields?.[2]?.name, 'Cùng được mời');
+
+    const dmStream = buildDiscordDirectMessagePayload('stream_request', {
+      gameTitle: 'Sekiro',
+      sender: { uid: 'carol', nickname: 'Carol', discordId: null },
+      recipients: [{ uid: 'bob', nickname: 'Bob', discordId: VALID_DISCORD_ID_BOB }],
+    });
+    assert.ok(dmStream.content.includes('muốn xem bạn stream **Sekiro**'));
+    assert.equal(dmStream.embeds?.[0]?.fields?.[0]?.value, '**Carol**');
+    assert.equal(dmStream.embeds?.[0]?.fields?.length, 2);
   });
 });
 
@@ -1412,9 +1445,12 @@ describe('R1/R2/R3/R4: Worker Endpoints & D1 Migration 0030', () => {
     assert.ok(webhookCalls[0].body.content.includes(`<@${VALID_DISCORD_ID_BOB}>`));
     assert.ok(wsFrames.some((f) => f.type === 'notify' && f.uid === 'bob' && f.kind === 'game_invite'));
 
-    // 2. Broadcast @everyone invite -> 200, triggers @everyone webhook + notifications for bob & carol, and enforces 120s cooldown
+    // 2. Broadcast @everyone invite -> 200, triggers @everyone Discord webhook ONLY (0 in-app notifications, 0 WS pings), and enforces 120s cooldown
     webhookCalls.length = 0;
     wsFrames.length = 0;
+    const notifCountBeforeBroadcast = d1.sqlite
+      .prepare('SELECT COUNT(*) AS cnt FROM community_notifications')
+      .get().cnt;
     const broadcastRes = await worker.fetch(
       new Request(`${origin}/api/community/invites/send`, {
         method: 'POST',
@@ -1432,10 +1468,17 @@ describe('R1/R2/R3/R4: Worker Endpoints & D1 Migration 0030', () => {
     const broadcastJson = await broadcastRes.json();
     assert.equal(broadcastJson.ok, true);
     assert.equal(broadcastJson.broadcastAll, true);
+    assert.equal(broadcastJson.invitedCount, 0);
+    assert.deepEqual(broadcastJson.targetUids, []);
     assert.equal(broadcastJson.discordSent, true);
     assert.equal(webhookCalls.length, 1);
     assert.ok(webhookCalls[0].body.content.startsWith('📢 @everyone —'));
     assert.deepEqual(webhookCalls[0].body.allowed_mentions, { parse: ['everyone'], users: [] });
+    assert.equal(wsFrames.length, 0);
+    const notifCountAfterBroadcast = d1.sqlite
+      .prepare('SELECT COUNT(*) AS cnt FROM community_notifications')
+      .get().cnt;
+    assert.equal(notifCountAfterBroadcast, notifCountBeforeBroadcast);
 
     // Immediate repeat broadcast hits 429 cooldown
     const broadcastCooldown = await worker.fetch(
@@ -1451,6 +1494,159 @@ describe('R1/R2/R3/R4: Worker Endpoints & D1 Migration 0030', () => {
       env,
     );
     assert.equal(broadcastCooldown.status, 429);
+  });
+
+  test('DISCORD_BOT_TOKEN routes direct invites & stream-requests to private DMs without touching public channel, while @everyone still posts to webhook', async (t) => {
+    const origFetch = globalThis.fetch;
+    t.after(() => {
+      globalThis.fetch = origFetch;
+    });
+
+    const botToken = 'bot-token-for-unit-test-at-least-20-chars';
+    const { env: baseEnv, d1 } = await createTestWorkerEnv({
+      env: {
+        DISCORD_WEBHOOK_URL: VALID_WEBHOOK_URL,
+        DISCORD_BOT_TOKEN: botToken,
+      },
+    });
+    t.after(() => d1.sqlite.close());
+    const { live } = createLiveDoHarness();
+    const env = attachCommunityLiveBinding(baseEnv, live);
+
+    await seedCommunityUsers(d1, [
+      { uid: 'alice', nickname: 'Alice', discordId: VALID_DISCORD_ID_ALICE },
+      { uid: 'bob', nickname: 'Bob', discordId: VALID_DISCORD_ID_BOB },
+      { uid: 'carol', nickname: 'Carol', discordId: null },
+    ]);
+
+    const aliceToken = await createTestSessionToken({ uid: 'alice', email: 'alice@example.com' }, env.SESSION_SECRET);
+    const bobToken = await createTestSessionToken({ uid: 'bob', email: 'bob@example.com' }, env.SESSION_SECRET);
+
+    const webhookCalls = [];
+    const botApiCalls = [];
+    let dmSendStatus = 200;
+
+    globalThis.fetch = async (url, init) => {
+      const urlStr = String(url);
+      if (urlStr === VALID_WEBHOOK_URL) {
+        webhookCalls.push(JSON.parse(String(init?.body || '{}')));
+        return new Response(null, { status: 204 });
+      }
+      if (urlStr.startsWith('https://discord.com/api/v10/')) {
+        const body = JSON.parse(String(init?.body || '{}'));
+        botApiCalls.push({ url: urlStr, auth: init?.headers?.Authorization, body });
+        if (urlStr.endsWith('/users/@me/channels')) {
+          return new Response(JSON.stringify({ id: '999888777666555444' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ id: '111222333444555666' }), {
+          status: dmSendStatus,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw new Error(`Unexpected fetch URL: ${urlStr}`);
+    };
+
+    // 1. Direct invite to bob (linked) + carol (unlinked) -> opens DM & messages bob privately, NEVER calls public webhook
+    const directRes = await worker.fetch(
+      new Request(`${origin}/api/community/invites/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeader(aliceToken) },
+        body: JSON.stringify({
+          gameKey: 't_valorant',
+          title: 'VALORANT',
+          targetUids: ['bob', 'carol'],
+          note: 'Vào rank nha',
+        }),
+      }),
+      env,
+    );
+    assert.equal(directRes.status, 200);
+    const directJson = await directRes.json();
+    assert.equal(directJson.discordSent, true);
+    assert.equal(directJson.webhookStatus, 'sent');
+    assert.equal(webhookCalls.length, 0);
+    assert.equal(botApiCalls.length, 2);
+    assert.equal(botApiCalls[0].url, 'https://discord.com/api/v10/users/@me/channels');
+    assert.equal(botApiCalls[0].auth, `Bot ${botToken}`);
+    assert.deepEqual(botApiCalls[0].body, { recipient_id: VALID_DISCORD_ID_BOB });
+    assert.equal(botApiCalls[1].url, 'https://discord.com/api/v10/channels/999888777666555444/messages');
+    assert.ok(botApiCalls[1].body.content.includes('mời bạn vào trận **VALORANT**'));
+
+    // 2. Now-playing stream-request also delivers privately via Bot DM without hitting public webhook
+    botApiCalls.length = 0;
+    await putLivePlayer(worker.fetch, env, bobToken, {
+      gameKey: '1091500',
+      title: 'Cyberpunk 2077',
+      steamId: 1091500,
+    });
+    const streamRes = await worker.fetch(
+      new Request(`${origin}/api/community/now-playing/stream-request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeader(aliceToken) },
+        body: JSON.stringify({ gameKey: '1091500', targetUids: ['bob'] }),
+      }),
+      env,
+    );
+    assert.equal(streamRes.status, 200);
+    const streamJson = await streamRes.json();
+    assert.equal(streamJson.discordSent, true);
+    assert.equal(webhookCalls.length, 0);
+    assert.equal(botApiCalls.length, 2);
+    assert.ok(botApiCalls[1].body.content.includes('muốn xem bạn stream **Cyberpunk 2077**'));
+
+    // 3. Closed DMs (403) fails gracefully WITHOUT leaking to public webhook channel
+    botApiCalls.length = 0;
+    dmSendStatus = 403;
+    const closedDmRes = await worker.fetch(
+      new Request(`${origin}/api/community/invites/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeader(aliceToken) },
+        body: JSON.stringify({
+          gameKey: 't_dota2',
+          title: 'Dota 2',
+          targetUids: ['bob'],
+        }),
+      }),
+      env,
+    );
+    assert.equal(closedDmRes.status, 200);
+    const closedDmJson = await closedDmRes.json();
+    assert.equal(closedDmJson.ok, true);
+    assert.equal(closedDmJson.discordSent, false);
+    assert.equal(closedDmJson.webhookStatus, 'failed');
+    assert.equal(webhookCalls.length, 0);
+
+    // 4. Broadcast @everyone invite STILL uses public webhook and writes 0 D1 notifications
+    botApiCalls.length = 0;
+    const notifBefore = d1.sqlite
+      .prepare('SELECT COUNT(*) AS cnt FROM community_notifications')
+      .get().cnt;
+    const broadcastRes = await worker.fetch(
+      new Request(`${origin}/api/community/invites/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeader(aliceToken) },
+        body: JSON.stringify({
+          gameKey: 't_leagueoflegends',
+          title: 'League of Legends',
+          broadcastAll: true,
+        }),
+      }),
+      env,
+    );
+    assert.equal(broadcastRes.status, 200);
+    const broadcastJson = await broadcastRes.json();
+    assert.equal(broadcastJson.discordSent, true);
+    assert.equal(broadcastJson.invitedCount, 0);
+    assert.equal(webhookCalls.length, 1);
+    assert.ok(webhookCalls[0].content.startsWith('📢 @everyone —'));
+    assert.equal(botApiCalls.length, 0);
+    const notifAfter = d1.sqlite
+      .prepare('SELECT COUNT(*) AS cnt FROM community_notifications')
+      .get().cnt;
+    assert.equal(notifAfter, notifBefore);
   });
 });
 
@@ -2117,6 +2313,43 @@ describe('M4: Discord Prompt State Logic, Live Feed & Web Safety', () => {
     assert.ok(appSrc.includes('consumeCommunityNotifyContext'));
     assert.ok(appSrc.includes('onCommunityLiveNotify'));
     assert.ok(appSrc.includes('discordLinkModal.open'));
+  });
+
+  it('resolveInviteDisplayUrl and buildInviteGameImageCandidates qualify Worker, IGDB, local disk, and Steam fallback URLs', () => {
+    const base = 'https://api.gametracking.id.vn';
+    const formatLocal = (raw) => `game-media://local/${encodeURIComponent(raw.replace(/\\/g, '/'))}`;
+
+    assert.equal(
+      resolveInviteDisplayUrl('/api/images/abc.jpg', base, formatLocal),
+      'https://api.gametracking.id.vn/api/images/abc.jpg',
+    );
+    assert.equal(
+      resolveInviteDisplayUrl('https://images.igdb.com/igdb/image/upload/t_cover_big/co1234.jpg', base, formatLocal),
+      'https://api.gametracking.id.vn/api/community/igdb-image/t_cover_big/co1234.jpg',
+    );
+    assert.equal(
+      resolveInviteDisplayUrl('C:\\Games\\League\\cover.jpg', base, formatLocal),
+      'game-media://local/C%3A%2FGames%2FLeague%2Fcover.jpg',
+    );
+    assert.equal(
+      resolveInviteDisplayUrl('C:\\Games\\League\\cover.jpg', base),
+      '',
+    );
+
+    const candidates = buildInviteGameImageCandidates(
+      {
+        coverUrl: '/api/images/sekiro.jpg',
+        bannerUrl: '/api/images/sekiro.jpg',
+        steamId: 814380,
+      },
+      base,
+      formatLocal,
+    );
+    assert.deepEqual(candidates, [
+      'https://api.gametracking.id.vn/api/images/sekiro.jpg',
+      'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/814380/header.jpg',
+      'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/814380/library_600x900_2x.jpg',
+    ]);
   });
 
   it('subscribeToFeed preserves classification, playMode, discordLinked, and notify metadata', () => {

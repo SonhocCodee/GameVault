@@ -14,6 +14,23 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.43',
+    date: '2026-12-09',
+    summary:
+      'Sửa triệt để lỗi giật màn hình khi di chuột trong tab Điện năng, nâng cấp giao diện mục Đang chơi và hiển thị ảnh trong cửa sổ Mời chơi, tách lời mời tổng @everyone chỉ đăng kênh Discord, và hỗ trợ gửi tin nhắn riêng Discord Bot DM cho lời mời đích danh / yêu cầu stream.',
+    features: [
+      'Gửi tin nhắn riêng 1-1 qua Discord Bot DM (GameVault) cho lời mời đích danh và yêu cầu stream, không làm phiền kênh chung.',
+    ],
+    improvements: [
+      'Cải thiện bố cục mục Đang chơi: thẻ không bị ép dẹt khi cuộn, nền pill tối rõ nét cho badge Online/Offline và nút + Mời chơi thẳng hàng.',
+      'Tách lời mời tổng @everyone chỉ đăng lên kênh Discord chung, không bắn thông báo làm phiền trong app và Windows.',
+    ],
+    fixes: [
+      'Sửa triệt để lỗi giật/nhảy màn hình khi di chuột qua các dòng Theo tựa game / Theo phiên chơi trong tab Điện năng.',
+      'Sửa lỗi hiển thị ảnh game & avatar trong cửa sổ Mời chơi (hỗ trợ đường dẫn ảnh local desktop và fallback sạch khi lỗi tải ảnh).',
+    ],
+  },
+  {
     version: '1.0.42',
     date: '2026-12-09',
     summary:

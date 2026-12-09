@@ -2718,11 +2718,11 @@ export function CommunityHub({
                                   : "Trực tiếp từ GameVault"}
                             </p>
                           </div>
-                          <div className="gv-actions" style={{ gap: 6 }}>
+                          <div className="gv-now-playing-header-actions">
                             {!webReadOnly && (
                               <button
                                 type="button"
-                                className="gv-now-playing-all"
+                                className="gv-now-playing-all is-invite-trigger"
                                 onClick={() => openProactiveInviteModal(null)}
                                 title="Mời bạn bè hoặc cả nhóm chơi game"
                               >
@@ -4528,13 +4528,14 @@ export function CommunityHub({
             bannerUrl: g.bannerUrl ?? null,
             playtimeMinutes: g.playtimeMinutes ?? 0,
           }))}
+          publicBase={api.publicBase}
           request={api.request}
           onSent={(res, gameTitle) => {
             if (res.broadcastAll) {
               showToast(
                 res.discordSent
                   ? `Đã gửi mời tổng @everyone cho ${gameTitle} trên Discord!`
-                  : `Đã gửi thông báo mời chơi ${gameTitle} trong GameVault.`,
+                  : `Không thể gửi mời tổng @everyone lên Discord lúc này. Vui lòng thử lại sau.`,
               );
             } else {
               showToast(

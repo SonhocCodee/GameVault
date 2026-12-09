@@ -19,17 +19,24 @@ import { isNonGameEntry } from "../../../src/shared/non-game-filter.ts";
 import type { NowPlayingPlayer } from "../../../src/shared/community-live.ts";
 import type { GameClassification } from "../../../src/shared/types.ts";
 import {
+  buildDiscordDirectMessagePayload,
   buildDiscordInviteWebhookPayload,
   buildDiscordStreamRequestWebhookPayload,
   isAllowedDiscordInviteUrl,
   isAllowedDiscordWebhookUrl,
   normalizeDiscordId,
+  type DiscordActivityWebhookInput,
 } from "../../../src/shared/discord.ts";
 import {
   normalizeGameClassification,
   resolveNowPlayingPlayMode,
 } from "../../../src/shared/game-classification.ts";
-import { sendDiscordWebhook } from "../discord-webhook.ts";
+import {
+  isDiscordBotConfigured,
+  sendDiscordDirectMessages,
+  sendDiscordWebhook,
+  type DiscordWebhookSendResult,
+} from "../discord-webhook.ts";
 import {
   authenticate,
   base64UrlDecode,
@@ -81,6 +88,39 @@ import {
   text,
   visibleTo,
 } from "../community-common.ts";
+
+async function deliverDiscordActivity(
+  env: Env,
+  mode: "invite" | "stream_request",
+  webhookInput: DiscordActivityWebhookInput,
+  options?: { broadcastAll?: boolean },
+): Promise<DiscordWebhookSendResult> {
+  const isBroadcastAll = mode === "invite" && options?.broadcastAll === true;
+  if (isBroadcastAll || !isDiscordBotConfigured(env)) {
+    const payload =
+      mode === "invite"
+        ? buildDiscordInviteWebhookPayload({
+            ...webhookInput,
+            ...(isBroadcastAll ? { broadcastAll: true } : {}),
+          })
+        : buildDiscordStreamRequestWebhookPayload(webhookInput);
+    return sendDiscordWebhook(env, payload);
+  }
+
+  const dmPayload = buildDiscordDirectMessagePayload(mode, webhookInput);
+  const dmTargets = (webhookInput.recipients || [])
+    .map((recipient) => normalizeDiscordId(recipient.discordId))
+    .filter((id): id is string => Boolean(id))
+    .map((discordId) => ({ discordId, payload: dmPayload }));
+
+  if (dmTargets.length === 0) {
+    return { ok: false, status: "not_configured" };
+  }
+
+  const dmResult = await sendDiscordDirectMessages(env, dmTargets);
+  return { ok: dmResult.ok, status: dmResult.status };
+}
+
 async function viewer(request: Request, env: Env) {
   return (await authenticate(request, env))?.uid || "";
 }
@@ -1947,10 +1987,11 @@ async function handleNowPlayingActivityAction(
     })),
     note: note || null,
   };
-  const webhookPayload = isInvite
-    ? buildDiscordInviteWebhookPayload(webhookInput)
-    : buildDiscordStreamRequestWebhookPayload(webhookInput);
-  const webhookResult = await sendDiscordWebhook(env, webhookPayload);
+  const webhookResult = await deliverDiscordActivity(
+    env,
+    isInvite ? "invite" : "stream_request",
+    webhookInput,
+  );
 
   const targetResultUids = eligibleTargets.map((t) => t.uid);
   if (isInvite) {
@@ -2576,71 +2617,9 @@ async function handleNowPlayingActivityAction(
         );
       }
     } else {
-      const matchedRows =
-        (
-          await env.DB.prepare(
-            `SELECT cp.uid, cp.nickname, cp.discord_id
-             FROM community_library cl
-             INNER JOIN community_profiles cp ON cp.uid = cl.uid
-             WHERE cl.game_key IN (?, ?)
-               AND cp.uid <> ?
-               AND COALESCE(cp.suspended, 0) = 0
-               AND NOT EXISTS (
-                 SELECT 1 FROM community_blocks b
-                 WHERE (b.uid = ? AND b.blocked_uid = cp.uid)
-                    OR (b.blocked_uid = ? AND b.uid = cp.uid)
-               )
-             GROUP BY cp.uid
-             ORDER BY MAX(cl.playtime_minutes) DESC
-             LIMIT 25`,
-          )
-            .bind(
-              canonicalGameKey,
-              rawGameKey,
-              user.uid,
-              user.uid,
-              user.uid,
-            )
-            .all<{
-              uid: string;
-              nickname?: string | null;
-              discord_id?: string | null;
-            }>()
-        ).results || [];
-
-      const rowsToNotify =
-        matchedRows.length > 0
-          ? matchedRows
-          : (
-              await env.DB.prepare(
-                `SELECT cp.uid, cp.nickname, cp.discord_id
-                 FROM community_profiles cp
-                 LEFT JOIN users u ON u.uid = cp.uid
-                 WHERE cp.uid <> ?
-                   AND COALESCE(cp.suspended, 0) = 0
-                   AND NOT EXISTS (
-                     SELECT 1 FROM community_blocks b
-                     WHERE (b.uid = ? AND b.blocked_uid = cp.uid)
-                        OR (b.blocked_uid = ? AND b.uid = cp.uid)
-                   )
-                 ORDER BY COALESCE(u.is_online, 0) DESC, u.last_active_at DESC
-                 LIMIT 25`,
-              )
-                .bind(user.uid, user.uid, user.uid)
-                .all<{
-                  uid: string;
-                  nickname?: string | null;
-                  discord_id?: string | null;
-                }>()
-            ).results || [];
-
-      eligibleTargets = rowsToNotify
-        .filter((r) => Boolean(r?.uid))
-        .map((r) => ({
-          uid: r.uid,
-          nickname: safeName(r.nickname),
-          discordId: normalizeDiscordId(r.discord_id),
-        }));
+      // Mời tổng (@everyone) chỉ gửi lên kênh Discord để tránh làm phiền hàng loạt
+      // trong mục Thông báo app và toast Windows khi người dùng không bị tag đích danh.
+      eligibleTargets = [];
     }
 
     const payloadJson = JSON.stringify({
@@ -2698,29 +2677,33 @@ async function handleNowPlayingActivityAction(
       return trimmed;
     };
 
-    const webhookPayload = buildDiscordInviteWebhookPayload({
-      gameTitle,
-      gameKey: canonicalGameKey,
-      steamId: effectiveSteamId,
-      coverUrl: toAbsoluteAssetUrl(coverUrl),
-      bannerUrl: toAbsoluteAssetUrl(bannerUrl),
-      brandIconUrl: `${publicOrigin}/community/brand-icon.png`,
-      communityUrl: `${publicOrigin}/community/`,
-      broadcastAll,
-      sender: {
-        uid: user.uid,
-        nickname: senderNickname,
-        discordId: senderDiscordId,
-        avatarUrl: toAbsoluteAssetUrl(senderUser?.photo_url),
+    const webhookResult = await deliverDiscordActivity(
+      env,
+      "invite",
+      {
+        gameTitle,
+        gameKey: canonicalGameKey,
+        steamId: effectiveSteamId,
+        coverUrl: toAbsoluteAssetUrl(coverUrl),
+        bannerUrl: toAbsoluteAssetUrl(bannerUrl),
+        brandIconUrl: `${publicOrigin}/community/brand-icon.png`,
+        communityUrl: `${publicOrigin}/community/`,
+        broadcastAll,
+        sender: {
+          uid: user.uid,
+          nickname: senderNickname,
+          discordId: senderDiscordId,
+          avatarUrl: toAbsoluteAssetUrl(senderUser?.photo_url),
+        },
+        recipients: eligibleTargets.map((target) => ({
+          uid: target.uid,
+          nickname: target.nickname,
+          discordId: target.discordId,
+        })),
+        note: note || null,
       },
-      recipients: eligibleTargets.map((target) => ({
-        uid: target.uid,
-        nickname: target.nickname,
-        discordId: target.discordId,
-      })),
-      note: note || null,
-    });
-    const webhookResult = await sendDiscordWebhook(env, webhookPayload);
+      { broadcastAll },
+    );
 
     const targetResultUids = eligibleTargets.map((t) => t.uid);
     return jsonResponse({

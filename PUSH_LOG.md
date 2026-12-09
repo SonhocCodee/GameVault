@@ -6,6 +6,39 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-09 21:56] — Máy: CNTT-PM6 — Branch: main
+
+### Tóm tắt công việc
+- **Release `v1.0.43` — Sửa lỗi giật màn hình khi di chuột trong tab Điện năng, nâng cấp UI mục Đang chơi & ảnh trong cửa sổ Mời chơi, tách thông báo `@everyone` chỉ bắn kênh Discord và gửi tin nhắn riêng Discord Bot DM cho lời mời đích danh / yêu cầu stream**:
+  - **Sửa lỗi giật màn hình tab Điện năng (`src/renderer/components/PowerStatsView.tsx`, `tests/power-ui.test.js`)**:
+    - Chuyển `onMouseLeave` và `onBlur` (`e.currentTarget.contains(e.relatedTarget)`) lên container cha của danh sách **Theo tựa game**, **Theo phiên chơi** và cụm cột **Biểu đồ xu hướng** để di chuột qua khe hở `6px` giữa các dòng/cột không reset về mục `#1`.
+    - Khóa chiều cao cố định `h-[528px]` (`flex h-[528px] flex-col overflow-hidden`), cố định tiêu đề `h-7 shrink-0`, thêm `truncate` và cuộn nội bộ phần **Phân bổ linh kiện** (`min-h-0 flex-1 overflow-y-auto`) cho 2 khung chi tiết bên phải để không thay đổi `scrollHeight` trang khi đổi mục hover.
+  - **Sửa lỗi UI mục "Đang chơi" (`src/renderer/community/community.css`, `src/renderer/community/CommunityHub.tsx`, `tests/ui.test.js`)**:
+    - Đổi `.gv-now-playing-list`, `.gv-now-playing-game`, `.gv-now-playing-card`, `.gv-now-playing-group-players` từ `display: grid` sang `display: flex; flex-direction: column` kèm `flex-shrink: 0` để vùng cuộn dọc không ép dẹt thẻ.
+    - Nâng độ tương phản badge `Online`/`Offline` thành pill tối bo tròn, tăng chiều cao `.gv-now-playing-game-head` lên `112px` và giữ `.gv-now-playing-header-actions` không xuống dòng lệch.
+  - **Sửa ảnh trong `GameInviteModal` & tách `@everyone` (`src/renderer/community/invite-media.ts`, `GameInviteModal.tsx`, `App.tsx`, `CommunityHub.tsx`, `worker/src/routes/community.ts`, `tests/discord-invites.test.js`)**:
+    - Chuẩn hóa URL `/api/images/...`, IGDB proxy, preset avatar, đường dẫn local desktop (`formatLocalUrl` / `publicBase`) và fallback `steamId` + icon sạch khi lỗi tải ảnh.
+    - `POST /api/community/invites/send` khi `broadcastAll: true` (`@everyone`) chỉ đăng Webhook kênh Discord chung (0 D1 writes vào `community_notifications`, không bắn WS/Windows toast làm phiền người không bị tag).
+  - **Tin nhắn riêng Discord Bot DM (`src/shared/discord.ts`, `worker/src/discord-webhook.ts`, `worker/src/types.ts`, `worker/src/routes/community.ts`, `wrangler.toml`, `tests/discord-invites.test.js`)**:
+    - Thêm `buildDiscordDirectMessagePayload`, `sendDiscordDirectMessages` và `deliverDiscordActivity` định tuyến lời mời đích danh (`POST /invites/send` khi `broadcastAll: false`, `POST /now-playing/invite`) và yêu cầu stream (`POST /now-playing/stream-request`) sang gửi DM 1-1 qua Discord Bot API v10 (không đăng ra kênh chung kể cả khi user khóa DM).
+  - **Nâng `version` `1.0.42` → `1.0.43` trong `package.json`, `package-lock.json`, cập nhật `src/shared/changelog.ts`, và làm sạch `PENDING_PUSH.md`.**
+
+### File chính đã thay đổi
+- `src/renderer/components/PowerStatsView.tsx`, `src/renderer/community/community.css`, `src/renderer/community/CommunityHub.tsx`, `src/renderer/community/GameInviteModal.tsx`, `src/renderer/community/invite-media.ts` (mới), `src/renderer/App.tsx`
+- `src/shared/discord.ts`, `src/shared/changelog.ts`
+- `worker/src/discord-webhook.ts`, `worker/src/routes/community.ts`, `worker/src/types.ts`, `wrangler.toml`
+- `tests/power-ui.test.js`, `tests/ui.test.js`, `tests/discord-invites.test.js`
+- `package.json`, `package-lock.json`, `PUSH_LOG.md`, `PENDING_PUSH.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit` & `npx tsc --noEmit -p worker/tsconfig.json`: **PASS** (exit 0).
+- `npm run build` (`2224` modules): **PASS** (exit 0; đã xóa `dist-electron/cloud-config.json` & `*.map`).
+- `npx cross-env ELECTRON_RUN_AS_NODE=1 electron --test tests/power-ui.test.js tests/ui.test.js tests/discord-invites.test.js tests/discord-invites-challenger.test.js tests/worker-now-playing.test.js`: **PASS** (**90/90** pass, `27` suites, `0` fail).
+- Worker `game-vault-worker` đã deploy (Version ID: `e0e64a10-45d2-4941-af35-2a22d5fff6e3`); đã nạp & xác minh secret `DISCORD_BOT_TOKEN` trên Cloudflare (Bot `GameVault`, ID `1580151810977701962`).
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã push `main` và tag `v1.0.43` để kích hoạt `.github/workflows/release.yml` (tự động build, publish bản cài đặt Windows auto-update lên GitHub Releases và bắn sự kiện `app-update` real-time). Kiểm tra tab Actions/Releases trên GitHub để xác nhận bản `v1.0.43` hoàn tất phát hành.
+
 ## [2026-12-09 17:07] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc

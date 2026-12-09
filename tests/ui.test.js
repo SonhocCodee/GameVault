@@ -443,4 +443,53 @@ describe('Milestone 4: React UI & AMD Adrenalin Theme Suite', () => {
       );
     });
   });
+
+  describe('Now Playing Sidebar & Card CSS Regressions', () => {
+    const cssPath = path.join(projectRoot, 'src/renderer/community/community.css');
+
+    function extractRuleBlock(css, selectorHeader) {
+      const normalized = css.replace(/\r\n/g, '\n');
+      const idx = normalized.indexOf(`${selectorHeader} {`);
+      assert.notStrictEqual(idx, -1, `Expected CSS rule block for "${selectorHeader}"`);
+      const start = normalized.indexOf('{', idx);
+      const end = normalized.indexOf('}', start);
+      assert.notStrictEqual(end, -1, `Unterminated CSS block for "${selectorHeader}"`);
+      return normalized.slice(start + 1, end);
+    }
+
+    test('uses flex-column with flex-shrink: 0 so scrollable lists never squish cards or player rows', () => {
+      const css = fs.readFileSync(cssPath, 'utf8');
+
+      const listBlock = extractRuleBlock(css, '.gv-now-playing-list');
+      assert.match(listBlock, /display:\s*flex;/);
+      assert.match(listBlock, /flex-direction:\s*column;/);
+      assert.doesNotMatch(listBlock, /display:\s*grid;/);
+
+      const gameBlock = extractRuleBlock(css, '.gv-now-playing-game');
+      assert.match(gameBlock, /display:\s*flex;/);
+      assert.match(gameBlock, /flex-direction:\s*column;/);
+      assert.match(gameBlock, /flex-shrink:\s*0;/);
+
+      const groupPlayersBlock = extractRuleBlock(css, '.gv-now-playing-group-players');
+      assert.match(groupPlayersBlock, /display:\s*flex;/);
+      assert.match(groupPlayersBlock, /flex-direction:\s*column;/);
+
+      const playerRowBlock = extractRuleBlock(css, '.gv-now-playing-player-row');
+      assert.match(playerRowBlock, /flex-shrink:\s*0;/);
+    });
+
+    test('styles mode badges as dark frosted pills and keeps header clearance above thumbnail', () => {
+      const css = fs.readFileSync(cssPath, 'utf8');
+
+      const modePillBlock = extractRuleBlock(css, '.gv-now-playing-hero-mode,\n.gv-now-playing-sidebar-mode') || '';
+      assert.match(modePillBlock, /border-radius:\s*999px;/);
+      assert.match(modePillBlock, /background:\s*rgba\(/);
+      assert.match(modePillBlock, /border:\s*1px solid/);
+
+      const headBlock = extractRuleBlock(css, '.gv-community button.gv-now-playing-game-head');
+      const heightMatch = headBlock.match(/height:\s*(\d+)px;/);
+      assert.ok(heightMatch && Number(heightMatch[1]) >= 108, 'Sidebar game header height must be >= 108px');
+      assert.match(headBlock, /padding:\s*36px\s+10px\s+10px;/);
+    });
+  });
 });

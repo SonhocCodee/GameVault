@@ -2079,7 +2079,15 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                   </svg>
 
                   {/* Full-height interactive column buttons */}
-                  <div className="absolute inset-0 flex">
+                  <div
+                    className="absolute inset-0 flex"
+                    onMouseLeave={() => setHoveredBarKey(null)}
+                    onBlur={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                        setHoveredBarKey(null);
+                      }
+                    }}
+                  >
                     {chartData.bars.map((bar) => {
                       const key = bar.point.periodKey;
                       const isPinned = pinnedBarKey === key;
@@ -2090,9 +2098,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                           aria-pressed={isPinned}
                           aria-label={`${key}: ${formatKwh(bar.point.totalKwh, 3)}, ${formatVnd(bar.point.totalCostVnd)}, ${formatTrackedHours(bar.point.trackedHours)}`}
                           onMouseEnter={() => setHoveredBarKey(key)}
-                          onMouseLeave={() => setHoveredBarKey(null)}
                           onFocus={() => setHoveredBarKey(key)}
-                          onBlur={() => setHoveredBarKey(null)}
                           onClick={() =>
                             setPinnedBarKey((prev) => (prev === key ? null : key))
                           }
@@ -2436,28 +2442,359 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
           ) : (
             <div className="grid grid-cols-1 divide-y divide-amd-border/60 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
               {/* Left: Horizontal Stacked Bar Chart (Games) */}
-              <div className="space-y-1.5 p-4 lg:col-span-7">
-                {visibleGameItems.map((item) => {
-                  const { entry, rank } = item;
-                  const isPinned = pinnedGameId === entry.gameId;
-                  const isActive = activeGameItem?.entry.gameId === entry.gameId;
-                  const rawThumb = entry.coverUrl
-                    ? proxyIgdbImageUrl(entry.coverUrl) || entry.coverUrl
-                    : null;
-                  const showThumb = Boolean(rawThumb && !failedImages[rawThumb]);
+              <div className="p-4 lg:col-span-7">
+                <div
+                  className="space-y-1.5"
+                  onMouseLeave={() => setHoveredGameId(null)}
+                  onBlur={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                      setHoveredGameId(null);
+                    }
+                  }}
+                >
+                  {visibleGameItems.map((item) => {
+                    const { entry, rank } = item;
+                    const isPinned = pinnedGameId === entry.gameId;
+                    const isActive = activeGameItem?.entry.gameId === entry.gameId;
+                    const rawThumb = entry.coverUrl
+                      ? proxyIgdbImageUrl(entry.coverUrl) || entry.coverUrl
+                      : null;
+                    const showThumb = Boolean(rawThumb && !failedImages[rawThumb]);
 
+                    return (
+                      <button
+                        key={entry.gameId}
+                        type="button"
+                        aria-pressed={isPinned}
+                        onMouseEnter={() => setHoveredGameId(entry.gameId)}
+                        onFocus={() => setHoveredGameId(entry.gameId)}
+                        onClick={() =>
+                          setPinnedGameId((prev) =>
+                            prev === entry.gameId ? null : entry.gameId,
+                          )
+                        }
+                        className={`w-full rounded-xl px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                          isActive
+                            ? 'bg-amd-dark/75 ring-1 ring-amd-border'
+                            : 'hover:bg-amd-dark/45'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span className="w-5 shrink-0 font-mono text-[11px] font-bold tabular-nums text-amd-muted">
+                              #{rank}
+                            </span>
+                            {showThumb ? (
+                              <img
+                                src={rawThumb!}
+                                alt={entry.title}
+                                onError={() => markImageFailed(rawThumb!)}
+                                className="h-8 w-6 shrink-0 rounded border border-amd-border bg-amd-dark object-cover"
+                                loading="lazy"
+                              />
+                            ) : (
+                              <div className="flex h-8 w-6 shrink-0 items-center justify-center rounded border border-amd-border bg-amd-dark text-amd-muted">
+                                <Gamepad2 className="h-3.5 w-3.5" />
+                              </div>
+                            )}
+                            <span
+                              className="min-w-0 truncate text-xs font-bold text-amd-text"
+                              title={entry.title}
+                            >
+                              {entry.title}
+                            </span>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] tabular-nums">
+                            <span className="font-bold text-amd-text">
+                              {formatKwh(entry.totalKwh, 3)}
+                            </span>
+                            <span className="font-semibold text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
+                              {formatVnd(entry.totalCostVnd)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-amd-dark">
+                          <div
+                            className="flex h-full overflow-hidden rounded-full transition-all duration-300"
+                            style={{
+                              width: `${
+                                item.barWidthPct > 0 ? Math.max(2, item.barWidthPct) : 0
+                              }%`,
+                            }}
+                          >
+                            {item.vgaPct > 0 && (
+                              <div
+                                className="h-full bg-rose-500"
+                                style={{ width: `${item.vgaPct}%` }}
+                              />
+                            )}
+                            {item.cpuPct > 0 && (
+                              <div
+                                className="h-full bg-cyan-400"
+                                style={{ width: `${item.cpuPct}%` }}
+                              />
+                            )}
+                            {item.monitorPct > 0 && (
+                              <div
+                                className="h-full bg-indigo-400"
+                                style={{ width: `${item.monitorPct}%` }}
+                              />
+                            )}
+                            {item.systemBasePct > 0 && (
+                              <div
+                                className="h-full bg-teal-500"
+                                style={{ width: `${item.systemBasePct}%` }}
+                              />
+                            )}
+                            {item.fanLedPct > 0 && (
+                              <div
+                                className="h-full bg-purple-500"
+                                style={{ width: `${item.fanLedPct}%` }}
+                              />
+                            )}
+                            {item.psuLossPct > 0 && (
+                              <div
+                                className="h-full bg-amber-400"
+                                style={{ width: `${item.psuLossPct}%` }}
+                              />
+                            )}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {gameChartItems.length > INITIAL_ROW_CAP && (
+                  <div className="mt-1.5 pt-2 text-center">
+                    <button
+                      type="button"
+                      onClick={() => setShowAllRows((prev) => !prev)}
+                      className="rounded-lg border border-amd-border bg-amd-dark/60 px-3 py-1.5 text-xs font-semibold text-amd-text transition-colors hover:bg-amd-card-hover/60"
+                    >
+                      {showAllRows
+                        ? 'Thu gọn'
+                        : `Xem tất cả (${gameChartItems.length})`}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Right: Game Detail Inspector */}
+              <div className="flex h-[528px] flex-col overflow-hidden p-4 lg:col-span-5 lg:sticky lg:top-20 self-start">
+                {activeGameItem && (
+                  <div className="flex min-h-0 flex-1 flex-col">
+                    <div className="flex h-7 shrink-0 items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-amd-muted">
+                        Chi tiết tựa game · #{activeGameItem.rank}
+                      </span>
+                      {pinnedGameItem && (
+                        <div className="flex items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 rounded bg-amd-dark px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
+                            <Pin className="h-2.5 w-2.5" />
+                            Đã ghim
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setPinnedGameId(null)}
+                            className="inline-flex items-center gap-1 rounded border border-amd-border bg-amd-dark px-1.5 py-0.5 text-[10px] font-semibold text-amd-muted hover:text-amd-text"
+                          >
+                            <X className="h-2.5 w-2.5" />
+                            Bỏ ghim
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="mt-3 flex shrink-0 items-center gap-3">
+                      {(() => {
+                        const rawThumb = activeGameItem.entry.coverUrl
+                          ? proxyIgdbImageUrl(activeGameItem.entry.coverUrl) ||
+                            activeGameItem.entry.coverUrl
+                          : null;
+                        const showThumb = Boolean(rawThumb && !failedImages[rawThumb]);
+                        return showThumb ? (
+                          <img
+                            src={rawThumb!}
+                            alt={activeGameItem.entry.title}
+                            onError={() => markImageFailed(rawThumb!)}
+                            className="h-14 w-10 shrink-0 rounded-lg border border-amd-border bg-amd-dark object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-14 w-10 shrink-0 items-center justify-center rounded-lg border border-amd-border bg-amd-dark text-amd-muted">
+                            <Gamepad2 className="h-5 w-5" />
+                          </div>
+                        );
+                      })()}
+                      <div className="min-w-0 flex-1">
+                        <h3
+                          className="truncate text-sm font-bold text-amd-text"
+                          title={activeGameItem.entry.title}
+                        >
+                          {activeGameItem.entry.title}
+                        </h3>
+                        <p className="mt-0.5 truncate text-[11px] text-amd-muted">
+                          {activeGameItem.entry.lastPlayedAt
+                            ? `Chơi gần nhất: ${formatDateTimeShort(activeGameItem.entry.lastPlayedAt)}`
+                            : 'Chưa có mốc chơi gần nhất'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 grid shrink-0 grid-cols-2 gap-3 border-y border-amd-border/60 py-3 text-xs">
+                      <div>
+                        <div className="text-[10px] text-amd-muted">Tổng tiêu thụ</div>
+                        <div className="mt-0.5 truncate font-mono font-bold tabular-nums text-amd-text">
+                          {formatKwh(activeGameItem.entry.totalKwh, 3)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-amd-muted">Tiền điện ước tính</div>
+                        <div className="mt-0.5 truncate font-mono font-bold tabular-nums text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
+                          {formatVnd(activeGameItem.entry.totalCostVnd)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-amd-muted">Phiên &amp; Giờ đo</div>
+                        <div className="mt-0.5 truncate font-mono font-semibold tabular-nums text-amd-text">
+                          {activeGameItem.entry.sessionCount} phiên ·{' '}
+                          {formatTrackedHours(activeGameItem.entry.trackedHours)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-amd-muted">Công suất TB</div>
+                        <div className="mt-0.5 truncate font-mono font-semibold tabular-nums text-amd-text">
+                          {formatWatts(activeGameItem.entry.avgWatts)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Component Breakdown */}
+                    <div className="mt-3 flex min-h-0 flex-1 flex-col text-[11px]">
+                      <div className="mb-2 shrink-0 text-[10px] font-semibold uppercase tracking-wider text-amd-muted">
+                        Phân bổ linh kiện
+                      </div>
+                      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
+                        {(
+                          [
+                            {
+                              label: 'VGA',
+                              kwh: activeGameItem.entry.vgaKwh,
+                              pct: activeGameItem.vgaPct,
+                              barClass: 'bg-rose-500',
+                            },
+                            {
+                              label: 'CPU',
+                              kwh: activeGameItem.entry.cpuKwh,
+                              pct: activeGameItem.cpuPct,
+                              barClass: 'bg-cyan-400',
+                            },
+                            {
+                              label: 'Màn hình',
+                              kwh: activeGameItem.entry.monitorKwh,
+                              pct: activeGameItem.monitorPct,
+                              barClass: 'bg-indigo-400',
+                            },
+                            ...((activeGameItem.entry.systemBaseKwh ?? 0) > 0
+                              ? [
+                                  {
+                                    label: 'Nền hệ thống',
+                                    kwh: activeGameItem.entry.systemBaseKwh ?? 0,
+                                    pct: activeGameItem.systemBasePct,
+                                    barClass: 'bg-teal-500',
+                                  },
+                                ]
+                              : []),
+                            ...((activeGameItem.entry.fanLedKwh ?? 0) > 0
+                              ? [
+                                  {
+                                    label: 'LED quạt',
+                                    kwh: activeGameItem.entry.fanLedKwh ?? 0,
+                                    pct: activeGameItem.fanLedPct,
+                                    barClass: 'bg-purple-500',
+                                  },
+                                ]
+                              : []),
+                            ...(activeGameItem.entry.psuLossKwh > 0
+                              ? [
+                                  {
+                                    label: 'Hao hụt PSU',
+                                    kwh: activeGameItem.entry.psuLossKwh,
+                                    pct: activeGameItem.psuLossPct,
+                                    barClass: 'bg-amber-400',
+                                  },
+                                ]
+                              : []),
+                          ] as const
+                        ).map((row) => (
+                          <div key={row.label} className="space-y-1">
+                            <div className="flex items-center justify-between font-mono tabular-nums">
+                              <span className="font-sans text-amd-muted">{row.label}</span>
+                              <span className="text-amd-text">
+                                {formatKwh(row.kwh, 3)}{' '}
+                                <span className="text-amd-muted">
+                                  ({row.pct.toFixed(1)}%)
+                                </span>
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-amd-dark">
+                              <div
+                                className={`h-full rounded-full ${row.barClass}`}
+                                style={{ width: `${Math.min(100, Math.max(0, row.pct))}%` }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {onSelectGame && activeGameItem.entry.gameId > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onSelectGame(activeGameItem.entry.gameId)}
+                        className="mt-3 w-full shrink-0 rounded-lg border border-amd-border bg-amd-dark/70 px-3 py-2 text-xs font-semibold text-amd-text transition-colors hover:border-emerald-500/60 hover:bg-amd-card-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                      >
+                        Xem trang game →
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )
+        ) : sessionChartItems.length === 0 ? (
+          <div className="p-8 text-center text-xs text-amd-muted">
+            Chưa có phiên chơi nào ghi nhận dữ liệu điện năng.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 divide-y divide-amd-border/60 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+            {/* Left: Horizontal Stacked Bar Chart (Sessions) */}
+            <div className="p-4 lg:col-span-7">
+              <div
+                className="space-y-1.5"
+                onMouseLeave={() => setHoveredSessionId(null)}
+                onBlur={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    setHoveredSessionId(null);
+                  }
+                }}
+              >
+                {visibleSessionItems.map((item) => {
+                  const { session } = item;
+                  const isPinned = pinnedSessionId === session.sessionId;
+                  const isActive = activeSessionItem?.session.sessionId === session.sessionId;
                   return (
                     <button
-                      key={entry.gameId}
+                      key={session.sessionId}
                       type="button"
                       aria-pressed={isPinned}
-                      onMouseEnter={() => setHoveredGameId(entry.gameId)}
-                      onMouseLeave={() => setHoveredGameId(null)}
-                      onFocus={() => setHoveredGameId(entry.gameId)}
-                      onBlur={() => setHoveredGameId(null)}
+                      onMouseEnter={() => setHoveredSessionId(session.sessionId)}
+                      onFocus={() => setHoveredSessionId(session.sessionId)}
                       onClick={() =>
-                        setPinnedGameId((prev) =>
-                          prev === entry.gameId ? null : entry.gameId,
+                        setPinnedSessionId((prev) =>
+                          prev === session.sessionId ? null : session.sessionId,
                         )
                       }
                       className={`w-full rounded-xl px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
@@ -2467,37 +2804,29 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                       }`}
                     >
                       <div className="flex items-center justify-between gap-3">
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <span className="w-5 shrink-0 font-mono text-[11px] font-bold tabular-nums text-amd-muted">
-                            #{rank}
-                          </span>
-                          {showThumb ? (
-                            <img
-                              src={rawThumb!}
-                              alt={entry.title}
-                              onError={() => markImageFailed(rawThumb!)}
-                              className="h-8 w-6 shrink-0 rounded border border-amd-border bg-amd-dark object-cover"
-                              loading="lazy"
-                            />
-                          ) : (
-                            <div className="flex h-8 w-6 shrink-0 items-center justify-center rounded border border-amd-border bg-amd-dark text-amd-muted">
-                              <Gamepad2 className="h-3.5 w-3.5" />
-                            </div>
-                          )}
+                        <div className="flex min-w-0 items-center gap-2">
                           <span
                             className="min-w-0 truncate text-xs font-bold text-amd-text"
-                            title={entry.title}
+                            title={session.gameTitle}
                           >
-                            {entry.title}
+                            {session.gameTitle}
                           </span>
+                          <span className="shrink-0 font-mono text-[10px] tabular-nums text-amd-muted">
+                            {formatDateTimeShort(session.startTime)}
+                          </span>
+                          {item.isActive && (
+                            <span className="shrink-0 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
+                              Đang chạy
+                            </span>
+                          )}
                         </div>
 
                         <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] tabular-nums">
                           <span className="font-bold text-amd-text">
-                            {formatKwh(entry.totalKwh, 3)}
+                            {formatKwh(session.totalKwh, 4)}
                           </span>
                           <span className="font-semibold text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
-                            {formatVnd(entry.totalCostVnd)}
+                            {formatVnd(session.totalCostVnd)}
                           </span>
                         </div>
                       </div>
@@ -2552,315 +2881,10 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                     </button>
                   );
                 })}
-
-                {gameChartItems.length > INITIAL_ROW_CAP && (
-                  <div className="pt-2 text-center">
-                    <button
-                      type="button"
-                      onClick={() => setShowAllRows((prev) => !prev)}
-                      className="rounded-lg border border-amd-border bg-amd-dark/60 px-3 py-1.5 text-xs font-semibold text-amd-text transition-colors hover:bg-amd-card-hover/60"
-                    >
-                      {showAllRows
-                        ? 'Thu gọn'
-                        : `Xem tất cả (${gameChartItems.length})`}
-                    </button>
-                  </div>
-                )}
               </div>
-
-              {/* Right: Game Detail Inspector */}
-              <div className="p-4 lg:col-span-5 lg:sticky lg:top-20 self-start">
-                {activeGameItem && (
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-amd-muted">
-                        Chi tiết tựa game · #{activeGameItem.rank}
-                      </span>
-                      {pinnedGameItem && (
-                        <div className="flex items-center gap-1.5">
-                          <span className="inline-flex items-center gap-1 rounded bg-amd-dark px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
-                            <Pin className="h-2.5 w-2.5" />
-                            Đã ghim
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setPinnedGameId(null)}
-                            className="inline-flex items-center gap-1 rounded border border-amd-border bg-amd-dark px-1.5 py-0.5 text-[10px] font-semibold text-amd-muted hover:text-amd-text"
-                          >
-                            <X className="h-2.5 w-2.5" />
-                            Bỏ ghim
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      {(() => {
-                        const rawThumb = activeGameItem.entry.coverUrl
-                          ? proxyIgdbImageUrl(activeGameItem.entry.coverUrl) ||
-                            activeGameItem.entry.coverUrl
-                          : null;
-                        const showThumb = Boolean(rawThumb && !failedImages[rawThumb]);
-                        return showThumb ? (
-                          <img
-                            src={rawThumb!}
-                            alt={activeGameItem.entry.title}
-                            onError={() => markImageFailed(rawThumb!)}
-                            className="h-14 w-10 shrink-0 rounded-lg border border-amd-border bg-amd-dark object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-14 w-10 shrink-0 items-center justify-center rounded-lg border border-amd-border bg-amd-dark text-amd-muted">
-                            <Gamepad2 className="h-5 w-5" />
-                          </div>
-                        );
-                      })()}
-                      <div className="min-w-0 flex-1">
-                        <h3
-                          className="truncate text-sm font-bold text-amd-text"
-                          title={activeGameItem.entry.title}
-                        >
-                          {activeGameItem.entry.title}
-                        </h3>
-                        <p className="mt-0.5 text-[11px] text-amd-muted">
-                          {activeGameItem.entry.lastPlayedAt
-                            ? `Chơi gần nhất: ${formatDateTimeShort(activeGameItem.entry.lastPlayedAt)}`
-                            : 'Chưa có mốc chơi gần nhất'}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3 border-y border-amd-border/60 py-3 text-xs">
-                      <div>
-                        <div className="text-[10px] text-amd-muted">Tổng tiêu thụ</div>
-                        <div className="mt-0.5 font-mono font-bold tabular-nums text-amd-text">
-                          {formatKwh(activeGameItem.entry.totalKwh, 3)}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] text-amd-muted">Tiền điện ước tính</div>
-                        <div className="mt-0.5 font-mono font-bold tabular-nums text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
-                          {formatVnd(activeGameItem.entry.totalCostVnd)}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] text-amd-muted">Phiên &amp; Giờ đo</div>
-                        <div className="mt-0.5 font-mono font-semibold tabular-nums text-amd-text">
-                          {activeGameItem.entry.sessionCount} phiên ·{' '}
-                          {formatTrackedHours(activeGameItem.entry.trackedHours)}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] text-amd-muted">Công suất TB</div>
-                        <div className="mt-0.5 font-mono font-semibold tabular-nums text-amd-text">
-                          {formatWatts(activeGameItem.entry.avgWatts)}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Component Breakdown */}
-                    <div className="space-y-2 text-[11px]">
-                      <div className="text-[10px] font-semibold uppercase tracking-wider text-amd-muted">
-                        Phân bổ linh kiện
-                      </div>
-                      {(
-                        [
-                          {
-                            label: 'VGA',
-                            kwh: activeGameItem.entry.vgaKwh,
-                            pct: activeGameItem.vgaPct,
-                            barClass: 'bg-rose-500',
-                          },
-                          {
-                            label: 'CPU',
-                            kwh: activeGameItem.entry.cpuKwh,
-                            pct: activeGameItem.cpuPct,
-                            barClass: 'bg-cyan-400',
-                          },
-                          {
-                            label: 'Màn hình',
-                            kwh: activeGameItem.entry.monitorKwh,
-                            pct: activeGameItem.monitorPct,
-                            barClass: 'bg-indigo-400',
-                          },
-                          ...((activeGameItem.entry.systemBaseKwh ?? 0) > 0
-                            ? [
-                                {
-                                  label: 'Nền hệ thống',
-                                  kwh: activeGameItem.entry.systemBaseKwh ?? 0,
-                                  pct: activeGameItem.systemBasePct,
-                                  barClass: 'bg-teal-500',
-                                },
-                              ]
-                            : []),
-                          ...((activeGameItem.entry.fanLedKwh ?? 0) > 0
-                            ? [
-                                {
-                                  label: 'LED quạt',
-                                  kwh: activeGameItem.entry.fanLedKwh ?? 0,
-                                  pct: activeGameItem.fanLedPct,
-                                  barClass: 'bg-purple-500',
-                                },
-                              ]
-                            : []),
-                          ...(activeGameItem.entry.psuLossKwh > 0
-                            ? [
-                                {
-                                  label: 'Hao hụt PSU',
-                                  kwh: activeGameItem.entry.psuLossKwh,
-                                  pct: activeGameItem.psuLossPct,
-                                  barClass: 'bg-amber-400',
-                                },
-                              ]
-                            : []),
-                        ] as const
-                      ).map((row) => (
-                        <div key={row.label} className="space-y-1">
-                          <div className="flex items-center justify-between font-mono tabular-nums">
-                            <span className="font-sans text-amd-muted">{row.label}</span>
-                            <span className="text-amd-text">
-                              {formatKwh(row.kwh, 3)}{' '}
-                              <span className="text-amd-muted">
-                                ({row.pct.toFixed(1)}%)
-                              </span>
-                            </span>
-                          </div>
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-amd-dark">
-                            <div
-                              className={`h-full rounded-full ${row.barClass}`}
-                              style={{ width: `${Math.min(100, Math.max(0, row.pct))}%` }}
-                            />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    {onSelectGame && activeGameItem.entry.gameId > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectGame(activeGameItem.entry.gameId)}
-                        className="w-full rounded-lg border border-amd-border bg-amd-dark/70 px-3 py-2 text-xs font-semibold text-amd-text transition-colors hover:border-emerald-500/60 hover:bg-amd-card-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-                      >
-                        Xem trang game →
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          )
-        ) : sessionChartItems.length === 0 ? (
-          <div className="p-8 text-center text-xs text-amd-muted">
-            Chưa có phiên chơi nào ghi nhận dữ liệu điện năng.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 divide-y divide-amd-border/60 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
-            {/* Left: Horizontal Stacked Bar Chart (Sessions) */}
-            <div className="space-y-1.5 p-4 lg:col-span-7">
-              {visibleSessionItems.map((item) => {
-                const { session } = item;
-                const isPinned = pinnedSessionId === session.sessionId;
-                const isActive = activeSessionItem?.session.sessionId === session.sessionId;
-                return (
-                  <button
-                    key={session.sessionId}
-                    type="button"
-                    aria-pressed={isPinned}
-                    onMouseEnter={() => setHoveredSessionId(session.sessionId)}
-                    onMouseLeave={() => setHoveredSessionId(null)}
-                    onFocus={() => setHoveredSessionId(session.sessionId)}
-                    onBlur={() => setHoveredSessionId(null)}
-                    onClick={() =>
-                      setPinnedSessionId((prev) =>
-                        prev === session.sessionId ? null : session.sessionId,
-                      )
-                    }
-                    className={`w-full rounded-xl px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-                      isActive
-                        ? 'bg-amd-dark/75 ring-1 ring-amd-border'
-                        : 'hover:bg-amd-dark/45'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span
-                          className="min-w-0 truncate text-xs font-bold text-amd-text"
-                          title={session.gameTitle}
-                        >
-                          {session.gameTitle}
-                        </span>
-                        <span className="shrink-0 font-mono text-[10px] tabular-nums text-amd-muted">
-                          {formatDateTimeShort(session.startTime)}
-                        </span>
-                        {item.isActive && (
-                          <span className="shrink-0 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
-                            Đang chạy
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] tabular-nums">
-                        <span className="font-bold text-amd-text">
-                          {formatKwh(session.totalKwh, 4)}
-                        </span>
-                        <span className="font-semibold text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
-                          {formatVnd(session.totalCostVnd)}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-amd-dark">
-                      <div
-                        className="flex h-full overflow-hidden rounded-full transition-all duration-300"
-                        style={{
-                          width: `${
-                            item.barWidthPct > 0 ? Math.max(2, item.barWidthPct) : 0
-                          }%`,
-                        }}
-                      >
-                        {item.vgaPct > 0 && (
-                          <div
-                            className="h-full bg-rose-500"
-                            style={{ width: `${item.vgaPct}%` }}
-                          />
-                        )}
-                        {item.cpuPct > 0 && (
-                          <div
-                            className="h-full bg-cyan-400"
-                            style={{ width: `${item.cpuPct}%` }}
-                          />
-                        )}
-                        {item.monitorPct > 0 && (
-                          <div
-                            className="h-full bg-indigo-400"
-                            style={{ width: `${item.monitorPct}%` }}
-                          />
-                        )}
-                        {item.systemBasePct > 0 && (
-                          <div
-                            className="h-full bg-teal-500"
-                            style={{ width: `${item.systemBasePct}%` }}
-                          />
-                        )}
-                        {item.fanLedPct > 0 && (
-                          <div
-                            className="h-full bg-purple-500"
-                            style={{ width: `${item.fanLedPct}%` }}
-                          />
-                        )}
-                        {item.psuLossPct > 0 && (
-                          <div
-                            className="h-full bg-amber-400"
-                            style={{ width: `${item.psuLossPct}%` }}
-                          />
-                        )}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
 
               {sessionChartItems.length > INITIAL_ROW_CAP && (
-                <div className="pt-2 text-center">
+                <div className="mt-1.5 pt-2 text-center">
                   <button
                     type="button"
                     onClick={() => setShowAllRows((prev) => !prev)}
@@ -2875,10 +2899,10 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
             </div>
 
             {/* Right: Session Detail Inspector */}
-            <div className="p-4 lg:col-span-5 lg:sticky lg:top-20 self-start">
+            <div className="flex h-[528px] flex-col overflow-hidden p-4 lg:col-span-5 lg:sticky lg:top-20 self-start">
               {activeSessionItem && (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between gap-2">
+                <div className="flex min-h-0 flex-1 flex-col">
+                  <div className="flex h-7 shrink-0 items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-amd-muted">
                         Chi tiết phiên chơi
@@ -2907,7 +2931,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                     )}
                   </div>
 
-                  <div>
+                  <div className="mt-3 shrink-0">
                     <h3
                       className="truncate text-sm font-bold text-amd-text"
                       title={activeSessionItem.session.gameTitle}
@@ -2915,10 +2939,10 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                       {activeSessionItem.session.gameTitle}
                     </h3>
                     <div className="mt-1 space-y-0.5 font-mono text-[11px] tabular-nums text-amd-muted">
-                      <div>
+                      <div className="truncate">
                         Bắt đầu: {formatDateTimeShort(activeSessionItem.session.startTime)}
                       </div>
-                      <div>
+                      <div className="truncate">
                         Kết thúc:{' '}
                         {activeSessionItem.session.endTime
                           ? formatDateTimeShort(activeSessionItem.session.endTime)
@@ -2927,112 +2951,114 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3 border-y border-amd-border/60 py-3 text-xs">
+                  <div className="mt-3 grid shrink-0 grid-cols-2 gap-3 border-y border-amd-border/60 py-3 text-xs">
                     <div>
                       <div className="text-[10px] text-amd-muted">Tiêu thụ</div>
-                      <div className="mt-0.5 font-mono font-bold tabular-nums text-amd-text">
+                      <div className="mt-0.5 truncate font-mono font-bold tabular-nums text-amd-text">
                         {formatKwh(activeSessionItem.session.totalKwh, 4)}
                       </div>
                     </div>
                     <div>
                       <div className="text-[10px] text-amd-muted">Chi phí</div>
-                      <div className="mt-0.5 font-mono font-bold tabular-nums text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
+                      <div className="mt-0.5 truncate font-mono font-bold tabular-nums text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
                         {formatVnd(activeSessionItem.session.totalCostVnd)}
                       </div>
                     </div>
                     <div>
                       <div className="text-[10px] text-amd-muted">Thời lượng</div>
-                      <div className="mt-0.5 font-mono font-semibold tabular-nums text-amd-text">
+                      <div className="mt-0.5 truncate font-mono font-semibold tabular-nums text-amd-text">
                         {formatSessionDuration(activeSessionItem.session.durationMinutes)}
                       </div>
                     </div>
                     <div>
                       <div className="text-[10px] text-amd-muted">Công suất TB</div>
-                      <div className="mt-0.5 font-mono font-semibold tabular-nums text-amd-text">
+                      <div className="mt-0.5 truncate font-mono font-semibold tabular-nums text-amd-text">
                         {formatWatts(activeSessionItem.session.avgWatts)}
                       </div>
                     </div>
                   </div>
 
-                  <div className="space-y-2 text-[11px]">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-amd-muted">
+                  <div className="mt-3 flex min-h-0 flex-1 flex-col text-[11px]">
+                    <div className="mb-2 shrink-0 text-[10px] font-semibold uppercase tracking-wider text-amd-muted">
                       Phân bổ linh kiện
                     </div>
-                    {(
-                      [
-                        {
-                          label: 'VGA',
-                          kwh: activeSessionItem.session.vgaKwh,
-                          pct: activeSessionItem.vgaPct,
-                          barClass: 'bg-rose-500',
-                        },
-                        {
-                          label: 'CPU',
-                          kwh: activeSessionItem.session.cpuKwh,
-                          pct: activeSessionItem.cpuPct,
-                          barClass: 'bg-cyan-400',
-                        },
-                        {
-                          label: 'Màn hình',
-                          kwh: activeSessionItem.session.monitorKwh,
-                          pct: activeSessionItem.monitorPct,
-                          barClass: 'bg-indigo-400',
-                        },
-                        ...((activeSessionItem.session.systemBaseKwh ?? 0) > 0
-                          ? [
-                              {
-                                label: 'Nền hệ thống',
-                                kwh: activeSessionItem.session.systemBaseKwh ?? 0,
-                                pct: activeSessionItem.systemBasePct,
-                                barClass: 'bg-teal-500',
-                              },
-                            ]
-                          : []),
-                        ...((activeSessionItem.session.fanLedKwh ?? 0) > 0
-                          ? [
-                              {
-                                label: 'LED quạt',
-                                kwh: activeSessionItem.session.fanLedKwh ?? 0,
-                                pct: activeSessionItem.fanLedPct,
-                                barClass: 'bg-purple-500',
-                              },
-                            ]
-                          : []),
-                        ...(activeSessionItem.session.psuLossKwh > 0
-                          ? [
-                              {
-                                label: 'Hao hụt PSU',
-                                kwh: activeSessionItem.session.psuLossKwh,
-                                pct: activeSessionItem.psuLossPct,
-                                barClass: 'bg-amber-400',
-                              },
-                            ]
-                          : []),
-                      ] as const
-                    ).map((row) => (
-                      <div key={row.label} className="space-y-1">
-                        <div className="flex items-center justify-between font-mono tabular-nums">
-                          <span className="font-sans text-amd-muted">{row.label}</span>
-                          <span className="text-amd-text">
-                            {formatKwh(row.kwh, 4)}{' '}
-                            <span className="text-amd-muted">({row.pct.toFixed(1)}%)</span>
-                          </span>
+                    <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
+                      {(
+                        [
+                          {
+                            label: 'VGA',
+                            kwh: activeSessionItem.session.vgaKwh,
+                            pct: activeSessionItem.vgaPct,
+                            barClass: 'bg-rose-500',
+                          },
+                          {
+                            label: 'CPU',
+                            kwh: activeSessionItem.session.cpuKwh,
+                            pct: activeSessionItem.cpuPct,
+                            barClass: 'bg-cyan-400',
+                          },
+                          {
+                            label: 'Màn hình',
+                            kwh: activeSessionItem.session.monitorKwh,
+                            pct: activeSessionItem.monitorPct,
+                            barClass: 'bg-indigo-400',
+                          },
+                          ...((activeSessionItem.session.systemBaseKwh ?? 0) > 0
+                            ? [
+                                {
+                                  label: 'Nền hệ thống',
+                                  kwh: activeSessionItem.session.systemBaseKwh ?? 0,
+                                  pct: activeSessionItem.systemBasePct,
+                                  barClass: 'bg-teal-500',
+                                },
+                              ]
+                            : []),
+                          ...((activeSessionItem.session.fanLedKwh ?? 0) > 0
+                            ? [
+                                {
+                                  label: 'LED quạt',
+                                  kwh: activeSessionItem.session.fanLedKwh ?? 0,
+                                  pct: activeSessionItem.fanLedPct,
+                                  barClass: 'bg-purple-500',
+                                },
+                              ]
+                            : []),
+                          ...(activeSessionItem.session.psuLossKwh > 0
+                            ? [
+                                {
+                                  label: 'Hao hụt PSU',
+                                  kwh: activeSessionItem.session.psuLossKwh,
+                                  pct: activeSessionItem.psuLossPct,
+                                  barClass: 'bg-amber-400',
+                                },
+                              ]
+                            : []),
+                        ] as const
+                      ).map((row) => (
+                        <div key={row.label} className="space-y-1">
+                          <div className="flex items-center justify-between font-mono tabular-nums">
+                            <span className="font-sans text-amd-muted">{row.label}</span>
+                            <span className="text-amd-text">
+                              {formatKwh(row.kwh, 4)}{' '}
+                              <span className="text-amd-muted">({row.pct.toFixed(1)}%)</span>
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-amd-dark">
+                            <div
+                              className={`h-full rounded-full ${row.barClass}`}
+                              style={{ width: `${Math.min(100, Math.max(0, row.pct))}%` }}
+                            />
+                          </div>
                         </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-amd-dark">
-                          <div
-                            className={`h-full rounded-full ${row.barClass}`}
-                            style={{ width: `${Math.min(100, Math.max(0, row.pct))}%` }}
-                          />
-                        </div>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </div>
 
                   {onSelectGame && activeSessionItem.session.gameId > 0 && (
                     <button
                       type="button"
                       onClick={() => onSelectGame(activeSessionItem.session.gameId)}
-                      className="w-full rounded-lg border border-amd-border bg-amd-dark/70 px-3 py-2 text-xs font-semibold text-amd-text transition-colors hover:border-emerald-500/60 hover:bg-amd-card-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                      className="mt-3 w-full shrink-0 rounded-lg border border-amd-border bg-amd-dark/70 px-3 py-2 text-xs font-semibold text-amd-text transition-colors hover:border-emerald-500/60 hover:bg-amd-card-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                     >
                       Xem trang game →
                     </button>

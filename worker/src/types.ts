@@ -111,6 +111,7 @@ export interface Env {
   CF_D1_ID?: string;
   CF_WORKER_NAME?: string;
   DISCORD_WEBHOOK_URL?: string;
+  DISCORD_BOT_TOKEN?: string;
   DISCORD_INVITE_URL?: string;
   DISCORD_CLIENT_ID?: string;
   DISCORD_CLIENT_SECRET?: string;

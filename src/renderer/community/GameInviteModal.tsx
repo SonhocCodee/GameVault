@@ -22,6 +22,16 @@ import type {
   SendCommunityInviteResponse,
 } from "../../shared/community.ts";
 import { canonicalNonSteamGameKeyFromTitle } from "../../shared/game-identity.ts";
+import {
+  DEFAULT_WORKER_API_BASE,
+  qualifyCommunityUrl,
+} from "./client.ts";
+import {
+  buildInviteGameImageCandidates,
+  resolveInviteDisplayUrl,
+} from "./invite-media.ts";
+
+export { buildInviteGameImageCandidates, resolveInviteDisplayUrl };
 
 export interface InviteGameOption {
   gameKey: string;
@@ -36,10 +46,84 @@ export interface GameInviteModalProps {
   open: boolean;
   initialGame?: InviteGameOption | null;
   localGames?: InviteGameOption[];
+  publicBase?: string;
+  formatLocalUrl?: (url: string) => string;
   request: CommunityRequest;
   onSent?: (res: SendCommunityInviteResponse, gameTitle: string) => void;
   onClose: () => void;
 }
+
+const InviteGameThumb: React.FC<{
+  game: Pick<InviteGameOption, "title" | "coverUrl" | "bannerUrl" | "steamId">;
+  publicBase: string;
+  formatLocalUrl?: (url: string) => string;
+  className: string;
+  iconClassName: string;
+}> = ({ game, publicBase, formatLocalUrl, className, iconClassName }) => {
+  const candidates = useMemo(
+    () => buildInviteGameImageCandidates(game, publicBase, formatLocalUrl),
+    [game.coverUrl, game.bannerUrl, game.steamId, publicBase, formatLocalUrl],
+  );
+  const candidatesKey = candidates.join("|");
+  const [idx, setIdx] = useState(0);
+
+  useEffect(() => {
+    setIdx(0);
+  }, [candidatesKey]);
+
+  const src = candidates[idx] || "";
+  if (!src) {
+    return (
+      <div
+        className={`flex shrink-0 items-center justify-center bg-amd-card text-amd-muted ${className}`}
+      >
+        <Gamepad2 className={iconClassName} />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={game.title}
+      onError={() => setIdx((prev) => prev + 1)}
+      className={`shrink-0 object-cover ${className}`}
+    />
+  );
+};
+
+const InvitePlayerAvatar: React.FC<{
+  nickname: string;
+  avatarUrl?: string | null;
+  publicBase: string;
+}> = ({ nickname, avatarUrl, publicBase }) => {
+  const src = useMemo(
+    () => (avatarUrl ? qualifyCommunityUrl(publicBase, avatarUrl) : ""),
+    [avatarUrl, publicBase],
+  );
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  if (!src || failed) {
+    return (
+      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-amd-border bg-amd-card text-xs font-bold text-white">
+        {(nickname || "P").slice(0, 1).toUpperCase()}
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={nickname}
+      onError={() => setFailed(true)}
+      className="h-8 w-8 shrink-0 rounded-full border border-amd-border object-cover"
+    />
+  );
+};
 
 const QUICK_NOTES = [
   "Vào làm vài ván!",
@@ -59,6 +143,8 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
   open,
   initialGame = null,
   localGames = [],
+  publicBase = DEFAULT_WORKER_API_BASE,
+  formatLocalUrl,
   request,
   onSent,
   onClose,
@@ -270,6 +356,18 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
     setSending(true);
     try {
       const trimmedNote = note.trim();
+      const isPublicUrl = (value?: string | null): value is string => {
+        const trimmed = typeof value === "string" ? value.trim() : "";
+        return Boolean(
+          trimmed && (/^https:\/\//i.test(trimmed) || trimmed.startsWith("/")),
+        );
+      };
+      const publicCoverUrl = isPublicUrl(selectedGame.coverUrl)
+        ? selectedGame.coverUrl.trim()
+        : undefined;
+      const publicBannerUrl = isPublicUrl(selectedGame.bannerUrl)
+        ? selectedGame.bannerUrl.trim()
+        : undefined;
       const res = await request<SendCommunityInviteResponse>(
         "/invites/send",
         "POST",
@@ -277,10 +375,8 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
           gameKey: selectedGame.gameKey,
           title: selectedGame.title,
           ...(selectedGame.steamId ? { steamId: selectedGame.steamId } : {}),
-          ...(selectedGame.coverUrl ? { coverUrl: selectedGame.coverUrl } : {}),
-          ...(selectedGame.bannerUrl
-            ? { bannerUrl: selectedGame.bannerUrl }
-            : {}),
+          ...(publicCoverUrl ? { coverUrl: publicCoverUrl } : {}),
+          ...(publicBannerUrl ? { bannerUrl: publicBannerUrl } : {}),
           broadcastAll: inviteMode === "broadcast",
           ...(inviteMode === "targets" ? { targetUids: selectedUids } : {}),
           ...(trimmedNote ? { note: trimmedNote } : {}),
@@ -318,17 +414,11 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
         }`}
       >
         <div className="flex min-w-0 items-center gap-2.5">
-          {p.avatarUrl ? (
-            <img
-              src={p.avatarUrl}
-              alt={p.nickname}
-              className="h-8 w-8 shrink-0 rounded-full border border-amd-border object-cover"
-            />
-          ) : (
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-amd-border bg-amd-card text-xs font-bold text-white">
-              {(p.nickname || "P").slice(0, 1).toUpperCase()}
-            </div>
-          )}
+          <InvitePlayerAvatar
+            nickname={p.nickname}
+            avatarUrl={p.avatarUrl}
+            publicBase={publicBase}
+          />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="truncate text-xs font-bold text-white">
@@ -434,17 +524,13 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
 
             {selectedGame && !pickingGame ? (
               <div className="flex items-center gap-3 rounded-xl border border-sky-500/35 bg-amd-dark/80 p-2.5">
-                {selectedGame.coverUrl || selectedGame.bannerUrl ? (
-                  <img
-                    src={selectedGame.coverUrl || selectedGame.bannerUrl || ""}
-                    alt={selectedGame.title}
-                    className="h-11 w-16 shrink-0 rounded-lg border border-amd-border object-cover"
-                  />
-                ) : (
-                  <div className="flex h-11 w-16 shrink-0 items-center justify-center rounded-lg border border-amd-border bg-amd-card text-sky-400">
-                    <Gamepad2 className="h-5 w-5" />
-                  </div>
-                )}
+                <InviteGameThumb
+                  game={selectedGame}
+                  publicBase={publicBase}
+                  formatLocalUrl={formatLocalUrl}
+                  className="h-11 w-16 rounded-lg border border-amd-border"
+                  iconClassName="h-5 w-5"
+                />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-bold text-white">
                     {selectedGame.title}
@@ -486,17 +572,13 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
                         }}
                         className="flex w-full items-center gap-2.5 rounded-lg border border-amd-border/80 bg-amd-dark/70 px-2.5 py-1.5 text-left transition hover:border-sky-500/50 hover:bg-amd-dark"
                       >
-                        {g.coverUrl || g.bannerUrl ? (
-                          <img
-                            src={g.coverUrl || g.bannerUrl || ""}
-                            alt={g.title}
-                            className="h-8 w-12 shrink-0 rounded object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-8 w-12 shrink-0 items-center justify-center rounded bg-amd-card text-amd-muted">
-                            <Gamepad2 className="h-4 w-4" />
-                          </div>
-                        )}
+                        <InviteGameThumb
+                          game={g}
+                          publicBase={publicBase}
+                          formatLocalUrl={formatLocalUrl}
+                          className="h-8 w-12 rounded"
+                          iconClassName="h-4 w-4"
+                        />
                         <span className="min-w-0 flex-1 truncate text-xs font-semibold text-white">
                           {g.title}
                         </span>
@@ -652,8 +734,7 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
                     Tag @everyone trên kênh Discord GameVault
                   </p>
                   <p className="text-[11px] leading-relaxed text-amber-200/90">
-                    Tin nhắn sẽ gắn thẻ <code>@everyone</code> vào kênh Discord cộng đồng, đồng thời gửi thông báo trong app &amp; Windows tới những người có game{" "}
-                    <strong>{selectedGame?.title || "này"}</strong> (giới hạn 1 lần / 2 phút).
+                    Tin nhắn chỉ gắn thẻ <code>@everyone</code> vào kênh Discord cộng đồng — không gửi thông báo trong app hay Windows làm phiền người khác (chỉ người được chọn đích danh ở tab Chọn người mới nhận thông báo trong app; giới hạn 1 lần / 2 phút).
                   </p>
                 </div>
               </div>
