@@ -5,6 +5,7 @@ import {
   DEFAULT_POWER_CONFIG,
   DEFAULT_PSU_EFFICIENCY,
   DEFAULT_FAN_LED_WATTS,
+  DEFAULT_SYSTEM_BASE_DESKTOP_WATTS,
   PSU_EFFICIENCY_PRESETS,
   DEFAULT_SERVER_RATE_VND_PER_KWH,
   computePowerAggregate,
@@ -31,6 +32,14 @@ import {
   maybeRefreshLhmSensors,
   resetLhmProbeStateForTests,
 } from '../src/main/power/cpu-power.ts';
+import {
+  detectChipsetAndMotherboardWatts,
+  estimateDisksPower,
+  estimateRamPower,
+  estimateSystemBaseHardware,
+  resolveSystemBasePower,
+  SystemBaseDetector,
+} from '../src/main/power/system-base.ts';
 
 describe('Power Calculations & Presets Suite', () => {
   it('strictly aggregates VGA + CPU + Monitor with no PSU loss when PSU efficiency is disabled', () => {
@@ -589,5 +598,187 @@ describe('Power Calculations & Presets Suite', () => {
     assert.equal(desktopOnUps.psuEfficiencyApplied, 0.88);
     assert.equal(desktopOnUps.psuLossWatts, 36);
     assert.equal(desktopOnUps.totalWatts, 325);
+  });
+
+  it('estimates System Base (Motherboard + RAM + SSD/HDD) with future-proof chipset patterns and resolves overrides', async () => {
+    assert.equal(DEFAULT_POWER_CONFIG.systemBaseEnabled, true);
+    assert.equal(DEFAULT_POWER_CONFIG.systemBaseWattsOverride, null);
+    assert.equal(DEFAULT_SYSTEM_BASE_DESKTOP_WATTS, 15);
+
+    // 1. OEM Dell 0G80H2 with Q670 PnP chipset + 2x16GB DDR5-5600 + KIOXIA EG6 NVMe Gen4 -> 16 + 6 + 3 = 25.0 W
+    const dellBreakdown = estimateSystemBaseHardware(
+      {
+        baseBoard: { manufacturer: 'Dell Inc.', product: '0G80H2' },
+        pnpChipsetNames: ['Intel(R) LPC Controller/eSPI Controller (Q670) - 7A83'],
+        ramSticks: [
+          { capacityBytes: 17179869184, speedMhz: 5600, smbiosMemoryType: 34, formFactor: 8 },
+          { capacityBytes: 17179869184, speedMhz: 5600, smbiosMemoryType: 34, formFactor: 8 },
+        ],
+        disks: [
+          { friendlyName: 'NVMe EG6 KIOXIA 512GB', mediaType: 4, busType: 17, sizeBytes: 512110190592, pcieGen: null },
+        ],
+      },
+      'desktop',
+    );
+    assert.equal(dellBreakdown.chipset, 'Q670');
+    assert.equal(dellBreakdown.motherboardTier, 'mid_range');
+    assert.equal(dellBreakdown.motherboardWatts, 16);
+    assert.equal(dellBreakdown.ramCount, 2);
+    assert.equal(dellBreakdown.ramTotalGb, 32);
+    assert.equal(dellBreakdown.ramTypeLabel, 'DDR5-5600');
+    assert.equal(dellBreakdown.ramWatts, 6);
+    assert.equal(dellBreakdown.diskCount, 1);
+    assert.equal(dellBreakdown.diskSummary, '1×NVMe Gen4');
+    assert.equal(dellBreakdown.diskWatts, 3);
+    assert.equal(dellBreakdown.estimatedTotalWatts, 25);
+
+    // 2. Future chipset generations auto-match without code edits (Z990, B960, X970E, H810)
+    assert.deepEqual(
+      detectChipsetAndMotherboardWatts({
+        baseBoard: { manufacturer: 'ASUS', product: 'ROG MAXIMUS Z990 HERO' },
+        pnpChipsetNames: [],
+        deviceFormFactor: 'desktop',
+      }),
+      {
+        motherboardName: 'ASUS ROG MAXIMUS Z990 HERO',
+        chipset: 'Z990',
+        motherboardTier: 'high_end',
+        motherboardWatts: 20,
+      },
+    );
+    assert.equal(
+      detectChipsetAndMotherboardWatts({
+        baseBoard: { manufacturer: 'MSI', product: 'MAG B960M MORTAR' },
+        pnpChipsetNames: [],
+        deviceFormFactor: 'desktop',
+      }).motherboardWatts,
+      16,
+    );
+    assert.equal(
+      detectChipsetAndMotherboardWatts({
+        baseBoard: { manufacturer: 'ASRock', product: 'X970E Taichi' },
+        pnpChipsetNames: [],
+        deviceFormFactor: 'desktop',
+      }).motherboardWatts,
+      24,
+    );
+    assert.equal(
+      detectChipsetAndMotherboardWatts({
+        baseBoard: { manufacturer: 'Gigabyte', product: 'H810M-K' },
+        pnpChipsetNames: [],
+        deviceFormFactor: 'desktop',
+      }).motherboardWatts,
+      13,
+    );
+    // Unmatched desktop board falls back cleanly to 15 W
+    assert.equal(
+      detectChipsetAndMotherboardWatts({
+        baseBoard: { manufacturer: 'CustomOEM', product: 'OEM-BOARD-99' },
+        pnpChipsetNames: [],
+        deviceFormFactor: 'desktop',
+      }).motherboardWatts,
+      15,
+    );
+
+    // 3. RAM variants: DDR4 DIMM, DDR3, SO-DIMM, and soldered LPDDR5 guard
+    assert.equal(
+      estimateRamPower(
+        [
+          { capacityBytes: 8 * 1024 ** 3, speedMhz: 3200, smbiosMemoryType: 26, formFactor: 8 },
+          { capacityBytes: 8 * 1024 ** 3, speedMhz: 3200, smbiosMemoryType: 26, formFactor: 8 },
+        ],
+        'desktop',
+      ).ramWatts,
+      5.0,
+    );
+    assert.equal(
+      estimateRamPower(
+        [{ capacityBytes: 16 * 1024 ** 3, speedMhz: 4800, smbiosMemoryType: 34, formFactor: 12 }],
+        'laptop',
+      ).ramWatts,
+      1.8,
+    );
+    const solderedLpddr = estimateRamPower(
+      Array.from({ length: 8 }, () => ({
+        capacityBytes: 2 * 1024 ** 3,
+        speedMhz: 6400,
+        smbiosMemoryType: 35,
+        formFactor: 12,
+      })),
+      'laptop',
+    );
+    assert.equal(solderedLpddr.ramTotalGb, 16);
+    assert.equal(solderedLpddr.ramWatts, 1.9);
+
+    // 4. Disks: real PCIe Gen3/4/5, SATA SSD, HDD 3.5" vs 2.5", USB/virtual exclusion
+    const mixedDisks = estimateDisksPower(
+      [
+        { friendlyName: 'NVMe Gen5 Drive', busType: 17, mediaType: 4, pcieGen: 5 },
+        { friendlyName: 'NVMe Gen3 Drive', busType: 17, mediaType: 4, pcieGen: 3 },
+        { friendlyName: 'Samsung 870 EVO', busType: 11, mediaType: 4, pcieGen: null },
+        { friendlyName: 'WD Blue HDD', busType: 11, mediaType: 3, pcieGen: null },
+        { friendlyName: 'SanDisk USB 3.0', busType: 7, mediaType: 4, pcieGen: null },
+        { friendlyName: 'Msft Virtual Disk', busType: 14, mediaType: 4, pcieGen: null },
+      ],
+      'desktop',
+    );
+    assert.equal(mixedDisks.diskCount, 4);
+    assert.equal(mixedDisks.diskWatts, 15); // 5 + 2 + 1.5 + 6.5
+    assert.equal(mixedDisks.diskSummary, '1×NVMe Gen5 + 1×NVMe Gen3 + 1×SSD + 1×HDD');
+
+    // 5. SystemBaseDetector caches probe + resolveSystemBasePower + sanitizePowerConfig + computePowerAggregate
+    let probeCalls = 0;
+    const detector = new SystemBaseDetector({
+      platform: 'win32',
+      wmiProbe: async () => {
+        probeCalls += 1;
+        return {
+          baseBoard: { manufacturer: 'Dell Inc.', product: '0G80H2' },
+          pnpChipsetNames: ['Intel(R) LPC Controller/eSPI Controller (Q670)'],
+          ramSticks: [
+            { capacityBytes: 17179869184, speedMhz: 5600, smbiosMemoryType: 34, formFactor: 8 },
+            { capacityBytes: 17179869184, speedMhz: 5600, smbiosMemoryType: 34, formFactor: 8 },
+          ],
+          disks: [{ friendlyName: 'NVMe EG6 KIOXIA 512GB', mediaType: 4, busType: 17, pcieGen: null }],
+        };
+      },
+    });
+    const det1 = await detector.detect({ deviceFormFactor: 'desktop' });
+    const det2 = await detector.detect({ deviceFormFactor: 'desktop' });
+    assert.equal(probeCalls, 1);
+    assert.equal(det1?.estimatedTotalWatts, 25);
+    assert.equal(det2?.estimatedTotalWatts, 25);
+
+    assert.equal(resolveSystemBasePower(DEFAULT_POWER_CONFIG, det1).watts, 25);
+    assert.equal(resolveSystemBasePower(DEFAULT_POWER_CONFIG, det1).source, 'estimated');
+    assert.equal(
+      resolveSystemBasePower({ ...DEFAULT_POWER_CONFIG, systemBaseEnabled: false }, det1).watts,
+      0,
+    );
+    assert.deepEqual(
+      resolveSystemBasePower({ ...DEFAULT_POWER_CONFIG, systemBaseWattsOverride: 33.4 }, det1),
+      { watts: 33.4, source: 'manual', detail: det1 },
+    );
+    assert.equal(
+      sanitizePowerConfig({ systemBaseWattsOverride: true }, { ...DEFAULT_POWER_CONFIG, systemBaseWattsOverride: 22 })
+        .systemBaseWattsOverride,
+      22,
+    );
+    assert.equal(sanitizePowerConfig({ systemBaseWattsOverride: 200 }).systemBaseWattsOverride, 150);
+
+    // DC rail includes systemBaseWatts before dividing by 0.88 PSU efficiency
+    // DC = 100 (GPU) + 50 (CPU) + 21 (SystemBase) + 5 (FanLED) = 176 W -> 176 / 0.88 = 200 W AC (+ 20 W Mon = 220 W)
+    const agg = computePowerAggregate({
+      gpuWatts: 100,
+      cpuWatts: 50,
+      systemBaseWatts: 21,
+      fanLedWatts: 5,
+      monitorWatts: 20,
+      psuEfficiencyEnabled: true,
+      psuEfficiency: 0.88,
+    });
+    assert.equal(agg.systemBaseWatts, 21);
+    assert.ok(Math.abs(agg.psuLossWatts - 24) < 1e-9);
+    assert.ok(Math.abs(agg.totalWatts - 220) < 1e-9);
   });
 });

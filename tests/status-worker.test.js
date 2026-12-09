@@ -158,3 +158,33 @@ test('status-worker proxies /admin/, /community/, /api/* and api.gametracking.id
   assert.equal(captured[3].url, 'https://game-vault-worker.gamevault-son.workers.dev/api/leaderboard');
   assert.equal(captured[3].headers.get('X-GameVault-Forwarded-Origin'), 'https://api.gametracking.id.vn');
 });
+
+test('all web pages sync shared localStorage auth state on pageshow/storage and /profile/ renders dashboard', async () => {
+  const routes = ['/', '/privacy', '/terms', '/dashboard', '/profile/'];
+  for (const route of routes) {
+    const res = await statusWorker.fetch(new Request(`${origin}${route}`), {});
+    assert.equal(res.status, 200, `Expected 200 for ${route}`);
+    const html = await res.text();
+    assert.ok(html.includes('gv_dash_session_token'), `Missing gv_dash_session_token on ${route}`);
+    assert.ok(html.includes('gv_admin_session_token'), `Missing gv_admin_session_token on ${route}`);
+    assert.ok(html.includes('gv_web_user_cache'), `Missing gv_web_user_cache on ${route}`);
+    assert.ok(html.includes('pageshow'), `Missing pageshow listener on ${route}`);
+    assert.ok(html.includes('storage'), `Missing storage listener on ${route}`);
+  }
+});
+
+test('landing rebuild animation skips replay on back_forward or repeat session visits', async () => {
+  const res = await statusWorker.fetch(new Request(`${origin}/`), {});
+  const html = await res.text();
+  assert.ok(html.includes('gv_landing_rebuild_seen'));
+  assert.ok(html.includes('back_forward'));
+});
+
+test('dashboard fixes delete modal bug, removes target=_blank on community links, and preserves session on transient errors', async () => {
+  const dashHtml = await (await statusWorker.fetch(new Request(`${origin}/dashboard`), {})).text();
+  assert.equal(dashHtml.includes('i18n[currentLang]'), false);
+  assert.equal(dashHtml.includes('/community/" target="_blank"'), false);
+  assert.ok(dashHtml.includes('/api/auth/refresh'));
+  assert.ok(dashHtml.includes('profile-warning'));
+  assert.ok(dashHtml.includes('libRes.status === 401 || meRes.status === 401'));
+});

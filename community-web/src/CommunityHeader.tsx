@@ -1,8 +1,14 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import { translations, type Lang } from "./i18n";
+import {
+  getHomeBaseUrl,
+  readWebAuthUser,
+  signOutWebAuth,
+  subscribeWebAuth,
+  type WebAuthUser,
+} from "./webAuth";
 
-const HOME_URL = "https://gametracking.id.vn";
 const DOWNLOAD_URL = "/api/download/latest";
 
 interface CommunityHeaderProps {
@@ -12,11 +18,30 @@ interface CommunityHeaderProps {
 
 export function CommunityHeader({ lang, onChangeLang }: CommunityHeaderProps) {
   const t = translations[lang];
+  const homeBase = getHomeBaseUrl();
+  const [authUser, setAuthUser] = useState<WebAuthUser | null>(() => readWebAuthUser());
+
+  useEffect(() => {
+    const sync = () => setAuthUser(readWebAuthUser());
+    sync();
+    return subscribeWebAuth(sync);
+  }, []);
+
+  const handleSignOut = () => {
+    signOutWebAuth();
+    setAuthUser(null);
+  };
+
+  const initial = (authUser?.displayName || "G").trim().charAt(0).toUpperCase() || "G";
+  const hasAvatar = Boolean(
+    authUser?.avatarUrl &&
+      (authUser.avatarUrl.startsWith("https://") || authUser.avatarUrl.startsWith("/")),
+  );
 
   return (
     <header className="gv-web-nav">
       <div className="gv-web-nav-inner">
-        <a href={`${HOME_URL}/`} className="gv-web-brand">
+        <a href={`${homeBase}/`} className="gv-web-brand">
           <div className="gv-web-logo">GV</div>
           <div>
             <div className="gv-web-brand-title">
@@ -28,12 +53,12 @@ export function CommunityHeader({ lang, onChangeLang }: CommunityHeaderProps) {
         </a>
 
         <nav className="gv-web-links" aria-label="Primary">
-          <a href={`${HOME_URL}/`}>{t.navHome}</a>
+          <a href={`${homeBase}/`}>{t.navHome}</a>
           <a href="/community/" aria-current="page" className="is-active">
             {t.navCommunity}
           </a>
-          <a href={`${HOME_URL}/privacy`}>{t.navPrivacy}</a>
-          <a href={`${HOME_URL}/terms`}>{t.navTerms}</a>
+          <a href={`${homeBase}/privacy`}>{t.navPrivacy}</a>
+          <a href={`${homeBase}/terms`}>{t.navTerms}</a>
         </nav>
 
         <div className="gv-web-actions">
@@ -56,9 +81,38 @@ export function CommunityHeader({ lang, onChangeLang }: CommunityHeaderProps) {
             </button>
           </div>
 
-          <a href={`${HOME_URL}/dashboard?tab=profile`} className="gv-btn-header-ghost">
-            {t.navLogin}
-          </a>
+          {authUser ? (
+            <div className="gv-web-user-group">
+              <a
+                href={`${homeBase}/dashboard?tab=profile`}
+                className="gv-btn-user-pill"
+                title={authUser.email || authUser.displayName}
+              >
+                {hasAvatar ? (
+                  <img src={authUser.avatarUrl} alt="" className="gv-web-user-avatar" />
+                ) : (
+                  <span className="gv-web-user-initial">{initial}</span>
+                )}
+                <span className="gv-web-user-name">{authUser.displayName}</span>
+              </a>
+              {authUser.isAdmin && (
+                <a href={`${homeBase}/admin/`} className="gv-btn-admin-pill">
+                  Admin
+                </a>
+              )}
+              <button
+                type="button"
+                className="gv-btn-header-signout"
+                onClick={handleSignOut}
+              >
+                {t.signOut}
+              </button>
+            </div>
+          ) : (
+            <a href={`${homeBase}/dashboard?tab=profile`} className="gv-btn-header-ghost">
+              {t.navLogin}
+            </a>
+          )}
 
           <a href={DOWNLOAD_URL} className="gv-btn-primary">
             <Download size={15} />
@@ -68,13 +122,15 @@ export function CommunityHeader({ lang, onChangeLang }: CommunityHeaderProps) {
       </div>
 
       <nav className="gv-web-mobile-nav" aria-label="Mobile navigation">
-        <a href={`${HOME_URL}/`}>{t.navHome}</a>
+        <a href={`${homeBase}/`}>{t.navHome}</a>
         <a href="/community/" aria-current="page" className="is-active">
           {t.navCommunity}
         </a>
-        <a href={`${HOME_URL}/dashboard?tab=profile`}>{t.navProfileShort}</a>
-        <a href={`${HOME_URL}/privacy`}>{t.navPrivacy}</a>
-        <a href={`${HOME_URL}/terms`}>{t.navTerms}</a>
+        <a href={`${homeBase}/dashboard?tab=profile`}>
+          {authUser ? authUser.displayName : t.navProfileShort}
+        </a>
+        <a href={`${homeBase}/privacy`}>{t.navPrivacy}</a>
+        <a href={`${homeBase}/terms`}>{t.navTerms}</a>
       </nav>
     </header>
   );

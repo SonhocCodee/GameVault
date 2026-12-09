@@ -162,6 +162,9 @@ function migrateSchema(db: DatabaseSync): void {
     if (!columns.some((c: any) => c.name === 'monitor_wh')) {
       db.exec(`ALTER TABLE sessions ADD COLUMN monitor_wh REAL DEFAULT NULL`);
     }
+    if (!columns.some((c: any) => c.name === 'system_base_wh')) {
+      db.exec(`ALTER TABLE sessions ADD COLUMN system_base_wh REAL DEFAULT NULL`);
+    }
     if (!columns.some((c: any) => c.name === 'fan_led_wh')) {
       db.exec(`ALTER TABLE sessions ADD COLUMN fan_led_wh REAL DEFAULT NULL`);
     }
@@ -182,6 +185,12 @@ function migrateSchema(db: DatabaseSync): void {
   try {
     const bucketColumns = db.prepare(`PRAGMA table_info(power_buckets)`).all() as any[];
     if (bucketColumns.length > 0) {
+      if (!bucketColumns.some((c: any) => c.name === 'system_base_wh')) {
+        db.exec(`ALTER TABLE power_buckets ADD COLUMN system_base_wh REAL NOT NULL DEFAULT 0`);
+      }
+      if (!bucketColumns.some((c: any) => c.name === 'avg_system_base_w')) {
+        db.exec(`ALTER TABLE power_buckets ADD COLUMN avg_system_base_w REAL NOT NULL DEFAULT 0`);
+      }
       if (!bucketColumns.some((c: any) => c.name === 'fan_led_wh')) {
         db.exec(`ALTER TABLE power_buckets ADD COLUMN fan_led_wh REAL NOT NULL DEFAULT 0`);
       }
@@ -310,6 +319,7 @@ function createTables(db: DatabaseSync): void {
       vga_wh REAL DEFAULT NULL,
       cpu_wh REAL DEFAULT NULL,
       monitor_wh REAL DEFAULT NULL,
+      system_base_wh REAL DEFAULT NULL,
       fan_led_wh REAL DEFAULT NULL,
       psu_loss_wh REAL DEFAULT NULL,
       cost_vnd REAL DEFAULT NULL,
@@ -406,6 +416,7 @@ function createTables(db: DatabaseSync): void {
       vga_wh REAL NOT NULL DEFAULT 0,
       cpu_wh REAL NOT NULL DEFAULT 0,
       monitor_wh REAL NOT NULL DEFAULT 0,
+      system_base_wh REAL NOT NULL DEFAULT 0,
       fan_led_wh REAL NOT NULL DEFAULT 0,
       psu_loss_wh REAL NOT NULL DEFAULT 0,
       total_wh REAL NOT NULL DEFAULT 0,
@@ -414,6 +425,7 @@ function createTables(db: DatabaseSync): void {
       avg_vga_w REAL NOT NULL DEFAULT 0,
       avg_cpu_w REAL NOT NULL DEFAULT 0,
       avg_monitor_w REAL NOT NULL DEFAULT 0,
+      avg_system_base_w REAL NOT NULL DEFAULT 0,
       avg_fan_led_w REAL NOT NULL DEFAULT 0,
       avg_total_w REAL NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
@@ -1707,43 +1719,66 @@ export function mergeFragmentedSessions(
         if (hasPowerBuckets) {
           const bucketCols = db.prepare('PRAGMA table_info(power_buckets)').all() as Array<{ name: string }>;
           const hasFanLedBucketCols = bucketCols.some((c) => c.name === 'fan_led_wh');
+          const hasSystemBaseBucketCols = bucketCols.some((c) => c.name === 'system_base_wh');
           const selectBucketsStmt = db.prepare('SELECT * FROM power_buckets WHERE session_id = ?');
           const findTargetStmt = db.prepare('SELECT * FROM power_buckets WHERE slot_key = ?');
-          const mergeTargetStmt = hasFanLedBucketCols
-            ? db.prepare(`
-                UPDATE power_buckets
-                SET duration_seconds = ?,
-                    vga_wh = ?,
-                    cpu_wh = ?,
-                    monitor_wh = ?,
-                    fan_led_wh = ?,
-                    psu_loss_wh = ?,
-                    total_wh = ?,
-                    cost_vnd = ?,
-                    avg_vga_w = ?,
-                    avg_cpu_w = ?,
-                    avg_monitor_w = ?,
-                    avg_fan_led_w = ?,
-                    avg_total_w = ?,
-                    updated_at = datetime('now', 'localtime')
-                WHERE slot_key = ?
-              `)
-            : db.prepare(`
-                UPDATE power_buckets
-                SET duration_seconds = ?,
-                    vga_wh = ?,
-                    cpu_wh = ?,
-                    monitor_wh = ?,
-                    psu_loss_wh = ?,
-                    total_wh = ?,
-                    cost_vnd = ?,
-                    avg_vga_w = ?,
-                    avg_cpu_w = ?,
-                    avg_monitor_w = ?,
-                    avg_total_w = ?,
-                    updated_at = datetime('now', 'localtime')
-                WHERE slot_key = ?
-              `);
+          const mergeTargetStmt =
+            hasFanLedBucketCols && hasSystemBaseBucketCols
+              ? db.prepare(`
+                  UPDATE power_buckets
+                  SET duration_seconds = ?,
+                      vga_wh = ?,
+                      cpu_wh = ?,
+                      monitor_wh = ?,
+                      system_base_wh = ?,
+                      fan_led_wh = ?,
+                      psu_loss_wh = ?,
+                      total_wh = ?,
+                      cost_vnd = ?,
+                      avg_vga_w = ?,
+                      avg_cpu_w = ?,
+                      avg_monitor_w = ?,
+                      avg_system_base_w = ?,
+                      avg_fan_led_w = ?,
+                      avg_total_w = ?,
+                      updated_at = datetime('now', 'localtime')
+                  WHERE slot_key = ?
+                `)
+              : hasFanLedBucketCols
+                ? db.prepare(`
+                    UPDATE power_buckets
+                    SET duration_seconds = ?,
+                        vga_wh = ?,
+                        cpu_wh = ?,
+                        monitor_wh = ?,
+                        fan_led_wh = ?,
+                        psu_loss_wh = ?,
+                        total_wh = ?,
+                        cost_vnd = ?,
+                        avg_vga_w = ?,
+                        avg_cpu_w = ?,
+                        avg_monitor_w = ?,
+                        avg_fan_led_w = ?,
+                        avg_total_w = ?,
+                        updated_at = datetime('now', 'localtime')
+                    WHERE slot_key = ?
+                  `)
+                : db.prepare(`
+                    UPDATE power_buckets
+                    SET duration_seconds = ?,
+                        vga_wh = ?,
+                        cpu_wh = ?,
+                        monitor_wh = ?,
+                        psu_loss_wh = ?,
+                        total_wh = ?,
+                        cost_vnd = ?,
+                        avg_vga_w = ?,
+                        avg_cpu_w = ?,
+                        avg_monitor_w = ?,
+                        avg_total_w = ?,
+                        updated_at = datetime('now', 'localtime')
+                    WHERE slot_key = ?
+                  `);
           const deleteBucketStmt = db.prepare('DELETE FROM power_buckets WHERE slot_key = ?');
           const reassignBucketStmt = db.prepare(`
             UPDATE power_buckets
@@ -1763,6 +1798,7 @@ export function mergeFragmentedSessions(
                 const vga = Number(existingTarget.vga_wh || 0) + Number(b.vga_wh || 0);
                 const cpu = Number(existingTarget.cpu_wh || 0) + Number(b.cpu_wh || 0);
                 const mon = Number(existingTarget.monitor_wh || 0) + Number(b.monitor_wh || 0);
+                const sysBase = Number(existingTarget.system_base_wh || 0) + Number(b.system_base_wh || 0);
                 const fanLed = Number(existingTarget.fan_led_wh || 0) + Number(b.fan_led_wh || 0);
                 const psu = Number(existingTarget.psu_loss_wh || 0) + Number(b.psu_loss_wh || 0);
                 const tot = Number(existingTarget.total_wh || 0) + Number(b.total_wh || 0);
@@ -1770,9 +1806,12 @@ export function mergeFragmentedSessions(
                 const avgVga = dur > 0 ? (vga * 3600) / dur : 0;
                 const avgCpu = dur > 0 ? (cpu * 3600) / dur : 0;
                 const avgMon = dur > 0 ? (mon * 3600) / dur : 0;
+                const avgSysBase = dur > 0 ? (sysBase * 3600) / dur : 0;
                 const avgFanLed = dur > 0 ? (fanLed * 3600) / dur : 0;
                 const avgTot = dur > 0 ? (tot * 3600) / dur : 0;
-                if (hasFanLedBucketCols) {
+                if (hasFanLedBucketCols && hasSystemBaseBucketCols) {
+                  mergeTargetStmt.run(dur, vga, cpu, mon, sysBase, fanLed, psu, tot, cost, avgVga, avgCpu, avgMon, avgSysBase, avgFanLed, avgTot, targetSlotKey);
+                } else if (hasFanLedBucketCols) {
                   mergeTargetStmt.run(dur, vga, cpu, mon, fanLed, psu, tot, cost, avgVga, avgCpu, avgMon, avgFanLed, avgTot, targetSlotKey);
                 } else {
                   mergeTargetStmt.run(dur, vga, cpu, mon, psu, tot, cost, avgVga, avgCpu, avgMon, avgTot, targetSlotKey);
@@ -1873,6 +1912,7 @@ export interface PowerBucketDeltaInput {
   vgaWh: number;
   cpuWh: number;
   monitorWh: number;
+  systemBaseWh?: number;
   fanLedWh?: number;
   psuLossWh: number;
   totalWh: number;
@@ -1913,6 +1953,7 @@ export function recalculateSessionPower(sessionId: number, customDb?: DatabaseSy
          COALESCE(SUM(vga_wh), 0) AS vga_wh,
          COALESCE(SUM(cpu_wh), 0) AS cpu_wh,
          COALESCE(SUM(monitor_wh), 0) AS monitor_wh,
+         COALESCE(SUM(system_base_wh), 0) AS system_base_wh,
          COALESCE(SUM(fan_led_wh), 0) AS fan_led_wh,
          COALESCE(SUM(psu_loss_wh), 0) AS psu_loss_wh,
          COALESCE(SUM(total_wh), 0) AS total_wh,
@@ -1928,7 +1969,7 @@ export function recalculateSessionPower(sessionId: number, customDb?: DatabaseSy
     db.prepare(
       `UPDATE sessions
        SET energy_wh = NULL, vga_wh = NULL, cpu_wh = NULL, monitor_wh = NULL,
-           fan_led_wh = NULL, psu_loss_wh = NULL, cost_vnd = NULL, avg_watts = NULL
+           system_base_wh = NULL, fan_led_wh = NULL, psu_loss_wh = NULL, cost_vnd = NULL, avg_watts = NULL
        WHERE id = ?`,
     ).run(sessionId);
     return;
@@ -1941,6 +1982,7 @@ export function recalculateSessionPower(sessionId: number, customDb?: DatabaseSy
          vga_wh = ?,
          cpu_wh = ?,
          monitor_wh = ?,
+         system_base_wh = ?,
          fan_led_wh = ?,
          psu_loss_wh = ?,
          cost_vnd = ?,
@@ -1951,6 +1993,7 @@ export function recalculateSessionPower(sessionId: number, customDb?: DatabaseSy
     Number(row?.vga_wh || 0),
     Number(row?.cpu_wh || 0),
     Number(row?.monitor_wh || 0),
+    Number(row?.system_base_wh || 0),
     Number(row?.fan_led_wh || 0),
     Number(row?.psu_loss_wh || 0),
     Number(row?.cost_vnd || 0),
@@ -1966,18 +2009,19 @@ export function flushPowerBuckets(deltas: PowerBucketDeltaInput[], customDb?: Da
   const upsertStmt = db.prepare(`
     INSERT INTO power_buckets (
       slot_key, bucket_start, local_date, local_month, game_id, session_id,
-      duration_seconds, vga_wh, cpu_wh, monitor_wh, fan_led_wh, psu_loss_wh, total_wh,
-      cost_vnd, rate_vnd_per_kwh, avg_vga_w, avg_cpu_w, avg_monitor_w, avg_fan_led_w, avg_total_w, updated_at
+      duration_seconds, vga_wh, cpu_wh, monitor_wh, system_base_wh, fan_led_wh, psu_loss_wh, total_wh,
+      cost_vnd, rate_vnd_per_kwh, avg_vga_w, avg_cpu_w, avg_monitor_w, avg_system_base_w, avg_fan_led_w, avg_total_w, updated_at
     ) VALUES (
       ?, ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime')
+      ?, ?, ?, ?, ?, ?, ?, ?,
+      ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime')
     )
     ON CONFLICT(slot_key) DO UPDATE SET
       duration_seconds = power_buckets.duration_seconds + excluded.duration_seconds,
       vga_wh = power_buckets.vga_wh + excluded.vga_wh,
       cpu_wh = power_buckets.cpu_wh + excluded.cpu_wh,
       monitor_wh = power_buckets.monitor_wh + excluded.monitor_wh,
+      system_base_wh = power_buckets.system_base_wh + excluded.system_base_wh,
       fan_led_wh = power_buckets.fan_led_wh + excluded.fan_led_wh,
       psu_loss_wh = power_buckets.psu_loss_wh + excluded.psu_loss_wh,
       total_wh = power_buckets.total_wh + excluded.total_wh,
@@ -1994,6 +2038,10 @@ export function flushPowerBuckets(deltas: PowerBucketDeltaInput[], customDb?: Da
       avg_monitor_w = CASE
         WHEN (power_buckets.duration_seconds + excluded.duration_seconds) > 0
         THEN ((power_buckets.monitor_wh + excluded.monitor_wh) * 3600.0) / (power_buckets.duration_seconds + excluded.duration_seconds)
+        ELSE 0 END,
+      avg_system_base_w = CASE
+        WHEN (power_buckets.duration_seconds + excluded.duration_seconds) > 0
+        THEN ((power_buckets.system_base_wh + excluded.system_base_wh) * 3600.0) / (power_buckets.duration_seconds + excluded.duration_seconds)
         ELSE 0 END,
       avg_fan_led_w = CASE
         WHEN (power_buckets.duration_seconds + excluded.duration_seconds) > 0
@@ -2054,6 +2102,7 @@ export function flushPowerBuckets(deltas: PowerBucketDeltaInput[], customDb?: Da
         vgaWh: number;
         cpuWh: number;
         monitorWh: number;
+        systemBaseWh: number;
         fanLedWh: number;
         psuLossWh: number;
         totalWh: number;
@@ -2067,13 +2116,14 @@ export function flushPowerBuckets(deltas: PowerBucketDeltaInput[], customDb?: Da
       const vgaWh = Number.isFinite(d.vgaWh) && d.vgaWh > 0 ? d.vgaWh : 0;
       const cpuWh = Number.isFinite(d.cpuWh) && d.cpuWh > 0 ? d.cpuWh : 0;
       const monitorWh = Number.isFinite(d.monitorWh) && d.monitorWh > 0 ? d.monitorWh : 0;
+      const systemBaseWh = Number.isFinite(d.systemBaseWh) && (d.systemBaseWh as number) > 0 ? (d.systemBaseWh as number) : 0;
       const fanLedWh = Number.isFinite(d.fanLedWh) && (d.fanLedWh as number) > 0 ? (d.fanLedWh as number) : 0;
       const psuLossWh = Number.isFinite(d.psuLossWh) && d.psuLossWh > 0 ? d.psuLossWh : 0;
       const totalWh = Math.max(
-        vgaWh + cpuWh + monitorWh + fanLedWh + psuLossWh,
+        vgaWh + cpuWh + monitorWh + systemBaseWh + fanLedWh + psuLossWh,
         Number.isFinite(d.totalWh) && d.totalWh > 0 ? d.totalWh : 0,
       );
-      const reconciledPsuLossWh = Math.max(0, totalWh - (vgaWh + cpuWh + monitorWh + fanLedWh));
+      const reconciledPsuLossWh = Math.max(0, totalWh - (vgaWh + cpuWh + monitorWh + systemBaseWh + fanLedWh));
       const costVnd = Number.isFinite(d.costVnd) && d.costVnd > 0 ? d.costVnd : 0;
       const rateVnd = Number.isFinite(d.rateVndPerKwh) && d.rateVndPerKwh > 0 ? d.rateVndPerKwh : 3000;
 
@@ -2091,6 +2141,7 @@ export function flushPowerBuckets(deltas: PowerBucketDeltaInput[], customDb?: Da
         existing.vgaWh += vgaWh;
         existing.cpuWh += cpuWh;
         existing.monitorWh += monitorWh;
+        existing.systemBaseWh += systemBaseWh;
         existing.fanLedWh += fanLedWh;
         existing.psuLossWh += reconciledPsuLossWh;
         existing.totalWh += totalWh;
@@ -2108,6 +2159,7 @@ export function flushPowerBuckets(deltas: PowerBucketDeltaInput[], customDb?: Da
           vgaWh,
           cpuWh,
           monitorWh,
+          systemBaseWh,
           fanLedWh,
           psuLossWh: reconciledPsuLossWh,
           totalWh,
@@ -2121,6 +2173,7 @@ export function flushPowerBuckets(deltas: PowerBucketDeltaInput[], customDb?: Da
       const avgVga = item.durationSeconds > 0 ? (item.vgaWh * 3600) / item.durationSeconds : 0;
       const avgCpu = item.durationSeconds > 0 ? (item.cpuWh * 3600) / item.durationSeconds : 0;
       const avgMon = item.durationSeconds > 0 ? (item.monitorWh * 3600) / item.durationSeconds : 0;
+      const avgSysBase = item.durationSeconds > 0 ? (item.systemBaseWh * 3600) / item.durationSeconds : 0;
       const avgFanLed = item.durationSeconds > 0 ? (item.fanLedWh * 3600) / item.durationSeconds : 0;
       const avgTot = item.durationSeconds > 0 ? (item.totalWh * 3600) / item.durationSeconds : 0;
 
@@ -2135,6 +2188,7 @@ export function flushPowerBuckets(deltas: PowerBucketDeltaInput[], customDb?: Da
         item.vgaWh,
         item.cpuWh,
         item.monitorWh,
+        item.systemBaseWh,
         item.fanLedWh,
         item.psuLossWh,
         item.totalWh,
@@ -2143,6 +2197,7 @@ export function flushPowerBuckets(deltas: PowerBucketDeltaInput[], customDb?: Da
         avgVga,
         avgCpu,
         avgMon,
+        avgSysBase,
         avgFanLed,
         avgTot,
       );
@@ -2218,6 +2273,7 @@ function buildPeriodSummary(row: any): PowerPeriodSummary {
   const vgaWh = Number(row?.vga_wh || 0);
   const cpuWh = Number(row?.cpu_wh || 0);
   const monitorWh = Number(row?.monitor_wh || 0);
+  const systemBaseWh = Number(row?.system_base_wh || 0);
   const fanLedWh = Number(row?.fan_led_wh || 0);
   const psuLossWh = Number(row?.psu_loss_wh || 0);
   const totalWh = Number(row?.total_wh || 0);
@@ -2229,6 +2285,7 @@ function buildPeriodSummary(row: any): PowerPeriodSummary {
   const vgaCostVnd = denom > 0 ? totalCostVnd * (vgaWh / denom) : 0;
   const cpuCostVnd = denom > 0 ? totalCostVnd * (cpuWh / denom) : 0;
   const monitorCostVnd = denom > 0 ? totalCostVnd * (monitorWh / denom) : 0;
+  const systemBaseCostVnd = denom > 0 ? totalCostVnd * (systemBaseWh / denom) : 0;
   const fanLedCostVnd = denom > 0 ? totalCostVnd * (fanLedWh / denom) : 0;
   const psuLossCostVnd = denom > 0 ? totalCostVnd * (psuLossWh / denom) : 0;
 
@@ -2238,11 +2295,13 @@ function buildPeriodSummary(row: any): PowerPeriodSummary {
     vgaKwh: vgaWh / 1000,
     cpuKwh: cpuWh / 1000,
     monitorKwh: monitorWh / 1000,
+    systemBaseKwh: systemBaseWh / 1000,
     fanLedKwh: fanLedWh / 1000,
     psuLossKwh: psuLossWh / 1000,
     vgaCostVnd,
     cpuCostVnd,
     monitorCostVnd,
+    systemBaseCostVnd,
     fanLedCostVnd,
     psuLossCostVnd,
     avgWatts: durationSeconds > 0 ? (totalWh * 3600) / durationSeconds : 0,
@@ -2269,6 +2328,7 @@ export function getPowerStatsDashboard(
     COALESCE(SUM(vga_wh), 0) AS vga_wh,
     COALESCE(SUM(cpu_wh), 0) AS cpu_wh,
     COALESCE(SUM(monitor_wh), 0) AS monitor_wh,
+    COALESCE(SUM(system_base_wh), 0) AS system_base_wh,
     COALESCE(SUM(fan_led_wh), 0) AS fan_led_wh,
     COALESCE(SUM(psu_loss_wh), 0) AS psu_loss_wh,
     COALESCE(SUM(total_wh), 0) AS total_wh,
@@ -2295,6 +2355,7 @@ export function getPowerStatsDashboard(
          COALESCE(SUM(vga_wh), 0) AS vga_wh,
          COALESCE(SUM(cpu_wh), 0) AS cpu_wh,
          COALESCE(SUM(monitor_wh), 0) AS monitor_wh,
+         COALESCE(SUM(system_base_wh), 0) AS system_base_wh,
          COALESCE(SUM(fan_led_wh), 0) AS fan_led_wh,
          COALESCE(SUM(psu_loss_wh), 0) AS psu_loss_wh,
          COALESCE(SUM(total_wh), 0) AS total_wh,
@@ -2314,6 +2375,7 @@ export function getPowerStatsDashboard(
          COALESCE(SUM(vga_wh), 0) AS vga_wh,
          COALESCE(SUM(cpu_wh), 0) AS cpu_wh,
          COALESCE(SUM(monitor_wh), 0) AS monitor_wh,
+         COALESCE(SUM(system_base_wh), 0) AS system_base_wh,
          COALESCE(SUM(fan_led_wh), 0) AS fan_led_wh,
          COALESCE(SUM(psu_loss_wh), 0) AS psu_loss_wh,
          COALESCE(SUM(total_wh), 0) AS total_wh,
@@ -2333,6 +2395,7 @@ export function getPowerStatsDashboard(
       vgaKwh: Number(r.vga_wh || 0) / 1000,
       cpuKwh: Number(r.cpu_wh || 0) / 1000,
       monitorKwh: Number(r.monitor_wh || 0) / 1000,
+      systemBaseKwh: Number(r.system_base_wh || 0) / 1000,
       fanLedKwh: Number(r.fan_led_wh || 0) / 1000,
       psuLossKwh: Number(r.psu_loss_wh || 0) / 1000,
       totalKwh: totalWh / 1000,
@@ -2353,6 +2416,7 @@ export function getPowerStatsDashboard(
          COALESCE(SUM(pb.vga_wh), 0) AS vga_wh,
          COALESCE(SUM(pb.cpu_wh), 0) AS cpu_wh,
          COALESCE(SUM(pb.monitor_wh), 0) AS monitor_wh,
+         COALESCE(SUM(pb.system_base_wh), 0) AS system_base_wh,
          COALESCE(SUM(pb.fan_led_wh), 0) AS fan_led_wh,
          COALESCE(SUM(pb.psu_loss_wh), 0) AS psu_loss_wh,
          COALESCE(SUM(pb.total_wh), 0) AS total_wh,
@@ -2381,6 +2445,7 @@ export function getPowerStatsDashboard(
       vgaKwh: Number(r.vga_wh || 0) / 1000,
       cpuKwh: Number(r.cpu_wh || 0) / 1000,
       monitorKwh: Number(r.monitor_wh || 0) / 1000,
+      systemBaseKwh: Number(r.system_base_wh || 0) / 1000,
       fanLedKwh: Number(r.fan_led_wh || 0) / 1000,
       psuLossKwh: Number(r.psu_loss_wh || 0) / 1000,
       totalKwh: totalWh / 1000,
@@ -2403,6 +2468,7 @@ export function getPowerStatsDashboard(
          COALESCE(s.vga_wh, 0) AS vga_wh,
          COALESCE(s.cpu_wh, 0) AS cpu_wh,
          COALESCE(s.monitor_wh, 0) AS monitor_wh,
+         COALESCE(s.system_base_wh, 0) AS system_base_wh,
          COALESCE(s.fan_led_wh, 0) AS fan_led_wh,
          COALESCE(s.psu_loss_wh, 0) AS psu_loss_wh,
          COALESCE(s.energy_wh, 0) AS energy_wh,
@@ -2427,6 +2493,7 @@ export function getPowerStatsDashboard(
     vgaKwh: Number(r.vga_wh || 0) / 1000,
     cpuKwh: Number(r.cpu_wh || 0) / 1000,
     monitorKwh: Number(r.monitor_wh || 0) / 1000,
+    systemBaseKwh: Number(r.system_base_wh || 0) / 1000,
     fanLedKwh: Number(r.fan_led_wh || 0) / 1000,
     psuLossKwh: Number(r.psu_loss_wh || 0) / 1000,
     totalKwh: Number(r.energy_wh || 0) / 1000,

@@ -327,7 +327,7 @@ function renderHtml(apiUrl) {
 
       <nav class="hidden md:flex items-center gap-1 text-sm font-semibold" aria-label="Primary">
         <a href="/" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors" data-i18n="navHome">Trang chủ</a>
-        <a href="\${apiUrl}/community/" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors" data-i18n="navCommunity">Cộng đồng ↗</a>
+        <a href="\${apiUrl}/community/" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors" data-i18n="navCommunity">Cộng đồng ↗</a>
         <a href="/privacy" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors" data-i18n="navPrivacy">Bảo mật</a>
         <a href="/terms" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors" data-i18n="navTerms">Điều khoản</a>
       </nav>
@@ -342,15 +342,15 @@ function renderHtml(apiUrl) {
           </button>
         </div>
 
-        <a href="/dashboard?tab=profile" aria-current="page" class="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#ff2a44]/40 bg-[#ff2a44]/15 text-white text-xs font-semibold transition-all">
-          <span data-i18n="navLogin">Đăng nhập / Hồ sơ</span>
+        <a id="nav-auth-pill" href="/dashboard?tab=profile" aria-current="page" class="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#ff2a44]/40 bg-[#ff2a44]/15 text-white text-xs font-semibold transition-all max-w-[190px]">
+          <span id="nav-auth-pill-label" class="truncate" data-i18n="navLogin">Đăng nhập / Hồ sơ</span>
         </a>
 
-        <button id="logout-btn" type="button" class="hidden px-3 py-1.5 rounded-lg border border-white/10 bg-[#191d28] hover:bg-[#222736] text-slate-200 text-xs font-semibold transition-all" data-i18n="btnSignOut">
+        <button id="logout-btn" type="button" class="hidden px-3 py-1.5 rounded-lg border border-white/10 bg-[#191d28] hover:bg-[#222736] text-slate-200 text-xs font-semibold transition-all cursor-pointer" data-i18n="btnSignOut">
           Đăng xuất
         </button>
 
-        <a id="admin-portal-link" class="hidden px-3 py-1.5 rounded-lg border border-white/10 bg-[#191d28] hover:bg-[#222736] text-slate-200 text-xs font-semibold transition-all" href="\${apiUrl}/admin/" target="_blank" rel="noopener noreferrer">
+        <a id="admin-portal-link" class="hidden px-3 py-1.5 rounded-lg border border-white/10 bg-[#191d28] hover:bg-[#222736] text-slate-200 text-xs font-semibold transition-all" href="\${apiUrl}/admin/">
           Admin Covers ↗
         </a>
 
@@ -362,8 +362,8 @@ function renderHtml(apiUrl) {
     </div>
     <nav class="md:hidden border-t border-white/[0.06] bg-[#0c0e13]/95 px-5 py-2 flex items-center gap-2 overflow-x-auto text-xs font-semibold" aria-label="Mobile navigation">
       <a href="/" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0" data-i18n="navHome">Trang chủ</a>
-      <a href="\${apiUrl}/community/" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0" data-i18n="navCommunity">Cộng đồng ↗</a>
-      <a href="/dashboard?tab=profile" aria-current="page" class="px-2.5 py-1 rounded-md bg-white/[0.07] text-white shrink-0" data-i18n="navProfileShort">Hồ sơ</a>
+      <a href="\${apiUrl}/community/" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0" data-i18n="navCommunity">Cộng đồng ↗</a>
+      <a id="nav-auth-mobile" href="/dashboard?tab=profile" aria-current="page" class="px-2.5 py-1 rounded-md bg-white/[0.07] text-white shrink-0" data-i18n="navProfileShort">Hồ sơ</a>
       <a href="/privacy" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0" data-i18n="navPrivacy">Bảo mật</a>
       <a href="/terms" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0" data-i18n="navTerms">Điều khoản</a>
     </nav>
@@ -411,6 +411,10 @@ function renderHtml(apiUrl) {
           </div>
 
           <div id="auth-profile" class="hidden space-y-6">
+            <div id="profile-warning" class="hidden p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/35 text-amber-200 text-xs sm:text-sm flex flex-wrap items-center justify-between gap-2">
+              <span id="profile-warning-text"></span>
+              <button type="button" onclick="loadUserProfile()" class="px-3 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-100 text-xs font-bold cursor-pointer" data-i18n="retryBtn">Thử lại</button>
+            </div>
             <div class="flex flex-wrap items-center gap-4">
               <img id="p-avatar" class="w-14 h-14 rounded-full object-cover border-2 border-[#ff2a44] bg-[#090b10]" alt="Avatar" />
               <div class="min-w-0 flex-1">
@@ -582,7 +586,7 @@ function renderHtml(apiUrl) {
         <a href="/" class="hover:text-slate-300 transition-colors" data-i18n="navHome">Trang chủ</a>
         <a href="/downloads/latest" class="hover:text-slate-300 transition-colors" data-i18n="navDownload">Tải về</a>
         <a href="/dashboard?tab=profile#delete-account" class="text-slate-300 transition-colors" data-i18n="footerAccount">Hồ sơ &amp; Xóa tài khoản</a>
-        <a href="\${apiUrl}/community/" target="_blank" rel="noopener noreferrer" class="hover:text-slate-300 transition-colors" data-i18n="navCommunity">Cộng đồng ↗</a>
+        <a href="\${apiUrl}/community/" class="hover:text-slate-300 transition-colors" data-i18n="navCommunity">Cộng đồng ↗</a>
         <a href="/privacy" class="hover:text-slate-300 transition-colors" data-i18n="navPrivacy">Bảo mật</a>
         <a href="/terms" class="hover:text-slate-300 transition-colors" data-i18n="navTerms">Điều khoản</a>
         <a href="mailto:son62320@gmail.com" class="hover:text-slate-300 transition-colors" data-i18n="footerContact">Liên hệ</a>
@@ -593,8 +597,16 @@ function renderHtml(apiUrl) {
   <script>
     const API_URL = \${JSON.stringify(apiUrl)};
     const LS_SESSION = 'gv_dash_session_token';
+    const LS_ADMIN_SESSION = 'gv_admin_session_token';
+    const LS_USER_CACHE = 'gv_web_user_cache';
     const LS_CF_TOKEN = 'gv_dash_cf_token';
+    const REFRESH_THRESHOLD_SEC = 15 * 86400;
     let isAdminUser = false;
+    let activeUserName = '';
+    let activeUserAvatar = '';
+    let activeUserEmail = '';
+    let refreshInFlight = null;
+    let gsiReady = false;
     let currentLang = localStorage.getItem('gamevault.web.lang') === 'en' ? 'en' : 'vi';
 
     const enDict = {
@@ -607,6 +619,7 @@ function renderHtml(apiUrl) {
       navLogin: 'Sign in / Profile',
       navDownload: 'Download',
       btnSignOut: 'Sign out',
+      retryBtn: 'Retry',
       tabProfile: 'Sign in / Profile',
       tabIntro: 'Overview & Rankings',
       tabAdmin: 'Server Admin',
@@ -679,6 +692,136 @@ function renderHtml(apiUrl) {
         enBtn.className = 'px-2.5 py-1 rounded-md text-xs font-bold transition-all bg-[#191d28] text-white shadow-sm';
         viBtn.className = 'px-2.5 py-1 rounded-md text-xs font-bold transition-all text-slate-400 hover:text-white';
       }
+      syncSignedInChrome();
+    }
+
+    function decodeJwtPayload(token) {
+      if (!token || typeof token !== 'string') return null;
+      const parts = token.split('.');
+      if (parts.length !== 3) return null;
+      try {
+        let b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4) b64 += '=';
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const p = JSON.parse(new TextDecoder().decode(bytes));
+        if (!p || typeof p.uid !== 'string' || !p.uid.trim()) return null;
+        if (!Number.isSafeInteger(p.exp) || p.exp <= Math.floor(Date.now() / 1000)) return null;
+        return p;
+      } catch {
+        return null;
+      }
+    }
+
+    function getSessionToken() {
+      const d = localStorage.getItem(LS_SESSION);
+      const a = localStorage.getItem(LS_ADMIN_SESSION);
+      const raw = d || a;
+      if (!raw) return null;
+      const payload = decodeJwtPayload(raw);
+      if (!payload) {
+        clearWebSession(false);
+        return null;
+      }
+      if (!d) localStorage.setItem(LS_SESSION, raw);
+      if (!a) localStorage.setItem(LS_ADMIN_SESSION, raw);
+      return raw;
+    }
+
+    function saveSessionToken(token) {
+      if (!token || typeof token !== 'string') return;
+      const clean = token.trim();
+      localStorage.setItem(LS_SESSION, clean);
+      localStorage.setItem(LS_ADMIN_SESSION, clean);
+    }
+
+    function readUserCache(expectedUid) {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(LS_USER_CACHE) || 'null');
+        if (!parsed || typeof parsed !== 'object') return null;
+        if (expectedUid && parsed.uid && parsed.uid !== expectedUid) return null;
+        return parsed;
+      } catch {
+        return null;
+      }
+    }
+
+    function saveUserCache(info) {
+      try {
+        localStorage.setItem(LS_USER_CACHE, JSON.stringify({
+          uid: info.uid || '',
+          email: info.email || '',
+          displayName: info.displayName || 'GameVault User',
+          avatarUrl: info.avatarUrl || '',
+          isAdmin: Boolean(info.isAdmin),
+          updatedAt: Date.now(),
+        }));
+      } catch {}
+    }
+
+    function clearWebSession(disableGisAutoSelect = true) {
+      localStorage.removeItem(LS_SESSION);
+      localStorage.removeItem(LS_ADMIN_SESSION);
+      localStorage.removeItem(LS_USER_CACHE);
+      isAdminUser = false;
+      activeUserName = '';
+      activeUserAvatar = '';
+      activeUserEmail = '';
+      if (disableGisAutoSelect) {
+        try { window.google?.accounts?.id?.disableAutoSelect?.(); } catch {}
+      }
+    }
+
+    function syncSignedInChrome() {
+      const token = getSessionToken();
+      const pill = $('nav-auth-pill');
+      const mobileLink = $('nav-auth-mobile');
+      if (token && activeUserName) {
+        $('tab-btn-profile').textContent = (currentLang === 'vi' ? 'Hồ sơ: ' : 'Profile: ') + activeUserName;
+        if (pill) {
+          pill.className = 'hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-emerald-500/40 bg-[#191d28] hover:bg-[#222736] text-white text-xs font-semibold transition-all max-w-[190px]';
+          pill.title = activeUserEmail || activeUserName;
+          const initial = escapeHtml((activeUserName || 'G').trim().charAt(0).toUpperCase() || 'G');
+          const avatarHtml = activeUserAvatar && (activeUserAvatar.startsWith('https://') || activeUserAvatar.startsWith('/'))
+            ? '<img src="' + escapeHtml(activeUserAvatar) + '" alt="" class="w-5 h-5 rounded-full object-cover border border-[#ff2a44]/60 shrink-0" />'
+            : '<span class="w-5 h-5 rounded-full bg-[#ff2a44]/25 text-[#ff8594] text-[10px] font-bold inline-flex items-center justify-center shrink-0">' + initial + '</span>';
+          pill.innerHTML = avatarHtml + '<span class="truncate">' + escapeHtml(activeUserName) + '</span>';
+        }
+        if (mobileLink) mobileLink.textContent = activeUserName;
+      } else {
+        $('tab-btn-profile').textContent = msg('tabProfile', 'Đăng nhập / Hồ sơ', 'Sign in / Profile');
+        if (pill) {
+          pill.className = 'hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#ff2a44]/40 bg-[#ff2a44]/15 text-white text-xs font-semibold transition-all max-w-[190px]';
+          pill.removeAttribute('title');
+          pill.innerHTML = '<span class="truncate">' + escapeHtml(msg('navLogin', 'Đăng nhập / Hồ sơ', 'Sign in / Profile')) + '</span>';
+        }
+        if (mobileLink) mobileLink.textContent = msg('navProfileShort', 'Hồ sơ', 'Profile');
+      }
+    }
+
+    async function maybeRefreshSessionInBackground(token) {
+      const payload = decodeJwtPayload(token);
+      if (!payload || refreshInFlight) return;
+      const remaining = payload.exp - Math.floor(Date.now() / 1000);
+      if (remaining > REFRESH_THRESHOLD_SEC) return;
+      refreshInFlight = (async () => {
+        try {
+          const res = await fetch(API_URL + '/api/auth/refresh', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + token },
+          });
+          if (res.ok) {
+            const data = await res.json().catch(() => null);
+            if (data?.token && decodeJwtPayload(data.token)) {
+              saveSessionToken(data.token);
+            }
+          }
+        } catch {}
+        finally {
+          refreshInFlight = null;
+        }
+      })();
     }
 
     function escapeHtml(s) {
@@ -736,7 +879,7 @@ function renderHtml(apiUrl) {
     });
 
     async function submitAccountDeletion() {
-      const token = localStorage.getItem(LS_SESSION);
+      const token = getSessionToken();
       if (!token) return;
       const btn = $('confirm-delete-btn');
       const errEl = $('delete-modal-error');
@@ -758,11 +901,10 @@ function renderHtml(apiUrl) {
           errEl.textContent = data?.error || ('HTTP ' + res.status);
           errEl.classList.remove('hidden');
           btn.disabled = false;
-          btn.textContent = i18n[currentLang].modalConfirm;
+          btn.textContent = msg('modalConfirm', 'Xác nhận xóa vĩnh viễn', 'Delete Permanently');
           return;
         }
-        localStorage.removeItem(LS_SESSION);
-        isAdminUser = false;
+        clearWebSession(true);
         closeDeleteModal();
         $('delete-success-banner').classList.remove('hidden');
         await loadUserProfile();
@@ -770,7 +912,7 @@ function renderHtml(apiUrl) {
         errEl.textContent = err?.message || 'Network error';
         errEl.classList.remove('hidden');
         btn.disabled = false;
-        btn.textContent = i18n[currentLang].modalConfirm;
+        btn.textContent = msg('modalConfirm', 'Xác nhận xóa vĩnh viễn', 'Delete Permanently');
       }
     }
 
@@ -814,7 +956,7 @@ function renderHtml(apiUrl) {
     }
 
     async function loadAdminServerStatus() {
-      const token = localStorage.getItem(LS_SESSION);
+      const token = getSessionToken();
       if (!token || !isAdminUser) return;
       const cfToken = localStorage.getItem(LS_CF_TOKEN) || '';
       if (cfToken) {
@@ -882,53 +1024,98 @@ function renderHtml(apiUrl) {
     }
 
     async function loadUserProfile() {
-      const token = localStorage.getItem(LS_SESSION);
+      const token = getSessionToken();
       if (!token) {
-        isAdminUser = false;
+        clearWebSession(false);
         $('admin-tab-btn').classList.add('hidden');
         $('admin-portal-link').classList.add('hidden');
         $('auth-guest').classList.remove('hidden');
         $('auth-profile').classList.add('hidden');
         $('logout-btn').classList.add('hidden');
-        $('tab-btn-profile').textContent = msg('tabProfile', 'Đăng nhập / Hồ sơ', 'Sign in / Profile');
+        $('profile-warning').classList.add('hidden');
+        syncSignedInChrome();
         return;
       }
 
+      const jwtPayload = decodeJwtPayload(token);
+      const cached = readUserCache(jwtPayload?.uid);
+      activeUserName = cached?.displayName || jwtPayload?.displayName || jwtPayload?.email || 'GameVault User';
+      activeUserEmail = cached?.email || jwtPayload?.email || '';
+      activeUserAvatar = cached?.avatarUrl || '';
+      isAdminUser = Boolean(cached?.isAdmin);
+
+      $('auth-guest').classList.add('hidden');
+      $('auth-profile').classList.remove('hidden');
+      $('logout-btn').classList.remove('hidden');
+      $('profile-warning').classList.add('hidden');
+      $('p-name').textContent = activeUserName;
+      $('p-email').textContent = activeUserEmail || ('UID: ' + (jwtPayload?.uid || '—'));
+      if (activeUserAvatar) {
+        $('p-avatar').src = activeUserAvatar.startsWith('/') ? API_URL + activeUserAvatar : activeUserAvatar;
+      } else {
+        $('p-avatar').removeAttribute('src');
+      }
+      $('admin-tab-btn').classList.toggle('hidden', !isAdminUser);
+      $('admin-portal-link').classList.toggle('hidden', !isAdminUser);
+      $('p-admin-badge').classList.toggle('hidden', !isAdminUser);
+      syncSignedInChrome();
+
       const headers = { Authorization: 'Bearer ' + token };
       try {
-        const [libRes, meRes, adminRes] = await Promise.all([
+        const [libRes, meRes] = await Promise.all([
           fetch(API_URL + '/api/library', { headers }),
           fetch(API_URL + '/api/community/me', { headers }),
-          fetch(API_URL + '/api/admin/me', { headers }),
         ]);
 
-        if (libRes.status === 401) {
-          localStorage.removeItem(LS_SESSION);
+        if (libRes.status === 401 || meRes.status === 401) {
+          clearWebSession(true);
           $('auth-error').textContent = currentLang === 'vi'
             ? 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.'
             : 'Your session expired. Please sign in again.';
           return loadUserProfile();
         }
 
-        const lib = await libRes.json();
+        if (!libRes.ok && !meRes.ok) {
+          $('profile-warning-text').textContent = currentLang === 'vi'
+            ? 'Tạm thời không tải được đầy đủ dữ liệu từ máy chủ (HTTP ' + libRes.status + '). Phiên đăng nhập của bạn vẫn được giữ nguyên.'
+            : 'Temporarily unable to load full server data (HTTP ' + libRes.status + '). Your session is still active.';
+          $('profile-warning').classList.remove('hidden');
+          return;
+        }
+
+        const lib = libRes.ok ? await libRes.json() : null;
         const me = meRes.ok ? await meRes.json() : null;
-        const admin = adminRes.ok ? await adminRes.json() : null;
-        isAdminUser = Boolean(admin?.isAdmin);
+        isAdminUser = Boolean(me?.isAdmin);
+
+        if (!libRes.ok || !meRes.ok) {
+          const failedCode = !libRes.ok ? libRes.status : meRes.status;
+          $('profile-warning-text').textContent = currentLang === 'vi'
+            ? 'Một số dữ liệu tạm thời chưa tải được (HTTP ' + failedCode + ').'
+            : 'Some profile data could not be loaded right now (HTTP ' + failedCode + ').';
+          $('profile-warning').classList.remove('hidden');
+        }
 
         $('admin-tab-btn').classList.toggle('hidden', !isAdminUser);
         $('admin-portal-link').classList.toggle('hidden', !isAdminUser);
         $('p-admin-badge').classList.toggle('hidden', !isAdminUser);
 
-        $('auth-guest').classList.add('hidden');
-        $('auth-profile').classList.remove('hidden');
-        $('logout-btn').classList.remove('hidden');
+        activeUserName = me?.nickname || jwtPayload?.displayName || jwtPayload?.email || 'GameVault User';
+        activeUserEmail = jwtPayload?.email || activeUserEmail || ('UID: ' + (me?.uid || '—'));
+        activeUserAvatar = me?.avatarUrl ? (me.avatarUrl.startsWith('/') ? API_URL + me.avatarUrl : me.avatarUrl) : '';
 
-        const userName = me?.nickname || admin?.user?.displayName || 'GameVault User';
-        $('tab-btn-profile').textContent = (currentLang === 'vi' ? 'Hồ sơ: ' : 'Profile: ') + userName;
-        $('p-name').textContent = userName;
-        $('p-email').textContent = admin?.user?.email || ('UID: ' + (me?.uid || '—'));
-        if (me?.avatarUrl) {
-          $('p-avatar').src = me.avatarUrl.startsWith('/') ? API_URL + me.avatarUrl : me.avatarUrl;
+        saveUserCache({
+          uid: me?.uid || jwtPayload?.uid,
+          email: activeUserEmail,
+          displayName: activeUserName,
+          avatarUrl: activeUserAvatar,
+          isAdmin: isAdminUser,
+        });
+        syncSignedInChrome();
+
+        $('p-name').textContent = activeUserName;
+        $('p-email').textContent = activeUserEmail || ('UID: ' + (me?.uid || '—'));
+        if (activeUserAvatar) {
+          $('p-avatar').src = activeUserAvatar;
         } else {
           $('p-avatar').removeAttribute('src');
         }
@@ -941,33 +1128,40 @@ function renderHtml(apiUrl) {
           }).catch(() => {});
         }
 
-        const st = lib?.stats || {};
-        $('p-total-games').textContent = fmtNum(st.total || 0);
-        $('p-completed').textContent = fmtNum(st.completed || 0);
-        $('p-playing').textContent = fmtNum(st.playing || 0);
-        $('p-hours').textContent = fmtHours(st.totalPlaytimeMinutes || 0);
+        if (lib) {
+          const st = lib?.stats || {};
+          $('p-total-games').textContent = fmtNum(st.total || 0);
+          $('p-completed').textContent = fmtNum(st.completed || 0);
+          $('p-playing').textContent = fmtNum(st.playing || 0);
+          $('p-hours').textContent = fmtHours(st.totalPlaytimeMinutes || 0);
 
-        const topGames = (lib?.games || [])
-          .slice()
-          .sort((a, b) => (b.playtimeMinutes || 0) - (a.playtimeMinutes || 0))
-          .slice(0, 6);
+          const topGames = (lib?.games || [])
+            .slice()
+            .sort((a, b) => (b.playtimeMinutes || 0) - (a.playtimeMinutes || 0))
+            .slice(0, 6);
 
-        $('p-games').innerHTML = topGames.length
-          ? topGames.map(g =>
-            '<div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#191d28] border border-white/[0.08]">' +
-              '<div class="flex items-center gap-2.5 min-w-0">' +
-                (g.coverUrl ? '<img class="w-9 h-12 rounded object-cover bg-[#090b10] shrink-0" src="' + escapeHtml(g.coverUrl.startsWith('/') ? API_URL + g.coverUrl : g.coverUrl) + '" alt="" />' : '') +
-                '<div class="min-w-0">' +
-                  '<div class="truncate font-semibold text-xs sm:text-sm text-white">' + escapeHtml(g.title) + '</div>' +
-                  '<div class="text-[11px] text-slate-400">' + escapeHtml(g.status || 'backlog') + '</div>' +
+          $('p-games').innerHTML = topGames.length
+            ? topGames.map(g =>
+              '<div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#191d28] border border-white/[0.08]">' +
+                '<div class="flex items-center gap-2.5 min-w-0">' +
+                  (g.coverUrl ? '<img class="w-9 h-12 rounded object-cover bg-[#090b10] shrink-0" src="' + escapeHtml(g.coverUrl.startsWith('/') ? API_URL + g.coverUrl : g.coverUrl) + '" alt="" />' : '') +
+                  '<div class="min-w-0">' +
+                    '<div class="truncate font-semibold text-xs sm:text-sm text-white">' + escapeHtml(g.title) + '</div>' +
+                    '<div class="text-[11px] text-slate-400">' + escapeHtml(g.status || 'backlog') + '</div>' +
+                  '</div>' +
                 '</div>' +
-              '</div>' +
-              '<strong class="text-xs sm:text-sm text-white shrink-0">' + fmtHours(g.playtimeMinutes) + '</strong>' +
-            '</div>'
-          ).join('')
-          : '<div class="text-xs text-slate-400">—</div>';
+                '<strong class="text-xs sm:text-sm text-white shrink-0">' + fmtHours(g.playtimeMinutes) + '</strong>' +
+              '</div>'
+            ).join('')
+            : '<div class="text-xs text-slate-400">—</div>';
+        }
+
+        void maybeRefreshSessionInBackground(token);
       } catch (err) {
-        $('auth-error').textContent = (err?.message || 'Network error');
+        $('profile-warning-text').textContent = (currentLang === 'vi'
+          ? 'Lỗi kết nối máy chủ: '
+          : 'Network error while refreshing profile: ') + (err?.message || 'Network error');
+        $('profile-warning').classList.remove('hidden');
       }
     }
 
@@ -1000,7 +1194,16 @@ function renderHtml(apiUrl) {
                     $('auth-error').textContent = data?.error || 'Google sign-in failed';
                     return;
                   }
-                  localStorage.setItem(LS_SESSION, data.token);
+                  saveSessionToken(data.token);
+                  if (data.user) {
+                    saveUserCache({
+                      uid: data.user.uid,
+                      email: data.user.email,
+                      displayName: data.user.displayName,
+                      avatarUrl: data.user.photoUrl || '',
+                      isAdmin: false,
+                    });
+                  }
                   $('auth-error').textContent = '';
                   await loadUserProfile();
                 } catch (err) {
@@ -1008,6 +1211,7 @@ function renderHtml(apiUrl) {
                 }
               },
             });
+            $('google-btn-wrap').innerHTML = '';
             window.google.accounts.id.renderButton($('google-btn-wrap'), {
               theme: 'filled_black',
               size: 'large',
@@ -1016,6 +1220,7 @@ function renderHtml(apiUrl) {
               shape: 'pill',
               logo_alignment: 'left',
             });
+            gsiReady = true;
             return true;
           } catch (e) {
             return false;
@@ -1030,8 +1235,12 @@ function renderHtml(apiUrl) {
     }
 
     function triggerGoogleLogin() {
-      if (window.google?.accounts?.id) {
+      if (window.google?.accounts?.id && gsiReady) {
         try { window.google.accounts.id.prompt(); } catch {}
+      } else {
+        $('auth-error').textContent = currentLang === 'vi'
+          ? 'Đang tải nút đăng nhập Google, vui lòng đợi giây lát hoặc tải lại trang.'
+          : 'Google Sign-In is still loading. Please wait a moment or reload the page.';
       }
     }
 
@@ -1047,17 +1256,18 @@ function renderHtml(apiUrl) {
       loadAdminServerStatus();
     };
     $('logout-btn').onclick = () => {
-      localStorage.removeItem(LS_SESSION);
-      isAdminUser = false;
+      clearWebSession(true);
       loadUserProfile();
       switchTab('profile');
     };
 
     const searchParams = new URLSearchParams(window.location.search);
-    const urlToken = searchParams.get('token') || searchParams.get('session');
-    if (urlToken) {
-      localStorage.setItem(LS_SESSION, urlToken);
-      window.history.replaceState({}, document.title, window.location.pathname + (window.location.hash || ''));
+    const hashParams = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+    const urlToken = searchParams.get('token') || searchParams.get('session') || hashParams.get('token');
+    if (urlToken && decodeJwtPayload(urlToken.trim())) {
+      saveSessionToken(urlToken.trim());
+      const cleanHash = hashParams.has('token') ? '' : (window.location.hash || '');
+      window.history.replaceState({}, document.title, window.location.pathname + cleanHash);
     }
 
     const hash = window.location.hash.toLowerCase();
@@ -1073,6 +1283,19 @@ function renderHtml(apiUrl) {
     loadPublicCommunity();
     loadUserProfile();
     initGoogleSignIn();
+
+    window.addEventListener('pageshow', (event) => {
+      if (event.persisted) {
+        loadUserProfile();
+      } else {
+        syncSignedInChrome();
+      }
+    });
+    window.addEventListener('storage', (e) => {
+      if (!e.key || e.key === LS_SESSION || e.key === LS_ADMIN_SESSION || e.key === LS_USER_CACHE) {
+        loadUserProfile();
+      }
+    });
   </script>
 </body>
 </html>\`;
@@ -1170,7 +1393,7 @@ export default {
     if (url.pathname === '/terms' || url.pathname === '/terms/') {
       return htmlResponse(TERMS_HTML);
     }
-    if (url.pathname === '/dashboard' || url.pathname === '/dashboard/' || url.pathname === '/profile') {
+    if (url.pathname === '/dashboard' || url.pathname === '/dashboard/' || url.pathname === '/profile' || url.pathname === '/profile/') {
       return htmlResponse(renderHtml(''), { 'Cache-Control': 'no-store' });
     }
     const home = url.pathname === '/'

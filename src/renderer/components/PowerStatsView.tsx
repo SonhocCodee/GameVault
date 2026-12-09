@@ -8,6 +8,7 @@ import {
   Flame,
   Gamepad2,
   Gauge,
+  HardDrive,
   Loader2,
   Monitor,
   Pin,
@@ -76,7 +77,7 @@ export interface PowerStatsViewProps {
 export type BreakdownPeriodKey = 'today' | 'thisMonth' | 'allTime';
 export type ChartGranularity = 'daily' | 'monthly';
 export type SessionSortMode = 'recent' | 'energy';
-export type ComponentId = 'vga' | 'cpu' | 'monitor' | 'fanLed' | 'psuLoss';
+export type ComponentId = 'vga' | 'cpu' | 'monitor' | 'systemBase' | 'fanLed' | 'psuLoss';
 export type AnalyticsTabMode = 'games' | 'sessions';
 
 export interface ComponentBreakdownItem {
@@ -96,6 +97,7 @@ export interface ChartBarPoint {
   vgaPct: number;
   cpuPct: number;
   monitorPct: number;
+  systemBasePct: number;
   fanLedPct: number;
   psuLossPct: number;
   totalHeightPct: number;
@@ -107,11 +109,13 @@ const EMPTY_PERIOD_SUMMARY: PowerPeriodSummary = {
   vgaKwh: 0,
   cpuKwh: 0,
   monitorKwh: 0,
+  systemBaseKwh: 0,
   fanLedKwh: 0,
   psuLossKwh: 0,
   vgaCostVnd: 0,
   cpuCostVnd: 0,
   monitorCostVnd: 0,
+  systemBaseCostVnd: 0,
   fanLedCostVnd: 0,
   psuLossCostVnd: 0,
   avgWatts: 0,
@@ -234,9 +238,10 @@ export function computeComponentBreakdown(summary: PowerPeriodSummary): Componen
   const safeVga = nonNegFinite(summary.vgaKwh);
   const safeCpu = nonNegFinite(summary.cpuKwh);
   const safeMon = nonNegFinite(summary.monitorKwh);
+  const safeSysBase = nonNegFinite(summary.systemBaseKwh);
   const safeFanLed = nonNegFinite(summary.fanLedKwh);
   const safePsu = nonNegFinite(summary.psuLossKwh);
-  const componentSum = safeVga + safeCpu + safeMon + safeFanLed + safePsu;
+  const componentSum = safeVga + safeCpu + safeMon + safeSysBase + safeFanLed + safePsu;
   const total = Math.max(componentSum, nonNegFinite(summary.totalKwh));
 
   const rawItems: Array<Omit<ComponentBreakdownItem, 'percent'>> = [
@@ -268,6 +273,18 @@ export function computeComponentBreakdown(summary: PowerPeriodSummary): Componen
       dotClass: 'bg-indigo-400',
     },
   ];
+
+  if (safeSysBase > 0.000001) {
+    rawItems.push({
+      id: 'systemBase',
+      label: 'Nền hệ thống (Main/RAM/SSD)',
+      kwh: safeSysBase,
+      costVnd: nonNegFinite(summary.systemBaseCostVnd),
+      barClass: 'bg-teal-500',
+      textClass: "text-teal-300 [[data-gamevault-theme='theme-retro']_&]:text-teal-700",
+      dotClass: 'bg-teal-500',
+    });
+  }
 
   if (safeFanLed > 0.000001) {
     rawItems.push({
@@ -351,9 +368,10 @@ export function computeChartBars(
     const vga = nonNegFinite(point.vgaKwh);
     const cpu = nonNegFinite(point.cpuKwh);
     const monitor = nonNegFinite(point.monitorKwh);
+    const systemBase = nonNegFinite(point.systemBaseKwh);
     const fanLed = nonNegFinite(point.fanLedKwh);
     const psuLoss = nonNegFinite(point.psuLossKwh);
-    const denom = Math.max(total, vga + cpu + monitor + psuLoss + fanLed);
+    const denom = Math.max(total, vga + cpu + monitor + systemBase + psuLoss + fanLed);
 
     return {
       point,
@@ -361,6 +379,7 @@ export function computeChartBars(
       vgaPct: denom > 0 ? (vga / denom) * 100 : 0,
       cpuPct: denom > 0 ? (cpu / denom) * 100 : 0,
       monitorPct: denom > 0 ? (monitor / denom) * 100 : 0,
+      systemBasePct: denom > 0 ? (systemBase / denom) * 100 : 0,
       fanLedPct: denom > 0 ? (fanLed / denom) * 100 : 0,
       psuLossPct: denom > 0 ? (psuLoss / denom) * 100 : 0,
       totalHeightPct: maxKwh > 0 ? Math.max(total > 0 ? 4 : 0, (total / maxKwh) * 100) : 0,
@@ -416,6 +435,8 @@ function getShortComponentName(id: ComponentId): string {
       return 'CPU';
     case 'monitor':
       return 'Màn hình';
+    case 'systemBase':
+      return 'Hệ thống';
     case 'fanLed':
       return 'LED quạt';
     case 'psuLoss':
@@ -587,6 +608,8 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
     [selectedSummary],
   );
 
+  const systemBaseActive = Boolean(live && (live.systemBaseWatts ?? 0) > 0.05);
+  const showSystemBaseRow = systemBaseActive || (selectedSummary.systemBaseKwh ?? 0) > 0.000001;
   const fanLedActive = Boolean(live && (live.fanLedWatts ?? 0) > 0.05);
   const showFanLedRow = fanLedActive || (selectedSummary.fanLedKwh ?? 0) > 0.000001;
   const psuLossActive = Boolean(live && live.psuEfficiencyApplied < 0.999);
@@ -594,6 +617,24 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
 
   const displayComponentRows = useMemo<ComponentBreakdownItem[]>(() => {
     const rows = [...breakdownItems];
+    if (showSystemBaseRow && !rows.some((item) => item.id === 'systemBase')) {
+      const sysBaseFallback: ComponentBreakdownItem = {
+        id: 'systemBase',
+        label: 'Nền hệ thống (Main/RAM/SSD)',
+        kwh: 0,
+        costVnd: 0,
+        percent: 0,
+        barClass: 'bg-teal-500',
+        textClass: "text-teal-300 [[data-gamevault-theme='theme-retro']_&]:text-teal-700",
+        dotClass: 'bg-teal-500',
+      };
+      const insertIdx = rows.findIndex((item) => item.id === 'fanLed' || item.id === 'psuLoss');
+      if (insertIdx >= 0) {
+        rows.splice(insertIdx, 0, sysBaseFallback);
+      } else {
+        rows.push(sysBaseFallback);
+      }
+    }
     if (showFanLedRow && !rows.some((item) => item.id === 'fanLed')) {
       const fanLedFallback: ComponentBreakdownItem = {
         id: 'fanLed',
@@ -625,7 +666,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
       });
     }
     return rows;
-  }, [breakdownItems, showFanLedRow, showPsuRow]);
+  }, [breakdownItems, showSystemBaseRow, showFanLedRow, showPsuRow]);
 
   const donutSegments = useMemo(
     () => computeDonutSegments(breakdownItems, 52),
@@ -697,6 +738,11 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
         pickXAxisLabelIndices(chartData.bars.length, barPlotWidth < 440 ? 5 : 7),
       ),
     [chartData.bars.length, barPlotWidth],
+  );
+
+  const hasAnySystemBaseInTrend = useMemo(
+    () => chartData.bars.some((b) => b.systemBasePct > 0) || systemBaseActive,
+    [chartData.bars, systemBaseActive],
   );
 
   const hasAnyFanLedInTrend = useMemo(
@@ -912,7 +958,8 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
 
           <p className="text-xs text-amd-muted">
             Đo liên tục VGA + CPU + Màn hình
-            {fanLedActive ? ' + LED quạt tản Desktop' : ''} (loại trừ RAM, SSD).
+            {systemBaseActive ? ' + Nền hệ thống (Main/RAM/SSD)' : ''}
+            {fanLedActive ? ' + LED quạt tản Desktop' : ''}.
           </p>
         </div>
 
@@ -1253,26 +1300,31 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
             </div>
 
             {/* Sparkline sample readout */}
-            <div className="min-h-[20px] text-[11px] text-amd-muted">
+            <div className="h-[46px] text-[11px] text-amd-muted">
               {activeSparkPoint ? (
-                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded-lg border border-amd-border/60 bg-amd-dark/60 px-2.5 py-1">
-                  <span className="font-mono tabular-nums text-amd-text">
-                    {formatTimeHms(activeSparkPoint.sample.timestamp)} ·{' '}
-                    <strong className="text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
-                      {formatWatts(activeSparkPoint.sample.totalWatts)}
-                    </strong>
-                  </span>
-                  <span className="font-mono tabular-nums text-[10px]">
-                    VGA {formatWatts(activeSparkPoint.sample.gpuWatts)} · CPU{' '}
-                    {formatWatts(activeSparkPoint.sample.cpuWatts)} · Màn{' '}
-                    {formatWatts(activeSparkPoint.sample.monitorWatts)}
-                    {activeSparkPoint.sample.fanLedWatts > 0.05
-                      ? ` · LED ${formatWatts(activeSparkPoint.sample.fanLedWatts)}`
-                      : ''}
-                    {activeSparkPoint.sample.psuLossWatts > 0.05
-                      ? ` · PSU ${formatWatts(activeSparkPoint.sample.psuLossWatts)}`
-                      : ''}
-                  </span>
+                <div className="flex h-full flex-col justify-center gap-0.5 rounded-lg border border-amd-border/60 bg-amd-dark/60 px-2.5 py-1">
+                  <div className="flex flex-nowrap items-center justify-between gap-2 overflow-hidden">
+                    <span className="shrink-0 font-mono tabular-nums text-amd-text">
+                      {formatTimeHms(activeSparkPoint.sample.timestamp)} ·{' '}
+                      <strong className="text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
+                        {formatWatts(activeSparkPoint.sample.totalWatts)}
+                      </strong>
+                    </span>
+                    <span className="min-w-0 truncate font-mono tabular-nums text-[10px]">
+                      VGA {formatWatts(activeSparkPoint.sample.gpuWatts)} · CPU{' '}
+                      {formatWatts(activeSparkPoint.sample.cpuWatts)} · Màn{' '}
+                      {formatWatts(activeSparkPoint.sample.monitorWatts)}
+                      {activeSparkPoint.sample.systemBaseWatts > 0.05
+                        ? ` · Hệ thống ${formatWatts(activeSparkPoint.sample.systemBaseWatts)}`
+                        : ''}
+                      {activeSparkPoint.sample.fanLedWatts > 0.05
+                        ? ` · LED ${formatWatts(activeSparkPoint.sample.fanLedWatts)}`
+                        : ''}
+                      {activeSparkPoint.sample.psuLossWatts > 0.05
+                        ? ` · PSU ${formatWatts(activeSparkPoint.sample.psuLossWatts)}`
+                        : ''}
+                    </span>
+                  </div>
                   <span className="w-full truncate text-[10px] text-amd-muted">
                     {activeSparkPoint.sample.activeGameTitle ?? 'Desktop / Idle'}
                     {activeSparkPoint.sample.activeSessionId != null && (
@@ -1287,7 +1339,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                   </span>
                 </div>
               ) : (
-                <div className="flex items-center justify-between gap-2 text-[10px]">
+                <div className="flex h-full items-center justify-between gap-2 rounded-lg border border-amd-border/40 bg-amd-dark/30 px-2.5 text-[10px]">
                   <span className="font-mono tabular-nums">
                     Min {formatWatts(sparkGeo.minWatts)} · TB {formatWatts(sparkGeo.avgWatts)} · Max{' '}
                     {formatWatts(sparkGeo.maxWatts)}
@@ -1344,7 +1396,15 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                     className="text-amd-border/40"
                   />
 
-                  <g transform="rotate(-90 72 72)">
+                  <g
+                    transform="rotate(-90 72 72)"
+                    onMouseLeave={() => setHoveredComponentId(null)}
+                    onBlur={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                        setHoveredComponentId(null);
+                      }
+                    }}
+                  >
                     {donutSegments.map((seg) => {
                       const compId = seg.id as ComponentId;
                       const isSelected = activeComponentId === compId && hasExplicitComponentFocus;
@@ -1366,9 +1426,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                           aria-pressed={resolvedPinnedComponentId === compId}
                           aria-label={`${seg.label}: ${seg.percent.toFixed(1)}%, ${formatKwh(seg.kwh, 3)}`}
                           onMouseEnter={() => setHoveredComponentId(compId)}
-                          onMouseLeave={() => setHoveredComponentId(null)}
                           onFocus={() => setHoveredComponentId(compId)}
-                          onBlur={() => setHoveredComponentId(null)}
                           onClick={() =>
                             setPinnedComponentId((prev) => (prev === compId ? null : compId))
                           }
@@ -1378,7 +1436,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                               setPinnedComponentId((prev) => (prev === compId ? null : compId));
                             }
                           }}
-                          className="cursor-pointer transition-all duration-150 focus:outline-none"
+                          className="cursor-pointer transition-[opacity,stroke-width] duration-150 focus:outline-none"
                         />
                       );
                     })}
@@ -1416,7 +1474,15 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
               </div>
 
               {/* Interactive Component Rows */}
-              <div className="min-w-0 flex-1 space-y-1.5">
+              <div
+                className="min-w-0 flex-1 space-y-1.5"
+                onMouseLeave={() => setHoveredComponentId(null)}
+                onBlur={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    setHoveredComponentId(null);
+                  }
+                }}
+              >
                 {displayComponentRows.map((item) => {
                   const isActive = activeComponentId === item.id;
                   const isPinned = resolvedPinnedComponentId === item.id;
@@ -1427,9 +1493,11 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                         ? live?.cpuWatts
                         : item.id === 'monitor'
                           ? live?.monitorWatts
-                          : item.id === 'fanLed'
-                            ? (live?.fanLedWatts ?? 0)
-                            : live?.psuLossWatts;
+                          : item.id === 'systemBase'
+                            ? (live?.systemBaseWatts ?? 0)
+                            : item.id === 'fanLed'
+                              ? (live?.fanLedWatts ?? 0)
+                              : live?.psuLossWatts;
 
                   return (
                     <button
@@ -1437,9 +1505,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                       type="button"
                       aria-pressed={isPinned}
                       onMouseEnter={() => setHoveredComponentId(item.id)}
-                      onMouseLeave={() => setHoveredComponentId(null)}
                       onFocus={() => setHoveredComponentId(item.id)}
-                      onBlur={() => setHoveredComponentId(null)}
                       onClick={() =>
                         setPinnedComponentId((prev) => (prev === item.id ? null : item.id))
                       }
@@ -1480,8 +1546,8 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
 
           {/* Sub-zone 3: Deterministic Component Inspector */}
           {activeComponentItem && (
-            <div className="rounded-xl border border-amd-border/70 bg-amd-dark/50 p-3 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amd-border/50 pb-2">
+            <div className="flex h-[148px] flex-col overflow-hidden rounded-xl border border-amd-border/70 bg-amd-dark/50 p-3 text-xs">
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-amd-border/50 pb-2">
                 <div className="flex items-center gap-2 min-w-0">
                   {activeComponentItem.id === 'vga' && (
                     <Activity className="h-3.5 w-3.5 shrink-0 text-rose-400 [[data-gamevault-theme='theme-retro']_&]:text-rose-700" />
@@ -1491,6 +1557,9 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                   )}
                   {activeComponentItem.id === 'monitor' && (
                     <Monitor className="h-3.5 w-3.5 shrink-0 text-indigo-400 [[data-gamevault-theme='theme-retro']_&]:text-indigo-700" />
+                  )}
+                  {activeComponentItem.id === 'systemBase' && (
+                    <HardDrive className="h-3.5 w-3.5 shrink-0 text-teal-400 [[data-gamevault-theme='theme-retro']_&]:text-teal-700" />
                   )}
                   {activeComponentItem.id === 'fanLed' && (
                     <Fan className="h-3.5 w-3.5 shrink-0 text-purple-400 [[data-gamevault-theme='theme-retro']_&]:text-purple-700" />
@@ -1504,14 +1573,14 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                       : activeComponentItem.label}
                   </span>
                   {resolvedPinnedComponentId === activeComponentItem.id && (
-                    <span className="inline-flex items-center gap-1 rounded bg-amd-card px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded bg-amd-card px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
                       <Pin className="h-2.5 w-2.5" />
                       Đã ghim
                     </span>
                   )}
                 </div>
 
-                <div className="font-mono text-[11px] tabular-nums text-amd-text">
+                <div className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-amd-text">
                   {formatKwh(activeComponentItem.kwh, 3)} ·{' '}
                   <span className="text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
                     {formatVnd(activeComponentItem.costVnd)}
@@ -1523,22 +1592,22 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
               </div>
 
               {activeComponentItem.id === 'vga' && (
-                <div className="mt-2 space-y-1 text-[11px] text-amd-muted">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span>
+                <div className="mt-2 flex min-h-0 flex-1 flex-col space-y-1 text-[11px] text-amd-muted">
+                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2">
+                    <span className="shrink-0">
                       Trực tiếp:{' '}
                       <strong className="font-mono tabular-nums text-amd-text">
                         {formatWatts(live?.gpuWatts)}
                       </strong>
                     </span>
-                    <span className="font-mono tabular-nums">
+                    <span className="shrink-0 font-mono tabular-nums">
                       {live?.gpuLoadPct != null ? `Load ${Math.round(live.gpuLoadPct)}%` : 'Load --'}
                       {' · '}
                       {live?.gpuTempC != null ? `${Math.round(live.gpuTempC)}°C` : '--°C'}
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="truncate" title={live?.gpuName ?? undefined}>
+                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2">
+                    <span className="min-w-0 truncate" title={live?.gpuName ?? undefined}>
                       {live?.gpuName ?? 'GPU chưa nhận diện'}
                     </span>
                     <span className="shrink-0 font-mono text-[10px]">
@@ -1549,20 +1618,20 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
               )}
 
               {activeComponentItem.id === 'cpu' && (
-                <div className="mt-2 space-y-1 text-[11px] text-amd-muted">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span>
+                <div className="mt-2 flex min-h-0 flex-1 flex-col space-y-1 text-[11px] text-amd-muted">
+                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2">
+                    <span className="shrink-0">
                       Trực tiếp:{' '}
                       <strong className="font-mono tabular-nums text-amd-text">
                         {formatWatts(live?.cpuWatts)}
                       </strong>
                     </span>
-                    <span className="font-mono tabular-nums">
+                    <span className="shrink-0 font-mono tabular-nums">
                       {live?.cpuLoadPct != null ? `Load ${Math.round(live.cpuLoadPct)}%` : 'Load --'}
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="truncate" title={live?.cpuName ?? undefined}>
+                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2">
+                    <span className="min-w-0 truncate" title={live?.cpuName ?? undefined}>
                       {live?.cpuName ?? 'CPU chưa nhận diện'}
                     </span>
                     <span className="shrink-0 font-mono text-[10px]">
@@ -1573,15 +1642,15 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
               )}
 
               {activeComponentItem.id === 'monitor' && (
-                <div className="mt-2 space-y-1.5 text-[11px] text-amd-muted">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span>
+                <div className="mt-2 flex min-h-0 flex-1 flex-col space-y-1.5 text-[11px] text-amd-muted">
+                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2">
+                    <span className="shrink-0">
                       Trực tiếp:{' '}
                       <strong className="font-mono tabular-nums text-amd-text">
                         {formatWatts(live?.monitorWatts)}
                       </strong>
                     </span>
-                    <span className="font-mono tabular-nums">
+                    <span className="shrink-0 font-mono tabular-nums">
                       {live?.monitorBrightnessPct != null
                         ? `Độ sáng ${Math.round(live.monitorBrightnessPct)}%`
                         : 'Độ sáng --'}
@@ -1589,14 +1658,14 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                       {getDisplayStateLabel(live?.monitorDisplayState)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between gap-2 text-[10px]">
-                    <span>Số lượng: {live?.monitors?.length ?? 0} màn hình</span>
-                    <span className="font-mono">
+                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2 text-[10px]">
+                    <span className="shrink-0">Số lượng: {live?.monitors?.length ?? 0} màn hình</span>
+                    <span className="min-w-0 truncate font-mono">
                       Cảm biến: {getPowerSourceLabel(live?.monitorSource)}
                     </span>
                   </div>
                   {(live?.monitors?.length ?? 0) > 0 && (
-                    <div className="space-y-0.5 border-t border-amd-border/40 pt-1.5">
+                    <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto border-t border-amd-border/40 pt-1.5 pr-0.5">
                       {live!.monitors.map((mon) => (
                         <div
                           key={mon.instanceId || mon.monitorKey}
@@ -1616,22 +1685,63 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                 </div>
               )}
 
+              {activeComponentItem.id === 'systemBase' && (
+                <div className="mt-2 flex min-h-0 flex-1 flex-col space-y-1 text-[11px] text-amd-muted">
+                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2">
+                    <span className="shrink-0">
+                      Trực tiếp:{' '}
+                      <strong className="font-mono tabular-nums text-amd-text">
+                        {formatWatts(live?.systemBaseWatts ?? 0)}
+                      </strong>
+                    </span>
+                    <span className="shrink-0 font-mono text-[10px]">
+                      Cảm biến: {getPowerSourceLabel(live?.systemBaseSource)}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2 text-[10px]">
+                    <span
+                      className="min-w-0 truncate text-amd-text"
+                      title={live?.systemBaseDetail?.motherboardName ?? undefined}
+                    >
+                      Main:{' '}
+                      {live?.systemBaseDetail?.motherboardName ??
+                        getDeviceFormFactorLabel(live?.deviceFormFactor)}
+                      {live?.systemBaseDetail?.chipset
+                        ? ` (${live.systemBaseDetail.chipset})`
+                        : ''}
+                    </span>
+                    <span className="shrink-0 font-mono tabular-nums">
+                      {live?.systemBaseDetail
+                        ? `${formatWatts(live.systemBaseDetail.motherboardWatts)}`
+                        : '--'}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2 text-[10px]">
+                    <span className="min-w-0 truncate">
+                      {live?.systemBaseDetail
+                        ? `RAM ${live.systemBaseDetail.ramCount}×${live.systemBaseDetail.ramTypeLabel ?? 'RAM'} (${live.systemBaseDetail.ramTotalGb}GB · ${formatWatts(live.systemBaseDetail.ramWatts)}) · Ổ: ${live.systemBaseDetail.diskSummary ?? '0'} (${formatWatts(live.systemBaseDetail.diskWatts)})`
+                        : 'Ước tính Mainboard + RAM + Ổ cứng trên đường DC'}
+                    </span>
+                  </div>
+                </div>
+              )}
+
               {activeComponentItem.id === 'fanLed' && (
-                <div className="mt-2 space-y-1 text-[11px] text-amd-muted">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span>
+                <div className="mt-2 flex min-h-0 flex-1 flex-col space-y-1 text-[11px] text-amd-muted">
+                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2">
+                    <span className="shrink-0">
                       Trực tiếp:{' '}
                       <strong className="font-mono tabular-nums text-amd-text">
                         {formatWatts(live?.fanLedWatts ?? 0)}
                       </strong>
                     </span>
-                    <span className="font-mono tabular-nums">
+                    <span className="min-w-0 truncate font-mono tabular-nums">
                       {getDeviceFormFactorLabel(live?.deviceFormFactor)} ·{' '}
                       {live?.hasDiscreteFans ? 'Có quạt tản rời' : 'Không có quạt rời (0 W)'}
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
-                    <span>Ước tính LED 5V ARGB quạt tản gió trên đường DC</span>
+                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2 text-[10px]">
+                    <span className="min-w-0 truncate">Ước tính LED 5V ARGB quạt tản gió trên đường DC</span>
                     <span className="shrink-0 font-mono">
                       Nguồn: {getPowerSourceLabel(live?.fanLedSource)}
                     </span>
@@ -1640,21 +1750,23 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
               )}
 
               {activeComponentItem.id === 'psuLoss' && (
-                <div className="mt-2 space-y-1 text-[11px] text-amd-muted">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span>
+                <div className="mt-2 flex min-h-0 flex-1 flex-col space-y-1 text-[11px] text-amd-muted">
+                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2">
+                    <span className="shrink-0">
                       Hao hụt trực tiếp:{' '}
                       <strong className="font-mono tabular-nums text-amd-text">
                         {formatWatts(live?.psuLossWatts)}
                       </strong>
                     </span>
-                    <span className="font-mono tabular-nums">
+                    <span className="shrink-0 font-mono tabular-nums">
                       Hiệu suất PSU:{' '}
                       {live ? `${Math.round(live.psuEfficiencyApplied * 100)}%` : '--'}
                     </span>
                   </div>
-                  <div className="text-[10px]">
-                    Chỉ tính trên đường DC (CPU + VGA{(live?.fanLedWatts ?? 0) > 0.05 ? ' + LED quạt' : ''})
+                  <div className="shrink-0 truncate text-[10px]">
+                    Chỉ tính trên đường DC (CPU + VGA
+                    {(live?.systemBaseWatts ?? 0) > 0.05 ? ' + Hệ thống' : ''}
+                    {(live?.fanLedWatts ?? 0) > 0.05 ? ' + LED quạt' : ''})
                   </div>
                 </div>
               )}
@@ -1689,6 +1801,11 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                 <span className="inline-flex items-center gap-1">
                   <span className="h-2 w-2 rounded-sm bg-indigo-400" /> Màn hình
                 </span>
+                {hasAnySystemBaseInTrend && (
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-sm bg-teal-500" /> Hệ thống
+                  </span>
+                )}
                 {hasAnyFanLedInTrend && (
                   <span className="inline-flex items-center gap-1">
                     <span className="h-2 w-2 rounded-sm bg-purple-500" /> LED quạt
@@ -1857,6 +1974,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                       const vgaH = (bar.vgaPct / 100) * barH;
                       const cpuH = (bar.cpuPct / 100) * barH;
                       const monH = (bar.monitorPct / 100) * barH;
+                      const sysBaseH = (bar.systemBasePct / 100) * barH;
                       const fanLedH = (bar.fanLedPct / 100) * barH;
                       const psuH = (bar.psuLossPct / 100) * barH;
 
@@ -1864,7 +1982,8 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                       const vgaY = yBase - vgaH;
                       const cpuY = vgaY - cpuH;
                       const monY = cpuY - monH;
-                      const fanLedY = monY - fanLedH;
+                      const sysBaseY = monY - sysBaseH;
+                      const fanLedY = sysBaseY - fanLedH;
                       const psuY = fanLedY - psuH;
 
                       return (
@@ -1909,6 +2028,15 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                                   width={barWidth}
                                   height={monH + 0.5}
                                   fill={POWER_CHART_COLORS.monitor}
+                                />
+                              )}
+                              {sysBaseH > 0 && (
+                                <rect
+                                  x={barX}
+                                  y={sysBaseY}
+                                  width={barWidth}
+                                  height={sysBaseH + 0.5}
+                                  fill={POWER_CHART_COLORS.systemBase}
                                 />
                               )}
                               {fanLedH > 0 && (
@@ -2032,6 +2160,17 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                             {formatKwh(hoveredBar.point.monitorKwh, 3)}
                           </span>
                         </span>
+                        {(hoveredBar.point.systemBaseKwh ?? 0) > 0 && (
+                          <span className="flex items-center justify-between">
+                            <span className="flex items-center gap-1">
+                              <span className="h-1.5 w-1.5 rounded-full bg-teal-500" />
+                              Hệ thống
+                            </span>
+                            <span className="text-amd-text">
+                              {formatKwh(hoveredBar.point.systemBaseKwh, 3)}
+                            </span>
+                          </span>
+                        )}
                         {(hoveredBar.point.fanLedKwh ?? 0) > 0 && (
                           <span className="flex items-center justify-between">
                             <span className="flex items-center gap-1">
@@ -2138,6 +2277,14 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                   <span>
                     Màn <strong className="text-amd-text">{formatKwh(inspectorBar.point.monitorKwh, 3)}</strong>
                   </span>
+                  {(inspectorBar.point.systemBaseKwh ?? 0) > 0 && (
+                    <span>
+                      Hệ thống{' '}
+                      <strong className="text-amd-text">
+                        {formatKwh(inspectorBar.point.systemBaseKwh, 3)}
+                      </strong>
+                    </span>
+                  )}
                   {(inspectorBar.point.fanLedKwh ?? 0) > 0 && (
                     <span>
                       LED quạt{' '}
@@ -2228,6 +2375,11 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
               <span className="inline-flex items-center gap-1">
                 <span className="h-2 w-2 rounded-sm bg-indigo-400" /> Màn hình
               </span>
+              {showSystemBaseRow && (
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-sm bg-teal-500" /> Hệ thống
+                </span>
+              )}
               {showFanLedRow && (
                 <span className="inline-flex items-center gap-1">
                   <span className="h-2 w-2 rounded-sm bg-purple-500" /> LED quạt
@@ -2377,6 +2529,12 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                               style={{ width: `${item.monitorPct}%` }}
                             />
                           )}
+                          {item.systemBasePct > 0 && (
+                            <div
+                              className="h-full bg-teal-500"
+                              style={{ width: `${item.systemBasePct}%` }}
+                            />
+                          )}
                           {item.fanLedPct > 0 && (
                             <div
                               className="h-full bg-purple-500"
@@ -2524,6 +2682,16 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                             pct: activeGameItem.monitorPct,
                             barClass: 'bg-indigo-400',
                           },
+                          ...((activeGameItem.entry.systemBaseKwh ?? 0) > 0
+                            ? [
+                                {
+                                  label: 'Nền hệ thống',
+                                  kwh: activeGameItem.entry.systemBaseKwh ?? 0,
+                                  pct: activeGameItem.systemBasePct,
+                                  barClass: 'bg-teal-500',
+                                },
+                              ]
+                            : []),
                           ...((activeGameItem.entry.fanLedKwh ?? 0) > 0
                             ? [
                                 {
@@ -2667,6 +2835,12 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                             style={{ width: `${item.monitorPct}%` }}
                           />
                         )}
+                        {item.systemBasePct > 0 && (
+                          <div
+                            className="h-full bg-teal-500"
+                            style={{ width: `${item.systemBasePct}%` }}
+                          />
+                        )}
                         {item.fanLedPct > 0 && (
                           <div
                             className="h-full bg-purple-500"
@@ -2804,6 +2978,16 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                           pct: activeSessionItem.monitorPct,
                           barClass: 'bg-indigo-400',
                         },
+                        ...((activeSessionItem.session.systemBaseKwh ?? 0) > 0
+                          ? [
+                              {
+                                label: 'Nền hệ thống',
+                                kwh: activeSessionItem.session.systemBaseKwh ?? 0,
+                                pct: activeSessionItem.systemBasePct,
+                                barClass: 'bg-teal-500',
+                              },
+                            ]
+                          : []),
                         ...((activeSessionItem.session.fanLedKwh ?? 0) > 0
                           ? [
                               {

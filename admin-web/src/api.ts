@@ -59,8 +59,55 @@ export interface HealthCheckItem {
 
 export type CoverFilter = 'all' | 'missing' | 'external' | 'cloud' | 'broken';
 
-const TOKEN_STORAGE_KEY = 'gv_admin_session_token';
+export const TOKEN_STORAGE_KEY = 'gv_admin_session_token';
+export const DASH_TOKEN_STORAGE_KEY = 'gv_dash_session_token';
+export const WEB_USER_CACHE_KEY = 'gv_web_user_cache';
 const API_BASE_STORAGE_KEY = 'gv_admin_api_base';
+
+export function decodeJwtPayload(token: string): { uid: string; email?: string; displayName?: string; exp: number } | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    let b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const payload = JSON.parse(new TextDecoder().decode(bytes));
+    if (!payload || typeof payload.uid !== 'string' || !payload.uid.trim()) return null;
+    if (!Number.isSafeInteger(payload.exp) || payload.exp <= Math.floor(Date.now() / 1000)) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+export function saveWebUserCache(user: AdminUserInfo, isAdmin: boolean): void {
+  try {
+    let existingAvatar = '';
+    const raw = localStorage.getItem(WEB_USER_CACHE_KEY);
+    if (raw) {
+      const prev = JSON.parse(raw);
+      if (prev && (!prev.uid || prev.uid === user.uid) && typeof prev.avatarUrl === 'string') {
+        existingAvatar = prev.avatarUrl;
+      }
+    }
+    localStorage.setItem(
+      WEB_USER_CACHE_KEY,
+      JSON.stringify({
+        uid: user.uid || '',
+        email: user.email || '',
+        displayName: user.displayName || user.email || 'GameVault User',
+        avatarUrl: existingAvatar,
+        isAdmin: Boolean(isAdmin),
+        updatedAt: Date.now(),
+      }),
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function getApiBase(): string {
   const saved = localStorage.getItem(API_BASE_STORAGE_KEY);
@@ -85,8 +132,8 @@ export function consumeTokenFromUrlHash(): string | null {
   if (!hash.includes('token=')) return null;
   const params = new URLSearchParams(hash.replace(/^#/, ''));
   const token = params.get('token');
-  if (token && token.trim()) {
-    localStorage.setItem(TOKEN_STORAGE_KEY, token.trim());
+  if (token && token.trim() && decodeJwtPayload(token.trim())) {
+    setStoredToken(token.trim());
     const cleanUrl = `${window.location.pathname}${window.location.search}`;
     window.history.replaceState(null, '', cleanUrl);
     return token.trim();
@@ -95,14 +142,29 @@ export function consumeTokenFromUrlHash(): string | null {
 }
 
 export function getStoredToken(): string | null {
-  return localStorage.getItem(TOKEN_STORAGE_KEY);
+  const adminToken = localStorage.getItem(TOKEN_STORAGE_KEY);
+  const dashToken = localStorage.getItem(DASH_TOKEN_STORAGE_KEY);
+  const raw = adminToken || dashToken;
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!decodeJwtPayload(trimmed)) {
+    setStoredToken(null);
+    return null;
+  }
+  if (!adminToken) localStorage.setItem(TOKEN_STORAGE_KEY, trimmed);
+  if (!dashToken) localStorage.setItem(DASH_TOKEN_STORAGE_KEY, trimmed);
+  return trimmed;
 }
 
 export function setStoredToken(token: string | null): void {
-  if (!token) {
+  if (!token || !token.trim()) {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
+    localStorage.removeItem(DASH_TOKEN_STORAGE_KEY);
+    localStorage.removeItem(WEB_USER_CACHE_KEY);
   } else {
-    localStorage.setItem(TOKEN_STORAGE_KEY, token.trim());
+    const clean = token.trim();
+    localStorage.setItem(TOKEN_STORAGE_KEY, clean);
+    localStorage.setItem(DASH_TOKEN_STORAGE_KEY, clean);
   }
 }
 

@@ -14,6 +14,20 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.40',
+    date: '2026-12-09',
+    summary:
+      'Bổ sung đo công suất Nền hệ thống (Mainboard + RAM + SSD/HDD) tự nhận diện phần cứng, sửa mượt lỗi giật giao diện khi di chuột trong tab Điện năng và đồng bộ đăng nhập / trang Hồ sơ xuyên suốt hệ thống web gametracking.id.vn.',
+    features: [
+      'Tự động đo và cộng công suất Nền hệ thống (Mainboard + RAM + SSD/HDD) vào đường DC (nhận diện Mainboard & họ chipset tương lai, RAM DDR3/4/5/LPDDR theo SMBIOS, ổ NVMe Gen 3/4/5 / SATA SSD / HDD nội bộ), hiển thị màu xanh ngọc trên biểu đồ/Inspector và cho phép bật/tắt hoặc nhập tay 0–150 W trong Cài đặt.',
+      'Đồng bộ trạng thái đăng nhập xuyên suốt trang chủ, Cộng đồng, Admin và trang Hồ sơ (/profile/) trên gametracking.id.vn với tự động làm mới phiên ngầm.',
+    ],
+    fixes: [
+      'Sửa triệt để lỗi giật/nhảy layout màn hình khi di chuột qua các mục linh kiện và biểu đồ sóng trực tiếp trong tab Điện năng (khóa chiều cao Inspector & Sparkline readout, loại bỏ nhấp nháy qua khe hở giữa các hàng và cung tròn).',
+      'Sửa lỗi mất phiên đăng nhập web khi gặp lỗi mạng/5xx và khắc phục nút Back trên trang Chính sách / Điều khoản.',
+    ],
+  },
+  {
     version: '1.0.39',
     date: '2026-12-09',
     summary:

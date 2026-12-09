@@ -964,6 +964,109 @@ describe('M5 Power UI & Overlay Settings Suite', () => {
         });
         assert.equal(invalidSpark[0].fanLedWatts, 0);
       });
+
+      it('includes systemBaseKwh and systemBaseWatts across breakdown, donut, charts, games, sessions, sparkline, and SettingsModal', () => {
+        assert.equal(POWER_CHART_COLORS.systemBase, '#14b8a6');
+
+        const withSysBase = powerStatsMod.computeComponentBreakdown({
+          totalKwh: 2.0,
+          totalCostVnd: 6000,
+          vgaKwh: 0.8,
+          cpuKwh: 0.4,
+          monitorKwh: 0.2,
+          systemBaseKwh: 0.3,
+          fanLedKwh: 0.1,
+          psuLossKwh: 0.2,
+          vgaCostVnd: 2400,
+          cpuCostVnd: 1200,
+          monitorCostVnd: 600,
+          systemBaseCostVnd: 900,
+          fanLedCostVnd: 300,
+          psuLossCostVnd: 600,
+          avgWatts: 200,
+          trackedHours: 10,
+          gamingKwh: 1.5,
+          idleKwh: 0.5,
+        });
+        assert.equal(withSysBase.length, 6);
+        const sysItem = withSysBase.find((i) => i.id === 'systemBase');
+        assert.ok(sysItem);
+        assert.equal(sysItem.percent, 15.0);
+        assert.equal(Math.round(withSysBase.reduce((acc, i) => acc + i.percent, 0) * 10) / 10, 100.0);
+
+        const donut = computeDonutSegments(withSysBase);
+        const sysSeg = donut.find((s) => s.id === 'systemBase');
+        assert.ok(sysSeg);
+        assert.equal(sysSeg.color, POWER_CHART_COLORS.systemBase);
+
+        const bars = powerStatsMod.computeChartBars(
+          [
+            {
+              periodKey: '2026-12-09',
+              vgaKwh: 0.8,
+              cpuKwh: 0.4,
+              monitorKwh: 0.2,
+              systemBaseKwh: 0.3,
+              fanLedKwh: 0.1,
+              psuLossKwh: 0.2,
+              totalKwh: 2.0,
+              totalCostVnd: 6000,
+              avgWatts: 200,
+              trackedHours: 10,
+            },
+          ],
+          'daily',
+        );
+        assert.ok(Math.abs(bars.bars[0].systemBasePct - 15) < 1e-6);
+
+        const sparkSamples = appendLiveWattsSample([], {
+          timestamp: '2026-12-09T10:00:00Z',
+          fpsCurrent: 60,
+          fps1PctLow: 55,
+          frametimeMs: 16.6,
+          gpuWatts: 100,
+          gpuSource: 'nvml',
+          gpuLoadPct: 50,
+          gpuTempC: 60,
+          gpuName: 'RTX 4070',
+          cpuWatts: 40,
+          cpuSource: 'estimated',
+          cpuLoadPct: 30,
+          cpuName: 'i5-14400',
+          systemBaseWatts: 25,
+          systemBaseSource: 'estimated',
+          fanLedWatts: 5,
+          fanLedSource: 'estimated',
+          monitorWatts: 30,
+          monitorSource: 'preset',
+          monitorBrightnessPct: 100,
+          monitorDisplayState: 'on',
+          monitors: [],
+          rawComponentWatts: 200,
+          psuEfficiencyApplied: 0.88,
+          psuLossWatts: 23.2,
+          totalWatts: 223.2,
+          rateVndPerKwh: 3000,
+          pricingLayer: 'server_default',
+          hourlyCostVnd: 670,
+          activeGameId: null,
+          activeGameTitle: null,
+          activeSessionId: null,
+          sessionKwh: 0,
+          sessionCostVnd: 0,
+          todayKwh: 0,
+          todayCostVnd: 0,
+        });
+        assert.equal(sparkSamples[0].systemBaseWatts, 25);
+
+        const savedPower = settingsModalMod.buildPowerConfigForSave({
+          ...DEFAULT_POWER_CONFIG,
+          systemBaseEnabled: false,
+          systemBaseWattsOverride: 28.5,
+        });
+        assert.equal(savedPower.systemBaseEnabled, false);
+        assert.equal(savedPower.systemBaseWattsOverride, 28.5);
+      });
     });
   });
 });

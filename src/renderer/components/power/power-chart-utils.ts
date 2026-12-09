@@ -8,6 +8,7 @@ export const POWER_CHART_COLORS = {
   vga: '#f43f5e',
   cpu: '#22d3ee',
   monitor: '#818cf8',
+  systemBase: '#14b8a6',
   fanLed: '#a855f7',
   psuLoss: '#fbbf24',
   total: '#10b981',
@@ -54,6 +55,7 @@ export interface GameChartBarItem {
   vgaPct: number;
   cpuPct: number;
   monitorPct: number;
+  systemBasePct: number;
   fanLedPct: number;
   psuLossPct: number;
 }
@@ -65,6 +67,7 @@ export interface SessionChartBarItem {
   vgaPct: number;
   cpuPct: number;
   monitorPct: number;
+  systemBasePct: number;
   fanLedPct: number;
   psuLossPct: number;
   isActive: boolean;
@@ -76,6 +79,7 @@ export interface LiveWattsSample {
   gpuWatts: number;
   cpuWatts: number;
   monitorWatts: number;
+  systemBaseWatts: number;
   fanLedWatts: number;
   psuLossWatts: number;
   activeGameTitle: string | null;
@@ -127,6 +131,8 @@ function getComponentSliceColor(id: string): string {
       return POWER_CHART_COLORS.cpu;
     case 'monitor':
       return POWER_CHART_COLORS.monitor;
+    case 'systemBase':
+      return POWER_CHART_COLORS.systemBase;
     case 'fanLed':
       return POWER_CHART_COLORS.fanLed;
     case 'psuLoss':
@@ -142,20 +148,30 @@ function computeStackedComponentPercents(
   monitorKwh: number,
   psuLossKwh: number,
   fanLedKwh: number = 0,
-): { vgaPct: number; cpuPct: number; monitorPct: number; fanLedPct: number; psuLossPct: number } {
+  systemBaseKwh: number = 0,
+): {
+  vgaPct: number;
+  cpuPct: number;
+  monitorPct: number;
+  systemBasePct: number;
+  fanLedPct: number;
+  psuLossPct: number;
+} {
   const safeVga = nonNegFinite(vgaKwh);
   const safeCpu = nonNegFinite(cpuKwh);
   const safeMon = nonNegFinite(monitorKwh);
+  const safeSysBase = nonNegFinite(systemBaseKwh);
   const safeFanLed = nonNegFinite(fanLedKwh);
   const safePsu = nonNegFinite(psuLossKwh);
-  const sum = safeVga + safeCpu + safeMon + safeFanLed + safePsu;
+  const sum = safeVga + safeCpu + safeMon + safeSysBase + safeFanLed + safePsu;
   if (sum <= 0) {
-    return { vgaPct: 0, cpuPct: 0, monitorPct: 0, fanLedPct: 0, psuLossPct: 0 };
+    return { vgaPct: 0, cpuPct: 0, monitorPct: 0, systemBasePct: 0, fanLedPct: 0, psuLossPct: 0 };
   }
   return {
     vgaPct: (safeVga / sum) * 100,
     cpuPct: (safeCpu / sum) * 100,
     monitorPct: (safeMon / sum) * 100,
+    systemBasePct: (safeSysBase / sum) * 100,
     fanLedPct: (safeFanLed / sum) * 100,
     psuLossPct: (safePsu / sum) * 100,
   };
@@ -387,6 +403,7 @@ export function computeGameChartItems(
       entry.monitorKwh,
       entry.psuLossKwh,
       entry.fanLedKwh ?? 0,
+      entry.systemBaseKwh ?? 0,
     );
 
     return {
@@ -450,6 +467,7 @@ export function computeSessionChartItems(
       session.monitorKwh,
       session.psuLossKwh,
       session.fanLedKwh ?? 0,
+      session.systemBaseKwh ?? 0,
     );
 
     return {
@@ -487,6 +505,7 @@ export function appendLiveWattsSample(
     gpuWatts: nonNegFinite(snap?.gpuWatts),
     cpuWatts: nonNegFinite(snap?.cpuWatts),
     monitorWatts: nonNegFinite(snap?.monitorWatts),
+    systemBaseWatts: nonNegFinite(snap?.systemBaseWatts),
     fanLedWatts: nonNegFinite(snap?.fanLedWatts),
     psuLossWatts: nonNegFinite(snap?.psuLossWatts),
     activeGameTitle:

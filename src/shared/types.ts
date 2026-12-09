@@ -107,6 +107,7 @@ export interface Session {
   vga_wh?: number | null;
   cpu_wh?: number | null;
   monitor_wh?: number | null;
+  system_base_wh?: number | null;
   fan_led_wh?: number | null;
   psu_loss_wh?: number | null;
   cost_vnd?: number | null;

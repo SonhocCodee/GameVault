@@ -4,6 +4,7 @@ import {
   exchangeGoogleIdToken,
   getAdminConfig,
   getApiBase,
+  saveWebUserCache,
   setApiBase,
   setStoredToken,
 } from '../api.ts';
@@ -72,6 +73,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ initialError, onLoggedIn }
           try {
             const auth = await exchangeGoogleIdToken(response.credential);
             setStoredToken(auth.token);
+            if (auth.user) saveWebUserCache(auth.user, false);
             onLoggedIn();
           } catch (err: any) {
             setError(err?.message || 'Đăng nhập thất bại');
@@ -247,6 +249,15 @@ export const LoginView: React.FC<LoginViewProps> = ({ initialError, onLoggedIn }
               </div>
             </div>
           )}
+        </div>
+
+        <div className="flex items-center justify-between pt-1 text-xs text-[#8e95a5]">
+          <a href="/" className="hover:text-white transition">
+            ← Trang chủ
+          </a>
+          <a href="/dashboard?tab=profile" className="text-sky-400 hover:text-sky-300 transition">
+            Hồ sơ / Đăng nhập web →
+          </a>
         </div>
       </div>
     </div>

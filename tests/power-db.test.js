@@ -755,4 +755,135 @@ describe('Power SQLite Persistence, Rollups & Merge Suite', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('persists systemBaseWh, migrates legacy power_buckets/sessions, and reconciles systemBaseKwh across dashboard queries', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gv-power-sysbase-'));
+    const legacyDbPath = path.join(tmpDir, 'legacy-sysbase.db');
+    try {
+      const legacy = new DatabaseSync(legacyDbPath);
+      legacy.exec(`
+        CREATE TABLE games (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          title TEXT NOT NULL,
+          exe_name TEXT,
+          exe_path TEXT,
+          playtime_minutes INTEGER NOT NULL DEFAULT 0,
+          user_rating REAL DEFAULT NULL,
+          status TEXT NOT NULL DEFAULT 'playing',
+          cover_url TEXT DEFAULT NULL,
+          banner_url TEXT DEFAULT NULL,
+          media_folder TEXT DEFAULT NULL,
+          completed_at TEXT DEFAULT NULL,
+          notes TEXT DEFAULT NULL,
+          steam_id INTEGER DEFAULT -1,
+          uplay_id INTEGER DEFAULT -1,
+          origin_id INTEGER DEFAULT -1,
+          amd_game_id INTEGER DEFAULT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE TABLE sessions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+          pid INTEGER DEFAULT NULL,
+          start_time TEXT NOT NULL,
+          end_time TEXT,
+          duration_minutes INTEGER NOT NULL DEFAULT 0,
+          is_running INTEGER NOT NULL DEFAULT 0,
+          energy_wh REAL DEFAULT NULL,
+          vga_wh REAL DEFAULT NULL,
+          cpu_wh REAL DEFAULT NULL,
+          monitor_wh REAL DEFAULT NULL,
+          fan_led_wh REAL DEFAULT NULL,
+          psu_loss_wh REAL DEFAULT NULL,
+          cost_vnd REAL DEFAULT NULL,
+          avg_watts REAL DEFAULT NULL,
+          source TEXT NOT NULL DEFAULT 'tracker',
+          created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE TABLE power_buckets (
+          slot_key TEXT PRIMARY KEY,
+          bucket_start TEXT NOT NULL,
+          local_date TEXT NOT NULL,
+          local_month TEXT NOT NULL,
+          game_id INTEGER DEFAULT NULL REFERENCES games(id) ON DELETE SET NULL,
+          session_id INTEGER DEFAULT NULL REFERENCES sessions(id) ON DELETE SET NULL,
+          duration_seconds REAL NOT NULL DEFAULT 0,
+          vga_wh REAL NOT NULL DEFAULT 0,
+          cpu_wh REAL NOT NULL DEFAULT 0,
+          monitor_wh REAL NOT NULL DEFAULT 0,
+          fan_led_wh REAL NOT NULL DEFAULT 0,
+          psu_loss_wh REAL NOT NULL DEFAULT 0,
+          total_wh REAL NOT NULL DEFAULT 0,
+          cost_vnd REAL NOT NULL DEFAULT 0,
+          rate_vnd_per_kwh REAL NOT NULL DEFAULT 3000,
+          avg_vga_w REAL NOT NULL DEFAULT 0,
+          avg_cpu_w REAL NOT NULL DEFAULT 0,
+          avg_monitor_w REAL NOT NULL DEFAULT 0,
+          avg_fan_led_w REAL NOT NULL DEFAULT 0,
+          avg_total_w REAL NOT NULL DEFAULT 0,
+          updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE TABLE app_settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL,
+          updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        INSERT INTO games (id, title, exe_name) VALUES (1, 'SysBase Game', 'sysbase.exe');
+      `);
+      legacy.close();
+
+      closeDb();
+      const migrated = initDb(legacyDbPath);
+      const sessionCols = migrated.prepare('PRAGMA table_info(sessions)').all().map((c) => c.name);
+      const bucketCols = migrated.prepare('PRAGMA table_info(power_buckets)').all().map((c) => c.name);
+      assert.ok(sessionCols.includes('system_base_wh'));
+      assert.ok(bucketCols.includes('system_base_wh'));
+      assert.ok(bucketCols.includes('avg_system_base_w'));
+
+      const s1 = createSession({
+        game_id: 1,
+        start_time: '2026-12-09T14:00:00Z',
+        end_time: '2026-12-09T14:10:00Z',
+        duration_minutes: 10,
+        source: 'tracker',
+      });
+
+      flushPowerBuckets([
+        {
+          bucketStart: '2026-12-09T14:00:00',
+          localDate: '2026-12-09',
+          localMonth: '2026-12',
+          gameId: 1,
+          sessionId: s1.id,
+          durationSeconds: 360, // 0.1h @ 25W = 2.5 Wh
+          vgaWh: 10,
+          cpuWh: 5,
+          monitorWh: 3,
+          systemBaseWh: 2.5,
+          fanLedWh: 0.5,
+          psuLossWh: 4,
+          totalWh: 25,
+          costVnd: 75,
+          rateVndPerKwh: 3000,
+        },
+      ], migrated);
+
+      const s1Row = getSessionById(s1.id);
+      assert.ok(Math.abs((s1Row?.system_base_wh ?? 0) - 2.5) < 1e-6);
+
+      const bRow = migrated.prepare('SELECT system_base_wh, avg_system_base_w FROM power_buckets WHERE session_id = ?').get(s1.id);
+      assert.ok(Math.abs(bRow.system_base_wh - 2.5) < 1e-6);
+      assert.ok(Math.abs(bRow.avg_system_base_w - 25.0) < 1e-6);
+
+      const dash = getPowerStatsDashboard({ referenceDate: new Date(2026, 11, 9, 14, 30, 0) }, migrated);
+      assert.ok(Math.abs((dash.today.systemBaseKwh ?? 0) - 0.0025) < 1e-9);
+      assert.ok(Math.abs((dash.today.systemBaseCostVnd ?? 0) - 7.5) < 1e-6);
+      assert.ok(Math.abs((dash.topGames[0].systemBaseKwh ?? 0) - 0.0025) < 1e-9);
+      assert.ok(Math.abs((dash.recentSessions[0].systemBaseKwh ?? 0) - 0.0025) < 1e-9);
+    } finally {
+      closeDb();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

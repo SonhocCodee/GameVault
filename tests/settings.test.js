@@ -311,8 +311,39 @@ describe('Settings & Customizable Screenshot Hotkey Suite', () => {
     assert.ok(s.powerConfig);
     assert.equal(s.powerConfig.psuEfficiencyEnabled, true);
     assert.equal(s.powerConfig.psuEfficiency, 0.88);
+    assert.equal(s.powerConfig.systemBaseEnabled, true);
+    assert.equal(s.powerConfig.systemBaseWattsOverride, null);
     assert.equal(s.powerConfig.fanLedEnabled, true);
     assert.equal(s.powerConfig.fanLedWattsOverride, null);
+  });
+
+  it('round-trips systemBaseEnabled and systemBaseWattsOverride (custom, 0, null)', () => {
+    saveAppSettings({
+      powerConfig: {
+        systemBaseEnabled: false,
+        systemBaseWattsOverride: 27.5,
+      },
+    }, db);
+
+    const disabled = loadAppSettings(db);
+    assert.equal(disabled.powerConfig?.systemBaseEnabled, false);
+    assert.equal(disabled.powerConfig?.systemBaseWattsOverride, 27.5);
+
+    saveAppSettings({
+      powerConfig: {
+        systemBaseEnabled: true,
+        systemBaseWattsOverride: 0,
+      },
+    }, db);
+    assert.equal(loadAppSettings(db).powerConfig?.systemBaseEnabled, true);
+    assert.equal(loadAppSettings(db).powerConfig?.systemBaseWattsOverride, 0);
+
+    saveAppSettings({
+      powerConfig: {
+        systemBaseWattsOverride: null,
+      },
+    }, db);
+    assert.equal(loadAppSettings(db).powerConfig?.systemBaseWattsOverride, null);
   });
 
   it('round-trips fanLedEnabled, fanLedWattsOverride (0 & null), and preserves explicit custom PSU settings', () => {

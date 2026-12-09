@@ -5,9 +5,9 @@ import type { CommunityAdapter } from "../../src/shared/community.ts";
 import { CommunityHub } from "../../src/renderer/community/CommunityHub.tsx";
 import { CommunityHeader } from "./CommunityHeader.tsx";
 import { translations, type Lang } from "./i18n.ts";
+import { getHomeBaseUrl } from "./webAuth.ts";
 import "./index.css";
 
-const HOME_URL = "https://gametracking.id.vn";
 const DOWNLOAD_URL = "/api/download/latest";
 const langKey = "gamevault.web.lang";
 
@@ -38,6 +38,7 @@ function App() {
     return saved === "en" ? "en" : "vi";
   });
   const [appModalOpen, setAppModalOpen] = useState(false);
+  const homeBase = getHomeBaseUrl();
   const t = translations[lang];
 
   const handleChangeLang = (next: Lang) => {
@@ -158,7 +159,7 @@ function App() {
                 <Download size={15} />
                 <span>{t.appModalDownload}</span>
               </a>
-              <a href={`${HOME_URL}/`} className="gv-btn-secondary">
+              <a href={`${homeBase}/`} className="gv-btn-secondary">
                 {t.appModalHome}
               </a>
               <button
@@ -177,13 +178,13 @@ function App() {
         <div className="gv-web-footer-inner">
           <span>{t.footerText}</span>
           <div className="gv-web-footer-links">
-            <a href={`${HOME_URL}/`}>{t.footerHome}</a>
+            <a href={`${homeBase}/`}>{t.footerHome}</a>
             <a href="/community/">{t.footerCommunity}</a>
-            <a href={`${HOME_URL}/dashboard?tab=profile#delete-account`}>
+            <a href={`${homeBase}/dashboard?tab=profile#delete-account`}>
               {t.footerAccount}
             </a>
-            <a href={`${HOME_URL}/privacy`}>{t.footerPrivacy}</a>
-            <a href={`${HOME_URL}/terms`}>{t.footerTerms}</a>
+            <a href={`${homeBase}/privacy`}>{t.footerPrivacy}</a>
+            <a href={`${homeBase}/terms`}>{t.footerTerms}</a>
           </div>
         </div>
       </footer>

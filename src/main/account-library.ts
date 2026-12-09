@@ -41,6 +41,8 @@ const DEVICE_SETTINGS = new Set([
   'power_psu_efficiency',
   'power_psu_silver_default_v1',
   'power_cpu_tdp_override',
+  'power_system_base_enabled',
+  'power_system_base_watts_override',
   'power_fan_led_enabled',
   'power_fan_led_watts_override',
   'power_monitor_overrides_json',

@@ -350,7 +350,17 @@
     const hero = document.querySelector('main > section');
     const header = document.querySelector('body > header');
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    if (!hero || !header || !Element.prototype.animate || motion.matches || location.hash) return;
+    const navType = performance.getEntriesByType?.('navigation')?.[0]?.type;
+    const isBackForward = navType === 'back_forward';
+    const isSameOriginNav = Boolean(document.referrer && document.referrer.startsWith(location.origin + '/'));
+    let alreadySeen = false;
+    try {
+      alreadySeen = sessionStorage.getItem('gv_landing_rebuild_seen') === '1';
+    } catch {}
+    if (!hero || !header || !Element.prototype.animate || motion.matches || location.hash || isBackForward || isSameOriginNav || alreadySeen) return;
+    try {
+      sessionStorage.setItem('gv_landing_rebuild_seen', '1');
+    } catch {}
 
     const tpl = document.getElementById('gv-rebuild-controls');
     if (!tpl) return;

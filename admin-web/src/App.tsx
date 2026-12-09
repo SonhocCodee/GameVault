@@ -30,6 +30,9 @@ import {
   type CoverFilter,
   type HealthCheckItem,
   type NowPlayingWsStatus,
+  DASH_TOKEN_STORAGE_KEY,
+  TOKEN_STORAGE_KEY,
+  WEB_USER_CACHE_KEY,
   batchIngestCovers,
   consumeTokenFromUrlHash,
   deleteAdminCover,
@@ -40,6 +43,7 @@ import {
   getStoredToken,
   healthCheckCovers,
   qualifyImageUrl,
+  saveWebUserCache,
   setStoredToken,
   subscribeAdminNowPlaying,
   syncAllCovers,
@@ -172,14 +176,22 @@ export default function App() {
     }
     try {
       const me = await getAdminMe();
+      saveWebUserCache(me.user, Boolean(me.isAdmin));
       setUser(me.user);
       setStats(me.stats);
-      await loadCovers('', 'all');
+      setAuthChecking(false);
+      void loadCovers('', 'all');
     } catch (err: any) {
-      setStoredToken(null);
+      const status = Number(err?.status || 0);
+      if (status === 401) {
+        setStoredToken(null);
+        setAuthError('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.');
+      } else if (status === 403) {
+        setAuthError('Tài khoản hiện tại không có quyền Admin.');
+      } else {
+        setAuthError(err?.message || 'Không kiểm tra được phiên Admin. Vui lòng thử lại.');
+      }
       setUser(null);
-      setAuthError(err?.message || 'Phiên đăng nhập không hợp lệ hoặc không có quyền Admin');
-    } finally {
       setAuthChecking(false);
     }
   }, [loadCovers]);
@@ -189,6 +201,37 @@ export default function App() {
     verifySession();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const syncFromStorage = (event?: StorageEvent) => {
+      if (
+        event &&
+        event.key &&
+        event.key !== TOKEN_STORAGE_KEY &&
+        event.key !== DASH_TOKEN_STORAGE_KEY &&
+        event.key !== WEB_USER_CACHE_KEY
+      ) {
+        return;
+      }
+      const token = getStoredToken();
+      if (!token) {
+        setUser(null);
+      } else {
+        void verifySession();
+      }
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        syncFromStorage();
+      }
+    };
+    window.addEventListener('storage', syncFromStorage);
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      window.removeEventListener('storage', syncFromStorage);
+      window.removeEventListener('pageshow', onPageShow);
+    };
+  }, [verifySession]);
 
   useEffect(() => {
     if (!user) return;
@@ -521,6 +564,18 @@ export default function App() {
               <span className="text-xs font-semibold text-white">{user.displayName || 'Admin'}</span>
               <span className="text-[10px] text-[#8e95a5]">{user.email}</span>
             </div>
+            <a
+              href="/dashboard?tab=profile"
+              className="hidden md:inline-flex items-center rounded-lg border border-[#262b3d] bg-[#161a26] px-2.5 py-1.5 text-xs font-semibold text-[#c6cde0] hover:text-white"
+            >
+              Hồ sơ
+            </a>
+            <a
+              href="/"
+              className="hidden md:inline-flex items-center rounded-lg border border-[#262b3d] bg-[#161a26] px-2.5 py-1.5 text-xs font-semibold text-[#c6cde0] hover:text-white"
+            >
+              ← Trang chủ
+            </a>
             <button
               onClick={() => loadCovers(query, filter)}
               disabled={loading}

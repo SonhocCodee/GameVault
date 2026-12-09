@@ -6,6 +6,36 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-09 15:15] — Máy: CNTT-PM6 — Branch: main
+
+### Tóm tắt công việc
+- **Release `v1.0.40` — Nền hệ thống (Mainboard + RAM + SSD/HDD) tự nhận diện phần cứng, sửa mượt lỗi giật hover trong tab Điện năng & đồng bộ đăng nhập / trang Hồ sơ web (`gametracking.id.vn`)**:
+  - **Đo công suất Nền hệ thống (`src/shared/power.ts`, `src/shared/types.ts`, `src/main/power/system-base.ts`, `src/main/power/power-service.ts`, `src/main/db.ts`, `src/main/settings.ts`, `src/main/account-library.ts`, `src/main/main.ts`, `power-chart-utils.ts`, `PowerStatsView.tsx`, `SettingsModal.tsx`)**:
+    - Thêm `SystemBaseDetector` + probe WMI/PnP 1 lần (cached) đọc `Win32_BaseBoard`, chipset PCI (`Get-PnpDevice`), `Win32_PhysicalMemory` (`DDR3/4/5`, `LPDDR4/5`, `DIMM`/`SO-DIMM`), `MSFT_PhysicalDisk` / `Win32_DiskDrive` + `DEVPKEY_PciDevice_CurrentLinkSpeed` (`NVMe Gen 3/4/5`, `SATA SSD`, `HDD 3.5"/2.5"`, loại trừ USB/ổ ảo) cùng regex họ chipset tương lai (`Z*90`, `B*50/*60M`, `Q*70`, `H*10/*70`, `X*70E`, `A*20`...).
+    - Tích hợp `systemBaseWatts` vào đường DC của `computePowerAggregate` trước khi chia hiệu suất PSU, thêm cột SQLite `system_base_wh` & `avg_system_base_w` (auto-migration + `mergeGameSessions`), hiển thị thành phần `Hệ thống` (`#14b8a6`) trên biểu đồ tròn / cột 24/7 / Sparkline / Top game / Phiên chơi / Inspector, và thêm thẻ Bật/Tắt + nhập tay `0–150 W` trong Cài đặt.
+  - **Sửa lỗi giật layout khi hover trong `PowerStatsView.tsx`**:
+    - Khóa chiều cao cố định cho khung Component Inspector (`h-[148px]`, cuộn nội bộ cho nhiều màn hình) và vùng Sparkline readout (`h-[46px]`), chuyển `onMouseLeave`/`onBlur` lên container cha của danh sách linh kiện và nhóm `<g>` donut để không bị giật về VGA/100% qua khe hở `6px`.
+  - **Đồng bộ đăng nhập & sửa nút Back trên hệ thống web `gametracking.id.vn` (`status-worker/*`, `community-web/*`, `admin-web/*`)**:
+    - Bổ sung route `/profile/`, đồng bộ session qua `gv_dash_session_token` / `gv_admin_session_token` / `gv_web_user_cache` kèm `pageshow`/`storage` và làm mới token ngầm, giữ phiên khi lỗi 403/5xx/mạng, bỏ qua replay `LANDING_REBUILD` khi Back, và chặn thoát domain trên `privacy`/`terms`.
+  - **Nâng `version` `1.0.39` → `1.0.40` trong `package.json`, `package-lock.json`, cập nhật `src/shared/changelog.ts`, và làm sạch `PENDING_PUSH.md`.**
+
+### File chính đã thay đổi
+- `src/shared/power.ts`, `src/shared/types.ts`, `src/shared/changelog.ts`, `package.json`, `package-lock.json`, `PUSH_LOG.md`, `PENDING_PUSH.md`
+- `src/main/power/system-base.ts` (mới), `src/main/power/power-service.ts`, `src/main/db.ts`, `src/main/settings.ts`, `src/main/account-library.ts`, `src/main/main.ts`
+- `src/renderer/components/PowerStatsView.tsx`, `src/renderer/components/SettingsModal.tsx`, `src/renderer/components/power/power-chart-utils.ts`
+- `status-worker/bundle_worker.cjs`, `status-worker/index.js`, `status-worker/landing-rebuild.html`, `status-worker/pages/*`, `community-web/src/*` (`webAuth.ts` mới), `admin-web/src/*`
+- `tests/power-calculations.test.js`, `tests/power-db.test.js`, `tests/power-ui.test.js`, `tests/settings.test.js`, `tests/status-worker.test.js`, `tests/web-auth-flow.test.js` (mới)
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit` & `npx tsc --noEmit -p worker/tsconfig.json`: **PASS** (exit 0).
+- `node scripts/build.js` & `npx vite build --target esnext --minify false` (`2218` modules): **PASS** (exit 0; đã xóa `dist-electron/cloud-config.json` & `*.map`).
+- `npx cross-env ELECTRON_RUN_AS_NODE=1 electron --test` trên 10 file test (`power-*`, `settings`, `status-worker`, `web-auth-flow`, `worker-public-hardening`): **PASS** (**122/122** pass, `26` suites, `0` fail).
+- Probe phần cứng thực tế (`SystemBaseDetector`): **PASS** (`Dell 0G80H2 (Q670)` 16.0 W + `2×16GB DDR5-5600` 6.0 W + `NVMe EG6 KIOXIA 512GB Gen4` 3.0 W = `25.0 W`).
+- Đã deploy `game-vault-worker` (Version ID: `7f378b7e-4f26-41ee-86a4-296ba08316f3`) và `muddy-paper-5770` (`gametracking.id.vn`).
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã push `main` và tag `v1.0.40` để kích hoạt `.github/workflows/release.yml` (tự động build & publish bản cài đặt Windows auto-update lên GitHub Releases). Kiểm tra tab Actions/Releases trên GitHub để xác nhận bản `v1.0.40` hoàn tất phát hành.
+
 ## [2026-12-09 10:58] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc

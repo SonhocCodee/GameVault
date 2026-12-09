@@ -116,6 +116,8 @@ export function loadAppSettings(customDb?: DatabaseSync): AppSettings {
   const psuEffEnabledStr = getSetting('power_psu_efficiency_enabled', customDb);
   const psuEffStr = getSetting('power_psu_efficiency', customDb);
   const cpuTdpOverrideStr = getSetting('power_cpu_tdp_override', customDb);
+  const systemBaseEnabledStr = getSetting('power_system_base_enabled', customDb);
+  const systemBaseWattsOverrideStr = getSetting('power_system_base_watts_override', customDb);
   const fanLedEnabledStr = getSetting('power_fan_led_enabled', customDb);
   const fanLedWattsOverrideStr = getSetting('power_fan_led_watts_override', customDb);
   const monitorOverridesJsonStr = getSetting('power_monitor_overrides_json', customDb);
@@ -141,6 +143,14 @@ export function loadAppSettings(customDb?: DatabaseSync): AppSettings {
       psuEffStr !== null ? parseFloat(psuEffStr) : DEFAULT_POWER_CONFIG.psuEfficiency,
     cpuTdpOverrideWatts:
       cpuTdpOverrideStr !== null && cpuTdpOverrideStr !== '' ? parseFloat(cpuTdpOverrideStr) : null,
+    systemBaseEnabled:
+      systemBaseEnabledStr === null
+        ? DEFAULT_POWER_CONFIG.systemBaseEnabled
+        : systemBaseEnabledStr === 'true',
+    systemBaseWattsOverride:
+      systemBaseWattsOverrideStr !== null && systemBaseWattsOverrideStr !== ''
+        ? parseFloat(systemBaseWattsOverrideStr)
+        : null,
     fanLedEnabled:
       fanLedEnabledStr === null ? DEFAULT_POWER_CONFIG.fanLedEnabled : fanLedEnabledStr === 'true',
     fanLedWattsOverride:
@@ -459,6 +469,18 @@ export function saveAppSettings(patch: Partial<AppSettings>, customDb?: Database
     setSetting(
       'power_cpu_tdp_override',
       sanitizedPower.cpuTdpOverrideWatts !== null ? String(sanitizedPower.cpuTdpOverrideWatts) : '',
+      customDb,
+    );
+    setSetting(
+      'power_system_base_enabled',
+      sanitizedPower.systemBaseEnabled ? 'true' : 'false',
+      customDb,
+    );
+    setSetting(
+      'power_system_base_watts_override',
+      sanitizedPower.systemBaseWattsOverride !== null
+        ? String(sanitizedPower.systemBaseWattsOverride)
+        : '',
       customDb,
     );
     setSetting('power_fan_led_enabled', sanitizedPower.fanLedEnabled ? 'true' : 'false', customDb);

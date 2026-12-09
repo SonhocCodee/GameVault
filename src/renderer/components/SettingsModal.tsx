@@ -43,14 +43,17 @@ import {
   DEFAULT_OVERLAY_METRICS_CONFIG,
   DEFAULT_POWER_CONFIG,
   DEFAULT_PSU_EFFICIENCY,
+  DEFAULT_SYSTEM_BASE_DESKTOP_WATTS,
   MAX_CPU_TDP_WATTS,
   MAX_ELECTRICITY_RATE_VND,
   MAX_FAN_LED_WATTS,
   MAX_MONITOR_WATTS,
+  MAX_SYSTEM_BASE_WATTS,
   MIN_CPU_TDP_WATTS,
   MIN_ELECTRICITY_RATE_VND,
   MIN_FAN_LED_WATTS,
   MIN_MONITOR_WATTS,
+  MIN_SYSTEM_BASE_WATTS,
   OVERLAY_LAYOUTS,
   OVERLAY_POSITIONS,
   PSU_EFFICIENCY_PRESETS,
@@ -2618,6 +2621,107 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               />
                               <span className="font-mono text-[11px] text-amd-muted">%</span>
                             </div>
+                          </div>
+                        </div>
+
+                        {/* System Base Estimation (Mainboard + RAM + SSD/HDD) */}
+                        <div className="space-y-2.5 rounded-lg border border-amd-border/60 bg-amd-dark/60 p-3">
+                          <SettingRow
+                            bare
+                            title={
+                              <span className="flex flex-wrap items-center gap-2">
+                                <HardDrive className="h-3.5 w-3.5 text-teal-400" />
+                                <span>Nền hệ thống (Mainboard + RAM + SSD/HDD)</span>
+                                <Badge tone="emerald">
+                                  {livePowerSnapshot?.systemBaseDetail
+                                    ? [
+                                        livePowerSnapshot.systemBaseDetail.chipset ??
+                                          (livePowerSnapshot.deviceFormFactor === 'laptop'
+                                            ? 'Laptop'
+                                            : livePowerSnapshot.deviceFormFactor === 'mini_pc'
+                                              ? 'Mini-PC'
+                                              : 'Desktop'),
+                                        livePowerSnapshot.systemBaseDetail.ramCount > 0
+                                          ? `${livePowerSnapshot.systemBaseDetail.ramCount}×${livePowerSnapshot.systemBaseDetail.ramTypeLabel ?? 'RAM'}`
+                                          : null,
+                                        livePowerSnapshot.systemBaseDetail.diskSummary,
+                                      ]
+                                        .filter(Boolean)
+                                        .join(' · ')
+                                    : 'Tự động'}
+                                </Badge>
+                              </span>
+                            }
+                            description={
+                              livePowerSnapshot?.systemBaseDetail
+                                ? `Tự ước tính theo phần cứng: Main ${livePowerSnapshot.systemBaseDetail.motherboardWatts.toFixed(1)} W + RAM ${livePowerSnapshot.systemBaseDetail.ramWatts.toFixed(1)} W + Ổ đĩa ${livePowerSnapshot.systemBaseDetail.diskWatts.toFixed(1)} W = ${livePowerSnapshot.systemBaseDetail.estimatedTotalWatts.toFixed(1)} W trên đường DC.`
+                                : 'Tự ước tính công suất nền của Mainboard, RAM (DDR3/4/5) và ổ SSD/HDD trên đường DC.'
+                            }
+                          >
+                            <ToggleSwitch
+                              checked={powerConfig.systemBaseEnabled}
+                              onChange={(next) =>
+                                setPowerConfig((prev) => ({ ...prev, systemBaseEnabled: next }))
+                              }
+                              label="Nền hệ thống (Mainboard + RAM + SSD/HDD)"
+                            />
+                          </SettingRow>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amd-border/50 pt-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-[11px] font-semibold text-amd-muted">
+                                Công suất nền hệ thống (0–150 W):
+                              </span>
+                              <input
+                                type="number"
+                                min={MIN_SYSTEM_BASE_WATTS}
+                                max={MAX_SYSTEM_BASE_WATTS}
+                                step={0.5}
+                                disabled={!powerConfig.systemBaseEnabled}
+                                placeholder={
+                                  livePowerSnapshot?.systemBaseDetail
+                                    ? `Tự động (${livePowerSnapshot.systemBaseDetail.estimatedTotalWatts.toFixed(1)} W)`
+                                    : `Tự động (${DEFAULT_SYSTEM_BASE_DESKTOP_WATTS} W)`
+                                }
+                                value={powerConfig.systemBaseWattsOverride ?? ''}
+                                onChange={(e) => {
+                                  const raw = e.target.value.trim();
+                                  setPowerConfig((prev) => ({
+                                    ...prev,
+                                    systemBaseWattsOverride:
+                                      raw === ''
+                                        ? null
+                                        : Math.round(
+                                            clampNumber(
+                                              raw,
+                                              MIN_SYSTEM_BASE_WATTS,
+                                              MAX_SYSTEM_BASE_WATTS,
+                                              DEFAULT_SYSTEM_BASE_DESKTOP_WATTS,
+                                            ) * 10,
+                                          ) / 10,
+                                  }));
+                                }}
+                                className="w-36 rounded-lg border border-amd-border bg-amd-dark px-2.5 py-1 font-mono text-[11px] text-white outline-none focus:border-teal-400 disabled:opacity-40"
+                              />
+                              <span className="text-[11px] text-amd-muted">W</span>
+                              {powerConfig.systemBaseWattsOverride !== null && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPowerConfig((prev) => ({ ...prev, systemBaseWattsOverride: null }))
+                                  }
+                                  className="rounded-lg border border-amd-border bg-[#202433] px-2.5 py-1 text-[11px] font-semibold text-amd-muted hover:text-white"
+                                >
+                                  Về tự động
+                                </button>
+                              )}
+                            </div>
+                            <span className="font-mono text-[11px] text-teal-300">
+                              Đang áp dụng:{' '}
+                              <strong>
+                                {livePowerSnapshot ? `${(livePowerSnapshot.systemBaseWatts ?? 0).toFixed(1)} W` : '--'}
+                              </strong>
+                            </span>
                           </div>
                         </div>
 
