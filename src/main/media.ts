@@ -300,23 +300,33 @@ export function getGameFolderPath(
 }
 
 /**
- * Opens game media folder in Windows Explorer using shell.openPath.
+ * Opens an arbitrary directory in Windows Explorer using shell.openPath.
  */
-export function openMediaFolder(gameTitle: string, baseDir: string = resolveMediaRoot()): Promise<boolean> {
-  const { fullPath } = ensureGameFolder(gameTitle, baseDir);
+export function openDirectoryPath(dirPath: string): Promise<boolean> {
+  if (!dirPath || !fs.existsSync(dirPath)) {
+    return Promise.resolve(false);
+  }
   return shell
-    .openPath(fullPath)
+    .openPath(dirPath)
     .then((errorMessage: string | undefined) => {
       if (errorMessage) {
-        console.error(`[media] Failed to open path ${fullPath}:`, errorMessage);
+        console.error(`[media] Failed to open path ${dirPath}:`, errorMessage);
         return false;
       }
       return true;
     })
     .catch((err: unknown) => {
-      console.error(`[media] Exception opening path ${fullPath}:`, err);
+      console.error(`[media] Exception opening path ${dirPath}:`, err);
       return false;
     });
+}
+
+/**
+ * Opens game media folder in Windows Explorer using shell.openPath.
+ */
+export function openMediaFolder(gameTitle: string, baseDir: string = resolveMediaRoot()): Promise<boolean> {
+  const { fullPath } = ensureGameFolder(gameTitle, baseDir);
+  return openDirectoryPath(fullPath);
 }
 
 export interface MediaFileInfo {
@@ -335,6 +345,68 @@ export interface ScanResult {
 
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.heic', '.bmp', '.gif']);
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.mov', '.webm', '.mkv', '.avi', '.m4v']);
+const DELETABLE_MEDIA_EXTS = new Set([
+  ...IMAGE_EXTENSIONS,
+  ...VIDEO_EXTENSIONS,
+  '.wmv',
+  '.flv',
+]);
+
+/**
+ * Moves a file to the OS Recycle Bin when supported (Electron runtime on local NTFS),
+ * falling back to fs.unlinkSync in Node tests or on virtual drives (e.g. Google DriveFS G:).
+ */
+export async function trashOrUnlinkFile(targetPath: string): Promise<void> {
+  if (typeof shell?.trashItem === 'function') {
+    try {
+      await shell.trashItem(targetPath);
+      if (!fs.existsSync(targetPath)) {
+        return;
+      }
+    } catch {
+      // Fallback to unlinkSync below
+    }
+  }
+  fs.unlinkSync(targetPath);
+}
+
+/**
+ * Deletes a single local media file inside baseDir (Recycle Bin first, then unlink fallback).
+ */
+export async function deleteLocalMediaFile(
+  filePath: string,
+  baseDir: string = resolveMediaRoot()
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    if (!filePath || typeof filePath !== 'string' || !filePath.trim()) {
+      return { ok: false, error: 'Thiếu đường dẫn file cần xóa' };
+    }
+    const resolvedBase = path.resolve(baseDir);
+    const resolvedTarget = path.resolve(filePath);
+    const rel = path.relative(resolvedBase, resolvedTarget);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+      return { ok: false, error: 'Đường dẫn file nằm ngoài thư mục media' };
+    }
+
+    const ext = path.extname(resolvedTarget).toLowerCase();
+    if (!DELETABLE_MEDIA_EXTS.has(ext)) {
+      return { ok: false, error: 'Định dạng file không được phép xóa' };
+    }
+
+    if (!fs.existsSync(resolvedTarget)) {
+      return { ok: false, error: 'File không còn tồn tại trên máy' };
+    }
+    const stat = fs.lstatSync(resolvedTarget);
+    if (!stat.isFile()) {
+      return { ok: false, error: 'Chỉ hỗ trợ xóa tệp media hợp lệ' };
+    }
+
+    await trashOrUnlinkFile(resolvedTarget);
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Không thể xóa file trên máy' };
+  }
+}
 
 /**
  * Scans a directory for images and video files, ignoring system files and nested directories.

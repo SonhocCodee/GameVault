@@ -11,7 +11,8 @@ import {
   Cloud,
   DownloadCloud,
   ExternalLink,
-  Loader2
+  Loader2,
+  Trash2
 } from 'lucide-react';
 import type { MediaItem } from '../../shared/types.js';
 
@@ -24,6 +25,9 @@ export interface LightboxProps {
   onDownloadDriveItem?: (item: MediaItem) => Promise<void>;
   downloadingItemPath?: string | null;
   onOpenExternal?: (url: string) => void;
+  onDeleteItem?: (item: MediaItem) => void;
+  deletingItemPath?: string | null;
+  pauseKeyboard?: boolean;
 }
 
 export const Lightbox: React.FC<LightboxProps> = ({
@@ -35,6 +39,9 @@ export const Lightbox: React.FC<LightboxProps> = ({
   onDownloadDriveItem,
   downloadingItemPath,
   onOpenExternal,
+  onDeleteItem,
+  deletingItemPath,
+  pauseKeyboard = false,
 }) => {
   const [zoomLevel, setZoomLevel] = useState<number>(1);
   const [imgLoading, setImgLoading] = useState<boolean>(false);
@@ -65,7 +72,7 @@ export const Lightbox: React.FC<LightboxProps> = ({
 
   // Keyboard navigation
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || pauseKeyboard) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -85,7 +92,7 @@ export const Lightbox: React.FC<LightboxProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose, handlePrev, handleNext]);
+  }, [isOpen, pauseKeyboard, onClose, handlePrev, handleNext]);
 
   if (!isOpen || !currentItem) return null;
 
@@ -161,6 +168,24 @@ export const Lightbox: React.FC<LightboxProps> = ({
                 </button>
               )}
             </div>
+          )}
+
+          {/* Delete button */}
+          {onDeleteItem && (
+            <button
+              type="button"
+              onClick={() => onDeleteItem(currentItem)}
+              disabled={Boolean(deletingItemPath)}
+              className="flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1.5 text-xs font-bold text-rose-300 hover:bg-rose-600 hover:text-white disabled:opacity-50 transition-colors"
+              title={currentItem.source === 'drive' ? 'Xóa ảnh này trên Google Drive' : 'Xóa ảnh này'}
+            >
+              {deletingItemPath === currentItem.path ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
+              <span>{currentItem.source === 'drive' ? 'Xóa trên Drive' : 'Xóa'}</span>
+            </button>
           )}
 
           {/* Zoom controls */}

@@ -34,10 +34,13 @@ import {
   HardDrive,
   LayoutGrid,
   Cloud,
-  DownloadCloud
+  DownloadCloud,
+  CheckSquare,
+  Square,
+  AlertTriangle
 } from 'lucide-react';
 import { formatScore } from '../community/CommunityWidgets.tsx';
-import type { Game, GameStatus, MediaItem, Session, DriveGameMediaPreviewResult } from '../../shared/types.js';
+import type { Game, GameStatus, MediaItem, Session, DriveGameMediaPreviewResult, DeleteMediaFileTarget } from '../../shared/types.js';
 import {
   MAX_PLAYTIME_HOURS,
   MAX_PLAYTIME_MINUTES,
@@ -99,6 +102,9 @@ export const GameDetail: React.FC<GameDetailProps> = ({
 
   useEffect(() => {
     setActiveTab('overview');
+    setSelectMode(false);
+    setSelectedMediaPaths(new Set());
+    setDeleteModalItems(null);
   }, [gameId]);
 
   // Media Gallery state
@@ -107,11 +113,24 @@ export const GameDetail: React.FC<GameDetailProps> = ({
   const [drivePreviewLoading, setDrivePreviewLoading] = useState<boolean>(false);
   const [pullingDriveGame, setPullingDriveGame] = useState<boolean>(false);
   const [downloadingFilePath, setDownloadingFilePath] = useState<string | null>(null);
+  const [selectMode, setSelectMode] = useState<boolean>(false);
+  const [selectedMediaPaths, setSelectedMediaPaths] = useState<Set<string>>(() => new Set());
+  const [deleteModalItems, setDeleteModalItems] = useState<MediaItem[] | null>(null);
+  const [deleteAlsoDriveCopy, setDeleteAlsoDriveCopy] = useState<boolean>(true);
+  const [deletingMedia, setDeletingMedia] = useState<boolean>(false);
   const [mediaFolderPath, setMediaFolderPath] = useState<string>('');
   const [mediaLoading, setMediaLoading] = useState<boolean>(false);
   const [mediaFilter, setMediaFilter] = useState<'all' | 'image' | 'video' | 'drive'>('all');
   const [visibleCount, setVisibleCount] = useState<number>(36);
   const mediaReqIdRef = useRef<number>(0);
+
+  const driveItemByLowerName = useMemo(() => {
+    const map = new Map<string, MediaItem>();
+    for (const item of drivePreview?.items || []) {
+      map.set(item.name.toLowerCase(), item);
+    }
+    return map;
+  }, [drivePreview]);
 
   const mediaItems = useMemo(() => {
     const localNames = new Set(localMediaItems.map((m) => m.name.toLowerCase()));
@@ -121,6 +140,23 @@ export const GameDetail: React.FC<GameDetailProps> = ({
       (a, b) => new Date(b.captureDate || b.createdAt).getTime() - new Date(a.captureDate || a.createdAt).getTime()
     );
   }, [localMediaItems, drivePreview]);
+
+  useEffect(() => {
+    setSelectedMediaPaths((prev) => {
+      if (prev.size === 0) return prev;
+      const validPaths = new Set(mediaItems.map((m) => m.path));
+      let changed = false;
+      const next = new Set<string>();
+      for (const p of prev) {
+        if (validPaths.has(p)) {
+          next.add(p);
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [mediaItems]);
 
   // Interactive Viewers
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
@@ -297,9 +333,163 @@ export const GameDetail: React.FC<GameDetailProps> = ({
     }
   };
 
+  const hasDriveFolderLink = Boolean(
+    drivePreview?.folderWebViewLink ||
+      (drivePreview?.source === 'desktop' && drivePreview?.desktopFolderPath)
+  );
+
   const handleOpenDriveFolder = () => {
+    if (!game) return;
+    if (drivePreview?.source === 'desktop' && drivePreview?.desktopFolderPath && window.electronAPI?.openDriveDesktopFolder) {
+      void window.electronAPI.openDriveDesktopFolder(game.title);
+      return;
+    }
     if (drivePreview?.folderWebViewLink && window.electronAPI?.openExternalUrl) {
       void window.electronAPI.openExternalUrl(drivePreview.folderWebViewLink);
+    }
+  };
+
+  const openDeleteMediaModal = (items: MediaItem[]) => {
+    if (!items || items.length === 0) return;
+    setDeleteAlsoDriveCopy(true);
+    setDeleteModalItems(items);
+  };
+
+  const toggleSelectMediaPath = (itemPath: string) => {
+    setSelectedMediaPaths((prev) => {
+      const next = new Set(prev);
+      if (next.has(itemPath)) {
+        next.delete(itemPath);
+      } else {
+        next.add(itemPath);
+      }
+      return next;
+    });
+  };
+
+  const handleConfirmDeleteMedia = async () => {
+    if (!game || !deleteModalItems || deleteModalItems.length === 0 || deletingMedia) return;
+    if (!window.electronAPI?.deleteMediaFiles) {
+      onShowToast?.('❌ Chức năng xóa tệp chưa sẵn sàng.');
+      return;
+    }
+
+    setDeletingMedia(true);
+    try {
+      const targets: DeleteMediaFileTarget[] = deleteModalItems.map((item) => {
+        if (item.source === 'drive') {
+          return {
+            name: item.name,
+            driveFileId: item.driveFileId,
+            desktopSrcPath: item.desktopSrcPath,
+            deleteLocal: false,
+            deleteDrive: true,
+          };
+        }
+        const driveCopy = driveItemByLowerName.get(item.name.toLowerCase());
+        const canDeleteDriveCopy = Boolean(
+          deleteAlsoDriveCopy && driveCopy && (driveCopy.driveFileId || driveCopy.desktopSrcPath)
+        );
+        return {
+          name: item.name,
+          localPath: item.path,
+          driveFileId: canDeleteDriveCopy ? driveCopy?.driveFileId : undefined,
+          desktopSrcPath: canDeleteDriveCopy ? driveCopy?.desktopSrcPath : undefined,
+          deleteLocal: true,
+          deleteDrive: canDeleteDriveCopy,
+        };
+      });
+
+      const res = await window.electronAPI.deleteMediaFiles({ items: targets });
+      const deletedLocalPaths = new Set<string>();
+      const deletedDriveNames = new Set<string>();
+
+      res.results.forEach((r, idx) => {
+        const modalItem = deleteModalItems[idx];
+        const target = targets[idx];
+        if (!modalItem || !target) return;
+        if (r.localDeleted && target.localPath) {
+          deletedLocalPaths.add(target.localPath);
+        }
+        if (r.driveDeleted) {
+          deletedDriveNames.add(modalItem.name.toLowerCase());
+        }
+      });
+
+      if (deletedLocalPaths.size > 0) {
+        setLocalMediaItems((prev) => prev.filter((m) => !deletedLocalPaths.has(m.path)));
+      }
+      if (deletedDriveNames.size > 0) {
+        setDrivePreview((prev) =>
+          prev
+            ? {
+                ...prev,
+                items: prev.items.filter((m) => !deletedDriveNames.has(m.name.toLowerCase())),
+              }
+            : prev
+        );
+      }
+
+      if (activeVideo) {
+        const videoRemoved =
+          (activeVideo.source !== 'drive' && deletedLocalPaths.has(activeVideo.path)) ||
+          (activeVideo.source === 'drive' && deletedDriveNames.has(activeVideo.name.toLowerCase()));
+        if (videoRemoved) {
+          setActiveVideo(null);
+        }
+      }
+
+      if (lightboxIndex !== null) {
+        const remainingImages = mediaItems.filter((m) => {
+          if (m.type !== 'image') return false;
+          if (m.source === 'drive') return !deletedDriveNames.has(m.name.toLowerCase());
+          return !deletedLocalPaths.has(m.path);
+        });
+        if (remainingImages.length === 0) {
+          setLightboxIndex(null);
+        } else if (lightboxIndex >= remainingImages.length) {
+          setLightboxIndex(remainingImages.length - 1);
+        }
+      }
+
+      setSelectedMediaPaths((prev) => {
+        if (prev.size === 0) return prev;
+        const next = new Set(prev);
+        for (const item of deleteModalItems) {
+          if (
+            (item.source === 'drive' && deletedDriveNames.has(item.name.toLowerCase())) ||
+            (item.source !== 'drive' && deletedLocalPaths.has(item.path))
+          ) {
+            next.delete(item.path);
+          }
+        }
+        return next;
+      });
+
+      setDeleteModalItems(null);
+      if (selectMode) {
+        setSelectMode(false);
+        setSelectedMediaPaths(new Set());
+      }
+
+      const parts: string[] = [];
+      if (res.deletedLocalCount > 0) parts.push(`${res.deletedLocalCount} tệp trên máy`);
+      if (res.deletedDriveCount > 0) parts.push(`${res.deletedDriveCount} tệp trên Drive`);
+      if (parts.length > 0 && res.failedCount === 0) {
+        onShowToast?.(`🗑️ Đã xóa ${parts.join(' và ')}.`);
+      } else if (parts.length > 0 && res.failedCount > 0) {
+        const firstErr = res.results.find((r) => r.error)?.error || '';
+        onShowToast?.(`⚠️ Đã xóa ${parts.join(' và ')}; ${res.failedCount} tệp lỗi${firstErr ? `: ${firstErr}` : ''}`);
+      } else {
+        const firstErr = res.error || res.results.find((r) => r.error)?.error || 'Không thể xóa tệp';
+        onShowToast?.(`❌ ${firstErr}`);
+      }
+
+      await loadMedia(game.title);
+    } catch (err: any) {
+      onShowToast?.(`❌ Lỗi khi xóa media: ${err?.message || 'Không xác định'}`);
+    } finally {
+      setDeletingMedia(false);
     }
   };
 const latestMediaDate = useMemo(() => {
@@ -353,6 +543,12 @@ const latestMediaDate = useMemo(() => {
   // Handle ESC key to return (prompts if unsaved changes exist)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (deleteModalItems !== null) {
+        if (e.key === 'Escape' && !deletingMedia) {
+          setDeleteModalItems(null);
+        }
+        return;
+      }
       if (lightboxIndex !== null || activeVideo !== null || editPlaytimeOpen) return;
       if (e.key === 'Escape') {
         if (unsavedConfirmOpen) {
@@ -364,7 +560,7 @@ const latestMediaDate = useMemo(() => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [attemptBack, unsavedConfirmOpen, lightboxIndex, activeVideo, editPlaytimeOpen]);
+  }, [attemptBack, unsavedConfirmOpen, lightboxIndex, activeVideo, editPlaytimeOpen, deleteModalItems, deletingMedia]);
 
   // Local state updates only — persisted when clicking "Lưu thay đổi"
   const handleRatingChange = (newRating: number | null) => {
@@ -541,6 +737,33 @@ const filteredMedia = useMemo(() => {
   const imageCount = useMemo(() => mediaItems.filter((m) => m.type === 'image').length, [mediaItems]);
   const videoCount = useMemo(() => mediaItems.filter((m) => m.type === 'video').length, [mediaItems]);
   const driveOnlyCount = useMemo(() => mediaItems.filter((m) => m.source === 'drive').length, [mediaItems]);
+
+  useEffect(() => {
+    if (mediaFilter === 'drive' && !drivePreviewLoading && driveOnlyCount === 0) {
+      setMediaFilter('all');
+    }
+  }, [mediaFilter, drivePreviewLoading, driveOnlyCount]);
+
+  const deleteModalBreakdown = useMemo(() => {
+    if (!deleteModalItems) {
+      return { localCount: 0, driveOnlyCount: 0, localWithDriveCopyCount: 0 };
+    }
+    let localCount = 0;
+    let driveCount = 0;
+    let localWithDriveCopyCount = 0;
+    for (const item of deleteModalItems) {
+      if (item.source === 'drive') {
+        driveCount++;
+      } else {
+        localCount++;
+        const driveCopy = driveItemByLowerName.get(item.name.toLowerCase());
+        if (driveCopy && (driveCopy.driveFileId || driveCopy.desktopSrcPath)) {
+          localWithDriveCopyCount++;
+        }
+      }
+    }
+    return { localCount, driveOnlyCount: driveCount, localWithDriveCopyCount };
+  }, [deleteModalItems, driveItemByLowerName]);
 
   const ratingLabel = useMemo(() => {
     if (rating === null || rating <= 0) return 'Chưa chấm điểm (Sẽ không tính vào xếp hạng)';
@@ -1048,6 +1271,40 @@ const filteredMedia = useMemo(() => {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {mediaItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectMode((prev) => {
+                      const next = !prev;
+                      if (!next) setSelectedMediaPaths(new Set());
+                      return next;
+                    });
+                  }}
+                  className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${
+                    selectMode
+                      ? 'border-amd-red bg-amd-red text-white'
+                      : 'border-amd-border bg-amd-card text-amd-muted hover:text-white'
+                  }`}
+                  title="Chọn nhiều ảnh/video để xóa hàng loạt"
+                >
+                  <CheckSquare className="h-3.5 w-3.5" />
+                  <span>{selectMode ? 'Đang chọn' : 'Chọn nhiều'}</span>
+                </button>
+              )}
+
+              {mediaFilter === 'drive' && driveOnlyCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => openDeleteMediaModal(mediaItems.filter((m) => m.source === 'drive'))}
+                  className="flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-rose-300 transition-colors hover:bg-rose-600 hover:text-white"
+                  title="Xóa toàn bộ ảnh/video chỉ còn trên Google Drive của game này"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Xóa hết trên Drive ({driveOnlyCount})</span>
+                </button>
+              )}
+
               {driveOnlyCount > 0 && (
                 <button
                   type="button"
@@ -1065,15 +1322,19 @@ const filteredMedia = useMemo(() => {
                 </button>
               )}
 
-              {drivePreview?.folderWebViewLink && (
+              {hasDriveFolderLink && (
                 <button
                   type="button"
                   onClick={handleOpenDriveFolder}
                   className="flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-300 transition-colors hover:bg-emerald-500/25"
-                  title="Mở thẳng thư mục game này trên Google Drive (không cần tải về máy)"
+                  title={
+                    drivePreview?.source === 'desktop'
+                      ? 'Mở thẳng thư mục game trên ổ Google Drive Desktop'
+                      : 'Mở thẳng thư mục game này trên Google Drive (không cần tải về máy)'
+                  }
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
-                  <span>Mở trên Drive</span>
+                  <span>{drivePreview?.source === 'desktop' ? 'Mở thư mục Drive' : 'Mở trên Drive'}</span>
                 </button>
               )}
 
@@ -1097,6 +1358,56 @@ const filteredMedia = useMemo(() => {
             </div>
           </div>
 
+          {selectMode && filteredMedia.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amd-red/35 bg-amd-card/90 px-4 py-2.5 text-xs">
+              <div className="flex items-center gap-2 font-semibold text-white">
+                <CheckSquare className="h-4 w-4 text-amd-red" />
+                <span>
+                  Đã chọn <span className="font-mono text-amd-red">{selectedMediaPaths.size}</span> / {filteredMedia.length} mục
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedMediaPaths(new Set(filteredMedia.map((m) => m.path)))}
+                  className="rounded-lg border border-amd-border bg-amd-dark px-2.5 py-1 font-semibold text-amd-muted hover:text-white transition-colors"
+                >
+                  Chọn tất cả ({filteredMedia.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedMediaPaths(new Set())}
+                  disabled={selectedMediaPaths.size === 0}
+                  className="rounded-lg border border-amd-border bg-amd-dark px-2.5 py-1 font-semibold text-amd-muted hover:text-white disabled:opacity-40 transition-colors"
+                >
+                  Bỏ chọn
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const chosen = mediaItems.filter((m) => selectedMediaPaths.has(m.path));
+                    openDeleteMediaModal(chosen);
+                  }}
+                  disabled={selectedMediaPaths.size === 0}
+                  className="flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1 font-bold text-white hover:bg-rose-500 disabled:opacity-40 transition-colors"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Xóa đã chọn ({selectedMediaPaths.size})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectMode(false);
+                    setSelectedMediaPaths(new Set());
+                  }}
+                  className="rounded-lg border border-amd-border bg-amd-dark px-2.5 py-1 font-semibold text-white hover:bg-amd-card-hover transition-colors"
+                >
+                  Xong
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Media Grid */}
           {mediaLoading ? (
             <div className="flex h-48 items-center justify-center">
@@ -1113,14 +1424,14 @@ const filteredMedia = useMemo(() => {
                 Bạn có thể copy ảnh/video trực tiếp vào thư mục này, hoặc nhấn phím F6 trong game rồi dùng nút "Đồng bộ ảnh F6".
               </p>
               <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
-                {drivePreview?.folderWebViewLink && (
+                {hasDriveFolderLink && (
                   <button
                     type="button"
                     onClick={handleOpenDriveFolder}
                     className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-xs font-bold text-emerald-300 transition-all hover:bg-emerald-500/30"
                   >
                     <ExternalLink className="h-4 w-4" />
-                    <span>Mở trên Google Drive</span>
+                    <span>{drivePreview?.source === 'desktop' ? 'Mở thư mục Drive' : 'Mở trên Google Drive'}</span>
                   </button>
                 )}
                 <button
@@ -1159,11 +1470,16 @@ const filteredMedia = useMemo(() => {
                   const isVideo = item.type === 'video';
                   const isDrive = item.source === 'drive';
                   const isDownloadingThis = downloadingFilePath === item.path;
+                  const isSelected = selectMode && selectedMediaPaths.has(item.path);
                   const thumbUrl = item.thumbUrl || (item.url + (item.url.includes('?') ? '&' : '?') + 'thumb=1&w=480');
                   return (
                     <div
                       key={item.path}
                       onClick={() => {
+                        if (selectMode) {
+                          toggleSelectMediaPath(item.path);
+                          return;
+                        }
                         if (isVideo) {
                           setActiveVideo(item);
                         } else {
@@ -1172,7 +1488,11 @@ const filteredMedia = useMemo(() => {
                           setLightboxIndex(imgIdx >= 0 ? imgIdx : 0);
                         }
                       }}
-                      className="group relative aspect-[16/9] cursor-pointer overflow-hidden rounded-xl border border-amd-border bg-amd-dark transition-all hover:border-amd-red hover:shadow-[0_4px_20px_rgba(255,42,68,0.25)]"
+                      className={`group relative aspect-[16/9] cursor-pointer overflow-hidden rounded-xl border bg-amd-dark transition-all ${
+                        isSelected
+                          ? 'border-amd-red ring-2 ring-amd-red/70 shadow-[0_4px_20px_rgba(255,42,68,0.35)]'
+                          : 'border-amd-border hover:border-amd-red hover:shadow-[0_4px_20px_rgba(255,42,68,0.25)]'
+                      }`}
                     >
                       {isVideo ? (
                         <div className="relative h-full w-full bg-amd-card flex items-center justify-center">
@@ -1205,32 +1525,73 @@ const filteredMedia = useMemo(() => {
                         />
                       )}
 
+                      {selectMode && (
+                        <div
+                          className={`absolute top-1.5 left-1.5 z-10 flex h-5 w-5 items-center justify-center rounded-md border backdrop-blur-sm transition-colors ${
+                            isSelected
+                              ? 'border-amd-red bg-amd-red text-white'
+                              : 'border-white/40 bg-black/70 text-white/70'
+                          }`}
+                        >
+                          {isSelected ? <Check className="h-3.5 w-3.5" /> : <Square className="h-3 w-3" />}
+                        </div>
+                      )}
+
                       {isDrive && (
                         <>
                           <span
-                            className="absolute top-1.5 left-1.5 flex items-center gap-1 rounded bg-black/75 border border-sky-400/40 px-1.5 py-0.5 text-[9px] font-bold text-sky-300 backdrop-blur-sm"
+                            className={`absolute top-1.5 ${selectMode ? 'left-8' : 'left-1.5'} flex items-center gap-1 rounded bg-black/75 border border-sky-400/40 px-1.5 py-0.5 text-[9px] font-bold text-sky-300 backdrop-blur-sm`}
                             title="Đang xem preview từ Google Drive (chưa tải về ổ cứng)"
                           >
                             <Cloud className="h-2.5 w-2.5" />
                             <span>Drive</span>
                           </span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleDownloadSingleDriveItem(item);
-                            }}
-                            disabled={Boolean(downloadingFilePath)}
-                            className="absolute top-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-md bg-black/75 border border-sky-400/40 text-sky-300 opacity-0 group-hover:opacity-100 hover:bg-sky-500 hover:text-white transition-all disabled:opacity-60"
-                            title={`Tải "${item.name}" về máy`}
-                          >
-                            {isDownloadingThis ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <DownloadCloud className="h-3.5 w-3.5" />
-                            )}
-                          </button>
+                          {!selectMode && (
+                            <div className="absolute top-1.5 right-1.5 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleDownloadSingleDriveItem(item);
+                                }}
+                                disabled={Boolean(downloadingFilePath)}
+                                className="flex h-6 w-6 items-center justify-center rounded-md bg-black/75 border border-sky-400/40 text-sky-300 hover:bg-sky-500 hover:text-white transition-all disabled:opacity-60"
+                                title={`Tải "${item.name}" về máy`}
+                              >
+                                {isDownloadingThis ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <DownloadCloud className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openDeleteMediaModal([item]);
+                                }}
+                                className="flex h-6 w-6 items-center justify-center rounded-md bg-black/75 border border-rose-500/40 text-rose-300 hover:bg-rose-600 hover:text-white transition-all"
+                                title={`Xóa "${item.name}" trên Google Drive`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          )}
                         </>
+                      )}
+
+                      {!isDrive && !selectMode && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openDeleteMediaModal([item]);
+                          }}
+                          className="absolute top-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-md bg-black/75 border border-rose-500/40 text-rose-300 opacity-0 group-hover:opacity-100 hover:bg-rose-600 hover:text-white transition-all"
+                          title={`Xóa "${item.name}"`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       )}
 
                       {/* Bottom Metadata Overlay */}
@@ -1341,6 +1702,9 @@ const filteredMedia = useMemo(() => {
           onDownloadDriveItem={handleDownloadSingleDriveItem}
           downloadingItemPath={downloadingFilePath}
           onOpenExternal={(url) => void window.electronAPI?.openExternalUrl?.(url)}
+          onDeleteItem={(item) => openDeleteMediaModal([item])}
+          deletingItemPath={deletingMedia && deleteModalItems?.length === 1 ? deleteModalItems[0].path : null}
+          pauseKeyboard={deleteModalItems !== null}
         />
       )}
 
@@ -1355,6 +1719,9 @@ const filteredMedia = useMemo(() => {
           onDownloadDriveItem={handleDownloadSingleDriveItem}
           isDownloading={downloadingFilePath === activeVideo.path}
           onOpenExternal={(url) => void window.electronAPI?.openExternalUrl?.(url)}
+          onDeleteItem={(item) => openDeleteMediaModal([item])}
+          isDeleting={deletingMedia}
+          pauseKeyboard={deleteModalItems !== null}
         />
       )}
 
@@ -1432,6 +1799,117 @@ const filteredMedia = useMemo(() => {
         onConfirm={confirmDeleteGame}
         onCancel={() => setDeleteConfirmOpen(false)}
       />
+
+      {/* Delete Media Confirmation Modal */}
+      {deleteModalItems && deleteModalItems.length > 0 && (
+        <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm animate-in fade-in duration-150">
+          <div className="w-full max-w-md rounded-2xl border border-amd-border bg-amd-card p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-amd-border pb-3">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 text-rose-400" />
+                <span>
+                  {deleteModalItems.length === 1
+                    ? 'Xóa tệp media'
+                    : `Xóa ${deleteModalItems.length} tệp media`}
+                </span>
+              </h3>
+              <button
+                type="button"
+                disabled={deletingMedia}
+                onClick={() => setDeleteModalItems(null)}
+                className="rounded-lg p-1 text-amd-muted hover:text-white disabled:opacity-40"
+              >
+                <span className="sr-only">Đóng</span>
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-2.5 text-xs leading-relaxed text-[#c4c9d4]">
+              {deleteModalItems.length === 1 ? (
+                <p>
+                  Bạn muốn xóa{' '}
+                  <strong className="text-white break-all">{deleteModalItems[0].name}</strong>?
+                </p>
+              ) : (
+                <p>
+                  Bạn sắp xóa <strong className="text-white">{deleteModalItems.length} tệp</strong>
+                  {deleteModalBreakdown.localCount > 0 && deleteModalBreakdown.driveOnlyCount > 0
+                    ? ` (${deleteModalBreakdown.localCount} trên máy, ${deleteModalBreakdown.driveOnlyCount} chỉ có trên Drive)`
+                    : deleteModalBreakdown.driveOnlyCount > 0
+                      ? ' trên Google Drive'
+                      : ' trên máy'}
+                  .
+                </p>
+              )}
+
+              {deleteModalBreakdown.localCount > 0 && (
+                <p className="text-[11px] text-amd-muted">
+                  • Tệp trên máy sẽ được đưa vào Thùng rác (Recycle Bin).
+                </p>
+              )}
+
+              {deleteModalBreakdown.driveOnlyCount > 0 && (
+                <p className="text-[11px] text-sky-300/90">
+                  • Tệp trên Google Drive sẽ được chuyển vào Thùng rác Drive (khôi phục được trong 30 ngày).
+                </p>
+              )}
+
+              {deleteModalBreakdown.localWithDriveCopyCount > 0 && (
+                <label className="mt-2 flex cursor-pointer items-start gap-2.5 rounded-xl border border-sky-500/35 bg-sky-500/10 p-3 text-xs text-sky-100 hover:bg-sky-500/15 transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={deleteAlsoDriveCopy}
+                    disabled={deletingMedia}
+                    onChange={(e) => setDeleteAlsoDriveCopy(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-amd-red rounded cursor-pointer"
+                  />
+                  <div>
+                    <div className="font-bold text-white">
+                      Xóa luôn bản sao trên Google Drive ({deleteModalBreakdown.localWithDriveCopyCount} tệp)
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-sky-300/80">
+                      Chuyển vào Thùng rác Drive, khôi phục được trong 30 ngày.
+                    </div>
+                  </div>
+                </label>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-amd-border pt-3 text-xs">
+              <button
+                type="button"
+                disabled={deletingMedia}
+                onClick={() => setDeleteModalItems(null)}
+                className="rounded-lg border border-amd-border bg-amd-dark px-3.5 py-1.5 font-semibold text-amd-muted hover:text-white disabled:opacity-40"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={deletingMedia}
+                onClick={() => void handleConfirmDeleteMedia()}
+                className="flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-1.5 font-bold text-white shadow hover:bg-rose-500 disabled:opacity-60"
+              >
+                {deletingMedia ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>Đang xóa...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>
+                      {deleteModalBreakdown.driveOnlyCount > 0 && deleteModalBreakdown.localCount === 0
+                        ? 'Xóa trên Drive'
+                        : 'Xác nhận xóa'}
+                    </span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Unsaved Changes Prompt on ESC / Back */}
       {unsavedConfirmOpen && (

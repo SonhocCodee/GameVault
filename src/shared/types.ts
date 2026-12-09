@@ -501,8 +501,34 @@ export interface DriveGameMediaPreviewResult {
   folderName: string | null;
   folderId?: string;
   folderWebViewLink?: string;
+  desktopFolderPath?: string;
   source: 'desktop' | 'api' | 'none';
   items: MediaItem[];
+}
+
+export interface DeleteMediaFileTarget {
+  name: string;
+  localPath?: string;
+  driveFileId?: string;
+  desktopSrcPath?: string;
+  deleteLocal?: boolean;
+  deleteDrive?: boolean;
+}
+
+export interface DeleteMediaFileItemResult {
+  name: string;
+  localDeleted: boolean;
+  driveDeleted: boolean;
+  error?: string;
+}
+
+export interface DeleteMediaFilesResult {
+  ok: boolean;
+  deletedLocalCount: number;
+  deletedDriveCount: number;
+  failedCount: number;
+  results: DeleteMediaFileItemResult[];
+  error?: string;
 }
 
 export interface DriveStorageQuota {
@@ -883,6 +909,8 @@ export interface ElectronAPI {
     gameFolderName: string;
     fileName: string;
   }): Promise<{ ok: boolean; localPath?: string; error?: string }>;
+  deleteMediaFiles?(payload: { items: DeleteMediaFileTarget[] }): Promise<DeleteMediaFilesResult>;
+  openDriveDesktopFolder?(gameTitle: string): Promise<boolean>;
   getDriveStorageQuota?(): Promise<DriveStorageQuota>;
   getActiveMediaSyncStatus?(): Promise<ActiveMediaSyncStatus>;
 

@@ -4,7 +4,15 @@ import { getGameById, getLatestUnsyncedSaveBackups, getSaveBackupById, markSaveB
 import { isOnlineOnlyGameTitle } from './save-manager.ts';
 import { getValidGoogleAccessToken, type FetchLike } from './auth.ts';
 import { loadAppSettings } from './settings.ts';
-import { sanitizeTitleForFolder, matchGameFolderName, findGameFolder, scanMediaFiles } from './media.ts';
+import {
+  sanitizeTitleForFolder,
+  matchGameFolderName,
+  findGameFolder,
+  scanMediaFiles,
+  deleteLocalMediaFile,
+  trashOrUnlinkFile,
+  openDirectoryPath,
+} from './media.ts';
 import { getGoogleDriveDesktopMediaDir } from './google-drive-desktop.ts';
 import type {
   DriveMediaSyncResult,
@@ -16,6 +24,9 @@ import type {
   DriveStorageQuota,
   DriveMediaProgress,
   MediaItem,
+  DeleteMediaFileTarget,
+  DeleteMediaFileItemResult,
+  DeleteMediaFilesResult,
 } from '../shared/types.js';
 
 const DRIVE_API = 'https://www.googleapis.com/drive/v3/files';
@@ -1775,7 +1786,7 @@ export async function getDriveGameMedia(
     if (matched) {
       const localFolder = findGameFolder(gameTitle, baseDir) || path.join(baseDir, sanitizeTitleForFolder(gameTitle));
       if (path.resolve(matched.dirPath).toLowerCase() === path.resolve(localFolder).toLowerCase()) {
-        return { folderName: matched.name, source: 'desktop', items: [] };
+        return { folderName: matched.name, desktopFolderPath: matched.dirPath, source: 'desktop', items: [] };
       }
 
       const { images, videos } = scanMediaFiles(matched.dirPath);
@@ -1800,6 +1811,7 @@ export async function getDriveGameMedia(
       });
       return {
         folderName: matched.name,
+        desktopFolderPath: matched.dirPath,
         source: 'desktop',
         items,
       };
@@ -1987,6 +1999,204 @@ export async function downloadSingleDriveFile(payload: {
   } catch (err: any) {
     return { ok: false, error: err?.message || 'Không thể tải file từ Google Drive' };
   }
+}
+
+export async function openDriveDesktopGameFolder(
+  gameTitle: string,
+  desktopDirOverride?: string
+): Promise<boolean> {
+  if (!gameTitle || typeof gameTitle !== 'string') return false;
+  const desktopMediaDir = desktopDirOverride || getGoogleDriveDesktopMediaDir();
+  if (!desktopMediaDir || !fs.existsSync(desktopMediaDir)) {
+    return false;
+  }
+  const folders = listDesktopMediaFolders(desktopMediaDir);
+  const matchedName = matchGameFolderName(gameTitle, folders.map((f) => f.name));
+  const matched = matchedName ? folders.find((f) => f.name === matchedName) : null;
+  if (!matched) {
+    return false;
+  }
+  const resolvedRoot = path.resolve(desktopMediaDir);
+  const resolvedDir = path.resolve(matched.dirPath);
+  const rel = path.relative(resolvedRoot, resolvedDir);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+    return false;
+  }
+  return openDirectoryPath(resolvedDir);
+}
+
+export async function deleteDriveMediaFile(payload: {
+  fileId?: string;
+  desktopSrcPath?: string;
+  desktopRootOverride?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    if (payload.desktopSrcPath) {
+      const desktopRoot = payload.desktopRootOverride || (!driveFetchOverride ? getGoogleDriveDesktopMediaDir() : null);
+      if (!desktopRoot) {
+        return { ok: false, error: 'Không tìm thấy thư mục Google Drive for Desktop' };
+      }
+      const resolvedRoot = path.resolve(desktopRoot);
+      const resolvedSrc = path.resolve(payload.desktopSrcPath);
+      const relSrc = path.relative(resolvedRoot, resolvedSrc);
+      if (!relSrc || relSrc.startsWith('..') || path.isAbsolute(relSrc)) {
+        return { ok: false, error: 'Đường dẫn nguồn Drive Desktop không hợp lệ' };
+      }
+      if (!MEDIA_EXTS.has(path.extname(resolvedSrc).toLowerCase())) {
+        return { ok: false, error: 'Định dạng file không được hỗ trợ xóa' };
+      }
+      if (!fs.existsSync(resolvedSrc)) {
+        return { ok: false, error: 'File không còn tồn tại trên Google Drive Desktop' };
+      }
+      const stat = fs.lstatSync(resolvedSrc);
+      if (!stat.isFile()) {
+        return { ok: false, error: 'Chỉ hỗ trợ xóa tệp media hợp lệ' };
+      }
+      await trashOrUnlinkFile(resolvedSrc);
+      return { ok: true };
+    }
+
+    if (payload.fileId) {
+      if (!isValidDriveFileId(payload.fileId)) {
+        return { ok: false, error: 'Drive fileId không hợp lệ' };
+      }
+      const doFetch = await driveFetch();
+      const targetUrl = `${DRIVE_API}/${encodeURIComponent(payload.fileId)}`;
+      const resp = await doFetch(targetUrl, {
+        method: 'PATCH',
+        headers: await authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ trashed: true }),
+      });
+
+      if (resp.ok) {
+        driveFileMetaCache.delete(payload.fileId);
+        return { ok: true };
+      }
+
+      // appDataFolder files do not support Trash -> fall back to permanent DELETE on 400
+      if (resp.status === 400) {
+        const delResp = await doFetch(targetUrl, {
+          method: 'DELETE',
+          headers: await authedHeaders(),
+        });
+        if (delResp.ok) {
+          driveFileMetaCache.delete(payload.fileId);
+          return { ok: true };
+        }
+        return { ok: false, error: `Xóa trên Drive thất bại (${delResp.status})` };
+      }
+
+      if (resp.status === 403) {
+        return {
+          ok: false,
+          error: 'Google Drive từ chối quyền xóa file này (403). Có thể file không do GameVault tải lên — hãy mở trên Drive để xóa.',
+        };
+      }
+      if (resp.status === 404) {
+        return {
+          ok: false,
+          error: 'Không tìm thấy file trên Google Drive (hoặc file không thuộc quyền quản lý của GameVault).',
+        };
+      }
+
+      return { ok: false, error: `Xóa trên Drive thất bại (${resp.status})` };
+    }
+
+    return { ok: false, error: 'Thiếu thông tin file trên Drive để xóa' };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Không thể xóa file trên Google Drive' };
+  }
+}
+
+export async function deleteMediaFiles(payload: {
+  items: DeleteMediaFileTarget[];
+  localMediaBaseDir?: string;
+  desktopRootOverride?: string;
+}): Promise<DeleteMediaFilesResult> {
+  const items = Array.isArray(payload?.items) ? payload.items : [];
+  if (items.length === 0) {
+    return {
+      ok: false,
+      deletedLocalCount: 0,
+      deletedDriveCount: 0,
+      failedCount: 0,
+      results: [],
+      error: 'Không có tệp nào được chọn để xóa',
+    };
+  }
+
+  const baseDir = payload.localMediaBaseDir || loadAppSettings().mediaBaseDir || 'E:\\Game';
+  const results: DeleteMediaFileItemResult[] = new Array(items.length);
+  let deletedLocalCount = 0;
+  let deletedDriveCount = 0;
+  let failedCount = 0;
+
+  let cursor = 0;
+  const CONCURRENCY = 4;
+
+  const worker = async () => {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      const target = items[idx];
+      let localDeleted = false;
+      let driveDeleted = false;
+      const errors: string[] = [];
+      let requestedSomething = false;
+
+      if (target.deleteLocal && target.localPath) {
+        requestedSomething = true;
+        const localRes = await deleteLocalMediaFile(target.localPath, baseDir);
+        if (localRes.ok) {
+          localDeleted = true;
+          deletedLocalCount++;
+        } else {
+          errors.push(localRes.error || 'Không thể xóa file trên máy');
+        }
+      }
+
+      if (target.deleteDrive && (target.driveFileId || target.desktopSrcPath)) {
+        requestedSomething = true;
+        const driveRes = await deleteDriveMediaFile({
+          fileId: target.driveFileId,
+          desktopSrcPath: target.desktopSrcPath,
+          desktopRootOverride: payload.desktopRootOverride,
+        });
+        if (driveRes.ok) {
+          driveDeleted = true;
+          deletedDriveCount++;
+        } else {
+          errors.push(driveRes.error || 'Không thể xóa file trên Google Drive');
+        }
+      }
+
+      if (!requestedSomething) {
+        errors.push('Không có đích xóa hợp lệ');
+      }
+
+      if (errors.length > 0) {
+        failedCount++;
+      }
+
+      results[idx] = {
+        name: target.name,
+        localDeleted,
+        driveDeleted,
+        ...(errors.length > 0 ? { error: errors.join('; ') } : {}),
+      };
+    }
+  };
+
+  await Promise.all(
+    Array.from({ length: Math.min(CONCURRENCY, items.length) }, () => worker())
+  );
+
+  return {
+    ok: failedCount === 0,
+    deletedLocalCount,
+    deletedDriveCount,
+    failedCount,
+    results,
+  };
 }
 
 export async function getDriveMediaStats(): Promise<DriveMediaStats> {

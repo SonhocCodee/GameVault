@@ -47,6 +47,8 @@ import type {
   DriveMediaStats,
   DriveMediaGameEntry,
   DriveGameMediaPreviewResult,
+  DeleteMediaFileTarget,
+  DeleteMediaFilesResult,
   DriveStorageQuota,
   DriveMediaProgress,
   ActiveMediaSyncStatus,
@@ -363,6 +365,12 @@ const electronAPI: ElectronAPI = {
     fileName: string;
   }): Promise<{ ok: boolean; localPath?: string; error?: string }> => {
     return ipcRenderer.invoke('drive:downloadSingleFile', payload);
+  },
+  deleteMediaFiles: (payload: { items: DeleteMediaFileTarget[] }): Promise<DeleteMediaFilesResult> => {
+    return ipcRenderer.invoke('media:deleteFiles', payload);
+  },
+  openDriveDesktopFolder: (gameTitle: string): Promise<boolean> => {
+    return ipcRenderer.invoke('drive:openDesktopFolder', gameTitle);
   },
   getDriveStorageQuota: (): Promise<DriveStorageQuota> => {
     return ipcRenderer.invoke('drive:getStorageQuota');

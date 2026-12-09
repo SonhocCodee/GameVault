@@ -114,6 +114,8 @@ import {
   cancelDriveMediaSync,
   getDriveGameMedia,
   downloadSingleDriveFile,
+  deleteMediaFiles,
+  openDriveDesktopGameFolder,
   listDriveGameBackups,
   getDriveStorageQuota,
   getActiveMediaSyncStatus,
@@ -1706,6 +1708,12 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     fileName: string;
   }) => {
     return downloadSingleDriveFile(payload);
+  });
+  ipcMain.handle('media:deleteFiles', async (_event, payload: { items: import('../shared/types.js').DeleteMediaFileTarget[] }) => {
+    return deleteMediaFiles(payload);
+  });
+  ipcMain.handle('drive:openDesktopFolder', async (_event, gameTitle: string) => {
+    return openDriveDesktopGameFolder(gameTitle);
   });
   ipcMain.handle('drive:getStorageQuota', async () => {
     return getDriveStorageQuota();

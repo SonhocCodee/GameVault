@@ -6,6 +6,27 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-09 22:18] — Máy: DESKTOP-BU4IIOC — Branch: main
+
+### Tóm tắt công việc
+- **Thêm tính năng xóa trực tiếp ảnh/video (đơn lẻ & hàng loạt) trên máy và Google Drive trong Thư viện Media, Lightbox & VideoPlayer, kèm mở thư mục Google Drive for Desktop**:
+  - **Backend (`src/main/media.ts`, `src/main/drive.ts`)**: thêm `trashOrUnlinkFile()`, `openDirectoryPath()`, `deleteLocalMediaFile()`, `deleteDriveMediaFile()` (chuyển vào Thùng rác Drive qua `PATCH { trashed: true }`, fallback `DELETE` cho `appDataFolder`, hỗ trợ Google Drive for Desktop với kiểm tra chống path traversal & phần mở rộng hợp lệ), `deleteMediaFiles()` (xóa song song tối đa 4 luồng), `openDriveDesktopGameFolder()` và trả `desktopFolderPath` trong `getDriveGameMedia()`.
+  - **IPC & Types (`src/shared/types.ts`, `src/main/main.ts`, `src/preload/preload.ts`)**: thêm `DeleteMediaFileTarget`, `DeleteMediaFileItemResult`, `DeleteMediaFilesResult`, `media:deleteFiles` và `drive:openDesktopFolder`.
+  - **UI (`src/renderer/components/GameDetail.tsx`, `Lightbox.tsx`, `VideoPlayer.tsx`)**: thêm nút xóa trên từng card/Lightbox/VideoPlayer, chế độ **Chọn nhiều** (`Xóa đã chọn`), nút **`Xóa hết trên Drive (N)`** trong tab `Trên Drive`, modal xác nhận thông minh (mặc định tick `Xóa luôn bản sao trên Google Drive` khi ảnh local đã sync lên Drive), và hỗ trợ nút **`Mở thư mục Drive`** cho Drive Desktop.
+
+### File chính đã thay đổi
+- `src/main/media.ts`, `src/main/drive.ts`, `src/main/main.ts`, `src/preload/preload.ts`, `src/shared/types.ts`
+- `src/renderer/components/GameDetail.tsx`, `src/renderer/components/Lightbox.tsx`, `src/renderer/components/VideoPlayer.tsx`
+- `tests/drive-media.test.js`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS (exit 0)
+- `npx cross-env ELECTRON_RUN_AS_NODE=1 electron --test tests/drive-media.test.js tests/media.test.js`: PASS (**52/52** pass across 7 suites, 0 failed)
+- `npm run build` (`node scripts/build.js && vite build`): PASS (exit 0)
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã đẩy code tính năng lên `origin/main` (chưa bump version / chưa tạo tag release `v1.0.44`). Nếu muốn phát hành bản cài đặt auto-update, có thể bump `1.0.43` → `1.0.44` và gắn tag `v1.0.44`.
+
 ## [2026-12-09 21:56] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc

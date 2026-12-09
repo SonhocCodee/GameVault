@@ -15,7 +15,8 @@ import {
   Cloud,
   DownloadCloud,
   ExternalLink,
-  Loader2
+  Loader2,
+  Trash2
 } from 'lucide-react';
 import type { MediaItem } from '../../shared/types.js';
 
@@ -28,6 +29,9 @@ export interface VideoPlayerProps {
   onDownloadDriveItem?: (item: MediaItem) => Promise<void>;
   isDownloading?: boolean;
   onOpenExternal?: (url: string) => void;
+  onDeleteItem?: (item: MediaItem) => void;
+  isDeleting?: boolean;
+  pauseKeyboard?: boolean;
 }
 
 export const VideoPlayer: React.FC<VideoPlayerProps> = ({
@@ -39,6 +43,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   onDownloadDriveItem,
   isDownloading,
   onOpenExternal,
+  onDeleteItem,
+  isDeleting = false,
+  pauseKeyboard = false,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -106,7 +113,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   // Keyboard controls
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || pauseKeyboard) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -137,7 +144,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose, togglePlay, toggleFullscreen, toggleMute, duration]);
+  }, [isOpen, pauseKeyboard, onClose, togglePlay, toggleFullscreen, toggleMute, duration]);
 
   if (!isOpen || !item) return null;
 
@@ -244,6 +251,23 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               >
                 <FolderOpen className="h-3.5 w-3.5" />
                 <span>Mở thư mục E:\Game</span>
+              </button>
+            )}
+
+            {onDeleteItem && (
+              <button
+                type="button"
+                onClick={() => onDeleteItem(item)}
+                disabled={Boolean(isDeleting)}
+                className="flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 py-1.5 text-xs font-bold text-rose-200 backdrop-blur-md transition-colors hover:bg-rose-600 hover:text-white disabled:opacity-50"
+                title={item.source === 'drive' ? 'Xóa video này trên Google Drive' : 'Xóa video này'}
+              >
+                {isDeleting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+                <span>{item.source === 'drive' ? 'Xóa trên Drive' : 'Xóa'}</span>
               </button>
             )}
 

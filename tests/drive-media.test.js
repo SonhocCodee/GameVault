@@ -12,9 +12,13 @@ import {
   cancelDriveMediaSync,
   getDriveGameMedia,
   downloadSingleDriveFile,
+  deleteDriveMediaFile,
+  deleteMediaFiles,
+  openDriveDesktopGameFolder,
   isValidDriveFileId,
   isAllowedGoogleThumbUrl,
 } from '../src/main/drive.ts';
+import { deleteLocalMediaFile } from '../src/main/media.ts';
 import { handleDriveProtocolRequest } from '../src/main/protocol.ts';
 import { configureAuth, persistSession, clearSession } from '../src/main/auth.ts';
 
@@ -28,9 +32,11 @@ function createMockDriveFetch() {
   // Map of fileId -> { id, name, mimeType, parents: string[], content: Buffer, modifiedTime?, thumbnailLink?, webViewLink? }
   const files = new Map();
   let mockPageLimit = 0; // 0 = no artificial pagination; > 0 splits listFolder responses
+  const patchOverrideStatus = new Map();
 
   return {
     files,
+    patchOverrideStatus,
     setPageLimit(limit) {
       mockPageLimit = limit;
     },
@@ -56,6 +62,10 @@ function createMockDriveFetch() {
       if (url.pathname === '/drive/v3/files' && method === 'GET') {
         const q = url.searchParams.get('q') || '';
         let list = Array.from(files.values());
+
+        if (q.includes('trashed = false')) {
+          list = list.filter((f) => !f.trashed);
+        }
 
         // Parse simple parents clause: 'parentId' in parents or 'appDataFolder' in parents
         const parentMatch = q.match(/'([^']+)' in parents/);
@@ -218,6 +228,39 @@ function createMockDriveFetch() {
           status: 200,
           headers: { 'Content-Type': item.mimeType || 'application/octet-stream' },
         });
+      }
+
+      // 4b. Trash/Update File: PATCH https://www.googleapis.com/drive/v3/files/:id
+      const patchMatch = url.pathname.match(/\/drive\/v3\/files\/([^/]+)$/);
+      if (patchMatch && method === 'PATCH') {
+        const fileId = decodeURIComponent(patchMatch[1]);
+        const override = patchOverrideStatus.get(fileId);
+        if (override) {
+          return new Response(JSON.stringify({ error: `Forced status ${override}` }), { status: override });
+        }
+        const item = files.get(fileId);
+        if (!item) {
+          return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+        }
+        const body = JSON.parse(init.body || '{}');
+        if (typeof body.trashed === 'boolean') {
+          item.trashed = body.trashed;
+        }
+        return new Response(JSON.stringify({ id: item.id, trashed: Boolean(item.trashed) }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      // 4c. Delete File: DELETE https://www.googleapis.com/drive/v3/files/:id
+      if (patchMatch && method === 'DELETE') {
+        const fileId = decodeURIComponent(patchMatch[1]);
+        const item = files.get(fileId);
+        if (!item) {
+          return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+        }
+        files.delete(fileId);
+        return new Response(null, { status: 204 });
       }
 
       return new Response('Unhandled mock drive URL: ' + urlStr, { status: 404 });
@@ -594,5 +637,153 @@ describe('Google Drive Media (Screenshots) Cloud Sync Suite', () => {
       { userDataDir: protoUserData }
     );
     assert.equal(localPassthrough, null);
+  });
+
+  test('deleteDriveMediaFile trashes via Drive API, falls back to DELETE for appDataFolder, and handles 403/404', async () => {
+    const mediaDir = newTmp('del-api');
+    fs.mkdirSync(path.join(mediaDir, 'The Last of Us Part I'), { recursive: true });
+    fs.writeFileSync(path.join(mediaDir, 'The Last of Us Part I', 'shot1.png'), 'shot1');
+    fs.writeFileSync(path.join(mediaDir, 'The Last of Us Part I', 'shot2.png'), 'shot2');
+    fs.writeFileSync(path.join(mediaDir, 'The Last of Us Part I', 'shot3.png'), 'shot3');
+    await uploadMediaToDrive({ localMediaBaseDir: mediaDir });
+
+    const emptyLocal = newTmp('del-api-empty');
+    const previewBefore = await getDriveGameMedia('The Last of Us Part I', emptyLocal);
+    assert.equal(previewBefore.items.length, 3);
+
+    const shot1 = previewBefore.items.find((i) => i.name === 'shot1.png');
+    const shot2 = previewBefore.items.find((i) => i.name === 'shot2.png');
+    const shot3 = previewBefore.items.find((i) => i.name === 'shot3.png');
+
+    // 1. Standard PATCH trashed=true
+    const res1 = await deleteDriveMediaFile({ fileId: shot1.driveFileId });
+    assert.equal(res1.ok, true);
+    assert.equal(mockDrive.files.get(shot1.driveFileId).trashed, true);
+
+    // 2. Fallback to DELETE on 400 (appDataFolder)
+    mockDrive.patchOverrideStatus.set(shot2.driveFileId, 400);
+    const res2 = await deleteDriveMediaFile({ fileId: shot2.driveFileId });
+    assert.equal(res2.ok, true);
+    assert.equal(mockDrive.files.has(shot2.driveFileId), false);
+
+    // 3. Friendly 403 and 404 errors
+    mockDrive.patchOverrideStatus.set(shot3.driveFileId, 403);
+    const res3 = await deleteDriveMediaFile({ fileId: shot3.driveFileId });
+    assert.equal(res3.ok, false);
+    assert.match(res3.error, /403/);
+
+    const res404 = await deleteDriveMediaFile({ fileId: 'missing_file_id_999' });
+    assert.equal(res404.ok, false);
+    assert.match(res404.error, /Không tìm thấy/);
+
+    // Only shot3 remains visible in getDriveGameMedia
+    const previewAfter = await getDriveGameMedia('The Last of Us Part I', emptyLocal);
+    assert.deepEqual(
+      previewAfter.items.map((i) => i.name),
+      ['shot3.png']
+    );
+  });
+
+  test('deleteDriveMediaFile & deleteLocalMediaFile enforce path/extension safety and remove valid files', async () => {
+    const localBase = newTmp('local-del');
+    const gameDir = path.join(localBase, 'Alan Wake 2');
+    fs.mkdirSync(gameDir, { recursive: true });
+    const validLocal = path.join(gameDir, 'wake.png');
+    const nonMediaLocal = path.join(gameDir, 'notes.txt');
+    const outsideFile = path.join(newTmp('outside'), 'secret.png');
+    fs.writeFileSync(validLocal, 'wake-bytes');
+    fs.writeFileSync(nonMediaLocal, 'do-not-delete');
+    fs.writeFileSync(outsideFile, 'outside-bytes');
+
+    assert.equal((await deleteLocalMediaFile(outsideFile, localBase)).ok, false);
+    assert.equal(fs.existsSync(outsideFile), true);
+    assert.equal((await deleteLocalMediaFile(nonMediaLocal, localBase)).ok, false);
+    assert.equal(fs.existsSync(nonMediaLocal), true);
+    assert.equal((await deleteLocalMediaFile(path.join(gameDir, 'missing.png'), localBase)).ok, false);
+
+    const localOk = await deleteLocalMediaFile(validLocal, localBase);
+    assert.equal(localOk.ok, true);
+    assert.equal(fs.existsSync(validLocal), false);
+
+    // Drive Desktop mode deletion + openDriveDesktopGameFolder
+    const desktopRoot = newTmp('drive-desktop');
+    const desktopGameDir = path.join(desktopRoot, 'Alan Wake 2');
+    fs.mkdirSync(desktopGameDir, { recursive: true });
+    const desktopShot = path.join(desktopGameDir, 'desktop-shot.jpg');
+    const desktopTxt = path.join(desktopGameDir, 'keep.txt');
+    fs.writeFileSync(desktopShot, 'desktop-img');
+    fs.writeFileSync(desktopTxt, 'keep');
+
+    assert.equal(
+      (await deleteDriveMediaFile({ desktopSrcPath: outsideFile, desktopRootOverride: desktopRoot })).ok,
+      false
+    );
+    assert.equal(
+      (await deleteDriveMediaFile({ desktopSrcPath: desktopTxt, desktopRootOverride: desktopRoot })).ok,
+      false
+    );
+    assert.equal(
+      (await deleteDriveMediaFile({ desktopSrcPath: desktopShot, desktopRootOverride: desktopRoot })).ok,
+      true
+    );
+    assert.equal(fs.existsSync(desktopShot), false);
+    assert.equal(await openDriveDesktopGameFolder('Missing Game', desktopRoot), false);
+  });
+
+  test('deleteMediaFiles batch deletes mixed local-only, Drive-only, and synced local+Drive items', async () => {
+    const pcAMediaDir = newTmp('batch-src');
+    const gameDirA = path.join(pcAMediaDir, 'Cyberpunk 2077');
+    fs.mkdirSync(gameDirA, { recursive: true });
+    const localAndDrive = path.join(gameDirA, 'both.png');
+    const driveOnlySrc = path.join(gameDirA, 'drive_only.png');
+    fs.writeFileSync(localAndDrive, 'both-bytes');
+    fs.writeFileSync(driveOnlySrc, 'drive-only-bytes');
+    await uploadMediaToDrive({ localMediaBaseDir: pcAMediaDir });
+
+    // Simulate user deleted drive_only.png locally earlier, plus has a local-only file
+    fs.unlinkSync(driveOnlySrc);
+    const localOnly = path.join(gameDirA, 'local_only.png');
+    fs.writeFileSync(localOnly, 'local-only-bytes');
+
+    const preview = await getDriveGameMedia('Cyberpunk 2077', newTmp('batch-probe'));
+    const bothDriveItem = preview.items.find((i) => i.name === 'both.png');
+    const driveOnlyItem = preview.items.find((i) => i.name === 'drive_only.png');
+    assert.ok(bothDriveItem?.driveFileId);
+    assert.ok(driveOnlyItem?.driveFileId);
+
+    const batchRes = await deleteMediaFiles({
+      localMediaBaseDir: pcAMediaDir,
+      items: [
+        {
+          name: 'both.png',
+          localPath: localAndDrive,
+          driveFileId: bothDriveItem.driveFileId,
+          deleteLocal: true,
+          deleteDrive: true,
+        },
+        {
+          name: 'drive_only.png',
+          driveFileId: driveOnlyItem.driveFileId,
+          deleteLocal: false,
+          deleteDrive: true,
+        },
+        {
+          name: 'local_only.png',
+          localPath: localOnly,
+          deleteLocal: true,
+          deleteDrive: false,
+        },
+      ],
+    });
+
+    assert.equal(batchRes.ok, true);
+    assert.equal(batchRes.deletedLocalCount, 2);
+    assert.equal(batchRes.deletedDriveCount, 2);
+    assert.equal(batchRes.failedCount, 0);
+    assert.equal(fs.existsSync(localAndDrive), false);
+    assert.equal(fs.existsSync(localOnly), false);
+
+    const previewAfter = await getDriveGameMedia('Cyberpunk 2077', newTmp('batch-probe-2'));
+    assert.equal(previewAfter.items.length, 0);
   });
 });
