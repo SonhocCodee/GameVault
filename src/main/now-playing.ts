@@ -1,7 +1,8 @@
 import { NOW_PLAYING_REFRESH_MS } from '../shared/community-live.ts';
+import { normalizeGameClassification } from '../shared/game-classification.ts';
 import { canonicalNonSteamGameKeyFromTitle } from '../shared/game-identity.ts';
 import { isNonGameEntry } from '../shared/non-game-filter.ts';
-import type { Game, TrackerStatus } from '../shared/types.js';
+import type { Game, GameClassification, TrackerStatus } from '../shared/types.js';
 import { getAuthStatus } from './auth.ts';
 import { sendCommunityNowPlaying } from './cloud-db.ts';
 import { loadAppSettings } from './settings.ts';
@@ -11,7 +12,7 @@ export const DEFAULT_NOW_PLAYING_DEBOUNCE_MS = 3_000;
 export function pickPrimaryNowPlayingGame(
   status: Pick<TrackerStatus, 'activeGames'> | null | undefined,
   resolveLocalGame: (gameId: number) => Game | null,
-): { game: Pick<Game, 'title' | 'steam_id' | 'cover_url' | 'banner_url'>; startedAt?: Date } | null {
+): { game: Pick<Game, 'title' | 'steam_id' | 'cover_url' | 'banner_url' | 'classification'>; startedAt?: Date } | null {
   const primary = status?.activeGames?.[0];
   if (!primary || !primary.title) return null;
   const localGame = primary.gameId > 0 ? resolveLocalGame(primary.gameId) : null;
@@ -37,6 +38,7 @@ export type NowPlayingPayload =
       steamId?: number | null;
       coverUrl?: string | null;
       bannerUrl?: string | null;
+      classification?: GameClassification | null;
       startedAt?: string;
     };
 
@@ -58,7 +60,7 @@ function sanitizeRemoteCoverUrl(value?: string | null): string | null {
 }
 
 export function buildNowPlayingPayload(
-  game: Pick<Game, 'title' | 'steam_id' | 'cover_url' | 'banner_url'> | null | undefined,
+  game: Pick<Game, 'title' | 'steam_id' | 'cover_url' | 'banner_url' | 'classification'> | null | undefined,
   startedAt?: Date,
 ): (NowPlayingPayload & { playing: true }) | null {
   const title = typeof game?.title === 'string' ? game.title.trim() : '';
@@ -77,6 +79,7 @@ export function buildNowPlayingPayload(
   }
 
   const gameKey = steamId ? String(steamId) : canonicalNonSteamGameKeyFromTitle(title);
+  const classification = normalizeGameClassification(game?.classification);
   return {
     playing: true,
     gameKey,
@@ -84,6 +87,7 @@ export function buildNowPlayingPayload(
     steamId,
     coverUrl: sanitizeRemoteCoverUrl(game?.cover_url),
     bannerUrl: sanitizeRemoteCoverUrl(game?.banner_url),
+    ...(classification ? { classification } : {}),
     startedAt: (startedAt instanceof Date && !Number.isNaN(startedAt.getTime()) ? startedAt : new Date()).toISOString(),
   };
 }
@@ -137,7 +141,7 @@ export class NowPlayingPublisher {
   }
 
   public syncActiveGame(
-    game: Pick<Game, 'title' | 'steam_id' | 'cover_url' | 'banner_url'> | null | undefined,
+    game: Pick<Game, 'title' | 'steam_id' | 'cover_url' | 'banner_url' | 'classification'> | null | undefined,
     startedAt?: Date,
     options?: { immediate?: boolean },
   ): void {

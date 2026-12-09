@@ -28,9 +28,12 @@ import { getTracker, manualEditPlaytime, cleanupNonGameEntries } from './tracker
 import { initDiscordDetectable } from './discord-detectable.js';
 import { communityRequest, communityUploadImage } from './cloud-db.js';
 import {
+  consumePendingCommunityNotifyContext,
   consumePendingCommunityNotifyOpen,
   setCommunityNotificationsPaused,
   startCommunityNotifications,
+  stopCommunityNotifications,
+  syncCommunityNotificationConnection,
   updateCommunityNotificationsConfig,
 } from './community-notifications.js';
 import {
@@ -786,6 +789,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   ipcMain.handle('community:uploadImage', (_event, bytes, mime) => communityUploadImage(bytes, mime));
   ipcMain.handle('community:baseUrl', () => getWorkerBaseUrl(getCloudConfig()));
   ipcMain.handle('community:consumeNotifyOpen', () => consumePendingCommunityNotifyOpen());
+  ipcMain.handle('community:consumeNotifyContext', () => consumePendingCommunityNotifyContext());
   ipcMain.handle('community:consumeHighlightPrompt', () => consumeLatestHighlightPrompt());
   ipcMain.handle('community:readHighlightImages', async (_event, imagePaths: string[]) => {
     const roots = [resolveMediaRoot(), path.join(app.getPath('userData'), 'highlight-captures')];
@@ -1423,7 +1427,9 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
 
   ipcMain.handle('auth:login', async () => {
     try {
-      return await changeAccount(() => login({ onCallbackReceived: () => lifecycle.showMainWindow() }));
+      const profile = await changeAccount(() => login({ onCallbackReceived: () => lifecycle.showMainWindow() }));
+      syncCommunityNotificationConnection();
+      return profile;
     } finally {
       lifecycle.showMainWindow();
     }
@@ -1431,6 +1437,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
 
   ipcMain.handle('auth:logout', async () => {
     await changeAccount(() => logout());
+    syncCommunityNotificationConnection();
     return true;
   });
 
@@ -1993,6 +2000,7 @@ app.whenReady().then(() => {
       sendPresenceHeartbeat({ offline: false }).catch(() => {});
       syncNowPlayingState();
     }
+    syncCommunityNotificationConnection({ forceReconnect: true });
     notifyBackgroundUpdateStateChanged();
   });
   setInterval(() => {
@@ -2222,6 +2230,7 @@ app.on('before-quit', (event) => {
 app.on('will-quit', () => {
   lifecycle.setForceQuit(true);
   quietMode.dispose();
+  stopCommunityNotifications();
   overlayManager?.destroy();
   try {
     getPowerService().getMonitorManager().detachWindowPowerHook();
@@ -2249,6 +2258,7 @@ app.on('window-all-closed', () => {
   getF6CaptureManager().stop();
   getTracker().stop();
   getPlaytimeWatchImporter().stop();
+  stopCommunityNotifications();
   closeDb();
   if (process.platform !== 'darwin') {
     app.quit();

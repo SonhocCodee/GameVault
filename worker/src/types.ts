@@ -110,6 +110,10 @@ export interface Env {
   CF_ACCOUNT_ID?: string;
   CF_D1_ID?: string;
   CF_WORKER_NAME?: string;
+  DISCORD_WEBHOOK_URL?: string;
+  DISCORD_INVITE_URL?: string;
+  DISCORD_CLIENT_ID?: string;
+  DISCORD_CLIENT_SECRET?: string;
 }
 
 export interface AuthUser {

@@ -13,6 +13,7 @@ import {
   type NowPlayingPlayer,
   type RecentPlayingPlayer,
 } from "../../src/shared/community-live.ts";
+import { normalizeGameClassification } from "../../src/shared/game-classification.ts";
 import type { Env, RouteHandler } from "./types.ts";
 import { base64UrlEncode } from "./auth.ts";
 import { errorResponse, getClientIp, jsonResponse } from "./utils.ts";
@@ -280,7 +281,16 @@ export class CommunityLive {
         incoming.uid.trim().length > 0 &&
         incoming.uid.trim().length <= 160
       ) {
-        event = { type: "notify", uid: incoming.uid.trim() };
+        const kind = typeof incoming.kind === "string" ? incoming.kind.trim().slice(0, 40) : "";
+        const gameKey = typeof incoming.gameKey === "string" ? incoming.gameKey.trim().slice(0, 100) : "";
+        const gameTitle = typeof incoming.gameTitle === "string" ? incoming.gameTitle.trim().slice(0, 160) : "";
+        event = {
+          type: "notify",
+          uid: incoming.uid.trim(),
+          ...(kind ? { kind } : {}),
+          ...(gameKey ? { gameKey } : {}),
+          ...(gameTitle ? { gameTitle } : {}),
+        };
       }
       if (!event) return errorResponse("Invalid broadcast payload", 400);
       const message = JSON.stringify(event);
@@ -312,6 +322,18 @@ export class CommunityLive {
         const uid = incoming.uid.trim();
         const prev = this.nowPlaying.get(uid);
         const sameGame = Boolean(prev && prev.gameKey === incoming.gameKey);
+        const normalizedClassification =
+          incoming.classification === null
+            ? null
+            : normalizeGameClassification(incoming.classification) ?? undefined;
+        const normalizedPlayMode =
+          incoming.playMode === "online" || incoming.playMode === "offline"
+            ? incoming.playMode
+            : undefined;
+        const normalizedDiscordLinked =
+          typeof incoming.discordLinked === "boolean"
+            ? incoming.discordLinked
+            : undefined;
         const entry: NowPlayingPlayer = {
           uid,
           nickname: String(incoming.nickname || "Player").slice(0, 60),
@@ -328,6 +350,15 @@ export class CommunityLive {
               : null,
           coverUrl: incoming.coverUrl ?? null,
           bannerUrl: incoming.bannerUrl ?? null,
+          ...(normalizedClassification !== undefined
+            ? { classification: normalizedClassification }
+            : {}),
+          ...(normalizedPlayMode !== undefined
+            ? { playMode: normalizedPlayMode }
+            : {}),
+          ...(normalizedDiscordLinked !== undefined
+            ? { discordLinked: normalizedDiscordLinked }
+            : {}),
           startedAt: sameGame && prev?.startedAt ? prev.startedAt : incoming.startedAt || new Date(now).toISOString(),
           updatedAt: Number.isFinite(incoming.updatedAt) ? incoming.updatedAt : now,
         };
@@ -340,6 +371,9 @@ export class CommunityLive {
           prev.nickname !== entry.nickname ||
           prev.avatarUrl !== entry.avatarUrl ||
           prev.steamId !== entry.steamId ||
+          (prev.classification ?? null) !== (entry.classification ?? null) ||
+          (prev.playMode ?? null) !== (entry.playMode ?? null) ||
+          (prev.discordLinked ?? null) !== (entry.discordLinked ?? null) ||
           !isSameShopLook(prev.shopLook, entry.shopLook);
 
         if (prev && prev.gameKey.toLowerCase() !== entry.gameKey.toLowerCase()) {
@@ -507,10 +541,27 @@ export async function broadcastCommunityPostDeleted(env: Env, postId: string): P
   await broadcastLiveEvent(env, { type: "post-deleted", postId }, "deleted post");
 }
 
-export async function broadcastCommunityNotify(env: Env, uid: string): Promise<void> {
+export async function broadcastCommunityNotify(
+  env: Env,
+  uid: string,
+  options?: { kind?: string; gameKey?: string; gameTitle?: string },
+): Promise<void> {
   const cleanUid = String(uid || "").trim();
   if (!cleanUid) return;
-  await broadcastLiveEvent(env, { type: "notify", uid: cleanUid }, "notification ping");
+  const kind = typeof options?.kind === "string" ? options.kind.trim().slice(0, 40) : "";
+  const gameKey = typeof options?.gameKey === "string" ? options.gameKey.trim().slice(0, 100) : "";
+  const gameTitle = typeof options?.gameTitle === "string" ? options.gameTitle.trim().slice(0, 160) : "";
+  await broadcastLiveEvent(
+    env,
+    {
+      type: "notify",
+      uid: cleanUid,
+      ...(kind ? { kind } : {}),
+      ...(gameKey ? { gameKey } : {}),
+      ...(gameTitle ? { gameTitle } : {}),
+    },
+    "notification ping",
+  );
 }
 
 export async function updateCommunityNowPlaying(env: Env, player: NowPlayingPlayer): Promise<void> {

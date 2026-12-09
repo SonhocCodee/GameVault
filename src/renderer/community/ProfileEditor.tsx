@@ -1,13 +1,15 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Check, Coins, Gamepad2, Image as ImageIcon, Lock, Monitor, Package, ShoppingBag, Type } from "lucide-react";
+import { Check, CheckCircle2, Coins, ExternalLink, Gamepad2, Image as ImageIcon, Link2, Lock, Monitor, Package, ShoppingBag, Type, Unlink } from "lucide-react";
 import type {
   CommunityAdapter,
   PublicProfile,
   SharedLibraryGame,
 } from "../../shared/community.ts";
+import { isAllowedDiscordInviteUrl } from "../../shared/discord.ts";
 import { shopItem, type ShopCategory, type ShopItem, type ShopLook, type ShopSlot, type ShopState } from "../../shared/shop.ts";
 import { getShopTheme, previewShopTheme, setShopTheme } from "../shop-theme.ts";
 import { communityError, qualifyCommunityUrl } from "./client.ts";
+import type { CommunityDiscordChangedDetail } from "./discord-prompt.ts";
 import { Avatar } from "./CommunityWidgets.tsx";
 import { ShopBanner, ShopName } from "./ShopVisuals.tsx";
 
@@ -47,7 +49,11 @@ export function ProfileEditor({
   items = [],
   games = [],
   desktop = typeof window !== "undefined" && "electronAPI" in window,
+  discordInviteUrl,
+  onOpenExternal,
   onOpenShop,
+  onOpenDiscordModal,
+  onDiscordChanged,
   onSaved,
   onCancel,
   onBusyChange,
@@ -57,7 +63,11 @@ export function ProfileEditor({
   items?: ShopItem[];
   games?: SharedLibraryGame[];
   desktop?: boolean;
+  discordInviteUrl?: string | null;
+  onOpenExternal?: (url: string) => Promise<boolean | void> | void;
   onOpenShop?: () => void;
+  onOpenDiscordModal?: () => void;
+  onDiscordChanged?: () => Promise<void> | void;
   onSaved: () => Promise<void>;
   onCancel: () => void;
   onBusyChange: (busy: boolean) => void;
@@ -89,6 +99,54 @@ export function ProfileEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [shopNotice, setShopNotice] = useState("");
+  const [discordState, setDiscordState] = useState<{
+    discordId: string | null;
+    discordLinked: boolean;
+  }>(() => ({
+    discordId: me.discordId ?? null,
+    discordLinked: Boolean(me.discordLinked || me.discordId),
+  }));
+  const [unlinkingDiscord, setUnlinkingDiscord] = useState(false);
+
+  useEffect(() => {
+    setDiscordState({
+      discordId: me.discordId ?? null,
+      discordLinked: Boolean(me.discordLinked || me.discordId),
+    });
+  }, [me.discordId, me.discordLinked]);
+
+  useEffect(() => {
+    const onChanged = (event: Event) => {
+      const detail = (event as CustomEvent<CommunityDiscordChangedDetail>).detail;
+      if (!detail) return;
+      setDiscordState({
+        discordId: detail.discordId ?? null,
+        discordLinked: Boolean(detail.discordLinked),
+      });
+    };
+    window.addEventListener("community-discord-changed", onChanged);
+    return () => window.removeEventListener("community-discord-changed", onChanged);
+  }, []);
+
+  const handleUnlinkDiscord = async () => {
+    if (unlinkingDiscord || busy || buying) return;
+    setUnlinkingDiscord(true);
+    setError("");
+    try {
+      await api.request("/me/discord", "DELETE");
+      setDiscordState({ discordId: null, discordLinked: false });
+      window.dispatchEvent(
+        new CustomEvent<CommunityDiscordChangedDetail>("community-discord-changed", {
+          detail: { discordId: null, discordLinked: false, discordLinkedAt: null },
+        }),
+      );
+      await onDiscordChanged?.();
+    } catch (err) {
+      setError(communityError(err));
+    } finally {
+      setUnlinkingDiscord(false);
+    }
+  };
 
   useEffect(() => {
     return () => {
@@ -448,6 +506,72 @@ export function ProfileEditor({
             placeholder="Thể loại game yêu thích, cấu hình PC, gu chơi..."
           />
         </label>
+
+        <div className="gv-card-subtle gv-stack-sm" role="region" aria-label="Liên kết Discord">
+          <div className="gv-top" style={{ gap: 10 }}>
+            <div className="gv-stack-sm" style={{ gap: 4 }}>
+              <strong style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
+                <Link2 size={14} className="gv-text-cyan" />
+                Liên kết Discord
+              </strong>
+              {discordState.discordLinked && discordState.discordId ? (
+                <span className="gv-muted" style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "#6ee7b7" }}>
+                  <CheckCircle2 size={13} />
+                  Đã liên kết: <code style={{ fontFamily: "monospace", color: "#fff" }}>{discordState.discordId}</code>
+                </span>
+              ) : (
+                <span className="gv-muted">
+                  Chưa liên kết — liên kết Discord 1-click để nhận @mention khi mời chơi hoặc yêu cầu stream.
+                </span>
+              )}
+            </div>
+            <div className="gv-actions">
+              {(() => {
+                const validInvite = isAllowedDiscordInviteUrl(
+                  discordInviteUrl ?? me.discordInviteUrl,
+                );
+                if (!validInvite) return null;
+                return (
+                  <button
+                    type="button"
+                    disabled={unlinkingDiscord}
+                    onClick={() => {
+                      if (onOpenExternal) {
+                        void onOpenExternal(validInvite);
+                      } else if (typeof window !== "undefined") {
+                        window.open(validInvite, "_blank", "noopener,noreferrer");
+                      }
+                    }}
+                  >
+                    <ExternalLink size={13} />
+                    Vào nhóm Discord
+                  </button>
+                );
+              })()}
+              {onOpenDiscordModal && (
+                <button
+                  type="button"
+                  disabled={unlinkingDiscord}
+                  onClick={onOpenDiscordModal}
+                >
+                  <Link2 size={13} />
+                  {discordState.discordLinked ? "Đổi Discord" : "Liên kết Discord"}
+                </button>
+              )}
+              {discordState.discordLinked && (
+                <button
+                  type="button"
+                  className="gv-btn-danger"
+                  disabled={unlinkingDiscord}
+                  onClick={() => void handleUnlinkDiscord()}
+                >
+                  <Unlink size={13} />
+                  {unlinkingDiscord ? "Đang hủy..." : "Hủy liên kết"}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
       </fieldset>
       {error && (
         <p className="gv-error" role="alert">

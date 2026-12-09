@@ -9,7 +9,20 @@ import type {
   TrackerStatus,
   WishlistSearchResult,
 } from '../shared/types.js';
-import type { PublicGame, CommunitySearchRequest } from '../shared/community.ts';
+import type { PublicGame, CommunitySearchRequest, CommunityRequest, CommunityMeResponse } from '../shared/community.ts';
+import type { CommunityLiveNotifyEvent } from '../shared/types.js';
+import { DiscordLinkModal } from './community/DiscordLinkModal.js';
+import {
+  capturePostUpdateDiscordPrompt,
+  createDiscordInvitePromptContextKey,
+  isActionableCommunityInviteKind,
+  shouldPromptDiscordForReceivedInvite,
+  shouldPromptDiscordOnLogin,
+  shouldPromptDiscordPostUpdate,
+  type CommunityDiscordChangedDetail,
+  type DiscordPromptReason,
+  type PostUpdateDiscordPrompt,
+} from './community/discord-prompt.js';
 import { Navbar } from './components/Navbar.js';
 import { GameCard } from './components/GameCard.js';
 import { SyncModal } from './components/SyncModal.js';
@@ -334,11 +347,59 @@ export default function App() {
   const [bugModalOpen, setBugModalOpen] = useState<boolean>(false);
   const [bugModalTab, setBugModalTab] = useState<'bugs' | 'updates'>('bugs');
   const [postUpdateInfo, setPostUpdateInfo] = useState<PostUpdateInfo | null>(null);
+  const [pendingPostUpdateDiscordPrompt, setPendingPostUpdateDiscordPrompt] =
+    useState<PostUpdateDiscordPrompt | null>(null);
+  const [dismissedPostUpdateDiscordVersions, setDismissedPostUpdateDiscordVersions] =
+    useState<string[]>([]);
+  const [dismissedInviteIds, setDismissedInviteIds] = useState<string[]>([]);
+  const [dismissedLoginDiscordUids, setDismissedLoginDiscordUids] = useState<string[]>([]);
+  const [pendingLiveInviteEvent, setPendingLiveInviteEvent] =
+    useState<CommunityLiveNotifyEvent | null>(null);
+  const [discordMeCache, setDiscordMeCache] = useState<{
+    uid: string;
+    discordLinked: boolean;
+    discordId: string | null;
+    discordInviteUrl: string | null;
+    discordOAuthEnabled?: boolean;
+  } | null>(null);
+  const [discordLinkModal, setDiscordLinkModal] = useState<{
+    open: boolean;
+    reason: DiscordPromptReason;
+    discordInviteUrl: string | null;
+    discordOAuthEnabled?: boolean;
+    initialDiscordId: string | null;
+    postUpdateVersion?: string | null;
+    inviteNotificationId?: string | null;
+  }>({
+    open: false,
+    reason: 'post_update',
+    discordInviteUrl: null,
+    discordOAuthEnabled: false,
+    initialDiscordId: null,
+  });
+  const checkedSessionDiscordUidRef = useRef<string | null>(null);
+
+  const communityModalRequest = useCallback<CommunityRequest>(
+    (path, method = 'GET', body) => {
+      if (!window.electronAPI?.communityRequest) {
+        return Promise.reject(new Error('Community API unavailable'));
+      }
+      const normalizedPath = path.startsWith('/api/community')
+        ? path
+        : `/api/community${path.startsWith('/') ? path : `/${path}`}`;
+      return window.electronAPI.communityRequest(normalizedPath, method, body);
+    },
+    [],
+  );
 
   useEffect(() => {
     window.electronAPI?.getPostUpdateInfo?.().then((info) => {
       if (info) {
         setPostUpdateInfo(info);
+        const captured = capturePostUpdateDiscordPrompt(info);
+        if (captured) {
+          setPendingPostUpdateDiscordPrompt(captured);
+        }
         if (info.justUpdated) {
           setBugModalTab('updates');
           setBugModalOpen(true);
@@ -346,6 +407,195 @@ export default function App() {
       }
     }).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    const onDiscordChanged = (event: Event) => {
+      const detail = (event as CustomEvent<CommunityDiscordChangedDetail>).detail;
+      if (!detail) return;
+      setDiscordMeCache((prev) =>
+        prev
+          ? {
+              ...prev,
+              discordLinked: Boolean(detail.discordLinked),
+              discordId: detail.discordId ?? null,
+            }
+          : prev,
+      );
+    };
+    window.addEventListener('community-discord-changed', onDiscordChanged);
+    return () => window.removeEventListener('community-discord-changed', onDiscordChanged);
+  }, []);
+
+  useEffect(() => {
+    if (!authStatus?.loggedIn) {
+      checkedSessionDiscordUidRef.current = null;
+      setDiscordMeCache(null);
+      setPendingLiveInviteEvent(null);
+      setDismissedLoginDiscordUids([]);
+      return;
+    }
+    const uid = authStatus.profile?.uid || '';
+    if (checkedSessionDiscordUidRef.current && checkedSessionDiscordUidRef.current !== uid) {
+      checkedSessionDiscordUidRef.current = null;
+      setDiscordMeCache(null);
+    }
+  }, [authStatus?.loggedIn, authStatus?.profile?.uid]);
+
+  useEffect(() => {
+    const uid = authStatus?.profile?.uid;
+    if (
+      !authStatus?.loggedIn ||
+      !uid ||
+      !onboardingChecked ||
+      firstRunOpen ||
+      bugModalOpen ||
+      featureTourOpen ||
+      discordLinkModal.open
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const evaluateWithProfile = (profile: {
+      discordLinked: boolean;
+      discordId: string | null;
+      discordInviteUrl: string | null;
+      discordOAuthEnabled?: boolean;
+      pendingInviteNotification?: CommunityMeResponse['pendingInviteNotification'];
+    }) => {
+      if (
+        shouldPromptDiscordPostUpdate({
+          loggedIn: true,
+          firstRunOpen,
+          bugModalOpen,
+          featureTourOpen,
+          discordLinked: profile.discordLinked,
+          pendingPostUpdatePrompt: pendingPostUpdateDiscordPrompt,
+          dismissedVersions: dismissedPostUpdateDiscordVersions,
+        })
+      ) {
+        setDiscordLinkModal({
+          open: true,
+          reason: 'post_update',
+          discordInviteUrl: profile.discordInviteUrl ?? null,
+          discordOAuthEnabled: Boolean(profile.discordOAuthEnabled),
+          initialDiscordId: profile.discordId ?? null,
+          postUpdateVersion: pendingPostUpdateDiscordPrompt?.version ?? null,
+        });
+        return;
+      }
+
+      if (
+        shouldPromptDiscordForReceivedInvite({
+          signedIn: true,
+          discordLinked: profile.discordLinked,
+          firstRunOpen,
+          bugModalOpen,
+          featureTourOpen,
+          pendingInvite: profile.pendingInviteNotification ?? null,
+          liveNotify: pendingLiveInviteEvent,
+          dismissedInviteIds,
+        })
+      ) {
+        const inviteId = createDiscordInvitePromptContextKey(
+          profile.pendingInviteNotification ?? null,
+        );
+        setPendingLiveInviteEvent(null);
+        setDiscordLinkModal({
+          open: true,
+          reason: 'received_invite',
+          discordInviteUrl: profile.discordInviteUrl ?? null,
+          discordOAuthEnabled: Boolean(profile.discordOAuthEnabled),
+          initialDiscordId: profile.discordId ?? null,
+          inviteNotificationId: inviteId,
+        });
+        return;
+      }
+
+      if (
+        shouldPromptDiscordOnLogin({
+          loggedIn: true,
+          uid,
+          firstRunOpen,
+          bugModalOpen,
+          featureTourOpen,
+          discordLinked: profile.discordLinked,
+          dismissedUids: dismissedLoginDiscordUids,
+        })
+      ) {
+        setDiscordLinkModal({
+          open: true,
+          reason: 'login',
+          discordInviteUrl: profile.discordInviteUrl ?? null,
+          discordOAuthEnabled: Boolean(profile.discordOAuthEnabled),
+          initialDiscordId: profile.discordId ?? null,
+        });
+      }
+    };
+
+    if (checkedSessionDiscordUidRef.current === uid && discordMeCache?.uid === uid) {
+      evaluateWithProfile(discordMeCache);
+      return;
+    }
+
+    if (checkedSessionDiscordUidRef.current === uid) {
+      return;
+    }
+    checkedSessionDiscordUidRef.current = uid;
+    let completed = false;
+
+    void communityModalRequest<CommunityMeResponse>('/me')
+      .then((me) => {
+        if (cancelled) return;
+        if (!me) {
+          if (checkedSessionDiscordUidRef.current === uid) {
+            checkedSessionDiscordUidRef.current = null;
+          }
+          return;
+        }
+        completed = true;
+        const summary = {
+          uid,
+          discordLinked: Boolean(me.discordLinked || me.discordId),
+          discordId: me.discordId ?? null,
+          discordInviteUrl: me.discordInviteUrl ?? null,
+          discordOAuthEnabled: Boolean(me.discordOAuthEnabled),
+        };
+        setDiscordMeCache(summary);
+        evaluateWithProfile({
+          ...summary,
+          pendingInviteNotification: me.pendingInviteNotification ?? null,
+        });
+      })
+      .catch(() => {
+        if (!cancelled && checkedSessionDiscordUidRef.current === uid) {
+          checkedSessionDiscordUidRef.current = null;
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      if (!completed && checkedSessionDiscordUidRef.current === uid) {
+        checkedSessionDiscordUidRef.current = null;
+      }
+    };
+  }, [
+    authStatus?.loggedIn,
+    authStatus?.profile?.uid,
+    onboardingChecked,
+    firstRunOpen,
+    bugModalOpen,
+    featureTourOpen,
+    discordLinkModal.open,
+    pendingPostUpdateDiscordPrompt,
+    dismissedPostUpdateDiscordVersions,
+    pendingLiveInviteEvent,
+    dismissedInviteIds,
+    dismissedLoginDiscordUids,
+    discordMeCache,
+    communityModalRequest,
+  ]);
 
   // Fetch games from SQLite backend
   const fetchGames = useCallback(async () => {
@@ -753,6 +1003,38 @@ export default function App() {
       showToast(`📸 F6 Capture: Đã đồng bộ ảnh vào "${info.gameTitle}"`);
     });
 
+    const checkClickedInviteContext = () => {
+      window.electronAPI?.consumeCommunityNotifyContext?.().then((ctx) => {
+        if (!ctx || !isActionableCommunityInviteKind(ctx.kind)) return;
+        const inviteKey = createDiscordInvitePromptContextKey(ctx);
+        void communityModalRequest<CommunityMeResponse>('/me')
+          .then((me) => {
+            if (!me || me.discordLinked || me.discordId) return;
+            setDiscordMeCache((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    discordLinked: false,
+                    discordId: null,
+                    discordInviteUrl: me.discordInviteUrl ?? prev.discordInviteUrl,
+                    discordOAuthEnabled:
+                      me.discordOAuthEnabled ?? prev.discordOAuthEnabled,
+                  }
+                : null,
+            );
+            setDiscordLinkModal({
+              open: true,
+              reason: 'received_invite',
+              discordInviteUrl: me.discordInviteUrl ?? null,
+              discordOAuthEnabled: Boolean(me.discordOAuthEnabled),
+              initialDiscordId: me.discordId ?? null,
+              inviteNotificationId: inviteKey,
+            });
+          })
+          .catch(() => {});
+      }).catch(() => {});
+    };
+
     const openCommunityNotifications = () => {
       setCommunitySearch(undefined);
       setProfileRequest(0);
@@ -761,12 +1043,37 @@ export default function App() {
       setNotificationRequest((request) => request + 1);
       setView('community');
       window.scrollTo({ top: 0 });
+      checkClickedInviteContext();
     };
 
     const unsubNotify = window.electronAPI?.onCommunityNotifyOpen?.(openCommunityNotifications);
     window.electronAPI?.consumeCommunityNotifyOpen?.().then((pending) => {
-      if (pending) openCommunityNotifications();
+      if (pending) {
+        openCommunityNotifications();
+      } else {
+        checkClickedInviteContext();
+      }
     }).catch(() => {});
+
+    const unsubLiveNotify = window.electronAPI?.onCommunityLiveNotify?.((event) => {
+      if (!isActionableCommunityInviteKind(event?.kind)) return;
+      void communityModalRequest<CommunityMeResponse>('/me')
+        .then((me) => {
+          if (!me || me.discordLinked || me.discordId) return;
+          setDiscordMeCache((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  discordLinked: false,
+                  discordId: null,
+                  discordInviteUrl: me.discordInviteUrl ?? prev.discordInviteUrl,
+                }
+              : null,
+          );
+          setPendingLiveInviteEvent(event);
+        })
+        .catch(() => {});
+    });
 
     const openHighlightPrompt = (payload: HighlightPromptPayload) => {
       setCommunitySearch(undefined);
@@ -789,9 +1096,10 @@ export default function App() {
       if (unsubUpdated) unsubUpdated();
       if (unsubShot) unsubShot();
       if (unsubNotify) unsubNotify();
+      if (unsubLiveNotify) unsubLiveNotify();
       if (unsubHighlight) unsubHighlight();
     };
-  }, [fetchGames, showToast]);
+  }, [fetchGames, showToast, communityModalRequest]);
 
   // Global ESC key handling for library return
   useEffect(() => {
@@ -2075,6 +2383,65 @@ export default function App() {
         </div>
       )}
 
+      <DiscordLinkModal
+        open={discordLinkModal.open}
+        reason={discordLinkModal.reason}
+        discordInviteUrl={discordLinkModal.discordInviteUrl}
+        discordOAuthEnabled={Boolean(discordLinkModal.discordOAuthEnabled)}
+        initialDiscordId={discordLinkModal.initialDiscordId}
+        request={communityModalRequest}
+        openExternal={(url) => window.electronAPI?.openExternalUrl?.(url)}
+        onLinked={(res) => {
+          const uid = authStatus?.profile?.uid;
+          if (uid) {
+            setDiscordMeCache((prev) => ({
+              uid,
+              discordLinked: Boolean(res.discordLinked),
+              discordId: res.discordId ?? null,
+              discordInviteUrl: prev?.discordInviteUrl ?? discordLinkModal.discordInviteUrl,
+            }));
+          }
+          if (discordLinkModal.postUpdateVersion) {
+            setDismissedPostUpdateDiscordVersions((prev) =>
+              prev.includes(discordLinkModal.postUpdateVersion!)
+                ? prev
+                : [...prev, discordLinkModal.postUpdateVersion!],
+            );
+            setPendingPostUpdateDiscordPrompt(null);
+          }
+          setPendingLiveInviteEvent(null);
+          if (!discordLinkModal.discordInviteUrl) {
+            setDiscordLinkModal((prev) => ({ ...prev, open: false }));
+          }
+          showToast('✅ Đã liên kết Discord thành công!');
+        }}
+        onClose={() => {
+          if (discordLinkModal.reason === 'post_update' && discordLinkModal.postUpdateVersion) {
+            setDismissedPostUpdateDiscordVersions((prev) =>
+              prev.includes(discordLinkModal.postUpdateVersion!)
+                ? prev
+                : [...prev, discordLinkModal.postUpdateVersion!],
+            );
+            setPendingPostUpdateDiscordPrompt(null);
+          }
+          if (discordLinkModal.reason === 'received_invite' && discordLinkModal.inviteNotificationId) {
+            setDismissedInviteIds((prev) =>
+              prev.includes(discordLinkModal.inviteNotificationId!)
+                ? prev
+                : [...prev, discordLinkModal.inviteNotificationId!],
+            );
+          }
+          if (discordLinkModal.reason === 'login' && authStatus?.profile?.uid) {
+            const loginUid = authStatus.profile.uid;
+            setDismissedLoginDiscordUids((prev) =>
+              prev.includes(loginUid) ? prev : [...prev, loginUid],
+            );
+          }
+          setPendingLiveInviteEvent(null);
+          setDiscordLinkModal((prev) => ({ ...prev, open: false }));
+        }}
+      />
+
       <FeatureTourOverlay
         isOpen={featureTourOpen}
         canSkip={tourCanSkip}
@@ -2084,7 +2451,7 @@ export default function App() {
         isLoggedIn={Boolean(authStatus?.loggedIn)}
         addGameModalOpen={addGameModalOpen}
         bugModalOpen={bugModalOpen}
-        pausedByModal={addGameModalOpen || bugModalOpen || syncModalOpen || wishlistModalOpen || view === 'power'}
+        pausedByModal={addGameModalOpen || bugModalOpen || syncModalOpen || wishlistModalOpen || discordLinkModal.open || view === 'power'}
         onSwitchView={handleTourSwitchView}
         onOpenGameDetail={handleTourOpenGameDetail}
         onSetLibraryLayout={handleTourSetLibraryLayout}

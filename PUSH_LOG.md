@@ -6,6 +6,38 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-09 16:37] — Máy: CNTT-PM6 — Branch: main
+
+### Tóm tắt công việc
+- **Release `v1.0.41` — Mời chơi game online (đa kênh in-app + Windows + Discord), Yêu cầu stream game offline qua Discord, Liên kết Discord 1-click (OAuth2), nâng cấp thẻ Discord Webhook & Top game mặc định Offline**:
+  - **Phân loại game Online/Offline & làm giàu metadata Đang chơi (`src/shared/game-classification.ts`, `src/shared/community-live.ts`, `src/main/now-playing.ts`, `worker/src/community-live.ts`, `worker/src/routes/community.ts`)**:
+    - Thêm `resolveNowPlayingPlayMode` phân biệt `online` (`Mời chơi`) và `offline`/`hybrid` (`Yêu cầu stream`), giữ nguyên 0 D1 writes và không lộ raw `discord_id` ra snapshot công khai.
+  - **Mời chơi & Yêu cầu stream đa kênh (`worker/src/routes/community.ts`, `worker/src/discord-webhook.ts`, `src/main/community-notifications.ts`, `src/main/main.ts`, `src/preload/preload.ts`, `src/renderer/community/CommunityHub.tsx`)**:
+    - Thêm `POST /api/community/now-playing/invite` và `POST /api/community/now-playing/stream-request` cho cá nhân và nhóm đang chơi (không chặn cứng người chưa liên kết Discord): gửi thông báo vào `community_notifications`, ping WebSocket real-time + thông báo Windows vượt Gaming Quiet Mode, và bắn Discord Webhook có `@mention` (`<@discordId>`) hoặc tên trong app.
+    - Nâng cấp thẻ Discord Webhook (`src/shared/discord.ts`, `public/brand-icon.png`): hiển thị logo + tên `GameVault`, avatar người mời, ảnh banner/thumbnail game, bố cục 1 cột dễ đọc và footer sạch (bỏ mã nội bộ `t_...`).
+  - **Liên kết Discord 1-click (OAuth2) & luồng nhắc không chặn (`worker/src/routes/community.ts`, `src/renderer/community/DiscordLinkModal.tsx`, `src/renderer/community/discord-prompt.ts`, `src/renderer/community/ProfileEditor.tsx`, `src/renderer/App.tsx`, `worker/migrations/0030_discord_and_invites.sql`)**:
+    - Thêm `POST /me/discord/oauth/start`, `GET /discord/oauth/callback` và `PUT`/`DELETE /me/discord`; tự gợi ý liên kết ở lần mở app/đăng nhập tiếp theo (`shouldPromptDiscordOnLogin`), hiện nút **Tham gia nhóm Discord** ngay sau khi liên kết xong và gắn nút **Nhóm Discord** trong mục Đang chơi & Hồ sơ.
+  - **Top game cộng đồng (`src/renderer/community/CommunityHub.tsx`) & tối ưu bundle (`vite.config.ts`, `community-web/vite.config.ts`)**:
+    - Đặt mặc định bộ lọc `Chế độ chơi` là `Offline` (`Offline → Online → Tất cả`) và tách chunk build production.
+  - **Nâng `version` `1.0.40` → `1.0.41` trong `package.json`, `package-lock.json`, cập nhật `src/shared/changelog.ts`, và làm sạch `PENDING_PUSH.md`.**
+
+### File chính đã thay đổi
+- `src/shared/discord.ts` (mới), `src/shared/game-classification.ts` (mới), `src/shared/community.ts`, `src/shared/community-live.ts`, `src/shared/types.ts`, `src/shared/changelog.ts`
+- `src/main/cloud-db.ts`, `src/main/community-notifications.ts`, `src/main/main.ts`, `src/main/now-playing.ts`, `src/preload/preload.ts`
+- `src/renderer/App.tsx`, `src/renderer/community/DiscordLinkModal.tsx` (mới), `src/renderer/community/discord-prompt.ts` (mới), `src/renderer/community/CommunityHub.tsx`, `src/renderer/community/ProfileEditor.tsx`, `src/renderer/community/community.css`, `src/renderer/community/live-feed.ts`
+- `worker/migrations/0030_discord_and_invites.sql` (mới), `worker/schema.sql`, `worker/src/discord-webhook.ts` (mới), `worker/src/community-live.ts`, `worker/src/routes/community.ts`, `worker/src/types.ts`, `wrangler.toml`
+- `public/brand-icon.png` (mới), `vite.config.ts`, `community-web/vite.config.ts`, `package.json`, `package-lock.json`, `PUSH_LOG.md`, `PENDING_PUSH.md`
+- `tests/discord-invites.test.js` (mới), `tests/discord-invites-challenger.test.js` (mới)
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit` & `npx tsc --noEmit -p worker/tsconfig.json`: **PASS** (exit 0).
+- `npm run build` (`2222` modules): **PASS** (exit 0; đã xóa `dist-electron/cloud-config.json` & `*.map`).
+- `npx cross-env ELECTRON_RUN_AS_NODE=1 electron --test tests/discord-invites.test.js tests/discord-invites-challenger.test.js tests/ui.test.js tests/community-scroll-restore.test.js`: **PASS** (**61/61** pass, `16` suites, `0` fail).
+- D1 Migration `0030_discord_and_invites.sql` đã áp dụng lên remote `game-vault-d1`; Worker `game-vault-worker` đã deploy bản mới (Version ID: `5f1f97b2-bc88-49cb-af29-7b3f958cb42e`); đã nạp 2 secret `DISCORD_WEBHOOK_URL` & `DISCORD_CLIENT_SECRET` trên Cloudflare.
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã push `main` và tag `v1.0.41` để kích hoạt `.github/workflows/release.yml` (tự động build & publish bản cài đặt Windows auto-update lên GitHub Releases). Kiểm tra tab Actions/Releases trên GitHub để xác nhận bản `v1.0.41` hoàn tất phát hành.
+
 ## [2026-12-09 15:15] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc

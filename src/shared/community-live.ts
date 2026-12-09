@@ -1,4 +1,10 @@
 import type { ShopLook } from "./shop.ts";
+import type { GameClassification } from "./types.ts";
+import {
+  normalizeGameClassification,
+  resolveNowPlayingPlayMode,
+  type PlayMode,
+} from "./game-classification.ts";
 
 export interface CommunityPostCreated {
   type: "post-created";
@@ -14,6 +20,9 @@ export interface CommunityPostDeleted {
 export interface CommunityNotifyPing {
   type: "notify";
   uid: string;
+  kind?: string;
+  gameKey?: string;
+  gameTitle?: string;
 }
 
 export interface NowPlayingPlayer {
@@ -26,6 +35,9 @@ export interface NowPlayingPlayer {
   steamId?: number | null;
   coverUrl: string | null;
   bannerUrl?: string | null;
+  classification?: GameClassification | null;
+  playMode?: PlayMode;
+  discordLinked?: boolean;
   startedAt: string;
   updatedAt: number;
 }
@@ -36,11 +48,14 @@ export interface NowPlayingGameGroup {
   steamId?: number | null;
   coverUrl: string | null;
   bannerUrl?: string | null;
+  classification?: GameClassification | null;
+  playMode?: PlayMode;
   players: Array<{
     uid: string;
     nickname: string;
     avatarUrl: string | null;
     shopLook?: ShopLook;
+    discordLinked?: boolean;
     startedAt: string;
   }>;
 }
@@ -111,12 +126,22 @@ function normalizeSteamId(value?: number | null): number | null {
     : null;
 }
 
+function normalizePlayMode(value: unknown): PlayMode | undefined {
+  return value === "online" || value === "offline" ? value : undefined;
+}
+
+function isKnownClassification(
+  value: GameClassification | null | undefined,
+): boolean {
+  return value === "online" || value === "hybrid" || value === "offline";
+}
+
 export function groupNowPlayingByGame(
   players: readonly NowPlayingPlayer[],
 ): NowPlayingGameGroup[] {
   const groups = new Map<
     string,
-    NowPlayingGameGroup & { latestUpdatedAt: number }
+    NowPlayingGameGroup & { latestUpdatedAt: number; explicitPlayMode?: PlayMode }
   >();
 
   for (const player of players) {
@@ -126,6 +151,21 @@ export function groupNowPlayingByGame(
     const existing = groups.get(mapKey);
     const validSteamId = normalizeSteamId(player.steamId);
     const playerUpdatedAt = Number.isFinite(player.updatedAt) ? player.updatedAt : 0;
+    const playerClassification =
+      player.classification === null
+        ? null
+        : normalizeGameClassification(player.classification) ?? undefined;
+    const playerPlayMode = normalizePlayMode(player.playMode);
+    const playerEntry = {
+      uid: player.uid,
+      nickname: player.nickname,
+      avatarUrl: player.avatarUrl ?? null,
+      shopLook: player.shopLook,
+      ...(player.discordLinked !== undefined
+        ? { discordLinked: Boolean(player.discordLinked) }
+        : {}),
+      startedAt: player.startedAt,
+    };
 
     if (!existing) {
       groups.set(mapKey, {
@@ -134,16 +174,20 @@ export function groupNowPlayingByGame(
         steamId: validSteamId,
         coverUrl: player.coverUrl || null,
         bannerUrl: player.bannerUrl || null,
+        ...(playerClassification !== undefined
+          ? { classification: playerClassification }
+          : {}),
+        explicitPlayMode: playerPlayMode,
+        playMode:
+          playerPlayMode ??
+          resolveNowPlayingPlayMode({
+            gameKey: rawKey,
+            title: player.title,
+            steamId: validSteamId,
+            classification: playerClassification,
+          }),
         latestUpdatedAt: playerUpdatedAt,
-        players: [
-          {
-            uid: player.uid,
-            nickname: player.nickname,
-            avatarUrl: player.avatarUrl ?? null,
-            shopLook: player.shopLook,
-            startedAt: player.startedAt,
-          },
-        ],
+        players: [playerEntry],
       });
       continue;
     }
@@ -157,17 +201,40 @@ export function groupNowPlayingByGame(
     if (!existing.steamId && validSteamId) {
       existing.steamId = validSteamId;
     }
+    if (
+      playerClassification !== undefined &&
+      (existing.classification === undefined ||
+        (!isKnownClassification(existing.classification) &&
+          isKnownClassification(playerClassification)))
+    ) {
+      existing.classification = playerClassification;
+    }
+    if (!existing.explicitPlayMode && playerPlayMode) {
+      existing.explicitPlayMode = playerPlayMode;
+    }
+    existing.playMode =
+      existing.explicitPlayMode ??
+      resolveNowPlayingPlayMode({
+        gameKey: existing.gameKey,
+        title: existing.title,
+        steamId: existing.steamId,
+        classification: existing.classification,
+      });
     if (playerUpdatedAt > existing.latestUpdatedAt) {
       existing.latestUpdatedAt = playerUpdatedAt;
     }
-    if (!existing.players.some((entry) => entry.uid === player.uid)) {
-      existing.players.push({
-        uid: player.uid,
-        nickname: player.nickname,
-        avatarUrl: player.avatarUrl ?? null,
-        shopLook: player.shopLook,
-        startedAt: player.startedAt,
-      });
+    const existingPlayerIdx = existing.players.findIndex(
+      (entry) => entry.uid === player.uid,
+    );
+    if (existingPlayerIdx === -1) {
+      existing.players.push(playerEntry);
+    } else if (
+      existing.players[existingPlayerIdx].discordLinked === undefined &&
+      player.discordLinked !== undefined
+    ) {
+      existing.players[existingPlayerIdx].discordLinked = Boolean(
+        player.discordLinked,
+      );
     }
   }
 
@@ -188,7 +255,10 @@ export function groupNowPlayingByGame(
       }
       return a.title.localeCompare(b.title, "vi");
     })
-    .map(({ latestUpdatedAt: _latest, ...group }) => group);
+    .map(
+      ({ latestUpdatedAt: _latest, explicitPlayMode: _explicit, ...group }) =>
+        group,
+    );
 }
 
 /**

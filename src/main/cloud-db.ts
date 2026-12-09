@@ -31,6 +31,7 @@ import type {
   CloudSessionItem,
   CommunityPick,
   Game,
+  GameClassification,
   HardwareProfile,
   LeaderboardEntry,
   LibrarySyncOptions,
@@ -925,6 +926,7 @@ export async function sendCommunityNowPlaying(
         steamId?: number | null;
         coverUrl?: string | null;
         bannerUrl?: string | null;
+        classification?: GameClassification | null;
         startedAt?: string;
       },
 ): Promise<void> {

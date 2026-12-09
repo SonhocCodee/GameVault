@@ -141,8 +141,11 @@ CREATE TABLE IF NOT EXISTS community_profiles (
  share_library INTEGER NOT NULL DEFAULT 1, suspended INTEGER NOT NULL DEFAULT 0,
  avatar_preset TEXT, banner_preset TEXT,
  banner_game_key TEXT, banner_game_url TEXT,
+ discord_id TEXT, discord_linked_at TEXT,
  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE INDEX IF NOT EXISTS idx_community_profiles_discord_id
+  ON community_profiles(discord_id) WHERE discord_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS community_library (
  uid TEXT NOT NULL, game_key TEXT NOT NULL, title TEXT NOT NULL, steam_id INTEGER,
  cover_url TEXT, status TEXT NOT NULL, playtime_minutes INTEGER NOT NULL DEFAULT 0,
@@ -188,7 +191,8 @@ CREATE TABLE IF NOT EXISTS community_blocks (
 );
 CREATE TABLE IF NOT EXISTS community_notifications (
  id TEXT PRIMARY KEY, uid TEXT NOT NULL, actor_uid TEXT NOT NULL, post_id TEXT NOT NULL,
- kind TEXT NOT NULL, is_read INTEGER NOT NULL DEFAULT 0,
+ kind TEXT NOT NULL, game_key TEXT, game_title TEXT, payload_json TEXT,
+ is_read INTEGER NOT NULL DEFAULT 0,
  created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(uid,actor_uid,post_id,kind)
 );
 CREATE INDEX IF NOT EXISTS idx_community_notifications_user ON community_notifications(uid,created_at DESC);

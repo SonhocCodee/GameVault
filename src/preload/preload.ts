@@ -61,6 +61,8 @@ import type {
   MonitorProfile,
   ElectricityPricingConfig,
   OverlayConfig,
+  PendingCommunityNotifyContext,
+  CommunityLiveNotifyEvent,
 } from '../shared/types.js';
 
 const electronAPI: ElectronAPI = {
@@ -481,6 +483,16 @@ const electronAPI: ElectronAPI = {
   },
   consumeCommunityNotifyOpen: (): Promise<boolean> => {
     return ipcRenderer.invoke('community:consumeNotifyOpen');
+  },
+  consumeCommunityNotifyContext: (): Promise<PendingCommunityNotifyContext | null> => {
+    return ipcRenderer.invoke('community:consumeNotifyContext');
+  },
+  onCommunityLiveNotify: (callback: (event: CommunityLiveNotifyEvent) => void) => {
+    const handler = (_event: any, payload: CommunityLiveNotifyEvent) => callback(payload);
+    ipcRenderer.on('community:live-notify', handler);
+    return () => {
+      ipcRenderer.removeListener('community:live-notify', handler);
+    };
   },
   onHighlightPrompt: (callback: (payload: HighlightPromptPayload) => void) => {
     const handler = (_event: any, payload: HighlightPromptPayload) => callback(payload);

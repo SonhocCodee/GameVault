@@ -748,6 +748,21 @@ export function isAdminEmail(email?: string | null): boolean {
   return ADMIN_EMAILS.includes(email.toLowerCase().trim());
 }
 
+export interface PendingCommunityNotifyContext {
+  id?: string;
+  kind: 'game_invite' | 'stream_request';
+  gameKey: string | null;
+  gameTitle: string | null;
+  actorNickname?: string | null;
+  createdAt?: string | null;
+}
+
+export interface CommunityLiveNotifyEvent {
+  kind?: string;
+  gameKey?: string;
+  gameTitle?: string;
+}
+
 export interface ElectronAPI {
   shopPlayPending?: () => Promise<boolean>;
   communityRequest?<T>(path: string, method?: string, body?: unknown): Promise<T>;
@@ -912,6 +927,8 @@ export interface ElectronAPI {
   onTrackerStatusChanged?: (callback: (status: TrackerStatus) => void) => () => void;
   onCommunityNotifyOpen?(callback: () => void): () => void;
   consumeCommunityNotifyOpen?: () => Promise<boolean>;
+  consumeCommunityNotifyContext?: () => Promise<PendingCommunityNotifyContext | null>;
+  onCommunityLiveNotify?(callback: (event: CommunityLiveNotifyEvent) => void): () => void;
   onHighlightPrompt?(callback: (payload: HighlightPromptPayload) => void): () => void;
   consumeHighlightPrompt?(): Promise<HighlightPromptPayload | null>;
   readHighlightImages?(imagePaths: string[]): Promise<Array<{ name: string; mimeType: string; dataBase64: string }>>;

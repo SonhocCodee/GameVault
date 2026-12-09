@@ -17,9 +17,29 @@ import {
 } from "../../../src/shared/game-identity.ts";
 import { isNonGameEntry } from "../../../src/shared/non-game-filter.ts";
 import type { NowPlayingPlayer } from "../../../src/shared/community-live.ts";
-import { authenticate, isAdminUser } from "../auth.ts";
+import type { GameClassification } from "../../../src/shared/types.ts";
+import {
+  buildDiscordInviteWebhookPayload,
+  buildDiscordStreamRequestWebhookPayload,
+  isAllowedDiscordInviteUrl,
+  isAllowedDiscordWebhookUrl,
+  normalizeDiscordId,
+} from "../../../src/shared/discord.ts";
+import {
+  normalizeGameClassification,
+  resolveNowPlayingPlayMode,
+} from "../../../src/shared/game-classification.ts";
+import { sendDiscordWebhook } from "../discord-webhook.ts";
+import {
+  authenticate,
+  base64UrlDecode,
+  base64UrlEncode,
+  getHmacKey,
+  isAdminUser,
+  isValidSessionSecret,
+} from "../auth.ts";
 import { checkRateLimit } from "../request-limits.ts";
-import { jsonResponse, StorageCapacityError } from "../utils.ts";
+import { getPublicOrigin, jsonResponse, StorageCapacityError } from "../utils.ts";
 import type { Router } from "../router.ts";
 import { handleSubmitReview } from "./reviews.ts";
 import {
@@ -447,6 +467,167 @@ function notIdleSql(alias: string): string {
   return `(LOWER(${k}) NOT IN ${IDLE_APP_KEYS} AND LOWER(TRIM(COALESCE(${t},''))) NOT IN ${IDLE_APP_TITLES})`;
 }
 
+const DISCORD_OAUTH_STATE_TTL_SECONDS = 600;
+const DISCORD_OAUTH_FETCH_TIMEOUT_MS = 8000;
+
+function isDiscordOAuthConfigured(env: Env): boolean {
+  return Boolean(
+    env.DISCORD_CLIENT_ID?.trim() && env.DISCORD_CLIENT_SECRET?.trim(),
+  );
+}
+
+function getDiscordOAuthRedirectUri(request: Request, env: Env): string {
+  return `${getPublicOrigin(request, env)}/api/community/discord/oauth/callback`;
+}
+
+async function createDiscordOAuthState(
+  uid: string,
+  secret: string,
+): Promise<{ state: string; expiresAt: number }> {
+  if (!isValidSessionSecret(secret)) {
+    throw new CommunityError("Máy chủ chưa sẵn sàng cho Discord OAuth.", 503);
+  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expSec = nowSec + DISCORD_OAUTH_STATE_TTL_SECONDS;
+  const payload = {
+    purpose: "discord_link",
+    uid,
+    nonce: crypto.randomUUID(),
+    iat: nowSec,
+    exp: expSec,
+  };
+  const encodedPayload = base64UrlEncode(
+    new TextEncoder().encode(JSON.stringify(payload)),
+  );
+  const key = await getHmacKey(secret);
+  const signature = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(encodedPayload),
+  );
+  return {
+    state: `${encodedPayload}.${base64UrlEncode(signature)}`,
+    expiresAt: expSec * 1000,
+  };
+}
+
+async function verifyDiscordOAuthState(
+  state: string,
+  secret: string,
+): Promise<{ uid: string } | null> {
+  if (!isValidSessionSecret(secret) || !state || typeof state !== "string") {
+    return null;
+  }
+  const parts = state.split(".");
+  if (parts.length !== 2) return null;
+  const [encodedPayload, encodedSig] = parts;
+  if (!encodedPayload || !encodedSig) return null;
+  try {
+    const key = await getHmacKey(secret);
+    const ok = await crypto.subtle.verify(
+      "HMAC",
+      key,
+      base64UrlDecode(encodedSig),
+      new TextEncoder().encode(encodedPayload),
+    );
+    if (!ok) return null;
+    const raw = new TextDecoder().decode(base64UrlDecode(encodedPayload));
+    const parsed = JSON.parse(raw) as {
+      purpose?: unknown;
+      uid?: unknown;
+      exp?: unknown;
+    };
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (
+      parsed?.purpose !== "discord_link" ||
+      typeof parsed.uid !== "string" ||
+      !parsed.uid.trim() ||
+      !Number.isSafeInteger(parsed.exp) ||
+      Number(parsed.exp) <= nowSec
+    ) {
+      return null;
+    }
+    return { uid: parsed.uid.trim() };
+  } catch {
+    return null;
+  }
+}
+
+function escapeHtml(value: string): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function renderDiscordOAuthHtml(
+  opts: {
+    ok: boolean;
+    title: string;
+    message: string;
+    discordInviteUrl: string | null;
+    username?: string | null;
+  },
+  status = 200,
+): Response {
+  const safeTitle = escapeHtml(opts.title);
+  const safeMessage = escapeHtml(opts.message);
+  const safeUsername = opts.username ? escapeHtml(opts.username) : null;
+  const safeInvite = isAllowedDiscordInviteUrl(opts.discordInviteUrl);
+  const inviteBtn = safeInvite
+    ? `<a class="btn primary" href="${escapeHtml(safeInvite)}" target="_blank" rel="noopener noreferrer">Tham gia nhóm Discord GameVault</a>`
+    : "";
+  const userBadge = safeUsername
+    ? `<div class="pill">Tài khoản Discord: <strong>${safeUsername}</strong></div>`
+    : "";
+  const notifyScript = opts.ok
+    ? `<script>try{if(window.opener){window.opener.postMessage({type:'gamevault-discord-linked'},'*');}}catch(e){}</script>`
+    : "";
+  const html = `<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>${safeTitle} — GameVault</title>
+  <style>
+    body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b0e17;color:#e2e8f0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:24px}
+    .card{max-width:460px;width:100%;background:#131826;border:1px solid #262f47;border-radius:16px;padding:28px;box-shadow:0 20px 50px rgba(0,0,0,.55);text-align:center}
+    .icon{width:52px;height:52px;border-radius:14px;display:inline-flex;align-items:center;justify-content:center;font-size:24px;margin-bottom:14px;background:${opts.ok ? "rgba(16,185,129,.15)" : "rgba(244,63,94,.15)"};color:${opts.ok ? "#34d399" : "#fb7185"};border:1px solid ${opts.ok ? "rgba(16,185,129,.35)" : "rgba(244,63,94,.35)"}}
+    h1{margin:0 0 10px;font-size:20px;color:#fff}
+    p{margin:0 0 18px;font-size:14px;line-height:1.55;color:#cbd5e1}
+    .pill{display:inline-block;margin-bottom:18px;padding:6px 12px;border-radius:999px;background:#1b2236;border:1px solid #2d3857;font-size:13px;color:#a5b4fc}
+    .actions{display:flex;flex-direction:column;gap:10px}
+    .btn{display:inline-block;padding:11px 16px;border-radius:10px;font-size:14px;font-weight:700;text-decoration:none;cursor:pointer;border:1px solid #2d3857;background:#1b2236;color:#e2e8f0}
+    .btn.primary{background:#5865F2;border-color:#5865F2;color:#fff}
+    .hint{margin-top:16px;font-size:12px;color:#94a3b8}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="icon">${opts.ok ? "✓" : "!"}</div>
+    <h1>${safeTitle}</h1>
+    ${userBadge}
+    <p>${safeMessage}</p>
+    <div class="actions">${inviteBtn}</div>
+    <p class="hint">Bạn có thể đóng tab trình duyệt này và quay lại ứng dụng GameVault.</p>
+  </div>
+  ${notifyScript}
+</body>
+</html>`;
+  return new Response(html, {
+    status,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Frame-Options": "DENY",
+      "Content-Security-Policy":
+        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'",
+    },
+  });
+}
+
 export function registerCommunityRoutes(router: Router) {
   const add = (method: string, path: string, handler: RouteHandler) =>
     router.add(method as any, `/api/community${path}`, async (r, e, c) => {
@@ -460,6 +641,9 @@ export function registerCommunityRoutes(router: Router) {
   add("GET", "/config", async (_request, env) =>
     jsonResponse({
       googleClientId: env.WEB_GOOGLE_CLIENT_ID?.split(",")[0]?.trim() || null,
+      discordInviteUrl: isAllowedDiscordInviteUrl(env.DISCORD_INVITE_URL),
+      discordWebhookConfigured: Boolean(isAllowedDiscordWebhookUrl(env.DISCORD_WEBHOOK_URL)),
+      discordOAuthEnabled: isDiscordOAuthConfigured(env),
     }),
   );
   add("GET", "/me", async (request, env) => {
@@ -489,6 +673,32 @@ export function registerCommunityRoutes(router: Router) {
     )
       .bind(user.uid)
       .first<any>();
+    const discordId = normalizeDiscordId(p?.discord_id);
+    const discordLinked = Boolean(discordId);
+    const discordLinkedAt = discordLinked ? (p?.discord_linked_at || null) : null;
+    const discordInviteUrl = isAllowedDiscordInviteUrl(env.DISCORD_INVITE_URL);
+    const pendingInviteRow = !discordLinked
+      ? await env.DB.prepare(
+          `SELECT n.id, n.kind, n.game_key, n.game_title, n.created_at,
+                  COALESCE(cp.nickname, u.display_name) AS nickname
+           FROM community_notifications n
+           LEFT JOIN community_profiles cp ON cp.uid = n.actor_uid
+           LEFT JOIN users u ON u.uid = n.actor_uid
+           WHERE n.uid = ?
+             AND n.is_read = 0
+             AND n.kind IN ('game_invite', 'stream_request')
+             AND COALESCE(cp.suspended, 0) = 0
+             AND NOT EXISTS (
+               SELECT 1 FROM community_blocks b
+               WHERE (b.uid = ? AND b.blocked_uid = n.actor_uid)
+                  OR (b.blocked_uid = ? AND b.uid = n.actor_uid)
+             )
+           ORDER BY n.created_at DESC, n.id DESC
+           LIMIT 1`,
+        )
+          .bind(user.uid, user.uid, user.uid)
+          .first<any>()
+      : null;
     return jsonResponse({
       uid: user.uid,
       nickname: safeName(p.nickname),
@@ -508,6 +718,21 @@ export function registerCommunityRoutes(router: Router) {
       tutorialCompleted: !!p.tutorial_completed,
       suspended: !!p.suspended,
       isAdmin: isAdminUser(user, env),
+      discordId,
+      discordLinked,
+      discordLinkedAt,
+      discordInviteUrl,
+      discordOAuthEnabled: isDiscordOAuthConfigured(env),
+      pendingInviteNotification: pendingInviteRow
+        ? {
+            id: String(pendingInviteRow.id),
+            kind: pendingInviteRow.kind as "game_invite" | "stream_request",
+            gameKey: pendingInviteRow.game_key || null,
+            gameTitle: pendingInviteRow.game_title || null,
+            nickname: safeName(pendingInviteRow.nickname),
+            createdAt: String(pendingInviteRow.created_at),
+          }
+        : null,
       ...await followStats(env, user.uid, user.uid),
       totalGames: Number(statsRow?.totalGames || 0),
       completedGames: Number(statsRow?.completedGames || 0),
@@ -515,6 +740,311 @@ export function registerCommunityRoutes(router: Router) {
       totalMinutes: Number(statsRow?.totalMinutes || 0),
       recordedMinutes: Number(statsRow?.recordedMinutes || 0),
     });
+  });
+  add("PUT", "/me/discord", async (request, env) => {
+    const user = await requireUser(request, env);
+    const limited = await checkRateLimit(
+      env.ACCOUNT_WRITE_RATE_LIMITER,
+      `discord-link:${user.uid}`,
+    );
+    if (limited) return limited;
+    await rateLimit(env, user.uid, "discord-link", 15, 300);
+    const b = await jsonBody(request);
+    const discordId = normalizeDiscordId(b.discordId);
+    if (!discordId) {
+      throw new CommunityError("Discord User ID không hợp lệ (cần 17-20 chữ số).", 400);
+    }
+    await ensureProfile(env, user);
+    const nowIso = new Date().toISOString();
+    await env.DB.prepare(
+      `UPDATE community_profiles
+       SET discord_id = ?, discord_linked_at = ?, updated_at = datetime('now')
+       WHERE uid = ? AND discord_id IS NOT ?`,
+    )
+      .bind(discordId, nowIso, user.uid, discordId)
+      .run();
+    const row = await env.DB.prepare(
+      "SELECT discord_id, discord_linked_at FROM community_profiles WHERE uid = ? LIMIT 1",
+    )
+      .bind(user.uid)
+      .first<{ discord_id?: string | null; discord_linked_at?: string | null }>();
+    return jsonResponse({
+      success: true,
+      discordId: normalizeDiscordId(row?.discord_id) || discordId,
+      discordLinked: true,
+      discordLinkedAt: row?.discord_linked_at || nowIso,
+    });
+  });
+  add("DELETE", "/me/discord", async (request, env) => {
+    const user = await requireUser(request, env, true);
+    const limited = await checkRateLimit(
+      env.ACCOUNT_WRITE_RATE_LIMITER,
+      `discord-unlink:${user.uid}`,
+    );
+    if (limited) return limited;
+    await rateLimit(env, user.uid, "discord-link", 15, 300);
+    await env.DB.prepare(
+      `UPDATE community_profiles
+       SET discord_id = NULL, discord_linked_at = NULL, updated_at = datetime('now')
+       WHERE uid = ? AND (discord_id IS NOT NULL OR discord_linked_at IS NOT NULL)`,
+    )
+      .bind(user.uid)
+      .run();
+    return jsonResponse({
+      success: true,
+      discordId: null,
+      discordLinked: false,
+    });
+  });
+  add("POST", "/me/discord/oauth/start", async (request, env) => {
+    const user = await requireUser(request, env);
+    const limited = await checkRateLimit(
+      env.ACCOUNT_WRITE_RATE_LIMITER,
+      `discord-oauth:${user.uid}`,
+    );
+    if (limited) return limited;
+    await rateLimit(env, user.uid, "discord-oauth", 15, 300);
+    if (!isDiscordOAuthConfigured(env)) {
+      throw new CommunityError(
+        "Liên kết Discord 1-click chưa được cấu hình trên máy chủ.",
+        503,
+      );
+    }
+    const { state, expiresAt } = await createDiscordOAuthState(
+      user.uid,
+      env.SESSION_SECRET,
+    );
+    const authorize = new URL("https://discord.com/oauth2/authorize");
+    authorize.searchParams.set("client_id", env.DISCORD_CLIENT_ID!.trim());
+    authorize.searchParams.set("response_type", "code");
+    authorize.searchParams.set(
+      "redirect_uri",
+      getDiscordOAuthRedirectUri(request, env),
+    );
+    authorize.searchParams.set("scope", "identify");
+    authorize.searchParams.set("state", state);
+    return jsonResponse(
+      { authorizeUrl: authorize.toString(), expiresAt },
+      200,
+      { "Cache-Control": "no-store" },
+    );
+  });
+  add("GET", "/discord/oauth/callback", async (request, env, ctx) => {
+    const discordInviteUrl = isAllowedDiscordInviteUrl(env.DISCORD_INVITE_URL);
+    const oauthError = ctx.url.searchParams.get("error");
+    if (oauthError) {
+      return renderDiscordOAuthHtml(
+        {
+          ok: false,
+          title: "Đã hủy liên kết Discord",
+          message:
+            "Bạn đã hủy hoặc từ chối cấp quyền trên Discord. Bạn có thể đóng tab này và thử lại bất cứ lúc nào.",
+          discordInviteUrl,
+        },
+        400,
+      );
+    }
+    const code = (ctx.url.searchParams.get("code") || "").trim();
+    const state = (ctx.url.searchParams.get("state") || "").trim();
+    if (!code || !state) {
+      return renderDiscordOAuthHtml(
+        {
+          ok: false,
+          title: "Thiếu thông tin xác thực",
+          message:
+            "Liên kết xác thực Discord không đầy đủ. Vui lòng quay lại GameVault và thử lại.",
+          discordInviteUrl,
+        },
+        400,
+      );
+    }
+    if (!isDiscordOAuthConfigured(env)) {
+      return renderDiscordOAuthHtml(
+        {
+          ok: false,
+          title: "Chưa cấu hình Discord OAuth",
+          message:
+            "Máy chủ chưa cấu hình Discord OAuth2. Vui lòng thử lại sau.",
+          discordInviteUrl,
+        },
+        503,
+      );
+    }
+    const verified = await verifyDiscordOAuthState(state, env.SESSION_SECRET);
+    if (!verified) {
+      return renderDiscordOAuthHtml(
+        {
+          ok: false,
+          title: "Phiên liên kết đã hết hạn",
+          message:
+            "Liên kết xác thực không hợp lệ hoặc đã quá 10 phút. Vui lòng quay lại GameVault và bấm lại nút liên kết.",
+          discordInviteUrl,
+        },
+        400,
+      );
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(),
+      DISCORD_OAUTH_FETCH_TIMEOUT_MS,
+    );
+    try {
+      const tokenRes = await fetch("https://discord.com/api/oauth2/token", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "User-Agent": "GameVault-Worker/1.0",
+        },
+        body: new URLSearchParams({
+          client_id: env.DISCORD_CLIENT_ID!.trim(),
+          client_secret: env.DISCORD_CLIENT_SECRET!.trim(),
+          grant_type: "authorization_code",
+          code,
+          redirect_uri: getDiscordOAuthRedirectUri(request, env),
+        }).toString(),
+        signal: controller.signal,
+      });
+      if (!tokenRes.ok) {
+        return renderDiscordOAuthHtml(
+          {
+            ok: false,
+            title: "Không thể xác thực với Discord",
+            message:
+              "Discord từ chối mã xác thực. Vui lòng quay lại GameVault và thử liên kết lại.",
+            discordInviteUrl,
+          },
+          502,
+        );
+      }
+      const tokenJson = (await tokenRes.json()) as { access_token?: unknown };
+      const accessToken =
+        typeof tokenJson?.access_token === "string"
+          ? tokenJson.access_token.trim()
+          : "";
+      if (!accessToken) {
+        return renderDiscordOAuthHtml(
+          {
+            ok: false,
+            title: "Không lấy được token Discord",
+            message:
+              "Phản hồi từ Discord không hợp lệ. Vui lòng thử lại sau.",
+            discordInviteUrl,
+          },
+          502,
+        );
+      }
+
+      const meRes = await fetch("https://discord.com/api/v10/users/@me", {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "User-Agent": "GameVault-Worker/1.0",
+        },
+        signal: controller.signal,
+      });
+      if (!meRes.ok) {
+        return renderDiscordOAuthHtml(
+          {
+            ok: false,
+            title: "Không đọc được tài khoản Discord",
+            message:
+              "Không thể lấy thông tin tài khoản Discord của bạn. Vui lòng thử lại.",
+            discordInviteUrl,
+          },
+          502,
+        );
+      }
+      const discordUser = (await meRes.json()) as {
+        id?: unknown;
+        username?: unknown;
+        global_name?: unknown;
+      };
+      const discordId = normalizeDiscordId(
+        typeof discordUser?.id === "string" ? discordUser.id : "",
+      );
+      if (!discordId) {
+        return renderDiscordOAuthHtml(
+          {
+            ok: false,
+            title: "ID Discord không hợp lệ",
+            message:
+              "Không nhận được Discord User ID hợp lệ. Vui lòng thử lại.",
+            discordInviteUrl,
+          },
+          502,
+        );
+      }
+
+      const userRow = await env.DB.prepare(
+        "SELECT uid, email, display_name, photo_url FROM users WHERE uid=? LIMIT 1",
+      )
+        .bind(verified.uid)
+        .first<{
+          uid: string;
+          email?: string | null;
+          display_name?: string | null;
+          photo_url?: string | null;
+        }>();
+      if (!userRow) {
+        return renderDiscordOAuthHtml(
+          {
+            ok: false,
+            title: "Không tìm thấy tài khoản GameVault",
+            message:
+              "Tài khoản GameVault của bạn không còn tồn tại. Vui lòng đăng nhập lại trong ứng dụng.",
+            discordInviteUrl,
+          },
+          404,
+        );
+      }
+
+      await ensureProfile(env, {
+        uid: userRow.uid,
+        email: userRow.email || "",
+        displayName: userRow.display_name || undefined,
+        photoUrl: userRow.photo_url || undefined,
+      });
+      const nowIso = new Date().toISOString();
+      await env.DB.prepare(
+        `UPDATE community_profiles
+         SET discord_id = ?, discord_linked_at = ?, updated_at = datetime('now')
+         WHERE uid = ? AND discord_id IS NOT ?`,
+      )
+        .bind(discordId, nowIso, userRow.uid, discordId)
+        .run();
+
+      const displayDiscordName =
+        (typeof discordUser?.global_name === "string" &&
+          discordUser.global_name.trim()) ||
+        (typeof discordUser?.username === "string" &&
+          discordUser.username.trim()) ||
+        null;
+
+      return renderDiscordOAuthHtml(
+        {
+          ok: true,
+          title: "Liên kết Discord thành công!",
+          message:
+            "GameVault đã tự động lưu Discord của bạn để nhận @mention khi có lời mời chơi hoặc yêu cầu stream.",
+          discordInviteUrl,
+          username: displayDiscordName,
+        },
+        200,
+      );
+    } catch {
+      return renderDiscordOAuthHtml(
+        {
+          ok: false,
+          title: "Kết nối Discord bị gián đoạn",
+          message:
+            "Không thể kết nối tới máy chủ Discord lúc này. Vui lòng thử lại sau.",
+          discordInviteUrl,
+        },
+        502,
+      );
+    } finally {
+      clearTimeout(timer);
+    }
   });
   add("PUT", "/me", async (request, env) => {
     const user = await requireUser(request, env);
@@ -621,7 +1151,7 @@ export function registerCommunityRoutes(router: Router) {
             "DELETE FROM community_profiles WHERE uid=? AND suspended=0",
           ).bind(user.uid),
           env.DB.prepare(
-            "UPDATE community_profiles SET nickname='Player',bio='',share_library=1,avatar_preset=NULL,banner_preset=NULL WHERE uid=? AND suspended=1",
+            "UPDATE community_profiles SET nickname='Player',bio='',share_library=1,avatar_preset=NULL,banner_preset=NULL,discord_id=NULL,discord_linked_at=NULL WHERE uid=? AND suspended=1",
           ).bind(user.uid),
           env.DB.prepare(
             "DELETE FROM community_notifications WHERE uid=? OR actor_uid=?",
@@ -1032,6 +1562,415 @@ async function enrichNowPlayingBanners<
   };
 }
 
+async function enrichNowPlayingPlayersMetadata(
+  env: Env,
+  players: NowPlayingPlayer[],
+): Promise<NowPlayingPlayer[]> {
+  if (players.length === 0) return players;
+
+  const gameKeys: string[] = [];
+  const seenGameKeys = new Set<string>();
+  const uids: string[] = [];
+  const seenUids = new Set<string>();
+
+  for (const player of players) {
+    const rawKey = String(player.gameKey || "").trim();
+    if (rawKey && gameKeys.length < 50) {
+      const lowerKey = rawKey.toLowerCase();
+      if (!seenGameKeys.has(lowerKey)) {
+        seenGameKeys.add(lowerKey);
+        gameKeys.push(rawKey);
+      }
+    }
+    const rawUid = String(player.uid || "").trim();
+    if (rawUid && uids.length < 200 && !seenUids.has(rawUid)) {
+      seenUids.add(rawUid);
+      uids.push(rawUid);
+    }
+  }
+
+  const [metaResult, profileResult] = await Promise.all([
+    gameKeys.length > 0
+      ? env.DB.prepare(
+          `SELECT game_key, classification FROM game_metadata WHERE game_key IN (${gameKeys.map(() => "?").join(",")}) LIMIT 50`,
+        )
+          .bind(...gameKeys)
+          .all<{ game_key: string; classification?: string | null }>()
+      : Promise.resolve({ results: [] as Array<{ game_key: string; classification?: string | null }> }),
+    uids.length > 0
+      ? env.DB.prepare(
+          `SELECT uid, discord_id FROM community_profiles WHERE uid IN (SELECT value FROM json_each(?)) LIMIT 200`,
+        )
+          .bind(JSON.stringify(uids))
+          .all<{ uid: string; discord_id?: string | null }>()
+      : Promise.resolve({ results: [] as Array<{ uid: string; discord_id?: string | null }> }),
+  ]);
+
+  const metaByKey = new Map<string, GameClassification>();
+  for (const row of metaResult.results || []) {
+    if (!row?.game_key) continue;
+    const normalized = normalizeGameClassification(row.classification);
+    if (normalized) {
+      metaByKey.set(row.game_key.toLowerCase(), normalized);
+    }
+  }
+
+  const discordLinkedByUid = new Map<string, boolean>();
+  for (const row of profileResult.results || []) {
+    if (!row?.uid) continue;
+    discordLinkedByUid.set(row.uid, Boolean(normalizeDiscordId(row.discord_id)));
+  }
+
+  return players.map((player) => {
+    const metaClassification =
+      metaByKey.get(String(player.gameKey || "").trim().toLowerCase()) ?? null;
+    const existingClassification = normalizeGameClassification(
+      player.classification,
+    );
+    const classification: GameClassification | null =
+      metaClassification && metaClassification !== "unknown"
+        ? metaClassification
+        : existingClassification && existingClassification !== "unknown"
+          ? existingClassification
+          : metaClassification ?? existingClassification;
+    const playMode = resolveNowPlayingPlayMode({
+      gameKey: player.gameKey,
+      title: player.title,
+      steamId: player.steamId,
+      classification,
+    });
+    const discordLinked = discordLinkedByUid.get(player.uid) ?? false;
+    const {
+      discordId: _omitDiscordId,
+      discord_id: _omitRawDiscordId,
+      ...safePlayer
+    } = player as NowPlayingPlayer & { discordId?: unknown; discord_id?: unknown };
+    return {
+      ...safePlayer,
+      ...(classification !== null ? { classification } : {}),
+      playMode,
+      discordLinked,
+    };
+  });
+}
+
+async function handleNowPlayingActivityAction(
+  action: "invite" | "stream_request",
+  request: Request,
+  env: Env,
+  ctx: { executionCtx?: any },
+): Promise<Response> {
+  const isInvite = action === "invite";
+  const user = await requireUser(request, env);
+  const limited = await checkRateLimit(
+    env.ACCOUNT_WRITE_RATE_LIMITER,
+    `now-playing-${action}:${user.uid}`,
+  );
+  if (limited) return limited;
+  await rateLimit(
+    env,
+    user.uid,
+    isInvite ? "now-playing-invite" : "stream-request",
+    12,
+    300,
+  );
+
+  const [senderProfile, senderUser] = await Promise.all([
+    env.DB.prepare(
+      "SELECT nickname, discord_id FROM community_profiles WHERE uid=? LIMIT 1",
+    )
+      .bind(user.uid)
+      .first<{ nickname?: string | null; discord_id?: string | null }>(),
+    env.DB.prepare("SELECT display_name, photo_url FROM users WHERE uid=? LIMIT 1")
+      .bind(user.uid)
+      .first<{ display_name?: string | null; photo_url?: string | null }>(),
+  ]);
+
+  const senderDiscordId = normalizeDiscordId(senderProfile?.discord_id);
+
+  const b = await jsonBody(request);
+  const rawGameKey = key(b.gameKey);
+
+  let note = "";
+  if (b.note !== undefined && b.note !== null) {
+    if (typeof b.note !== "string") {
+      throw new CommunityError("Lời nhắn không hợp lệ.");
+    }
+    note = b.note.trim();
+    if (note.length > 200) {
+      throw new CommunityError("Lời nhắn tối đa 200 ký tự.");
+    }
+  }
+
+  if (!Array.isArray(b.targetUids) || b.targetUids.length > 50) {
+    throw new CommunityError("Danh sách người chơi không hợp lệ.");
+  }
+  const targetUids: string[] = [];
+  const seenTargets = new Set<string>();
+  for (const rawUid of b.targetUids) {
+    if (typeof rawUid !== "string") {
+      throw new CommunityError("Danh sách người chơi không hợp lệ.");
+    }
+    const cleanUid = rawUid.trim();
+    if (
+      !cleanUid ||
+      cleanUid.length > 160 ||
+      cleanUid === user.uid ||
+      seenTargets.has(cleanUid)
+    ) {
+      continue;
+    }
+    seenTargets.add(cleanUid);
+    targetUids.push(cleanUid);
+  }
+  if (targetUids.length === 0 || targetUids.length > 15) {
+    throw new CommunityError("Chọn từ 1 đến 15 người chơi khác.");
+  }
+
+  const requestedTitle =
+    typeof b.title === "string" ? text(b.title, 160, false) : "";
+  const resolved = await resolveCanonicalGameIdentity(
+    env,
+    rawGameKey,
+    null,
+    null,
+    { allowRemoteLookup: false },
+  );
+  const canonicalGameKey = resolved.gameKey;
+  const canonicalKeyLower = canonicalGameKey.toLowerCase();
+  const rawKeyLower = rawGameKey.toLowerCase();
+
+  const snapshot = await getCommunityNowPlaying(env);
+  const targetSet = new Set(targetUids);
+  const liveMatches = snapshot.players.filter((player) => {
+    if (!targetSet.has(player.uid)) return false;
+    const playerKeyLower = String(player.gameKey || "").trim().toLowerCase();
+    return (
+      playerKeyLower === canonicalKeyLower || playerKeyLower === rawKeyLower
+    );
+  });
+
+  if (liveMatches.length === 0) {
+    throw new CommunityError(
+      "Người chơi không còn trong trận hoặc đã thoát game.",
+      409,
+    );
+  }
+
+  const authoritativeGameKey = liveMatches[0].gameKey || canonicalGameKey;
+  const gameTitle =
+    String(liveMatches[0].title || "").trim() ||
+    requestedTitle ||
+    canonicalNonSteamGameTitle(canonicalGameKey, canonicalGameKey);
+  const steamId =
+    liveMatches.find((m) => typeof m.steamId === "number" && m.steamId > 0)
+      ?.steamId ??
+    resolved.steamId ??
+    null;
+
+  const metaRow = await env.DB.prepare(
+    "SELECT classification FROM game_metadata WHERE game_key=? LIMIT 1",
+  )
+    .bind(canonicalGameKey)
+    .first<{ classification?: string | null }>();
+  const metaClassification = normalizeGameClassification(
+    metaRow?.classification,
+  );
+  const liveClassification =
+    liveMatches
+      .map((p) => normalizeGameClassification(p.classification))
+      .find((c) => c !== null && c !== "unknown") ?? null;
+  const effectiveClassification =
+    metaClassification && metaClassification !== "unknown"
+      ? metaClassification
+      : liveClassification ?? metaClassification;
+  const playMode = resolveNowPlayingPlayMode({
+    gameKey: authoritativeGameKey,
+    title: gameTitle,
+    steamId,
+    classification: effectiveClassification,
+  });
+
+  if (isInvite && playMode !== "online") {
+    throw new CommunityError(
+      "Tính năng mời chơi chỉ áp dụng cho game online.",
+      400,
+    );
+  }
+  if (!isInvite && playMode !== "offline") {
+    throw new CommunityError(
+      "Yêu cầu stream chỉ áp dụng cho game offline.",
+      400,
+    );
+  }
+
+  const liveUids = liveMatches.map((m) => m.uid);
+  const placeholders = liveUids.map(() => "?").join(",");
+  const [blockResult, profileResult] = await Promise.all([
+    env.DB.prepare(
+      `SELECT uid, blocked_uid FROM community_blocks
+       WHERE (uid=? AND blocked_uid IN (${placeholders}))
+          OR (blocked_uid=? AND uid IN (${placeholders}))`,
+    )
+      .bind(user.uid, ...liveUids, user.uid, ...liveUids)
+      .all<{ uid: string; blocked_uid: string }>(),
+    env.DB.prepare(
+      `SELECT uid, nickname, suspended, discord_id FROM community_profiles
+       WHERE uid IN (${placeholders})`,
+    )
+      .bind(...liveUids)
+      .all<{
+        uid: string;
+        nickname?: string | null;
+        suspended?: number | null;
+        discord_id?: string | null;
+      }>(),
+  ]);
+
+  const blockedSet = new Set<string>();
+  for (const row of blockResult.results || []) {
+    blockedSet.add(row.uid === user.uid ? row.blocked_uid : row.uid);
+  }
+  const targetProfiles = new Map<
+    string,
+    { nickname?: string | null; suspended?: number | null; discord_id?: string | null }
+  >();
+  for (const row of profileResult.results || []) {
+    if (row?.uid) targetProfiles.set(row.uid, row);
+  }
+
+  const eligibleTargets = liveMatches
+    .filter((match) => {
+      if (blockedSet.has(match.uid)) return false;
+      const profile = targetProfiles.get(match.uid);
+      if (profile?.suspended) return false;
+      return true;
+    })
+    .map((match) => {
+      const profile = targetProfiles.get(match.uid);
+      return {
+        uid: match.uid,
+        nickname: safeName(profile?.nickname || match.nickname),
+        discordId: normalizeDiscordId(profile?.discord_id),
+      };
+    });
+
+  if (eligibleTargets.length === 0) {
+    throw new CommunityError(
+      "Không thể gửi thông báo tới người chơi đã chọn.",
+      403,
+    );
+  }
+
+  await rateLimit(
+    env,
+    `${user.uid}:${canonicalKeyLower}`,
+    isInvite ? "now-playing-invite-cd" : "stream-request-cd",
+    1,
+    30,
+  );
+
+  const kind = isInvite ? "game_invite" : "stream_request";
+  const postPrefix = isInvite ? "invite:" : "stream:";
+  const payloadJson = JSON.stringify({
+    ...(steamId ? { steamId } : {}),
+    ...(note ? { note } : {}),
+  });
+
+  await env.DB.batch(
+    eligibleTargets.map((target) => {
+      const notifId = crypto.randomUUID();
+      return env.DB.prepare(
+        `INSERT INTO community_notifications(id, uid, actor_uid, post_id, kind, game_key, game_title, payload_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(
+        notifId,
+        target.uid,
+        user.uid,
+        `${postPrefix}${notifId}`,
+        kind,
+        canonicalGameKey,
+        gameTitle,
+        payloadJson,
+      );
+    }),
+  );
+
+  if (env.COMMUNITY_LIVE) {
+    const pings = Promise.all(
+      eligibleTargets.map((target) =>
+        broadcastCommunityNotify(env, target.uid, {
+          kind,
+          gameKey: canonicalGameKey,
+          gameTitle,
+        }),
+      ),
+    );
+    if (ctx.executionCtx?.waitUntil) ctx.executionCtx.waitUntil(pings);
+    else await pings;
+  }
+
+  const senderNickname = safeName(
+    senderProfile?.nickname || senderUser?.display_name || user.displayName,
+  );
+  const publicOrigin = getPublicOrigin(request, env).replace(/\/+$/, "");
+  const toAbsoluteAssetUrl = (raw: string | null | undefined): string | null => {
+    const trimmed = String(raw || "").trim();
+    if (!trimmed) return null;
+    if (trimmed.startsWith("/")) return `${publicOrigin}${trimmed}`;
+    return trimmed;
+  };
+  const primaryMatch = liveMatches[0];
+  const enrichedMedia =
+    primaryMatch.bannerUrl && primaryMatch.coverUrl
+      ? primaryMatch
+      : (await enrichNowPlayingBanners(env, [primaryMatch], [])).players[0] ||
+        primaryMatch;
+  const webhookInput = {
+    gameTitle,
+    gameKey: canonicalGameKey,
+    steamId,
+    coverUrl: toAbsoluteAssetUrl(enrichedMedia?.coverUrl),
+    bannerUrl: toAbsoluteAssetUrl(enrichedMedia?.bannerUrl),
+    brandIconUrl: `${publicOrigin}/community/brand-icon.png`,
+    communityUrl: `${publicOrigin}/community/`,
+    sender: {
+      uid: user.uid,
+      nickname: senderNickname,
+      discordId: senderDiscordId,
+      avatarUrl: toAbsoluteAssetUrl(senderUser?.photo_url),
+    },
+    recipients: eligibleTargets.map((target) => ({
+      uid: target.uid,
+      nickname: target.nickname,
+      discordId: target.discordId,
+    })),
+    note: note || null,
+  };
+  const webhookPayload = isInvite
+    ? buildDiscordInviteWebhookPayload(webhookInput)
+    : buildDiscordStreamRequestWebhookPayload(webhookInput);
+  const webhookResult = await sendDiscordWebhook(env, webhookPayload);
+
+  const targetResultUids = eligibleTargets.map((t) => t.uid);
+  if (isInvite) {
+    return jsonResponse({
+      ok: true,
+      invitedCount: targetResultUids.length,
+      targetUids: targetResultUids,
+      discordSent: webhookResult.ok,
+      webhookStatus: webhookResult.status,
+    });
+  }
+  return jsonResponse({
+    ok: true,
+    requestedCount: targetResultUids.length,
+    targetUids: targetResultUids,
+    discordSent: webhookResult.ok,
+    webhookStatus: webhookResult.status,
+  });
+}
+
   add("GET", "/now-playing", async (request, env) => {
     const snapshot = await getCommunityNowPlaying(env);
     const rawRecent = Array.isArray(snapshot.recentPlayers)
@@ -1065,20 +2004,24 @@ async function enrichNowPlayingBanners<
         );
       }
     }
-    const enriched = await enrichNowPlayingBanners(
+    const enrichedBanners = await enrichNowPlayingBanners(
       env,
       visiblePlayers,
       visibleRecent,
     );
+    const enrichedPlayers = await enrichNowPlayingPlayersMetadata(
+      env,
+      enrichedBanners.players,
+    );
     const totalGames = new Set(
-      enriched.players.map((player) => player.gameKey.toLowerCase()),
+      enrichedPlayers.map((player) => player.gameKey.toLowerCase()),
     ).size;
     return jsonResponse(
       {
         type: "now-playing",
-        players: enriched.players,
-        recentPlayers: enriched.recentPlayers,
-        totalPlayers: enriched.players.length,
+        players: enrichedPlayers,
+        recentPlayers: enrichedBanners.recentPlayers,
+        totalPlayers: enrichedPlayers.length,
         totalGames,
       },
       200,
@@ -1127,13 +2070,14 @@ async function enrichNowPlayingBanners<
     const displayTitle = canonicalNonSteamGameTitle(resolved.gameKey, title);
     const directCover = publicUrl(b.coverUrl);
     const directBanner = publicUrl(b.bannerUrl);
+    const clientClassification = normalizeGameClassification(b.classification);
 
-    const [profileRow, userRow, looksMap, coverRow] = await Promise.all([
+    const [profileRow, userRow, looksMap, coverRow, metadataRow] = await Promise.all([
       env.DB.prepare(
-        "SELECT nickname, avatar_preset FROM community_profiles WHERE uid=? LIMIT 1",
+        "SELECT nickname, avatar_preset, discord_id FROM community_profiles WHERE uid=? LIMIT 1",
       )
         .bind(user.uid)
-        .first<{ nickname?: string | null; avatar_preset?: string | null }>(),
+        .first<{ nickname?: string | null; avatar_preset?: string | null; discord_id?: string | null }>(),
       env.DB.prepare(
         "SELECT display_name, photo_url FROM users WHERE uid=? LIMIT 1",
       )
@@ -1147,6 +2091,11 @@ async function enrichNowPlayingBanners<
           )
             .bind(resolved.gameKey, resolved.steamId, resolved.steamId)
             .first<{ cover_url?: string | null; banner_url?: string | null }>(),
+      env.DB.prepare(
+        "SELECT classification FROM game_metadata WHERE game_key=? LIMIT 1",
+      )
+        .bind(resolved.gameKey)
+        .first<{ classification?: string | null }>(),
     ]);
 
     const libRow =
@@ -1182,6 +2131,21 @@ async function enrichNowPlayingBanners<
       }
     }
 
+    const metaClassification = normalizeGameClassification(metadataRow?.classification);
+    const resolvedClassification: GameClassification | null =
+      metaClassification && metaClassification !== "unknown"
+        ? metaClassification
+        : clientClassification && clientClassification !== "unknown"
+          ? clientClassification
+          : metaClassification ?? clientClassification;
+    const playMode = resolveNowPlayingPlayMode({
+      gameKey: resolved.gameKey,
+      title: displayTitle,
+      steamId: resolved.steamId,
+      classification: resolvedClassification,
+    });
+    const discordLinked = Boolean(normalizeDiscordId(profileRow?.discord_id));
+
     const shopLook = looksMap.get(user.uid);
     const presetAvatarPath = profileRow?.avatar_preset
       ? `/community/profile-presets/avatars/${profileRow.avatar_preset}.svg`
@@ -1201,6 +2165,11 @@ async function enrichNowPlayingBanners<
       steamId: resolved.steamId,
       coverUrl: coverUrl || null,
       bannerUrl: bannerUrl || null,
+      ...(resolvedClassification !== null
+        ? { classification: resolvedClassification }
+        : {}),
+      playMode,
+      discordLinked,
       startedAt,
       updatedAt: nowMs,
     };
@@ -1212,6 +2181,12 @@ async function enrichNowPlayingBanners<
       gameKey: resolved.gameKey,
     });
   });
+  add("POST", "/now-playing/invite", async (request, env, ctx) =>
+    handleNowPlayingActivityAction("invite", request, env, ctx),
+  );
+  add("POST", "/now-playing/stream-request", async (request, env, ctx) =>
+    handleNowPlayingActivityAction("stream_request", request, env, ctx),
+  );
   add("DELETE", "/now-playing", async (request, env) => {
     const user = await authenticate(request, env);
     if (!user) throw new CommunityError("Sign in to continue", 401);
@@ -2000,11 +2975,14 @@ async function enrichNowPlayingBanners<
         '/community/profile-presets/avatars/'||cp.avatar_preset||'.svg',
         u.photo_url
       ) AS avatar_url
-      FROM community_notifications n JOIN community_posts p ON p.id=n.post_id
+      FROM community_notifications n
+      LEFT JOIN community_posts p ON p.id=n.post_id
       LEFT JOIN community_profiles cp ON cp.uid=n.actor_uid
       LEFT JOIN users u ON u.uid=n.actor_uid
-      WHERE n.uid=? AND p.hidden=0 AND COALESCE(cp.suspended,0)=0
-      AND NOT EXISTS(SELECT 1 FROM community_blocks b WHERE (b.uid=? AND b.blocked_uid=n.actor_uid) OR (b.blocked_uid=? AND b.uid=n.actor_uid))
+      WHERE n.uid=?
+        AND (n.kind IN ('game_invite','stream_request') OR (p.id IS NOT NULL AND p.hidden=0))
+        AND COALESCE(cp.suspended,0)=0
+        AND NOT EXISTS(SELECT 1 FROM community_blocks b WHERE (b.uid=? AND b.blocked_uid=n.actor_uid) OR (b.blocked_uid=? AND b.uid=n.actor_uid))
       ORDER BY n.created_at DESC,n.id DESC LIMIT ? OFFSET ?`,
         )
           .bind(user.uid, user.uid, user.uid, limit + 1, offset)
@@ -2019,9 +2997,28 @@ async function enrichNowPlayingBanners<
       page(
         rows.map((n) => {
           const avatar = communityAvatar(request, n.avatar_url, env);
+          const isActivity =
+            n.kind === "game_invite" || n.kind === "stream_request";
+          let parsedPayload: { steamId?: unknown; note?: unknown } = {};
+          if (n.payload_json) {
+            try {
+              const parsed = JSON.parse(String(n.payload_json));
+              if (parsed && typeof parsed === "object") parsedPayload = parsed;
+            } catch {}
+          }
+          const steamId =
+            typeof parsedPayload.steamId === "number" &&
+            Number.isInteger(parsedPayload.steamId) &&
+            parsedPayload.steamId > 0
+              ? parsedPayload.steamId
+              : null;
+          const note =
+            typeof parsedPayload.note === "string" && parsedPayload.note.trim()
+              ? parsedPayload.note.trim()
+              : null;
           return {
             id: n.id,
-            postId: n.post_id,
+            postId: isActivity ? "" : n.post_id,
             kind: n.kind,
             uid: n.actor_uid,
             nickname: safeName(n.nickname),
@@ -2029,6 +3026,10 @@ async function enrichNowPlayingBanners<
             ...(looks.has(n.actor_uid)
               ? { shopLook: looks.get(n.actor_uid) }
               : {}),
+            gameKey: n.game_key ?? null,
+            gameTitle: n.game_title ?? null,
+            steamId,
+            note,
             read: !!n.is_read,
             createdAt: n.created_at,
           };

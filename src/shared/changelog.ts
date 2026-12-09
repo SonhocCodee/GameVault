@@ -14,6 +14,22 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.41',
+    date: '2026-12-09',
+    summary:
+      'Bổ sung tính năng Mời chơi (game online) và Yêu cầu stream (game offline) ngay tại mục Đang chơi trên Cộng đồng kèm thông báo trong app, thông báo Windows & thẻ Discord Webhook nâng cấp, hỗ trợ Liên kết Discord 1-click và đặt mặc định lọc Chế độ chơi Offline trong Top game cộng đồng.',
+    features: [
+      'Mời chơi game online (như League of Legends, VALORANT...) cho cá nhân hoặc cả nhóm đang chơi tại mục Đang chơi: gửi thông báo đồng thời vào trang Thông báo trong app, thông báo Windows (ưu tiên vượt chế độ yên lặng Gaming Quiet Mode) và thẻ thông báo Discord kèm ảnh banner game & @mention.',
+      'Yêu cầu stream cho game offline ngay trên thẻ Đang chơi, tự động bắn thông báo kèm ảnh game & @mention vào kênh Discord cộng đồng.',
+      'Liên kết Discord 1-click (Discord OAuth2) không cần copy ID thủ công, tự động gợi ý liên kết ở lần đăng nhập tiếp theo và hiển thị nút Tham gia nhóm Discord ngay sau khi liên kết (hoặc mở lại bất cứ lúc nào ở Đang chơi & Hồ sơ); người chưa liên kết vẫn gửi được lời mời bình thường.',
+    ],
+    improvements: [
+      'Thẻ thông báo Discord Webhook hiển thị logo GameVault, avatar người gửi, ảnh banner/thumbnail game và ẩn mã kỹ thuật nội bộ.',
+      'Đặt mặc định bộ lọc Chế độ chơi sang Offline (thứ tự Offline → Online → Tất cả) trong Top game cộng đồng.',
+    ],
+    fixes: [],
+  },
+  {
     version: '1.0.40',
     date: '2026-12-09',
     summary:

@@ -2,13 +2,15 @@ import {
   COMMUNITY_LIVE_PATH,
   COMMUNITY_POST_ID,
   type CommunityNowPlayingSnapshot,
+  type NowPlayingPlayer,
 } from "../../shared/community-live.ts";
 import type { CommunityPost } from "../../shared/community.ts";
+import type { CommunityLiveNotifyEvent } from "../../shared/types.ts";
 
 export interface LiveFeedHandlers {
   onPost?: (postId: string) => void;
   onPostDeleted?: (postId: string) => void;
-  onNotify?: (uid: string) => void;
+  onNotify?: (uid: string, event?: CommunityLiveNotifyEvent) => void;
   onNowPlaying?: (snapshot: CommunityNowPlayingSnapshot) => void;
 }
 
@@ -61,16 +63,22 @@ export function subscribeToFeed(
       }
       if (event?.type === "now-playing" && Array.isArray(event.players)) {
         retryDelay = 1000;
+        const players: NowPlayingPlayer[] = event.players.map((p: NowPlayingPlayer) => ({
+          ...p,
+          ...(p.classification !== undefined ? { classification: p.classification } : {}),
+          ...(p.playMode === "online" || p.playMode === "offline" ? { playMode: p.playMode } : {}),
+          ...(p.discordLinked !== undefined ? { discordLinked: Boolean(p.discordLinked) } : {}),
+        }));
         handlers.onNowPlaying?.({
           type: "now-playing",
-          players: event.players,
+          players,
           recentPlayers: Array.isArray(event.recentPlayers)
             ? event.recentPlayers
             : [],
           totalPlayers:
             typeof event.totalPlayers === "number"
               ? event.totalPlayers
-              : event.players.length,
+              : players.length,
           totalGames:
             typeof event.totalGames === "number" ? event.totalGames : 0,
         });
@@ -83,7 +91,12 @@ export function subscribeToFeed(
       }
       if (event?.type === "notify" && typeof event.uid === "string" && event.uid.trim()) {
         retryDelay = 1000;
-        handlers.onNotify?.(event.uid.trim());
+        const notifyMeta: CommunityLiveNotifyEvent = {
+          ...(typeof event.kind === "string" && event.kind.trim() ? { kind: event.kind.trim() } : {}),
+          ...(typeof event.gameKey === "string" && event.gameKey.trim() ? { gameKey: event.gameKey.trim() } : {}),
+          ...(typeof event.gameTitle === "string" && event.gameTitle.trim() ? { gameTitle: event.gameTitle.trim() } : {}),
+        };
+        handlers.onNotify?.(event.uid.trim(), notifyMeta);
         return;
       }
       if (!Number.isSafeInteger(event?.sequence) || event.sequence < 0) return;

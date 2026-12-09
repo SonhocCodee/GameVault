@@ -14,5 +14,33 @@ export default defineConfig({
   build: {
     outDir: path.resolve(__dirname, "../worker/admin-assets/community"),
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const normalized = id.replace(/\\/g, "/");
+          if (normalized.includes("/node_modules/")) {
+            if (
+              normalized.includes("/node_modules/react/") ||
+              normalized.includes("/node_modules/react-dom/") ||
+              normalized.includes("/node_modules/scheduler/")
+            ) {
+              return "react-vendor";
+            }
+            if (normalized.includes("/node_modules/lucide-react/")) {
+              return "icons";
+            }
+            return "vendor";
+          }
+          if (
+            normalized.includes("/src/renderer/community/GameHub.tsx") ||
+            normalized.includes("/src/renderer/community/ShopView.tsx") ||
+            normalized.includes("/src/renderer/community/MonthlyRankings.tsx") ||
+            normalized.includes("/src/renderer/community/PlayerBoard.tsx")
+          ) {
+            return "community-views";
+          }
+        },
+      },
+    },
   },
 });

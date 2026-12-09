@@ -11,6 +11,20 @@ export interface PublicGame {
   steamId?: number | null;
   coverUrl?: string | null;
 }
+export interface CommunityConfigResponse {
+  googleClientId: string | null;
+  discordInviteUrl: string | null;
+  discordWebhookConfigured: boolean;
+  discordOAuthEnabled?: boolean;
+}
+export interface PendingInviteNotificationSummary {
+  id: string;
+  kind: "game_invite" | "stream_request";
+  gameKey: string | null;
+  gameTitle: string | null;
+  nickname: string;
+  createdAt: string;
+}
 export interface PublicProfile {
   uid: string;
   shopLook?: ShopLook;
@@ -37,6 +51,65 @@ export interface PublicProfile {
   totalMinutes?: number;
   recordedMinutes?: number;
   games?: SharedLibraryGame[];
+  discordId?: string | null;
+  discordLinked?: boolean;
+  discordLinkedAt?: string | null;
+  discordInviteUrl?: string | null;
+  discordOAuthEnabled?: boolean;
+  pendingInviteNotification?: PendingInviteNotificationSummary | null;
+}
+export interface CommunityMeResponse extends PublicProfile {
+  discordId: string | null;
+  discordLinked: boolean;
+  discordLinkedAt: string | null;
+  discordInviteUrl: string | null;
+  discordOAuthEnabled?: boolean;
+  pendingInviteNotification: PendingInviteNotificationSummary | null;
+}
+export interface DiscordLinkRequest {
+  discordId: string;
+}
+export interface DiscordLinkResponse {
+  success: boolean;
+  discordId: string | null;
+  discordLinked: boolean;
+  discordLinkedAt?: string | null;
+}
+export interface DiscordOAuthStartResponse {
+  authorizeUrl: string;
+  expiresAt: number;
+}
+export type DiscordWebhookStatus = "sent" | "not_configured" | "failed";
+export interface DiscordLinkRequiredError {
+  error: string;
+  code: "DISCORD_LINK_REQUIRED";
+  discordInviteUrl: string | null;
+}
+export interface NowPlayingInviteRequest {
+  gameKey: string;
+  title?: string;
+  targetUids: string[];
+  note?: string;
+}
+export interface NowPlayingInviteResponse {
+  ok: boolean;
+  invitedCount: number;
+  targetUids: string[];
+  discordSent: boolean;
+  webhookStatus: DiscordWebhookStatus;
+}
+export interface NowPlayingStreamRequest {
+  gameKey: string;
+  title?: string;
+  targetUids: string[];
+  note?: string;
+}
+export interface NowPlayingStreamRequestResponse {
+  ok: boolean;
+  requestedCount: number;
+  targetUids: string[];
+  discordSent: boolean;
+  webhookStatus: DiscordWebhookStatus;
 }
 export interface SharedLibraryGame extends PublicGame {
   status: string;
@@ -234,17 +307,28 @@ export interface Page<T> {
   hasMore: boolean;
   nextOffset: number;
 }
+export type CommunityNotificationKind =
+  | "like"
+  | "comment"
+  | "new_post"
+  | "game_invite"
+  | "stream_request";
 export interface CommunityNotification {
   id: string;
   postId: string;
-  kind: "like" | "comment" | "new_post";
+  kind: CommunityNotificationKind;
   uid?: string;
   nickname: string;
   avatarUrl?: string | null;
   shopLook?: ShopLook;
+  gameKey?: string | null;
+  gameTitle?: string | null;
+  steamId?: number | null;
+  note?: string | null;
   read: boolean;
   createdAt: string;
 }
+export type CommunityNotificationItem = CommunityNotification;
 export interface ModerationReport {
   id: string;
   targetType: string;
