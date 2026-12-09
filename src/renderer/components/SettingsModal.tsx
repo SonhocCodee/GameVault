@@ -1902,11 +1902,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <p className="mt-1 text-[11px] leading-relaxed text-amd-muted">
                             {updateStatus?.message || 'Tự động kiểm tra và tải bản cập nhật mới từ GitHub Releases.'}
                           </p>
-                          {updateStatus?.state === 'downloading' && typeof updateStatus.percent === 'number' && (
+                          {(updateStatus?.state === 'available' || updateStatus?.state === 'downloading') && (
                             <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#242838]">
                               <div
                                 className="h-full bg-emerald-500 transition-all duration-300"
-                                style={{ width: `${updateStatus.percent}%` }}
+                                style={{
+                                  width: `${Math.max(
+                                    5,
+                                    updateStatus.state === 'downloading' && typeof updateStatus.percent === 'number'
+                                      ? updateStatus.percent
+                                      : 5
+                                  )}%`,
+                                }}
                               />
                             </div>
                           )}
@@ -1921,10 +1928,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         ) : (
                           <button
                             onClick={() => window.electronAPI?.checkForUpdates?.()}
-                            disabled={updateStatus?.state === 'checking' || updateStatus?.state === 'downloading'}
+                            disabled={
+                              updateStatus?.state === 'checking' ||
+                              updateStatus?.state === 'available' ||
+                              updateStatus?.state === 'downloading'
+                            }
                             className="rounded-lg border border-[#2e3446] bg-[#1f2433] px-3 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#2a3044] disabled:opacity-50"
                           >
-                            {updateStatus?.state === 'checking' ? 'Đang kiểm tra…' : 'Kiểm tra cập nhật'}
+                            {updateStatus?.state === 'checking'
+                              ? 'Đang kiểm tra…'
+                              : updateStatus?.state === 'available'
+                                ? 'Đang chuẩn bị tải…'
+                                : updateStatus?.state === 'downloading'
+                                  ? 'Đang tải…'
+                                  : 'Kiểm tra cập nhật'}
                           </button>
                         )}
                       </div>

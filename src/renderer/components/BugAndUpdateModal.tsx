@@ -647,11 +647,18 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                   <p className="mt-1 text-xs text-[#9aa3b8]">
                     {updateStatus?.message || 'Tự động kiểm tra bản cập nhật mới từ GitHub Releases.'}
                   </p>
-                  {updateStatus?.state === 'downloading' && typeof updateStatus.percent === 'number' && (
+                  {(updateStatus?.state === 'available' || updateStatus?.state === 'downloading') && (
                     <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[#242838]">
                       <div
                         className="h-full bg-emerald-500 transition-all duration-300"
-                        style={{ width: `${Math.max(4, updateStatus.percent)}%` }}
+                        style={{
+                          width: `${Math.max(
+                            5,
+                            updateStatus.state === 'downloading' && typeof updateStatus.percent === 'number'
+                              ? updateStatus.percent
+                              : 5
+                          )}%`,
+                        }}
                       />
                     </div>
                   )}
@@ -678,13 +685,29 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
                     <button
                       type="button"
                       onClick={() => window.electronAPI?.checkForUpdates?.()}
-                      disabled={updateStatus?.state === 'checking' || updateStatus?.state === 'downloading'}
+                      disabled={
+                        updateStatus?.state === 'checking' ||
+                        updateStatus?.state === 'available' ||
+                        updateStatus?.state === 'downloading'
+                      }
                       className="flex items-center gap-1.5 rounded-lg border border-[#2e3446] bg-[#1f2433] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#2a3044] disabled:opacity-50 transition-colors"
                     >
                       <RefreshCw
-                        className={`h-3.5 w-3.5 ${updateStatus?.state === 'checking' ? 'animate-spin' : ''}`}
+                        className={`h-3.5 w-3.5 ${
+                          updateStatus?.state === 'checking' || updateStatus?.state === 'available'
+                            ? 'animate-spin'
+                            : ''
+                        }`}
                       />
-                      <span>{updateStatus?.state === 'checking' ? 'Đang kiểm tra...' : 'Kiểm tra cập nhật'}</span>
+                      <span>
+                        {updateStatus?.state === 'checking'
+                          ? 'Đang kiểm tra...'
+                          : updateStatus?.state === 'available'
+                            ? 'Đang chuẩn bị tải...'
+                            : updateStatus?.state === 'downloading'
+                              ? 'Đang tải...'
+                              : 'Kiểm tra cập nhật'}
+                      </span>
                     </button>
                   )}
                 </div>

@@ -6,6 +6,37 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-09 17:07] — Máy: CNTT-PM6 — Branch: main
+
+### Tóm tắt công việc
+- **Release `v1.0.42` — Push cập nhật real-time khi phát hành release mới (WebSocket `CommunityLive` + GitHub Release Hook + Smart Retry) & Mời chơi chủ động (gợi ý người chơi cùng game, nút Mời chơi trên Navbar/thẻ đang chơi & mời tổng `@everyone`)**:
+  - **Push cập nhật real-time & chống trễ cache GitHub (`src/shared/community-live.ts`, `worker/src/community-live.ts`, `worker/src/index.ts`, `worker/src/request-limits.ts`, `worker/src/types.ts`, `wrangler.toml`, `.github/workflows/release.yml`)**:
+    - Thêm kiểu sự kiện `CommunityAppUpdateAnnouncement` (`type: "app-update"`), `APP_RELEASE_VERSION_RE`, `normalizeAppVersion`, `compareSemver`.
+    - Thêm `POST /api/internal/release-notify` (xác thực Bearer `RELEASE_NOTIFY_SECRET`, giới hạn qua `LOGIN_RATE_LIMITER`, 0 D1 reads/writes) gọi Durable Object `CommunityLive` lưu `latestAppRelease`, chặn downgrade, replay cho client mới kết nối và broadcast `app-update` qua WebSocket; gắn bước gọi cuối `.github/workflows/release.yml` sau `gh release edit --draft=false`.
+  - **Electron auto-updater & UI trạng thái tải (`src/main/community-notifications.ts`, `src/main/updater.ts`, `src/main/main.ts`, `src/renderer/components/BugAndUpdateModal.tsx`, `src/renderer/components/SettingsModal.tsx`)**:
+    - Giữ WebSocket `CommunityLive` trên bản đóng gói để nhận `app-update` ngay khi phát hành (vẫn tắt poll cộng đồng nếu user tắt thông báo hoặc chưa đăng nhập).
+    - Thêm `handleRemoteUpdateAnnouncement`, retry backoff (`15s, 30s, 45s, 60s`) khi GitHub edge chưa kịp cập nhật (`update-not-available` / lỗi tạm thời), hoãn khi bật Gaming Quiet Mode và re-check khi mở lại cửa sổ (`retryPendingAnnouncedUpdateIfNeeded`), log `[updater]`, và hiện thanh tiến trình + khóa nút Kiểm tra cập nhật ngay từ trạng thái `available`.
+  - **Mời chơi chủ động & mời tổng `@everyone` (`src/shared/community.ts`, `src/shared/discord.ts`, `worker/src/routes/community.ts`, `src/renderer/community/GameInviteModal.tsx`, `src/renderer/community/CommunityHub.tsx`, `src/renderer/components/Navbar.tsx`, `src/renderer/App.tsx`)**:
+    - Thêm `GET /api/community/invite/suggestions` và `POST /api/community/invites/send` hỗ trợ mời ngay cả khi chưa có ai đang chơi, gợi ý người chơi cùng game trong cộng đồng, nút Mời chơi nhanh trên Navbar/mục Đang chơi và mời tổng `@everyone` kèm cooldown 120s.
+  - **Nâng `version` `1.0.41` → `1.0.42` trong `package.json`, `package-lock.json`, cập nhật `src/shared/changelog.ts`, và làm sạch `PENDING_PUSH.md`.**
+
+### File chính đã thay đổi
+- `src/shared/community-live.ts`, `src/shared/community.ts`, `src/shared/discord.ts`, `src/shared/changelog.ts`
+- `src/main/community-notifications.ts`, `src/main/updater.ts`, `src/main/main.ts`
+- `src/renderer/App.tsx`, `src/renderer/community/CommunityHub.tsx`, `src/renderer/community/GameInviteModal.tsx` (mới), `src/renderer/components/BugAndUpdateModal.tsx`, `src/renderer/components/Navbar.tsx`, `src/renderer/components/SettingsModal.tsx`
+- `worker/src/community-live.ts`, `worker/src/index.ts`, `worker/src/request-limits.ts`, `worker/src/routes/community.ts`, `worker/src/types.ts`, `wrangler.toml`
+- `.github/workflows/release.yml`, `package.json`, `package-lock.json`, `PUSH_LOG.md`, `PENDING_PUSH.md`
+- `tests/realtime-app-update.test.js` (mới), `tests/discord-invites.test.js`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit` & `npx tsc --noEmit -p worker/tsconfig.json`: **PASS** (exit 0).
+- `npm run build` (`2223` modules): **PASS** (exit 0; đã xóa `dist-electron/cloud-config.json` & `*.map`).
+- `npx cross-env ELECTRON_RUN_AS_NODE=1 electron --test tests/realtime-app-update.test.js tests/background-updater.test.js tests/discord-invites.test.js tests/discord-invites-challenger.test.js tests/worker-now-playing.test.js tests/worker-public-hardening.test.js tests/window-lifecycle.test.js tests/community-scroll-restore.test.js tests/ui.test.js`: **PASS** (**107/107** pass, `31` suites, `0` fail).
+- Đã nạp secret `RELEASE_NOTIFY_SECRET` trên Cloudflare & GitHub Actions; đã deploy Worker `game-vault-worker` (Version ID: `10cc8dd0-54a0-4740-b939-c2559dc2b914`) và smoke-test `POST /api/internal/release-notify` không auth trả HTTP `401`.
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã push `main` và tag `v1.0.42` để kích hoạt `.github/workflows/release.yml` (tự động build, publish bản cài đặt Windows auto-update lên GitHub Releases và bắn sự kiện `app-update` real-time tới các client đang chạy từ `v1.0.42` trở đi). Kiểm tra tab Actions/Releases trên GitHub để xác nhận bản `v1.0.42` hoàn tất phát hành.
+
 ## [2026-12-09 16:37] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc

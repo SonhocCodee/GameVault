@@ -33,6 +33,7 @@ export interface DiscordActivityWebhookInput {
   bannerUrl?: string | null;
   brandIconUrl?: string | null;
   communityUrl?: string | null;
+  broadcastAll?: boolean;
   sender: DiscordWebhookParticipant;
   recipients: readonly DiscordWebhookParticipant[];
   note?: string | null;
@@ -60,7 +61,7 @@ export interface DiscordWebhookPayload {
   avatar_url?: string;
   content: string;
   allowed_mentions: {
-    parse: [];
+    parse: Array<"everyone">;
     users: string[];
   };
   embeds?: DiscordWebhookEmbed[];
@@ -325,53 +326,69 @@ function buildDiscordActivityPayload(
       : null;
 
   const isInvite = mode === "invite";
-  const contentPrefix = isInvite
-    ? `🎮 ${senderDisplay} mời `
-    : `📺 ${senderDisplay} muốn xem `;
-  const contentSuffix = isInvite
-    ? ` vào trận **${safeTitle}**!`
-    : ` stream **${safeTitle}**!`;
-  const contentRecipientBudget = Math.max(
-    0,
-    2000 - contentPrefix.length - contentSuffix.length,
-  );
-  const contentRecipients = packDiscordRecipients(
-    formattedRecipients,
-    contentRecipientBudget,
-    true,
-  );
-  const content = `${contentPrefix}${contentRecipients.text}${contentSuffix}`.slice(
-    0,
-    2000,
-  );
+  const isBroadcastAll = isInvite && input.broadcastAll === true;
 
-  const uniqueValidDiscordIds: string[] = [];
-  const seenDiscordIds = new Set<string>();
-  for (const id of contentRecipients.discordIds) {
-    if (!seenDiscordIds.has(id)) {
-      seenDiscordIds.add(id);
-      uniqueValidDiscordIds.push(id);
-      if (uniqueValidDiscordIds.length >= 100) break;
+  let content: string;
+  let uniqueValidDiscordIds: string[] = [];
+  let targetFieldValue: string;
+
+  if (isBroadcastAll) {
+    content = `📢 @everyone — ${senderDisplay} đang rủ mọi người vào chơi **${safeTitle}**!`.slice(
+      0,
+      2000,
+    );
+    targetFieldValue = "👥 Tất cả thành viên trong nhóm Discord";
+  } else {
+    const contentPrefix = isInvite
+      ? `🎮 ${senderDisplay} mời `
+      : `📺 ${senderDisplay} muốn xem `;
+    const contentSuffix = isInvite
+      ? ` vào trận **${safeTitle}**!`
+      : ` stream **${safeTitle}**!`;
+    const contentRecipientBudget = Math.max(
+      0,
+      2000 - contentPrefix.length - contentSuffix.length,
+    );
+    const contentRecipients = packDiscordRecipients(
+      formattedRecipients,
+      contentRecipientBudget,
+      true,
+    );
+    content = `${contentPrefix}${contentRecipients.text}${contentSuffix}`.slice(
+      0,
+      2000,
+    );
+
+    const seenDiscordIds = new Set<string>();
+    for (const id of contentRecipients.discordIds) {
+      if (!seenDiscordIds.has(id)) {
+        seenDiscordIds.add(id);
+        uniqueValidDiscordIds.push(id);
+        if (uniqueValidDiscordIds.length >= 100) break;
+      }
     }
-  }
 
-  const embedRecipients = packDiscordRecipients(formattedRecipients, 1024);
+    targetFieldValue = packDiscordRecipients(formattedRecipients, 1024).text;
+  }
 
   return {
     username: "GameVault",
     ...(safeBrandIcon ? { avatar_url: safeBrandIcon } : {}),
     content,
     allowed_mentions: {
-      parse: [],
-      users: uniqueValidDiscordIds,
+      parse: isBroadcastAll ? ["everyone"] : [],
+      users: isBroadcastAll ? [] : uniqueValidDiscordIds,
     },
     embeds: [
       {
         author: {
-          name: `${plainSenderName} • ${isInvite ? "Mời chơi cùng" : "Yêu cầu mở stream"}`.slice(
-            0,
-            256,
-          ),
+          name: `${plainSenderName} • ${
+            isBroadcastAll
+              ? "Mời tổng cả nhóm"
+              : isInvite
+                ? "Mời chơi cùng"
+                : "Yêu cầu mở stream"
+          }`.slice(0, 256),
           ...(safeAuthorIcon ? { icon_url: safeAuthorIcon } : {}),
           ...(safeCommunityUrl ? { url: safeCommunityUrl } : {}),
         },
@@ -383,19 +400,25 @@ function buildDiscordActivityPayload(
         ...(safeNote
           ? { description: `> 💬 "${safeNote}"`.slice(0, 4096) }
           : {}),
-        color: isInvite ? 0x0ea5e9 : 0xa855f7,
+        color: isBroadcastAll ? 0xf59e0b : isInvite ? 0x0ea5e9 : 0xa855f7,
         ...(thumbUrl ? { thumbnail: { url: thumbUrl } } : {}),
         fields: [
           {
             name: isInvite ? "Trạng thái" : "Yêu cầu",
-            value: isInvite
-              ? "🟢 Đang mở game • Mời vào trận"
-              : "🟣 Đang mở game • Mời bật stream Discord",
+            value: isBroadcastAll
+              ? "📢 Mời tổng cả nhóm • Ai rảnh vào chơi cùng!"
+              : isInvite
+                ? "🟢 Đang mở game • Mời vào trận"
+                : "🟣 Đang mở game • Mời bật stream Discord",
             inline: false,
           },
           {
-            name: isInvite ? "Người được mời" : "Đang chơi",
-            value: embedRecipients.text,
+            name: isBroadcastAll
+              ? "Đối tượng"
+              : isInvite
+                ? "Người được mời"
+                : "Đang chơi",
+            value: targetFieldValue,
             inline: false,
           },
         ],

@@ -25,6 +25,12 @@ export interface CommunityNotifyPing {
   gameTitle?: string;
 }
 
+export interface CommunityAppUpdateAnnouncement {
+  type: "app-update";
+  version: string;
+  publishedAt: string;
+}
+
 export interface NowPlayingPlayer {
   uid: string;
   nickname: string;
@@ -105,17 +111,70 @@ export type CommunityLiveEvent =
   | CommunityPostCreated
   | CommunityPostDeleted
   | CommunityNotifyPing
-  | CommunityNowPlayingSnapshot;
+  | CommunityNowPlayingSnapshot
+  | CommunityAppUpdateAnnouncement;
 
 export const COMMUNITY_LIVE_PATH = "/api/community/live";
 export const COMMUNITY_NOW_PLAYING_PATH = "/api/community/now-playing";
 export const COMMUNITY_LIVE_REPLAY_LIMIT = 30;
 export const COMMUNITY_POST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const APP_RELEASE_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 export const NOW_PLAYING_TTL_MS = 25 * 60 * 1000;
 export const NOW_PLAYING_REFRESH_MS = 15 * 60 * 1000;
 export const NOW_PLAYING_MAX_ENTRIES = 200;
 export const RECENT_PLAYING_TTL_MS = 24 * 60 * 60 * 1000;
 export const RECENT_PLAYING_MAX_ENTRIES = 200;
+
+export function normalizeAppVersion(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim().replace(/^v/i, "");
+  if (!trimmed || trimmed.length > 40) return null;
+  return APP_RELEASE_VERSION_RE.test(trimmed) ? trimmed : null;
+}
+
+export function compareSemver(a: string, b: string): number {
+  const normA = normalizeAppVersion(a);
+  const normB = normalizeAppVersion(b);
+  if (!normA || !normB) return 0;
+
+  const dashA = normA.indexOf("-");
+  const dashB = normB.indexOf("-");
+  const coreA = (dashA === -1 ? normA : normA.slice(0, dashA)).split(".").map(Number);
+  const coreB = (dashB === -1 ? normB : normB.slice(0, dashB)).split(".").map(Number);
+
+  for (let i = 0; i < 3; i += 1) {
+    const diff = coreA[i] - coreB[i];
+    if (diff !== 0) return diff > 0 ? 1 : -1;
+  }
+
+  const preA = dashA === -1 ? null : normA.slice(dashA + 1);
+  const preB = dashB === -1 ? null : normB.slice(dashB + 1);
+  if (preA === null && preB === null) return 0;
+  if (preA === null) return 1;
+  if (preB === null) return -1;
+
+  const idsA = preA.split(".");
+  const idsB = preB.split(".");
+  const len = Math.max(idsA.length, idsB.length);
+  for (let i = 0; i < len; i += 1) {
+    const partA = idsA[i];
+    const partB = idsB[i];
+    if (partA === undefined) return -1;
+    if (partB === undefined) return 1;
+    const isNumA = /^\d+$/.test(partA);
+    const isNumB = /^\d+$/.test(partB);
+    if (isNumA && isNumB) {
+      const nA = Number(partA);
+      const nB = Number(partB);
+      if (nA !== nB) return nA > nB ? 1 : -1;
+    } else if (isNumA !== isNumB) {
+      return isNumA ? -1 : 1;
+    } else if (partA !== partB) {
+      return partA > partB ? 1 : -1;
+    }
+  }
+  return 0;
+}
 
 function normalizeSteamId(value?: number | null): number | null {
   return typeof value === "number" &&

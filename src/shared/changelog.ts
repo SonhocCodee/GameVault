@@ -14,6 +14,22 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.42',
+    date: '2026-12-09',
+    summary:
+      'Bổ sung cơ chế bắn thông báo cập nhật real-time ngay khi có bản phát hành mới và nâng cấp tính năng Mời chơi chủ động (gợi ý người chơi cùng game, nút Mời chơi nhanh trên thanh điều hướng & mời tổng @everyone).',
+    features: [
+      'Nhận thông báo cập nhật real-time qua kết nối trực tiếp (WebSocket) ngay khi bản mới được phát hành, tự động kiểm tra và tải ngầm kèm cơ chế thử lại thông minh khi GitHub chưa kịp đồng bộ cache.',
+      'Mời chơi chủ động ngay cả khi chưa có ai đang mở game: tự động gợi ý người chơi cùng game trong cộng đồng, bổ sung nút Mời chơi nhanh trên thanh điều hướng (Navbar) & mục Đang chơi, và hỗ trợ gửi lời mời tổng @everyone vào kênh Discord.',
+    ],
+    improvements: [
+      'Hiển thị rõ trạng thái "Đang chuẩn bị tải..." cùng thanh tiến trình khi vừa phát hiện bản cập nhật mới và ghi đầy đủ nhật ký kiểm tra cập nhật vào file log.',
+    ],
+    fixes: [
+      'Khắc phục tình trạng vừa phát hành bản mới nhưng bấm Kiểm tra cập nhật báo chưa có bản mới hoặc không khóa nút trong lúc chuẩn bị tải.',
+    ],
+  },
+  {
     version: '1.0.41',
     date: '2026-12-09',
     summary:

@@ -77,6 +77,7 @@ import {
   type DiscordPromptReason,
   type PendingDiscordAction,
 } from "./discord-prompt.ts";
+import { GameInviteModal, type InviteGameOption } from "./GameInviteModal.tsx";
 import { GameHub } from "./GameHub.tsx";
 import { PostCard } from "./PostCard.tsx";
 import { PostComposer } from "./PostComposer.tsx";
@@ -248,6 +249,10 @@ export function CommunityHub({
   }>({ open: false, reason: "manual" });
   const [pendingDiscordAction, setPendingDiscordAction] =
     useState<PendingDiscordAction | null>(null);
+  const [inviteModal, setInviteModal] = useState<{
+    open: boolean;
+    initialGame: InviteGameOption | null;
+  }>({ open: false, initialGame: null });
   const [sendingActivityKey, setSendingActivityKey] = useState<string | null>(null);
 
   const [feed, setFeed] = useState<Page<CommunityPost>>(empty());
@@ -676,6 +681,17 @@ export function CommunityHub({
       }
     },
     [api, loadMe, showToast],
+  );
+
+  const openProactiveInviteModal = useCallback(
+    (initialGame: InviteGameOption | null = null) => {
+      if (webReadOnly || !meRef.current) {
+        void signIn();
+        return;
+      }
+      setInviteModal({ open: true, initialGame });
+    },
+    [webReadOnly],
   );
 
   const handleNowPlayingActionClick = useCallback(
@@ -2702,13 +2718,25 @@ export function CommunityHub({
                                   : "Trực tiếp từ GameVault"}
                             </p>
                           </div>
-                          <button
-                            type="button"
-                            className="gv-now-playing-all"
-                            onClick={() => switchTab("now-playing")}
-                          >
-                            Xem tất cả
-                          </button>
+                          <div className="gv-actions" style={{ gap: 6 }}>
+                            {!webReadOnly && (
+                              <button
+                                type="button"
+                                className="gv-now-playing-all"
+                                onClick={() => openProactiveInviteModal(null)}
+                                title="Mời bạn bè hoặc cả nhóm chơi game"
+                              >
+                                + Mời chơi
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="gv-now-playing-all"
+                              onClick={() => switchTab("now-playing")}
+                            >
+                              Xem tất cả
+                            </button>
+                          </div>
                         </div>
 
                         {sidebarItems.length === 0 ? (
@@ -3077,6 +3105,17 @@ export function CommunityHub({
                   </span>
                 </div>
               )}
+              {!webReadOnly && (
+                <button
+                  type="button"
+                  className="gv-primary"
+                  onClick={() => openProactiveInviteModal(null)}
+                  title="Chọn game và mời bạn bè hoặc cả nhóm (@everyone)"
+                >
+                  <Send size={15} />
+                  Mời chơi
+                </button>
+              )}
               {(me?.discordInviteUrl ?? discordInviteUrl) &&
                 (webReadOnly || !me || me.discordLinked) && (
                   <button
@@ -3230,6 +3269,16 @@ export function CommunityHub({
                       ? `Không thấy game hoặc người chơi nào khớp "${nowPlayingQuery.trim()}".`
                       : "Hiện chưa có ai đang chơi game. Hãy mở một game trong GameVault để xuất hiện tại đây!"}
                   </p>
+                  {!webReadOnly && (
+                    <button
+                      type="button"
+                      className="gv-primary"
+                      onClick={() => openProactiveInviteModal(null)}
+                    >
+                      <Send size={15} />
+                      Mời bạn chơi game
+                    </button>
+                  )}
                 </div>
               );
             }
@@ -3395,9 +3444,32 @@ export function CommunityHub({
                             </span>
                           </button>
                         ) : (
-                          <span className="gv-now-playing-self-note">
-                            Bạn đang chơi
-                          </span>
+                          <div className="gv-actions" style={{ gap: 8, width: "100%", justifyContent: "space-between" }}>
+                            <span className="gv-now-playing-self-note">
+                              Bạn đang chơi
+                            </span>
+                            {!webReadOnly && (
+                              <button
+                                type="button"
+                                className="gv-now-playing-action-btn is-invite"
+                                style={{ width: "auto", padding: "6px 12px" }}
+                                onClick={() =>
+                                  openProactiveInviteModal({
+                                    gameKey: liveGroup.gameKey,
+                                    title: liveGroup.title,
+                                    steamId: liveGroup.steamId ?? null,
+                                    coverUrl:
+                                      art.posterUrl || liveGroup.coverUrl || null,
+                                    bannerUrl:
+                                      art.bannerUrl || liveGroup.bannerUrl || null,
+                                  })
+                                }
+                              >
+                                <Send size={13} />
+                                <span>Mời thêm bạn</span>
+                              </button>
+                            )}
+                          </div>
                         )}
                       </div>
                     )}
@@ -4441,6 +4513,38 @@ export function CommunityHub({
             setDiscordModal((prev) => ({ ...prev, open: false }));
             setPendingDiscordAction(null);
           }}
+        />
+      )}
+
+      {!webReadOnly && (
+        <GameInviteModal
+          open={inviteModal.open}
+          initialGame={inviteModal.initialGame}
+          localGames={(games.length ? games : me?.games || []).map((g) => ({
+            gameKey: g.gameKey,
+            title: g.title,
+            steamId: g.steamId ?? null,
+            coverUrl: g.coverUrl ?? null,
+            bannerUrl: g.bannerUrl ?? null,
+            playtimeMinutes: g.playtimeMinutes ?? 0,
+          }))}
+          request={api.request}
+          onSent={(res, gameTitle) => {
+            if (res.broadcastAll) {
+              showToast(
+                res.discordSent
+                  ? `Đã gửi mời tổng @everyone cho ${gameTitle} trên Discord!`
+                  : `Đã gửi thông báo mời chơi ${gameTitle} trong GameVault.`,
+              );
+            } else {
+              showToast(
+                res.discordSent
+                  ? `Đã mời ${res.invitedCount} người chơi ${gameTitle} qua thông báo & Discord!`
+                  : `Đã mời ${res.invitedCount} người chơi ${gameTitle} trong GameVault.`,
+              );
+            }
+          }}
+          onClose={() => setInviteModal({ open: false, initialGame: null })}
         />
       )}
 

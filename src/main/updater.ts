@@ -10,7 +10,18 @@ import {
   evaluateBackgroundAutoInstall,
   markSilentUpdateRestart,
 } from './background-updater.ts';
+import { compareSemver, normalizeAppVersion } from '../shared/community-live.ts';
 import type { AppUpdateStatus, PostUpdateInfo, RemoteReleaseNote } from '../shared/types.js';
+
+export const ANNOUNCED_UPDATE_RETRY_DELAYS_MS = [15_000, 30_000, 45_000, 60_000] as const;
+
+export interface UpdaterTestOverrides {
+  autoUpdater?: any;
+  isPackaged?: boolean;
+  currentVersion?: string;
+  retryDelaysMs?: readonly number[];
+  jitterMs?: number;
+}
 
 const electron = (
   typeof electronModule === 'object' && electronModule !== null
@@ -40,7 +51,22 @@ export interface BackgroundAutoUpdaterHooks {
 
 const require = createRequire(import.meta.url);
 let cachedAutoUpdater: (typeof import('electron-updater'))['autoUpdater'] | null = null;
+let testOverrides: UpdaterTestOverrides | null = null;
+
+function isPackagedApp(): boolean {
+  return testOverrides?.isPackaged !== undefined
+    ? testOverrides.isPackaged
+    : Boolean(app.isPackaged);
+}
+
+function getCurrentVersion(): string {
+  return testOverrides?.currentVersion ?? app.getVersion();
+}
+
 function getAutoUpdater(): (typeof import('electron-updater'))['autoUpdater'] {
+  if (testOverrides?.autoUpdater) {
+    return testOverrides.autoUpdater;
+  }
   if (!cachedAutoUpdater) {
     const mod = require('electron-updater') as typeof import('electron-updater');
     cachedAutoUpdater = mod.autoUpdater;
@@ -50,7 +76,7 @@ function getAutoUpdater(): (typeof import('electron-updater'))['autoUpdater'] {
 
 let currentStatus: AppUpdateStatus = {
   state: 'idle',
-  currentVersion: app.getVersion(),
+  currentVersion: getCurrentVersion(),
 };
 
 let getWindowRef: (() => BrowserWindow | null) | null = null;
@@ -64,6 +90,103 @@ let updateDownloadedAt: number | null = null;
 let installInProgress = false;
 let cachedInstallDirWritable: boolean | null = null;
 let deferredAutoCheck = false;
+let pendingAnnouncedVersion: string | null = null;
+let announcedRetryAttempt = 0;
+let announcedRetryTimer: NodeJS.Timeout | null = null;
+let announcedJitterTimer: NodeJS.Timeout | null = null;
+let retryHandledInEvent = false;
+
+function clearAnnouncedTimers(): void {
+  if (announcedJitterTimer) {
+    clearTimeout(announcedJitterTimer);
+    announcedJitterTimer = null;
+  }
+  if (announcedRetryTimer) {
+    clearTimeout(announcedRetryTimer);
+    announcedRetryTimer = null;
+  }
+}
+
+function clearPendingAnnouncedUpdate(): void {
+  pendingAnnouncedVersion = null;
+  announcedRetryAttempt = 0;
+  clearAnnouncedTimers();
+}
+
+function scheduleAnnouncedRetry(reason: string): void {
+  if (!isPackagedApp() || !pendingAnnouncedVersion) {
+    clearPendingAnnouncedUpdate();
+    return;
+  }
+  const currentVer = getCurrentVersion();
+  if (compareSemver(pendingAnnouncedVersion, currentVer) <= 0) {
+    clearPendingAnnouncedUpdate();
+    return;
+  }
+
+  const delays = testOverrides?.retryDelaysMs ?? ANNOUNCED_UPDATE_RETRY_DELAYS_MS;
+  if (announcedRetryAttempt >= delays.length) {
+    clearAnnouncedTimers();
+    console.log(
+      `[updater] Announced v${pendingAnnouncedVersion} still not visible after ${announcedRetryAttempt} retries (${reason}); waiting for window reveal or periodic check`
+    );
+    return;
+  }
+
+  const delay = Math.max(10, delays[announcedRetryAttempt]);
+  announcedRetryAttempt += 1;
+  clearAnnouncedTimers();
+  retryHandledInEvent = true;
+  console.log(
+    `[updater] Announced v${pendingAnnouncedVersion} not visible yet (${reason}); retrying in ${delay}ms (attempt ${announcedRetryAttempt}/${delays.length})`
+  );
+  announcedRetryTimer = setTimeout(() => {
+    announcedRetryTimer = null;
+    if (!pendingAnnouncedVersion || compareSemver(pendingAnnouncedVersion, getCurrentVersion()) <= 0) {
+      clearPendingAnnouncedUpdate();
+      return;
+    }
+    if (backgroundHooksRef?.shouldDeferAutoCheck?.()) {
+      deferredAutoCheck = true;
+      return;
+    }
+    void checkForUpdates();
+  }, delay);
+  announcedRetryTimer.unref?.();
+}
+
+export function configureUpdaterForTests(options: UpdaterTestOverrides | null): void {
+  testOverrides = options;
+  currentStatus = {
+    state: 'idle',
+    currentVersion: getCurrentVersion(),
+  };
+}
+
+export function resetUpdaterStateForTests(): void {
+  if (checkTimer) {
+    clearInterval(checkTimer);
+    checkTimer = null;
+  }
+  clearBackgroundInstallTimer();
+  clearPendingAnnouncedUpdate();
+  initialized = false;
+  cachedAutoUpdater = null;
+  testOverrides = null;
+  getWindowRef = null;
+  onBeforeInstallRef = null;
+  onUpdateDownloadedRef = null;
+  backgroundHooksRef = null;
+  updateDownloadedAt = null;
+  installInProgress = false;
+  cachedInstallDirWritable = null;
+  deferredAutoCheck = false;
+  retryHandledInEvent = false;
+  currentStatus = {
+    state: 'idle',
+    currentVersion: app.getVersion(),
+  };
+}
 
 function isInstallDirWritableCached(): boolean {
   if (cachedInstallDirWritable === null) {
@@ -81,7 +204,7 @@ function clearBackgroundInstallTimer(): void {
 
 function scheduleBackgroundInstallCheck(delayMs: number): void {
   clearBackgroundInstallTimer();
-  if (!app.isPackaged || currentStatus.state !== 'downloaded' || installInProgress) return;
+  if (!isPackagedApp() || currentStatus.state !== 'downloaded' || installInProgress) return;
   const clampedDelay = Math.max(1000, delayMs);
   backgroundInstallTimer = setTimeout(() => {
     backgroundInstallTimer = null;
@@ -91,7 +214,7 @@ function scheduleBackgroundInstallCheck(delayMs: number): void {
 }
 
 function evaluateAndMaybeAutoInstall(): void {
-  if (!app.isPackaged || currentStatus.state !== 'downloaded' || installInProgress) {
+  if (!isPackagedApp() || currentStatus.state !== 'downloaded' || installInProgress) {
     clearBackgroundInstallTimer();
     return;
   }
@@ -99,7 +222,7 @@ function evaluateAndMaybeAutoInstall(): void {
 
   const runtime = backgroundHooksRef.getRuntimeState();
   const decision = evaluateBackgroundAutoInstall({
-    isPackaged: app.isPackaged,
+    isPackaged: isPackagedApp(),
     enabled: backgroundHooksRef.isEnabled(),
     updateDownloaded: currentStatus.state === 'downloaded',
     installTriggered: installInProgress,
@@ -140,7 +263,7 @@ function evaluateAndMaybeAutoInstall(): void {
 }
 
 export function notifyBackgroundUpdateStateChanged(): void {
-  if (!app.isPackaged || currentStatus.state !== 'downloaded' || installInProgress) return;
+  if (!isPackagedApp() || currentStatus.state !== 'downloaded' || installInProgress) return;
   evaluateAndMaybeAutoInstall();
 }
 
@@ -277,39 +400,146 @@ export async function fetchGitHubReleases(): Promise<RemoteReleaseNote[]> {
   }
 }
 
+export function handleRemoteUpdateAnnouncement(
+  payload: { version: string; publishedAt?: string },
+  options?: { immediate?: boolean }
+): boolean {
+  if (!isPackagedApp()) return false;
+  const target = normalizeAppVersion(payload?.version);
+  const currentVer = getCurrentVersion();
+  if (!target || compareSemver(target, currentVer) <= 0) {
+    return false;
+  }
+
+  if (
+    (currentStatus.state === 'available' ||
+      currentStatus.state === 'downloading' ||
+      currentStatus.state === 'downloaded') &&
+    currentStatus.latestVersion &&
+    compareSemver(currentStatus.latestVersion, target) >= 0
+  ) {
+    clearPendingAnnouncedUpdate();
+    return false;
+  }
+
+  if (
+    pendingAnnouncedVersion &&
+    compareSemver(pendingAnnouncedVersion, target) >= 0 &&
+    (currentStatus.state === 'checking' ||
+      announcedJitterTimer !== null ||
+      announcedRetryTimer !== null)
+  ) {
+    return false;
+  }
+
+  pendingAnnouncedVersion = target;
+  announcedRetryAttempt = 0;
+  console.log(`[updater] Remote release announced: v${target} (current v${currentVer})`);
+
+  if (backgroundHooksRef?.shouldDeferAutoCheck?.()) {
+    deferredAutoCheck = true;
+    return false;
+  }
+
+  clearAnnouncedTimers();
+  const jitter = options?.immediate
+    ? 0
+    : typeof testOverrides?.jitterMs === 'number'
+      ? Math.max(0, testOverrides.jitterMs)
+      : 1500 + Math.floor(Math.random() * 3000);
+
+  if (jitter === 0) {
+    void checkForUpdates();
+  } else {
+    announcedJitterTimer = setTimeout(() => {
+      announcedJitterTimer = null;
+      if (backgroundHooksRef?.shouldDeferAutoCheck?.()) {
+        deferredAutoCheck = true;
+        return;
+      }
+      void checkForUpdates();
+    }, jitter);
+    announcedJitterTimer.unref?.();
+  }
+  return true;
+}
+
+export function retryPendingAnnouncedUpdateIfNeeded(): boolean {
+  if (!isPackagedApp() || !pendingAnnouncedVersion) return false;
+  if (compareSemver(pendingAnnouncedVersion, getCurrentVersion()) <= 0) {
+    clearPendingAnnouncedUpdate();
+    return false;
+  }
+  if (
+    currentStatus.state === 'checking' ||
+    currentStatus.state === 'available' ||
+    currentStatus.state === 'downloading' ||
+    currentStatus.state === 'downloaded' ||
+    announcedRetryTimer !== null ||
+    announcedJitterTimer !== null
+  ) {
+    return false;
+  }
+  if (backgroundHooksRef?.shouldDeferAutoCheck?.()) {
+    deferredAutoCheck = true;
+    return false;
+  }
+  announcedRetryAttempt = 0;
+  console.log(
+    `[updater] Window revealed with pending announced v${pendingAnnouncedVersion}; re-checking for updates`
+  );
+  void checkForUpdates();
+  return true;
+}
+
 export function getUpdateStatus(): AppUpdateStatus {
   return currentStatus;
 }
 
 export async function checkForUpdates(): Promise<AppUpdateStatus> {
   deferredAutoCheck = false;
-  if (!app.isPackaged) {
+  if (!isPackagedApp()) {
     broadcast({
       state: 'dev',
-      currentVersion: app.getVersion(),
+      currentVersion: getCurrentVersion(),
       message: 'Đang chạy bản dev — auto-update chỉ hoạt động trên bản cài đặt (.exe).',
     });
     return currentStatus;
   }
 
-  if (currentStatus.state === 'downloading' || currentStatus.state === 'downloaded') {
+  if (
+    currentStatus.state === 'checking' ||
+    currentStatus.state === 'available' ||
+    currentStatus.state === 'downloading' ||
+    currentStatus.state === 'downloaded'
+  ) {
     return currentStatus;
   }
 
+  clearAnnouncedTimers();
+  retryHandledInEvent = false;
   try {
     await getAutoUpdater().checkForUpdates();
   } catch (err: any) {
     broadcast({
       state: 'error',
-      currentVersion: app.getVersion(),
+      currentVersion: getCurrentVersion(),
       message: formatUpdateError(err),
     });
+    if (
+      !installInProgress &&
+      !retryHandledInEvent &&
+      pendingAnnouncedVersion &&
+      compareSemver(pendingAnnouncedVersion, getCurrentVersion()) > 0
+    ) {
+      scheduleAnnouncedRetry('error');
+    }
   }
   return currentStatus;
 }
 
 export function installUpdate(options?: { silentRestart?: boolean }): boolean {
-  if (!app.isPackaged || currentStatus.state !== 'downloaded' || installInProgress) {
+  if (!isPackagedApp() || currentStatus.state !== 'downloaded' || installInProgress) {
     return false;
   }
   installInProgress = true;
@@ -347,27 +577,30 @@ export function initAutoUpdater(
 
   currentStatus = {
     state: 'idle',
-    currentVersion: app.getVersion(),
+    currentVersion: getCurrentVersion(),
   };
 
-  if (!app.isPackaged) return;
+  if (!isPackagedApp()) return;
 
   const autoUpdater = getAutoUpdater();
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
 
   autoUpdater.on('checking-for-update', () => {
+    console.log(`[updater] Checking for updates (current v${getCurrentVersion()})`);
     broadcast({
       state: 'checking',
-      currentVersion: app.getVersion(),
+      currentVersion: getCurrentVersion(),
       message: 'Đang kiểm tra bản cập nhật mới...',
     });
   });
 
   autoUpdater.on('update-available', (info) => {
+    clearPendingAnnouncedUpdate();
+    console.log(`[updater] Update available: v${info.version}`);
     broadcast({
       state: 'available',
-      currentVersion: app.getVersion(),
+      currentVersion: getCurrentVersion(),
       latestVersion: info.version,
       releaseNotes: extractReleaseNotes((info as any)?.releaseNotes),
       message: `Có bản mới v${info.version}, đang tải xuống...`,
@@ -375,18 +608,25 @@ export function initAutoUpdater(
   });
 
   autoUpdater.on('update-not-available', (info) => {
+    const currentVer = getCurrentVersion();
+    console.log(
+      `[updater] No update available (reported latest: v${info?.version ?? '?'}, current: v${currentVer})`
+    );
     broadcast({
       state: 'not-available',
-      currentVersion: app.getVersion(),
+      currentVersion: currentVer,
       latestVersion: info.version,
-      message: `Bạn đang dùng bản mới nhất (v${app.getVersion()}).`,
+      message: `Bạn đang dùng bản mới nhất (v${currentVer}).`,
     });
+    if (pendingAnnouncedVersion && compareSemver(pendingAnnouncedVersion, currentVer) > 0) {
+      scheduleAnnouncedRetry('not-available');
+    }
   });
 
   autoUpdater.on('download-progress', (progress) => {
     broadcast({
       state: 'downloading',
-      currentVersion: app.getVersion(),
+      currentVersion: getCurrentVersion(),
       latestVersion: currentStatus.latestVersion,
       releaseNotes: currentStatus.releaseNotes,
       percent: Math.round(progress.percent),
@@ -395,6 +635,8 @@ export function initAutoUpdater(
   });
 
   autoUpdater.on('update-downloaded', (info) => {
+    clearPendingAnnouncedUpdate();
+    console.log(`[updater] Update downloaded: v${info.version}`);
     updateDownloadedAt = Date.now();
     const willAutoInstallBg = Boolean(
       backgroundHooksRef?.isEnabled() && isInstallDirWritableCached()
@@ -404,7 +646,7 @@ export function initAutoUpdater(
       : `Bản v${info.version} đã tải xong. Sẽ tự cài ngầm khi thoát hoặc bấm Khởi động lại để cập nhật ngay.`;
     broadcast({
       state: 'downloaded',
-      currentVersion: app.getVersion(),
+      currentVersion: getCurrentVersion(),
       latestVersion: info.version,
       releaseNotes:
         extractReleaseNotes((info as any)?.releaseNotes) ??
@@ -417,24 +659,34 @@ export function initAutoUpdater(
   });
 
   autoUpdater.on('error', (err) => {
+    const formatted = formatUpdateError(err);
+    console.warn(`[updater] Error: ${formatted}`);
     if (installInProgress) {
       installInProgress = false;
       clearSilentUpdateRestart(app.getPath('userData'));
     }
     broadcast({
       state: 'error',
-      currentVersion: app.getVersion(),
-      message: formatUpdateError(err),
+      currentVersion: getCurrentVersion(),
+      message: formatted,
     });
+    if (
+      !installInProgress &&
+      pendingAnnouncedVersion &&
+      compareSemver(pendingAnnouncedVersion, getCurrentVersion()) > 0
+    ) {
+      scheduleAnnouncedRetry('error');
+    }
   });
 
   // Discord-style background auto-update: check shortly after launch, then every 30 minutes
   setTimeout(() => {
     runScheduledUpdateCheck();
-  }, 1500);
+  }, 1500).unref?.();
 
   if (checkTimer) clearInterval(checkTimer);
   checkTimer = setInterval(() => {
     runScheduledUpdateCheck();
   }, 30 * 60 * 1000);
+  checkTimer.unref?.();
 }

@@ -57,6 +57,8 @@ export interface CommunityNotificationOptions {
   >;
   fetchNotifications?: () => Promise<{ items: CommunityNotificationItem[] }>;
   onLiveNotify?: (event: CommunityLiveNotifyEvent) => void;
+  alwaysConnectForAppUpdates?: boolean;
+  onAppUpdate?: (payload: { version: string; publishedAt?: string }) => void;
   notificationCtor?: typeof ElectronNotification;
   reconnectBaseDelayMs?: number;
   reconnectMaxDelayMs?: number;
@@ -162,6 +164,9 @@ function resolveLiveWsUrl(): string | null {
 }
 
 function shouldMaintainConnection(): boolean {
+  if (overrides.alwaysConnectForAppUpdates === true) {
+    return true;
+  }
   const uid = resolveSession()?.user?.uid;
   if (!uid) return false;
   return Boolean(resolveSettings().communityNotifyEnabled);
@@ -282,9 +287,20 @@ export function syncCommunityNotificationConnection(options?: {
     } catch {
       return;
     }
+    if (payload?.type === 'app-update' && typeof payload.version === 'string') {
+      wsRetryDelayMs = getWsRetryBaseMs();
+      try {
+        overrides.onAppUpdate?.({
+          version: payload.version,
+          publishedAt: typeof payload.publishedAt === 'string' ? payload.publishedAt : undefined,
+        });
+      } catch {}
+      return;
+    }
     if (payload?.type !== 'notify' || typeof payload.uid !== 'string') return;
     const currentUid = resolveSession()?.user?.uid;
     if (!currentUid || payload.uid.trim() !== currentUid) return;
+    if (!resolveSettings().communityNotifyEnabled) return;
 
     wsRetryDelayMs = getWsRetryBaseMs();
     const kind = typeof payload.kind === 'string' ? payload.kind.trim() : undefined;

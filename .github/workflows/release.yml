@@ -54,3 +54,36 @@ jobs:
             gh release upload "v$version" "release/latest.yml" --clobber
           }
           gh release edit "v$version" --draft=false
+
+      - name: Notify live clients of new release
+        shell: pwsh
+        continue-on-error: true
+        env:
+          RELEASE_NOTIFY_SECRET: ${{ secrets.RELEASE_NOTIFY_SECRET }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:RELEASE_NOTIFY_SECRET)) {
+            Write-Host "RELEASE_NOTIFY_SECRET is not set; skipping real-time update broadcast."
+            exit 0
+          }
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          Start-Sleep -Seconds 5
+          $body = @{
+            version = $version
+            tag = "v$version"
+            publishedAt = (Get-Date).ToUniversalTime().ToString("o")
+          } | ConvertTo-Json -Compress
+          $headers = @{
+            Authorization = "Bearer $($env:RELEASE_NOTIFY_SECRET)"
+            "Content-Type" = "application/json"
+          }
+          for ($attempt = 1; $attempt -le 2; $attempt++) {
+            try {
+              $res = Invoke-RestMethod -Method Post -Uri "https://api.gametracking.id.vn/api/internal/release-notify" -Headers $headers -Body $body -TimeoutSec 15
+              Write-Host "Broadcasted release v$version ($($res | ConvertTo-Json -Compress))"
+              exit 0
+            } catch {
+              Write-Warning "Attempt $attempt to notify live clients failed: $($_.Exception.Message)"
+              if ($attempt -lt 2) { Start-Sleep -Seconds 5 }
+            }
+          }
+          Write-Warning "Could not notify live clients of release v$version; periodic client checks remain active."

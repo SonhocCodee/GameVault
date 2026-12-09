@@ -34,7 +34,7 @@ export async function checkApiRateLimit(request: Request, env: Env, pathname: st
   const apiLimit = await checkRateLimit(env.API_RATE_LIMITER, ip);
   if (apiLimit) return apiLimit;
   const path = pathname.replace(/\/+$/, '');
-  if (path === '/api/auth/google' || path === '/api/auth/refresh') return checkRateLimit(env.LOGIN_RATE_LIMITER, ip);
+  if (path === '/api/auth/google' || path === '/api/auth/refresh' || path === '/api/internal/release-notify') return checkRateLimit(env.LOGIN_RATE_LIMITER, ip);
   if (EXPENSIVE_ROUTES.has(path)) return checkRateLimit(env.EXPENSIVE_RATE_LIMITER, `${path}:${ip}`);
   return null;
 }

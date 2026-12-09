@@ -12,6 +12,7 @@ import type {
 import type { PublicGame, CommunitySearchRequest, CommunityRequest, CommunityMeResponse } from '../shared/community.ts';
 import type { CommunityLiveNotifyEvent } from '../shared/types.js';
 import { DiscordLinkModal } from './community/DiscordLinkModal.js';
+import { GameInviteModal, type InviteGameOption } from './community/GameInviteModal.js';
 import {
   capturePostUpdateDiscordPrompt,
   createDiscordInvitePromptContextKey,
@@ -355,6 +356,7 @@ export default function App() {
   const [dismissedLoginDiscordUids, setDismissedLoginDiscordUids] = useState<string[]>([]);
   const [pendingLiveInviteEvent, setPendingLiveInviteEvent] =
     useState<CommunityLiveNotifyEvent | null>(null);
+  const [quickInviteModalOpen, setQuickInviteModalOpen] = useState<boolean>(false);
   const [discordMeCache, setDiscordMeCache] = useState<{
     uid: string;
     discordLinked: boolean;
@@ -1157,6 +1159,54 @@ export default function App() {
     };
   }, [trackerStatus?.activeGames, trackerStatus?.activeGameTitle]);
 
+  const localInviteGames = useMemo<InviteGameOption[]>(
+    () =>
+      games.map((g) => ({
+        gameKey:
+          g.steam_id && Number(g.steam_id) > 0
+            ? String(g.steam_id)
+            : canonicalNonSteamGameKeyFromTitle(g.title),
+        title: g.title,
+        steamId: g.steam_id ?? null,
+        coverUrl: g.cover_url ?? null,
+        bannerUrl: g.banner_url ?? null,
+        playtimeMinutes: g.playtime_minutes ?? 0,
+      })),
+    [games],
+  );
+
+  const activeInviteGame = useMemo<InviteGameOption | null>(() => {
+    const primary =
+      trackerStatus?.activeGames?.find((g) => g.isFocused) ||
+      trackerStatus?.activeGames?.[0] ||
+      (trackerStatus?.activeGameTitle
+        ? { gameId: 0, title: trackerStatus.activeGameTitle }
+        : null);
+    if (!primary?.title) return null;
+    const matched = games.find(
+      (g) =>
+        (primary.gameId > 0 && g.id === primary.gameId) ||
+        g.title.toLowerCase() === primary.title.toLowerCase(),
+    );
+    if (matched) {
+      return {
+        gameKey:
+          matched.steam_id && Number(matched.steam_id) > 0
+            ? String(matched.steam_id)
+            : canonicalNonSteamGameKeyFromTitle(matched.title),
+        title: matched.title,
+        steamId: matched.steam_id ?? null,
+        coverUrl: matched.cover_url ?? null,
+        bannerUrl: matched.banner_url ?? null,
+        playtimeMinutes: matched.playtime_minutes ?? 0,
+      };
+    }
+    return {
+      gameKey: canonicalNonSteamGameKeyFromTitle(primary.title),
+      title: primary.title,
+    };
+  }, [trackerStatus?.activeGames, trackerStatus?.activeGameTitle, games]);
+
   const isGameActive = useCallback(
     (game: Game): boolean => {
       return activeGameIds.has(game.id) || activeGameTitlesLower.has(game.title.toLowerCase());
@@ -1541,6 +1591,9 @@ export default function App() {
         totalPlaytimeMinutes={totalPlaytimeMinutes}
         completedGamesCount={completedGamesCount}
         trackerStatus={trackerStatus}
+        onQuickInviteActiveGame={
+          authStatus?.loggedIn ? () => setQuickInviteModalOpen(true) : undefined
+        }
         libraryLayout={libraryLayout}
         onLibraryLayoutChange={setLibraryLayout}
         onOpenSyncModal={(tab) => {
@@ -2442,6 +2495,29 @@ export default function App() {
         }}
       />
 
+      <GameInviteModal
+        open={quickInviteModalOpen}
+        initialGame={activeInviteGame}
+        localGames={localInviteGames}
+        request={communityModalRequest}
+        onSent={(res, gameTitle) => {
+          if (res.broadcastAll) {
+            showToast(
+              res.discordSent
+                ? `📢 Đã gửi mời tổng @everyone cho ${gameTitle} trên Discord!`
+                : `📢 Đã gửi thông báo mời chơi ${gameTitle} trong GameVault.`,
+            );
+          } else {
+            showToast(
+              res.discordSent
+                ? `🎮 Đã mời ${res.invitedCount} người chơi ${gameTitle} qua thông báo & Discord!`
+                : `🎮 Đã mời ${res.invitedCount} người chơi ${gameTitle} trong GameVault.`,
+            );
+          }
+        }}
+        onClose={() => setQuickInviteModalOpen(false)}
+      />
+
       <FeatureTourOverlay
         isOpen={featureTourOpen}
         canSkip={tourCanSkip}
@@ -2451,7 +2527,7 @@ export default function App() {
         isLoggedIn={Boolean(authStatus?.loggedIn)}
         addGameModalOpen={addGameModalOpen}
         bugModalOpen={bugModalOpen}
-        pausedByModal={addGameModalOpen || bugModalOpen || syncModalOpen || wishlistModalOpen || discordLinkModal.open || view === 'power'}
+        pausedByModal={addGameModalOpen || bugModalOpen || syncModalOpen || wishlistModalOpen || discordLinkModal.open || quickInviteModalOpen || view === 'power'}
         onSwitchView={handleTourSwitchView}
         onOpenGameDetail={handleTourOpenGameDetail}
         onSetLibraryLayout={handleTourSetLibraryLayout}

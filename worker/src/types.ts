@@ -114,6 +114,7 @@ export interface Env {
   DISCORD_INVITE_URL?: string;
   DISCORD_CLIENT_ID?: string;
   DISCORD_CLIENT_SECRET?: string;
+  RELEASE_NOTIFY_SECRET?: string;
 }
 
 export interface AuthUser {

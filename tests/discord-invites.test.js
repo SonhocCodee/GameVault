@@ -417,6 +417,20 @@ describe('R3: Discord ID/URL Validation, Escaping & Webhook Formatting', () => {
     assert.equal(streamPayload.embeds?.[0]?.title, '📺 Cyberpunk 2077');
     assert.equal(streamPayload.embeds?.[0]?.author?.name?.includes('Yêu cầu mở stream'), true);
     assert.equal(streamPayload.embeds?.[0]?.footer?.text, 'GameVault • Cộng đồng Đang chơi • Steam');
+
+    const broadcastPayload = buildDiscordInviteWebhookPayload({
+      gameTitle: 'League of Legends',
+      gameKey: 't_leagueoflegends',
+      broadcastAll: true,
+      sender: { uid: 'alice', nickname: 'Alice @here', discordId: VALID_DISCORD_ID_ALICE },
+      recipients: [],
+      note: 'Vào flex @everyone @here!',
+    });
+    assert.ok(broadcastPayload.content.startsWith('📢 @everyone —'));
+    assert.deepEqual(broadcastPayload.allowed_mentions, { parse: ['everyone'], users: [] });
+    assert.equal(broadcastPayload.embeds?.[0]?.color, 0xf59e0b);
+    assert.equal(broadcastPayload.embeds?.[0]?.author?.name?.includes('Mời tổng cả nhóm'), true);
+    assert.equal(broadcastPayload.embeds?.[0]?.description?.includes('@\u200beveryone'), true);
   });
 });
 
@@ -1286,6 +1300,158 @@ describe('R1/R2/R3/R4: Worker Endpoints & D1 Migration 0030', () => {
     assert.equal(meAfter.discordLinked, true);
     assert.equal(meAfter.discordId, VALID_DISCORD_ID_ALICE);
   });
+
+  test('GET /invite/suggestions and POST /invites/send work when nobody is playing, suggest matched game players, and support @everyone broadcast', async (t) => {
+    const origFetch = globalThis.fetch;
+    t.after(() => {
+      globalThis.fetch = origFetch;
+    });
+
+    const { env: baseEnv, d1 } = await createTestWorkerEnv({
+      env: {
+        DISCORD_INVITE_URL: VALID_INVITE_URL,
+        DISCORD_WEBHOOK_URL: VALID_WEBHOOK_URL,
+      },
+    });
+    t.after(() => d1.sqlite.close());
+    const { live, sockets } = createLiveDoHarness();
+    const env = attachCommunityLiveBinding(baseEnv, live);
+
+    const wsFrames = [];
+    sockets.push({
+      send(msg) {
+        wsFrames.push(JSON.parse(msg));
+      },
+    });
+
+    await seedCommunityUsers(d1, [
+      { uid: 'alice', nickname: 'Alice', discordId: VALID_DISCORD_ID_ALICE },
+      { uid: 'bob', nickname: 'Bob', discordId: VALID_DISCORD_ID_BOB },
+      { uid: 'carol', nickname: 'Carol', discordId: null },
+      { uid: 'dave', nickname: 'Dave', discordId: VALID_DISCORD_ID_CAROL },
+      { uid: 'eveSuspended', nickname: 'Eve', discordId: '223344556677889900', suspended: true },
+    ]);
+    await d1.prepare('INSERT INTO community_blocks(uid, blocked_uid) VALUES (?,?)').bind('dave', 'alice').run();
+    await d1
+      .prepare(
+        `INSERT INTO community_library(uid, game_key, title, status, playtime_minutes)
+         VALUES ('bob', 't_valorant', 'VALORANT', 'playing', 1200),
+                ('carol', 't_valorant', 'VALORANT', 'playing', 300),
+                ('dave', 't_valorant', 'VALORANT', 'playing', 9999)`,
+      )
+      .run();
+
+    const aliceToken = await createTestSessionToken({ uid: 'alice', email: 'alice@example.com' }, env.SESSION_SECRET);
+
+    // Nobody is live in now-playing, yet /invite/suggestions returns matchedPlayers sorted by playtime and excludes blocked/suspended/self & raw discord_id
+    let d1Writes = 0;
+    const origPrepare = env.DB.prepare.bind(env.DB);
+    env.DB.prepare = (sql) => {
+      const stmt = origPrepare(sql);
+      const wrap = (inner) => ({
+        ...inner,
+        bind: (...args) => wrap(inner.bind(...args)),
+        async run() {
+          d1Writes += 1;
+          return inner.run();
+        },
+      });
+      return wrap(stmt);
+    };
+
+    const sugRes = await worker.fetch(
+      new Request(`${origin}/api/community/invite/suggestions?gameKey=t_valorant`, {
+        headers: authHeader(aliceToken),
+      }),
+      env,
+    );
+    assert.equal(sugRes.status, 200);
+    const sugText = await sugRes.text();
+    assert.equal(d1Writes, 0, 'GET /invite/suggestions must perform 0 D1 writes');
+    assert.equal(sugText.includes(VALID_DISCORD_ID_BOB), false, 'Must NEVER leak raw discord_id');
+    const sugJson = JSON.parse(sugText);
+    assert.deepEqual(
+      sugJson.matchedPlayers.map((p) => p.uid),
+      ['bob', 'carol'],
+    );
+    assert.equal(sugJson.matchedPlayers[0].discordLinked, true);
+    assert.equal(sugJson.matchedPlayers[1].discordLinked, false);
+    assert.equal(sugJson.otherPlayers.length, 0);
+
+    // Restore DB.prepare
+    env.DB.prepare = origPrepare;
+
+    // 1. Direct proactive invite when nobody is playing -> 200, creates in-app notification + WS ping + Discord webhook
+    const webhookCalls = [];
+    globalThis.fetch = async (url, init) => {
+      webhookCalls.push({ url: String(url), body: JSON.parse(String(init?.body || '{}')) });
+      return new Response(null, { status: 204 });
+    };
+
+    const directRes = await worker.fetch(
+      new Request(`${origin}/api/community/invites/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeader(aliceToken) },
+        body: JSON.stringify({
+          gameKey: 't_valorant',
+          title: 'VALORANT',
+          targetUids: ['bob', 'dave'],
+          note: 'Vào làm vài ván!',
+        }),
+      }),
+      env,
+    );
+    assert.equal(directRes.status, 200);
+    const directJson = await directRes.json();
+    assert.equal(directJson.ok, true);
+    assert.equal(directJson.broadcastAll, false);
+    assert.equal(directJson.invitedCount, 1);
+    assert.deepEqual(directJson.targetUids, ['bob']);
+    assert.equal(directJson.discordSent, true);
+    assert.equal(webhookCalls.length, 1);
+    assert.ok(webhookCalls[0].body.content.includes(`<@${VALID_DISCORD_ID_BOB}>`));
+    assert.ok(wsFrames.some((f) => f.type === 'notify' && f.uid === 'bob' && f.kind === 'game_invite'));
+
+    // 2. Broadcast @everyone invite -> 200, triggers @everyone webhook + notifications for bob & carol, and enforces 120s cooldown
+    webhookCalls.length = 0;
+    wsFrames.length = 0;
+    const broadcastRes = await worker.fetch(
+      new Request(`${origin}/api/community/invites/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeader(aliceToken) },
+        body: JSON.stringify({
+          gameKey: 't_leagueoflegends',
+          title: 'League of Legends',
+          broadcastAll: true,
+          note: 'Thiếu 1 slot flex!',
+        }),
+      }),
+      env,
+    );
+    assert.equal(broadcastRes.status, 200);
+    const broadcastJson = await broadcastRes.json();
+    assert.equal(broadcastJson.ok, true);
+    assert.equal(broadcastJson.broadcastAll, true);
+    assert.equal(broadcastJson.discordSent, true);
+    assert.equal(webhookCalls.length, 1);
+    assert.ok(webhookCalls[0].body.content.startsWith('📢 @everyone —'));
+    assert.deepEqual(webhookCalls[0].body.allowed_mentions, { parse: ['everyone'], users: [] });
+
+    // Immediate repeat broadcast hits 429 cooldown
+    const broadcastCooldown = await worker.fetch(
+      new Request(`${origin}/api/community/invites/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeader(aliceToken) },
+        body: JSON.stringify({
+          gameKey: 't_leagueoflegends',
+          title: 'League of Legends',
+          broadcastAll: true,
+        }),
+      }),
+      env,
+    );
+    assert.equal(broadcastCooldown.status, 429);
+  });
 });
 
 // ============================================================================
@@ -1932,6 +2098,22 @@ describe('M4: Discord Prompt State Logic, Live Feed & Web Safety', () => {
     assert.ok(appSrc.includes('shouldPromptDiscordPostUpdate'));
     assert.ok(appSrc.includes('shouldPromptDiscordOnLogin'));
     assert.ok(appSrc.includes('shouldPromptDiscordForReceivedInvite'));
+    assert.ok(appSrc.includes('onQuickInviteActiveGame'));
+    assert.ok(appSrc.includes('<GameInviteModal'));
+
+    const inviteModalSrc = fs.readFileSync(
+      path.join(projectRoot, 'src/renderer/community/GameInviteModal.tsx'),
+      'utf8',
+    );
+    const navbarSrc = fs.readFileSync(
+      path.join(projectRoot, 'src/renderer/components/Navbar.tsx'),
+      'utf8',
+    );
+    assert.equal(inviteModalSrc.includes('electronAPI'), false, 'GameInviteModal.tsx must not touch window.electronAPI');
+    assert.ok(inviteModalSrc.includes('/invite/suggestions'));
+    assert.ok(inviteModalSrc.includes('/invites/send'));
+    assert.ok(inviteModalSrc.includes('broadcastAll'));
+    assert.ok(navbarSrc.includes('onQuickInviteActiveGame'));
     assert.ok(appSrc.includes('consumeCommunityNotifyContext'));
     assert.ok(appSrc.includes('onCommunityLiveNotify'));
     assert.ok(appSrc.includes('discordLinkModal.open'));

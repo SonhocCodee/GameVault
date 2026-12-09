@@ -194,6 +194,8 @@ import {
   fetchGitHubReleases,
   notifyBackgroundUpdateStateChanged,
   notifyQuietModeChanged,
+  handleRemoteUpdateAnnouncement,
+  retryPendingAnnouncedUpdateIfNeeded,
 } from './updater.js';
 import { consumeSilentUpdateRestart } from './background-updater.ts';
 import { initLogger, getLogFilePath, sendDiagnosticLogToServer } from './logger.js';
@@ -284,6 +286,7 @@ const lifecycle = createMainWindowLifecycle({
   },
   onWindowRevealed: () => {
     syncPowerSamplingCadence();
+    retryPendingAnnouncedUpdateIfNeeded();
   },
   initialCloseToTrayEnabled: true,
   initialHasTray: false,
@@ -1873,6 +1876,12 @@ app.whenReady().then(() => {
   startCommunityNotifications(
     () => lifecycle.getWindow() as BrowserWindow | null,
     () => lifecycle.showMainWindow(),
+    {
+      alwaysConnectForAppUpdates: app.isPackaged,
+      onAppUpdate: (payload) => {
+        handleRemoteUpdateAnnouncement(payload);
+      },
+    },
   );
   startHighlightCapture(
     () => lifecycle.getWindow() as BrowserWindow | null,

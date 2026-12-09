@@ -2187,6 +2187,551 @@ async function handleNowPlayingActivityAction(
   add("POST", "/now-playing/stream-request", async (request, env, ctx) =>
     handleNowPlayingActivityAction("stream_request", request, env, ctx),
   );
+  add("GET", "/invite/suggestions", async (request, env, ctx) => {
+    const user = await requireUser(request, env);
+    const rawGameKey = (ctx.url.searchParams.get("gameKey") || "")
+      .trim()
+      .slice(0, 120);
+    const rawQuery = (ctx.url.searchParams.get("q") || "")
+      .trim()
+      .slice(0, 60)
+      .toLowerCase();
+    const parsedLimit = Number(ctx.url.searchParams.get("limit") || 20);
+    const limit = Number.isFinite(parsedLimit)
+      ? Math.max(1, Math.min(30, Math.floor(parsedLimit)))
+      : 20;
+
+    const snapshot = await getCommunityNowPlaying(env);
+    const liveByUid = new Map<string, NowPlayingPlayer>();
+    for (const player of snapshot.players) {
+      if (player?.uid) liveByUid.set(player.uid, player);
+    }
+
+    const blockRows =
+      (
+        await env.DB.prepare(
+          "SELECT uid, blocked_uid FROM community_blocks WHERE uid=? OR blocked_uid=?",
+        )
+          .bind(user.uid, user.uid)
+          .all<{ uid: string; blocked_uid: string }>()
+      ).results || [];
+    const blockedSet = new Set<string>();
+    for (const row of blockRows) {
+      blockedSet.add(row.uid === user.uid ? row.blocked_uid : row.uid);
+    }
+
+    let canonicalGameKey: string | null = null;
+    if (rawGameKey) {
+      const resolved = await resolveCanonicalGameIdentity(
+        env,
+        rawGameKey,
+        null,
+        null,
+        { allowRemoteLookup: false },
+      );
+      canonicalGameKey = resolved.gameKey || rawGameKey;
+    }
+
+    const toSuggestedPlayer = (
+      row: {
+        uid: string;
+        nickname?: string | null;
+        avatar_preset?: string | null;
+        discord_id?: string | null;
+        default_avatar_url?: string | null;
+        playtime_minutes?: number | null;
+      },
+      includePlaytime = false,
+    ) => {
+      const presetAvatarPath = row.avatar_preset
+        ? `/community/profile-presets/avatars/${row.avatar_preset}.svg`
+        : null;
+      const live = liveByUid.get(row.uid);
+      return {
+        uid: String(row.uid),
+        nickname: safeName(row.nickname),
+        avatarUrl:
+          communityAvatar(request, presetAvatarPath, env) ||
+          publicUrl(row.default_avatar_url) ||
+          null,
+        discordLinked: Boolean(normalizeDiscordId(row.discord_id)),
+        ...(includePlaytime
+          ? { playtimeMinutes: clampPlaytimeMinutes(row.playtime_minutes ?? 0) }
+          : {}),
+        isPlaying: Boolean(live),
+        playingGameTitle: live?.title || null,
+      };
+    };
+
+    const matchedPlayers: Array<ReturnType<typeof toSuggestedPlayer>> = [];
+    const matchedUidSet = new Set<string>();
+    const likePattern = rawQuery ? `%${rawQuery}%` : null;
+
+    if (canonicalGameKey) {
+      const matchKeys = Array.from(
+        new Set([canonicalGameKey, rawGameKey].filter(Boolean)),
+      );
+      const keyPlaceholders = matchKeys.map(() => "?").join(",");
+      const qFilter = likePattern
+        ? "AND LOWER(COALESCE(cp.nickname, '')) LIKE ?"
+        : "";
+      const matchedBinds: unknown[] = [
+        ...matchKeys,
+        user.uid,
+        ...(likePattern ? [likePattern] : []),
+        Math.min(50, limit + blockedSet.size + 5),
+      ];
+      const matchedRows =
+        (
+          await env.DB.prepare(
+            `SELECT cp.uid,
+                    cp.nickname,
+                    cp.avatar_preset,
+                    cp.discord_id,
+                    u.photo_url AS default_avatar_url,
+                    MAX(cl.playtime_minutes) AS playtime_minutes
+             FROM community_library cl
+             INNER JOIN community_profiles cp ON cp.uid = cl.uid
+             LEFT JOIN users u ON u.uid = cl.uid
+             WHERE cl.game_key IN (${keyPlaceholders})
+               AND cp.uid <> ?
+               AND COALESCE(cp.suspended, 0) = 0
+               ${qFilter}
+             GROUP BY cp.uid
+             ORDER BY playtime_minutes DESC
+             LIMIT ?`,
+          )
+            .bind(...matchedBinds)
+            .all<any>()
+        ).results || [];
+
+      for (const row of matchedRows) {
+        if (!row?.uid || blockedSet.has(row.uid)) continue;
+        matchedUidSet.add(row.uid);
+        matchedPlayers.push(toSuggestedPlayer(row, true));
+        if (matchedPlayers.length >= limit) break;
+      }
+
+      matchedPlayers.sort((a, b) => {
+        const liveDiff = (b.isPlaying ? 1 : 0) - (a.isPlaying ? 1 : 0);
+        if (liveDiff !== 0) return liveDiff;
+        return (b.playtimeMinutes || 0) - (a.playtimeMinutes || 0);
+      });
+    }
+
+    const qOtherFilter = likePattern
+      ? "AND LOWER(COALESCE(cp.nickname, '')) LIKE ?"
+      : "";
+    const otherBinds: unknown[] = [
+      user.uid,
+      ...(likePattern ? [likePattern] : []),
+      Math.min(60, limit + matchedUidSet.size + blockedSet.size + 10),
+    ];
+    const otherRows =
+      (
+        await env.DB.prepare(
+          `SELECT cp.uid,
+                  cp.nickname,
+                  cp.avatar_preset,
+                  cp.discord_id,
+                  u.photo_url AS default_avatar_url
+           FROM community_profiles cp
+           LEFT JOIN users u ON u.uid = cp.uid
+           WHERE cp.uid <> ?
+             AND COALESCE(cp.suspended, 0) = 0
+             ${qOtherFilter}
+           ORDER BY COALESCE(u.is_online, 0) DESC, u.last_active_at DESC, cp.updated_at DESC
+           LIMIT ?`,
+        )
+          .bind(...otherBinds)
+          .all<any>()
+      ).results || [];
+
+    const otherPlayers: Array<ReturnType<typeof toSuggestedPlayer>> = [];
+    for (const row of otherRows) {
+      if (!row?.uid || blockedSet.has(row.uid) || matchedUidSet.has(row.uid)) {
+        continue;
+      }
+      otherPlayers.push(toSuggestedPlayer(row, false));
+      if (otherPlayers.length >= limit) break;
+    }
+
+    return jsonResponse(
+      {
+        gameKey: canonicalGameKey,
+        matchedPlayers,
+        otherPlayers,
+      },
+      200,
+      { "Cache-Control": "no-store" },
+    );
+  });
+  add("POST", "/invites/send", async (request, env, ctx) => {
+    const user = await requireUser(request, env);
+    const limited = await checkRateLimit(
+      env.ACCOUNT_WRITE_RATE_LIMITER,
+      `community-invite-send:${user.uid}`,
+    );
+    if (limited) return limited;
+
+    const b = await jsonBody(request);
+    const broadcastAll = b.broadcastAll === true;
+
+    let note = "";
+    if (b.note !== undefined && b.note !== null) {
+      if (typeof b.note !== "string") {
+        throw new CommunityError("Lời nhắn không hợp lệ.");
+      }
+      note = b.note.trim();
+      if (note.length > 200) {
+        throw new CommunityError("Lời nhắn tối đa 200 ký tự.");
+      }
+    }
+
+    const requestedTitle =
+      typeof b.title === "string" ? text(b.title, 160, false) : "";
+    const rawGameKey =
+      b.gameKey != null && String(b.gameKey).trim() !== ""
+        ? key(b.gameKey)
+        : requestedTitle
+          ? canonicalNonSteamGameKeyFromTitle(requestedTitle)
+          : "";
+    if (!rawGameKey) {
+      throw new CommunityError("Vui lòng chọn game muốn mời chơi.");
+    }
+
+    const inputSteamId =
+      typeof b.steamId === "number" &&
+      Number.isInteger(b.steamId) &&
+      b.steamId > 0 &&
+      b.steamId < 2147483647
+        ? b.steamId
+        : null;
+
+    const resolved = await resolveCanonicalGameIdentity(
+      env,
+      rawGameKey,
+      requestedTitle || null,
+      inputSteamId,
+      { allowRemoteLookup: false },
+    );
+    const canonicalGameKey = resolved.gameKey || rawGameKey;
+    const canonicalKeyLower = canonicalGameKey.toLowerCase();
+
+    if (broadcastAll) {
+      await rateLimit(env, user.uid, "broadcast-invite-cd", 1, 120);
+      await rateLimit(env, "global", "broadcast-invite-global", 5, 300);
+    } else {
+      await rateLimit(env, user.uid, "direct-invite", 12, 300);
+      await rateLimit(
+        env,
+        `${user.uid}:${canonicalKeyLower}`,
+        "direct-invite-cd",
+        1,
+        30,
+      );
+    }
+
+    const [senderProfile, senderUser, coverRow] = await Promise.all([
+      env.DB.prepare(
+        "SELECT nickname, discord_id FROM community_profiles WHERE uid=? LIMIT 1",
+      )
+        .bind(user.uid)
+        .first<{ nickname?: string | null; discord_id?: string | null }>(),
+      env.DB.prepare(
+        "SELECT display_name, photo_url FROM users WHERE uid=? LIMIT 1",
+      )
+        .bind(user.uid)
+        .first<{ display_name?: string | null; photo_url?: string | null }>(),
+      env.DB.prepare(
+        `SELECT title, steam_id, cover_url, banner_url
+         FROM game_covers
+         WHERE game_key IN (?, ?) OR (? IS NOT NULL AND steam_id = ?)
+         LIMIT 1`,
+      )
+        .bind(
+          canonicalGameKey,
+          rawGameKey,
+          inputSteamId ?? resolved.steamId,
+          inputSteamId ?? resolved.steamId,
+        )
+        .first<{
+          title?: string | null;
+          steam_id?: number | null;
+          cover_url?: string | null;
+          banner_url?: string | null;
+        }>(),
+    ]);
+
+    const effectiveSteamId =
+      inputSteamId ?? coverRow?.steam_id ?? resolved.steamId ?? null;
+    const gameTitle =
+      requestedTitle ||
+      String(coverRow?.title || "").trim() ||
+      canonicalNonSteamGameTitle(canonicalGameKey, canonicalGameKey);
+    const coverUrl =
+      publicUrl(b.coverUrl) ||
+      publicUrl(coverRow?.cover_url) ||
+      (effectiveSteamId
+        ? `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${effectiveSteamId}/header.jpg`
+        : null);
+    const bannerUrl =
+      publicUrl(b.bannerUrl) ||
+      publicUrl(coverRow?.banner_url) ||
+      (effectiveSteamId
+        ? `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${effectiveSteamId}/header.jpg`
+        : null);
+
+    let eligibleTargets: Array<{
+      uid: string;
+      nickname: string;
+      discordId: string | null;
+    }> = [];
+
+    if (!broadcastAll) {
+      if (!Array.isArray(b.targetUids) || b.targetUids.length > 50) {
+        throw new CommunityError("Danh sách người chơi không hợp lệ.");
+      }
+      const targetUids: string[] = [];
+      const seenTargets = new Set<string>();
+      for (const rawUid of b.targetUids) {
+        if (typeof rawUid !== "string") {
+          throw new CommunityError("Danh sách người chơi không hợp lệ.");
+        }
+        const cleanUid = rawUid.trim();
+        if (
+          !cleanUid ||
+          cleanUid.length > 160 ||
+          cleanUid === user.uid ||
+          seenTargets.has(cleanUid)
+        ) {
+          continue;
+        }
+        seenTargets.add(cleanUid);
+        targetUids.push(cleanUid);
+      }
+      if (targetUids.length === 0 || targetUids.length > 15) {
+        throw new CommunityError("Chọn từ 1 đến 15 người chơi khác.");
+      }
+
+      const placeholders = targetUids.map(() => "?").join(",");
+      const [blockResult, profileResult] = await Promise.all([
+        env.DB.prepare(
+          `SELECT uid, blocked_uid FROM community_blocks
+           WHERE (uid=? AND blocked_uid IN (${placeholders}))
+              OR (blocked_uid=? AND uid IN (${placeholders}))`,
+        )
+          .bind(user.uid, ...targetUids, user.uid, ...targetUids)
+          .all<{ uid: string; blocked_uid: string }>(),
+        env.DB.prepare(
+          `SELECT uid, nickname, suspended, discord_id
+           FROM community_profiles
+           WHERE uid IN (${placeholders})`,
+        )
+          .bind(...targetUids)
+          .all<{
+            uid: string;
+            nickname?: string | null;
+            suspended?: number | null;
+            discord_id?: string | null;
+          }>(),
+      ]);
+
+      const blockedSet = new Set<string>();
+      for (const row of blockResult.results || []) {
+        blockedSet.add(row.uid === user.uid ? row.blocked_uid : row.uid);
+      }
+      const targetProfiles = new Map<
+        string,
+        {
+          nickname?: string | null;
+          suspended?: number | null;
+          discord_id?: string | null;
+        }
+      >();
+      for (const row of profileResult.results || []) {
+        if (row?.uid) targetProfiles.set(row.uid, row);
+      }
+
+      eligibleTargets = targetUids
+        .filter((uid) => {
+          if (blockedSet.has(uid)) return false;
+          const profile = targetProfiles.get(uid);
+          if (!profile || profile.suspended) return false;
+          return true;
+        })
+        .map((uid) => {
+          const profile = targetProfiles.get(uid)!;
+          return {
+            uid,
+            nickname: safeName(profile.nickname),
+            discordId: normalizeDiscordId(profile.discord_id),
+          };
+        });
+
+      if (eligibleTargets.length === 0) {
+        throw new CommunityError(
+          "Không thể gửi lời mời tới người chơi đã chọn.",
+          403,
+        );
+      }
+    } else {
+      const matchedRows =
+        (
+          await env.DB.prepare(
+            `SELECT cp.uid, cp.nickname, cp.discord_id
+             FROM community_library cl
+             INNER JOIN community_profiles cp ON cp.uid = cl.uid
+             WHERE cl.game_key IN (?, ?)
+               AND cp.uid <> ?
+               AND COALESCE(cp.suspended, 0) = 0
+               AND NOT EXISTS (
+                 SELECT 1 FROM community_blocks b
+                 WHERE (b.uid = ? AND b.blocked_uid = cp.uid)
+                    OR (b.blocked_uid = ? AND b.uid = cp.uid)
+               )
+             GROUP BY cp.uid
+             ORDER BY MAX(cl.playtime_minutes) DESC
+             LIMIT 25`,
+          )
+            .bind(
+              canonicalGameKey,
+              rawGameKey,
+              user.uid,
+              user.uid,
+              user.uid,
+            )
+            .all<{
+              uid: string;
+              nickname?: string | null;
+              discord_id?: string | null;
+            }>()
+        ).results || [];
+
+      const rowsToNotify =
+        matchedRows.length > 0
+          ? matchedRows
+          : (
+              await env.DB.prepare(
+                `SELECT cp.uid, cp.nickname, cp.discord_id
+                 FROM community_profiles cp
+                 LEFT JOIN users u ON u.uid = cp.uid
+                 WHERE cp.uid <> ?
+                   AND COALESCE(cp.suspended, 0) = 0
+                   AND NOT EXISTS (
+                     SELECT 1 FROM community_blocks b
+                     WHERE (b.uid = ? AND b.blocked_uid = cp.uid)
+                        OR (b.blocked_uid = ? AND b.uid = cp.uid)
+                   )
+                 ORDER BY COALESCE(u.is_online, 0) DESC, u.last_active_at DESC
+                 LIMIT 25`,
+              )
+                .bind(user.uid, user.uid, user.uid)
+                .all<{
+                  uid: string;
+                  nickname?: string | null;
+                  discord_id?: string | null;
+                }>()
+            ).results || [];
+
+      eligibleTargets = rowsToNotify
+        .filter((r) => Boolean(r?.uid))
+        .map((r) => ({
+          uid: r.uid,
+          nickname: safeName(r.nickname),
+          discordId: normalizeDiscordId(r.discord_id),
+        }));
+    }
+
+    const payloadJson = JSON.stringify({
+      ...(effectiveSteamId ? { steamId: effectiveSteamId } : {}),
+      ...(note ? { note } : {}),
+      ...(broadcastAll ? { broadcastAll: true } : {}),
+    });
+
+    if (eligibleTargets.length > 0) {
+      await env.DB.batch(
+        eligibleTargets.map((target) => {
+          const notifId = crypto.randomUUID();
+          return env.DB.prepare(
+            `INSERT INTO community_notifications(id, uid, actor_uid, post_id, kind, game_key, game_title, payload_json)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          ).bind(
+            notifId,
+            target.uid,
+            user.uid,
+            `invite:${notifId}`,
+            "game_invite",
+            canonicalGameKey,
+            gameTitle,
+            payloadJson,
+          );
+        }),
+      );
+
+      if (env.COMMUNITY_LIVE) {
+        const pings = Promise.all(
+          eligibleTargets.map((target) =>
+            broadcastCommunityNotify(env, target.uid, {
+              kind: "game_invite",
+              gameKey: canonicalGameKey,
+              gameTitle,
+            }),
+          ),
+        );
+        if (ctx.executionCtx?.waitUntil) ctx.executionCtx.waitUntil(pings);
+        else await pings;
+      }
+    }
+
+    const senderNickname = safeName(
+      senderProfile?.nickname || senderUser?.display_name || user.displayName,
+    );
+    const senderDiscordId = normalizeDiscordId(senderProfile?.discord_id);
+    const publicOrigin = getPublicOrigin(request, env).replace(/\/+$/, "");
+    const toAbsoluteAssetUrl = (
+      raw: string | null | undefined,
+    ): string | null => {
+      const trimmed = String(raw || "").trim();
+      if (!trimmed) return null;
+      if (trimmed.startsWith("/")) return `${publicOrigin}${trimmed}`;
+      return trimmed;
+    };
+
+    const webhookPayload = buildDiscordInviteWebhookPayload({
+      gameTitle,
+      gameKey: canonicalGameKey,
+      steamId: effectiveSteamId,
+      coverUrl: toAbsoluteAssetUrl(coverUrl),
+      bannerUrl: toAbsoluteAssetUrl(bannerUrl),
+      brandIconUrl: `${publicOrigin}/community/brand-icon.png`,
+      communityUrl: `${publicOrigin}/community/`,
+      broadcastAll,
+      sender: {
+        uid: user.uid,
+        nickname: senderNickname,
+        discordId: senderDiscordId,
+        avatarUrl: toAbsoluteAssetUrl(senderUser?.photo_url),
+      },
+      recipients: eligibleTargets.map((target) => ({
+        uid: target.uid,
+        nickname: target.nickname,
+        discordId: target.discordId,
+      })),
+      note: note || null,
+    });
+    const webhookResult = await sendDiscordWebhook(env, webhookPayload);
+
+    const targetResultUids = eligibleTargets.map((t) => t.uid);
+    return jsonResponse({
+      ok: true,
+      broadcastAll,
+      invitedCount: targetResultUids.length,
+      targetUids: targetResultUids,
+      discordSent: webhookResult.ok,
+      webhookStatus: webhookResult.status,
+    });
+  });
   add("DELETE", "/now-playing", async (request, env) => {
     const user = await authenticate(request, env);
     if (!user) throw new CommunityError("Sign in to continue", 401);

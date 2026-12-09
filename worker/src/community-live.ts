@@ -6,6 +6,9 @@ import {
   NOW_PLAYING_TTL_MS,
   RECENT_PLAYING_MAX_ENTRIES,
   RECENT_PLAYING_TTL_MS,
+  compareSemver,
+  normalizeAppVersion,
+  type CommunityAppUpdateAnnouncement,
   type CommunityNotifyPing,
   type CommunityNowPlayingSnapshot,
   type CommunityPostCreated,
@@ -16,7 +19,7 @@ import {
 import { normalizeGameClassification } from "../../src/shared/game-classification.ts";
 import type { Env, RouteHandler } from "./types.ts";
 import { base64UrlEncode } from "./auth.ts";
-import { errorResponse, getClientIp, jsonResponse } from "./utils.ts";
+import { errorResponse, getClientIp, jsonResponse, PayloadTooLargeError, readJsonBody, timingSafeEqualStrings } from "./utils.ts";
 
 declare const WebSocketPair: new () => { 0: WebSocket; 1: WebSocket };
 
@@ -67,16 +70,31 @@ export class CommunityLive {
   private recent: CommunityPostCreated[] = [];
   private nowPlaying = new Map<string, NowPlayingPlayer>();
   private recentPlaying = new Map<string, RecentPlayingPlayer>();
+  private latestAppRelease: { version: string; publishedAt: string } | null = null;
 
   constructor(state: LiveState) {
     this.state = state;
     void state.blockConcurrencyWhile(async () => {
-      const [recent, savedPlaying, savedRecent] = await Promise.all([
+      const [recent, savedPlaying, savedRecent, savedLatestRelease] = await Promise.all([
         state.storage.get<CommunityPostCreated[]>("recent"),
         state.storage.get<NowPlayingPlayer[]>("nowPlaying"),
         state.storage.get<RecentPlayingPlayer[]>("recentPlaying"),
+        state.storage.get<{ version?: unknown; publishedAt?: unknown }>("latestAppRelease"),
       ]);
       this.recent = recent ?? [];
+      if (savedLatestRelease && typeof savedLatestRelease === "object") {
+        const normalizedVersion = normalizeAppVersion(savedLatestRelease.version);
+        if (normalizedVersion) {
+          this.latestAppRelease = {
+            version: normalizedVersion,
+            publishedAt:
+              typeof savedLatestRelease.publishedAt === "string" &&
+              savedLatestRelease.publishedAt.trim()
+                ? savedLatestRelease.publishedAt
+                : new Date(0).toISOString(),
+          };
+        }
+      }
       const now = Date.now();
       if (Array.isArray(savedPlaying)) {
         for (const entry of savedPlaying) {
@@ -298,6 +316,58 @@ export class CommunityLive {
       return new Response(null, { status: 204 });
     }
 
+    if (request.method === "POST" && url.pathname === "/app-update") {
+      let incoming: { version?: unknown; publishedAt?: unknown };
+      try {
+        incoming = (await request.json()) as { version?: unknown; publishedAt?: unknown };
+      } catch {
+        return errorResponse("Invalid app-update payload", 400);
+      }
+      const version = normalizeAppVersion(incoming?.version);
+      if (!version) return errorResponse("Invalid release version", 400);
+
+      let publishedAt = new Date().toISOString();
+      if (typeof incoming?.publishedAt === "string" && incoming.publishedAt.trim()) {
+        const parsedMs = Date.parse(incoming.publishedAt.trim());
+        if (!Number.isNaN(parsedMs)) {
+          publishedAt = new Date(parsedMs).toISOString();
+        }
+      }
+
+      return this.state.blockConcurrencyWhile(async () => {
+        const sockets = this.state.getWebSockets();
+        if (this.latestAppRelease && compareSemver(version, this.latestAppRelease.version) < 0) {
+          return jsonResponse(
+            {
+              ok: true,
+              ignored: true,
+              version: this.latestAppRelease.version,
+              publishedAt: this.latestAppRelease.publishedAt,
+              clients: sockets.length,
+            },
+            200,
+            { "Cache-Control": "no-store" },
+          );
+        }
+
+        this.latestAppRelease = { version, publishedAt };
+        await this.state.storage.put("latestAppRelease", this.latestAppRelease);
+
+        const event: CommunityAppUpdateAnnouncement = {
+          type: "app-update",
+          version,
+          publishedAt,
+        };
+        const message = JSON.stringify(event);
+        for (const socket of sockets) send(socket, message);
+        return jsonResponse(
+          { ok: true, version, publishedAt, clients: sockets.length },
+          200,
+          { "Cache-Control": "no-store" },
+        );
+      });
+    }
+
     if (request.method === "PUT" && url.pathname === "/now-playing") {
       let incoming: NowPlayingPlayer;
       try {
@@ -467,6 +537,16 @@ export class CommunityLive {
     }
     send(pair[1], JSON.stringify({ type: "ready", sequence: latest }));
     send(pair[1], JSON.stringify(this.buildNowPlayingSnapshot()));
+    if (this.latestAppRelease) {
+      send(
+        pair[1],
+        JSON.stringify({
+          type: "app-update",
+          version: this.latestAppRelease.version,
+          publishedAt: this.latestAppRelease.publishedAt,
+        } satisfies CommunityAppUpdateAnnouncement),
+      );
+    }
     const init: ResponseInit & { webSocket: WebSocket } = { status: 101, webSocket: pair[0] };
     return new Response(null, init);
   }
@@ -614,3 +694,72 @@ export async function getCommunityNowPlaying(env: Env): Promise<CommunityNowPlay
     return emptyNowPlayingSnapshot();
   }
 }
+
+export async function broadcastAppUpdate(
+  env: Env,
+  payload: { version: string; publishedAt?: string },
+): Promise<{ ok: boolean; ignored?: boolean; version: string; publishedAt: string; clients: number } | null> {
+  const hub = liveHub(env);
+  if (!hub) return null;
+  const response = await hub.fetch(
+    new Request("https://community-live.internal/app-update", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  );
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  return (await response.json()) as {
+    ok: boolean;
+    ignored?: boolean;
+    version: string;
+    publishedAt: string;
+    clients: number;
+  };
+}
+
+export const handleInternalReleaseNotify: RouteHandler = async (request, env) => {
+  const secret = typeof env.RELEASE_NOTIFY_SECRET === "string" ? env.RELEASE_NOTIFY_SECRET.trim() : "";
+  if (secret.length < 32) {
+    return errorResponse("Release notify secret not configured", 503, { "Cache-Control": "no-store" });
+  }
+
+  const authHeader = request.headers.get("Authorization") || "";
+  const match = /^Bearer\s+(.+)$/i.exec(authHeader);
+  const provided = match?.[1]?.trim() || "";
+  if (!provided || !timingSafeEqualStrings(provided, secret)) {
+    return errorResponse("Unauthorized", 401, { "Cache-Control": "no-store" });
+  }
+
+  let body: any;
+  try {
+    body = await readJsonBody(request, 8192);
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) {
+      throw err;
+    }
+    return errorResponse("Invalid JSON body", 400, { "Cache-Control": "no-store" });
+  }
+
+  const version = normalizeAppVersion(body?.version ?? body?.tag);
+  if (!version) {
+    return errorResponse("Invalid release version", 400, { "Cache-Control": "no-store" });
+  }
+
+  let publishedAt = new Date().toISOString();
+  if (typeof body?.publishedAt === "string" && body.publishedAt.trim()) {
+    const parsedMs = Date.parse(body.publishedAt.trim());
+    if (!Number.isNaN(parsedMs)) {
+      publishedAt = new Date(parsedMs).toISOString();
+    }
+  }
+
+  const result = await broadcastAppUpdate(env, { version, publishedAt });
+  if (!result) {
+    return errorResponse("Live feed unavailable", 503, { "Cache-Control": "no-store" });
+  }
+
+  return jsonResponse(result, 200, { "Cache-Control": "no-store" });
+};

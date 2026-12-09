@@ -111,6 +111,38 @@ export interface NowPlayingStreamRequestResponse {
   discordSent: boolean;
   webhookStatus: DiscordWebhookStatus;
 }
+export interface InviteSuggestedPlayer {
+  uid: string;
+  nickname: string;
+  avatarUrl?: string | null;
+  discordLinked: boolean;
+  playtimeMinutes?: number;
+  isPlaying?: boolean;
+  playingGameTitle?: string | null;
+}
+export interface InviteSuggestionsResponse {
+  gameKey: string | null;
+  matchedPlayers: InviteSuggestedPlayer[];
+  otherPlayers: InviteSuggestedPlayer[];
+}
+export interface SendCommunityInviteRequest {
+  gameKey: string;
+  title?: string;
+  steamId?: number | null;
+  coverUrl?: string | null;
+  bannerUrl?: string | null;
+  targetUids?: string[];
+  broadcastAll?: boolean;
+  note?: string;
+}
+export interface SendCommunityInviteResponse {
+  ok: boolean;
+  broadcastAll: boolean;
+  invitedCount: number;
+  targetUids: string[];
+  discordSent: boolean;
+  webhookStatus: DiscordWebhookStatus;
+}
 export interface SharedLibraryGame extends PublicGame {
   status: string;
   playtimeMinutes: number;

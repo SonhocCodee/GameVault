@@ -70,6 +70,7 @@ export interface NavbarProps {
   totalPlaytimeMinutes: number;
   completedGamesCount: number;
   trackerStatus?: TrackerStatus | null;
+  onQuickInviteActiveGame?: () => void;
   onOpenSyncModal: (tab?: 'library' | 'drive_media' | 'local_f6') => void;
   onOpenAddGameModal: () => void;
   onOpenWishlistModal?: () => void;
@@ -123,6 +124,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   totalPlaytimeMinutes,
   completedGamesCount,
   trackerStatus,
+  onQuickInviteActiveGame,
   onOpenSyncModal,
   onOpenAddGameModal,
   onOpenWishlistModal,
@@ -814,6 +816,16 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <span className="rounded-full bg-emerald-500/20 border border-emerald-500/40 px-1.5 py-0.5 text-[10px] font-bold leading-none text-emerald-300">
                         +{extraCount}
                       </span>
+                    )}
+                    {onQuickInviteActiveGame && (
+                      <button
+                        type="button"
+                        onClick={onQuickInviteActiveGame}
+                        className="ml-1 inline-flex items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-300 transition hover:bg-sky-500/25 hover:text-white"
+                        title={`Mời bạn bè hoặc cả nhóm cùng chơi ${primaryTitle}`}
+                      >
+                        Mời chơi
+                      </button>
                     )}
                   </div>
                 );

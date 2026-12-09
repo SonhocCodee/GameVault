@@ -12,6 +12,7 @@ import {
 } from './utils.ts';
 import type { Env, RouteContext } from './types.ts';
 export { CommunityLive } from './community-live.ts';
+import { handleInternalReleaseNotify } from './community-live.ts';
 import { registerCommunityRoutes } from './routes/community.ts';
 import { registerShopRoutes } from './routes/shop.ts';
 import { registerCommentStickerRoutes } from './routes/comment-stickers.ts';
@@ -66,6 +67,7 @@ registerPowerRoutes(router);
 // Health checks
 router.get('/health', handleHealth);
 router.get('/api/health', handleHealth);
+router.post('/api/internal/release-notify', handleInternalReleaseNotify);
 
 // Auth
 router.post('/api/auth/google', handleGoogleAuth);
