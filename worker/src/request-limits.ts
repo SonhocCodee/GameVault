@@ -8,6 +8,7 @@ const EXPENSIVE_ROUTES = new Set([
   '/api/covers/cache',
   '/api/covers/upload',
   '/api/covers/igdb-fallback',
+  '/api/catalog/non-steam-search',
   '/api/community/uploads',
   '/api/community/live',
   '/api/community/players',

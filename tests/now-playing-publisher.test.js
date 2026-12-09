@@ -25,6 +25,7 @@ test('buildNowPlayingPayload filters non-games, normalizes keys, and strips loca
       title: 'Elden Ring',
       steamId: 1245620,
       coverUrl: null,
+      bannerUrl: null,
       startedAt: 'ignored',
     },
   );
@@ -33,9 +34,11 @@ test('buildNowPlayingPayload filters non-games, normalizes keys, and strips loca
     title: 'Liên Minh Huyền Thoại',
     steam_id: null,
     cover_url: 'https://example.com/lol.jpg',
+    banner_url: 'https://example.com/lol-banner.jpg',
   });
   assert.equal(nonSteamPayload?.gameKey, 't_leagueoflegends');
   assert.equal(nonSteamPayload?.coverUrl, 'https://example.com/lol.jpg');
+  assert.equal(nonSteamPayload?.bannerUrl, 'https://example.com/lol-banner.jpg');
 });
 
 test('NowPlayingPublisher debounces start, refreshes periodically, clears on exit or privacy opt-out', async (t) => {
@@ -173,5 +176,6 @@ test('DEFAULT_NOW_PLAYING_DEBOUNCE_MS is 3 seconds and pickPrimaryNowPlayingGame
     title: 'League of Legends',
     steam_id: undefined,
     cover_url: undefined,
+    banner_url: undefined,
   });
 });

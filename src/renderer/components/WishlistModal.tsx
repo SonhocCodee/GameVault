@@ -1,6 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Search, X, Loader2, BookmarkPlus, AlertCircle, Gamepad2, CheckCircle2, Trophy } from 'lucide-react';
 import type { Game, WishlistSearchResult } from '../../shared/types.js';
+import {
+  formatNonSteamMeta,
+  getSearchResultKey,
+  isNonSteamSearchResult,
+} from '../../shared/catalog-search.js';
+import { getCatalogThumbSrc, handleNonSteamImgError } from '../utils/catalog-thumb.js';
 import { AddGameDetailsModal, type PendingAddGame } from './AddGameDetailsModal.js';
 
 const WISHLIST_STATUS_LABELS: Record<string, string> = {
@@ -44,6 +50,17 @@ const handleSteamImgError = (e: React.SyntheticEvent<HTMLImageElement>, appId: n
   }
 };
 
+const handleSearchImgError = (
+  e: React.SyntheticEvent<HTMLImageElement>,
+  item: Pick<WishlistSearchResult, 'source' | 'appId'>
+) => {
+  if (isNonSteamSearchResult(item)) {
+    handleNonSteamImgError(e);
+    return;
+  }
+  handleSteamImgError(e, item.appId);
+};
+
 /**
  * Search the live Steam catalogue and add the picked game as a wishlist
  * or self-declared completed entry. Wishlist games carry only cover &
@@ -55,15 +72,19 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({ isOpen, onClose, o
   const [results, setResults] = useState<WishlistSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [searched, setSearched] = useState(false);
+  const [nonSteamResults, setNonSteamResults] = useState<WishlistSearchResult[]>([]);
+  const [nonSteamSearching, setNonSteamSearching] = useState(false);
+  const [nonSteamSearched, setNonSteamSearched] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
-  const [addingId, setAddingId] = useState<number | null>(null);
-  const [addedIds, setAddedIds] = useState<Record<number, AddStatus>>({});
+  const [addingKey, setAddingKey] = useState<string | null>(null);
+  const [addedKeys, setAddedKeys] = useState<Record<string, AddStatus>>({});
   const [lastAdded, setLastAdded] = useState<{ title: string; status: AddStatus } | null>(null);
   const [pendingAdd, setPendingAdd] = useState<PendingAddGame | null>(null);
   const [pendingError, setPendingError] = useState<string | null>(null);
   const [existingGames, setExistingGames] = useState<Game[]>([]);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchRequestRef = useRef(0);
+  const nonSteamRequestRef = useRef(0);
 
   const runSearch = async (q: string, requestId: number) => {
     const clean = q.trim();
@@ -84,13 +105,17 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({ isOpen, onClose, o
     }
   };
 
-  // Debounced live search while typing
+  // Debounced live search while typing (Steam-only; Non-Steam is on-demand)
   useEffect(() => {
     const requestId = ++searchRequestRef.current;
+    ++nonSteamRequestRef.current;
     if (!isOpen) return;
     if (debounceRef.current) clearTimeout(debounceRef.current);
     setResults([]);
     setSearched(false);
+    setNonSteamResults([]);
+    setNonSteamSearching(false);
+    setNonSteamSearched(false);
     setAddError(null);
     if (query.trim().length < 2) {
       setSearching(false);
@@ -99,7 +124,7 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({ isOpen, onClose, o
     setSearching(true);
     debounceRef.current = setTimeout(() => {
       runSearch(query, requestId);
-    }, 450);
+    }, 350);
     return () => {
       ++searchRequestRef.current;
       if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -109,12 +134,16 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({ isOpen, onClose, o
   // Reset state when the modal opens
   useEffect(() => {
     if (isOpen) {
+      ++nonSteamRequestRef.current;
       setQuery('');
       setResults([]);
       setSearched(false);
+      setNonSteamResults([]);
+      setNonSteamSearching(false);
+      setNonSteamSearched(false);
       setAddError(null);
-      setAddingId(null);
-      setAddedIds({});
+      setAddingKey(null);
+      setAddedKeys({});
       setLastAdded(null);
       setPendingAdd(null);
       setPendingError(null);
@@ -126,34 +155,67 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({ isOpen, onClose, o
 
   if (!isOpen) return null;
 
+  const handleSearchNonSteam = async () => {
+    const clean = query.trim();
+    if (clean.length < 2 || nonSteamSearching || !window.electronAPI?.searchNonSteamGames) return;
+    const reqId = ++nonSteamRequestRef.current;
+    setNonSteamSearching(true);
+    try {
+      const found = await window.electronAPI.searchNonSteamGames(
+        clean,
+        results.map((r) => r.name)
+      );
+      if (reqId !== nonSteamRequestRef.current) return;
+      setNonSteamResults(found || []);
+      setNonSteamSearched(true);
+    } catch {
+      if (reqId !== nonSteamRequestRef.current) return;
+      setNonSteamResults([]);
+      setNonSteamSearched(true);
+    } finally {
+      if (reqId === nonSteamRequestRef.current) setNonSteamSearching(false);
+    }
+  };
+
   // Clicking an add button first opens the rating/review prompt; the actual
   // add happens when the user confirms in AddGameDetailsModal.
   const handlePick = (result: WishlistSearchResult, status: AddStatus) => {
-    setPendingAdd({ appId: result.appId, name: result.name, status });
+    setPendingAdd({
+      appId: result.appId,
+      name: result.name,
+      status,
+      source: result.source,
+      resultKey: getSearchResultKey(result),
+      igdbId: result.igdbId,
+      releaseYear: result.releaseYear,
+      platformLabel: result.platformLabel,
+      posterUrl: result.posterUrl,
+      bannerUrl: result.bannerUrl,
+    });
     setPendingError(null);
   };
 
   const handleConfirmAdd = async (rating: number | null, notes: string) => {
     if (!pendingAdd || !window.electronAPI?.addWishlistGame) return;
-    const result = results.find((r) => r.appId === pendingAdd.appId) || {
-      appId: pendingAdd.appId,
-      name: pendingAdd.name,
-      headerUrl: '',
-    };
-    setAddingId(pendingAdd.appId);
+    const key = getSearchResultKey(pendingAdd);
+    const isNonSteam = isNonSteamSearchResult(pendingAdd);
+    setAddingKey(key);
     setPendingError(null);
     try {
       const created = await window.electronAPI.addWishlistGame({
         title: pendingAdd.name,
-        steamId: pendingAdd.appId,
+        steamId: isNonSteam ? undefined : pendingAdd.appId,
+        source: pendingAdd.source,
+        posterUrl: pendingAdd.posterUrl,
+        bannerUrl: pendingAdd.bannerUrl,
         status: pendingAdd.status,
         user_rating: rating,
         notes,
       });
-      setAddedIds((prev) => ({ ...prev, [pendingAdd.appId]: pendingAdd.status }));
+      setAddedKeys((prev) => ({ ...prev, [key]: pendingAdd.status }));
       setLastAdded({ title: pendingAdd.name, status: pendingAdd.status });
       setPendingAdd(null);
-      onAdded?.(result.name);
+      onAdded?.(created.title || pendingAdd.name);
       // Briefly show success on the row, then close and jump to the new game
       setTimeout(() => {
         onOpenGame?.(created.id);
@@ -161,7 +223,7 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({ isOpen, onClose, o
     } catch (err: any) {
       setPendingError(err?.message || 'Không thể thêm game vào thư viện');
     } finally {
-      setAddingId(null);
+      setAddingKey(null);
     }
   };
 
@@ -172,7 +234,7 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({ isOpen, onClose, o
         <div className="flex items-center justify-between border-b border-amd-border px-6 py-4">
           <h3 className="flex items-center gap-2 text-base font-bold text-white">
             <BookmarkPlus className="h-5 w-5 text-purple-400" />
-            <span>Thêm game từ Steam</span>
+            <span>Thêm game từ Steam &amp; Non-Steam</span>
           </h3>
           <button
             onClick={onClose}
@@ -194,7 +256,7 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({ isOpen, onClose, o
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Tìm game trên Steam... (VD: Elden Ring, Hades II)"
+              placeholder="Tìm game Steam hoặc Non-Steam... (VD: Elden Ring, Alan Wake 2, Minecraft)"
               className="w-full rounded-lg border border-amd-border bg-amd-dark py-2.5 pl-10 pr-9 text-sm text-white placeholder-amd-muted outline-none transition-all focus:border-purple-400 focus:ring-1 focus:ring-purple-400"
             />
             {searching && (
@@ -235,7 +297,7 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({ isOpen, onClose, o
               </div>
               <p className="text-sm font-bold text-white">Tìm game chờ chơi hoặc đã phá đảo</p>
               <p className="mt-1 max-w-sm text-xs text-amd-muted">
-                Nhập ít nhất 2 ký tự — kết quả lấy trực tiếp từ Steam.
+                Nhập ít nhất 2 ký tự để tìm trên Steam, sau đó có thể bấm tìm thêm mục Non-Steam (Epic, PC, Console).
               </p>
             </div>
           ) : searching && results.length === 0 ? (
@@ -243,89 +305,160 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({ isOpen, onClose, o
               <Loader2 className="h-7 w-7 animate-spin text-purple-400" />
               <p className="mt-2 text-xs text-amd-muted">Đang tìm kiếm trên Steam...</p>
             </div>
-          ) : searched && results.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-10 text-center">
-              <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-amd-border bg-amd-dark">
-                <Gamepad2 className="h-7 w-7 text-amd-muted" />
-              </div>
-              <p className="text-sm font-bold text-white">Không tìm thấy game nào</p>
-              <p className="mt-1 text-xs text-amd-muted">Thử từ khóa khác hoặc kiểm tra chính tả.</p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {results.map((r) => {
-                const added = addedIds[r.appId];
-                const isAdding = addingId === r.appId;
-                const existing = existingGames.find(
-                  (g) =>
-                    (Number(g.steam_id) > 0 && Number(g.steam_id) === Number(r.appId)) ||
-                    (normWishlistTitle(g.title) !== '' && normWishlistTitle(g.title) === normWishlistTitle(r.name))
-                );
-                return (
-                  <div
-                    key={r.appId}
-                    className="flex items-center gap-3 rounded-xl border border-amd-border bg-amd-dark p-2.5 transition-all hover:border-purple-400/50"
-                  >
-                    <img
-                      src={r.headerUrl}
-                      alt={r.name}
-                      loading="lazy"
-                      className="h-[52px] w-[93px] shrink-0 rounded-md border border-amd-border object-cover"
-                      onError={(e) => handleSteamImgError(e, r.appId)}
-                    />
-                    <div className="min-w-0 flex-1">
+          ) : (() => {
+            const renderResultRow = (r: WishlistSearchResult) => {
+              const rowKey = getSearchResultKey(r);
+              const isNonSteam = isNonSteamSearchResult(r);
+              const added = addedKeys[rowKey];
+              const isAdding = addingKey === rowKey;
+              const thumb = getCatalogThumbSrc(r);
+              const existing = existingGames.find(
+                (g) =>
+                  (!isNonSteam && Number(g.steam_id) > 0 && Number(g.steam_id) === Number(r.appId)) ||
+                  (normWishlistTitle(g.title) !== '' && normWishlistTitle(g.title) === normWishlistTitle(r.name))
+              );
+              return (
+                <div
+                  key={rowKey}
+                  className={`flex items-center gap-3 rounded-xl border bg-amd-dark p-2.5 transition-all ${
+                    isNonSteam
+                      ? 'border-amber-500/25 hover:border-amber-400/55'
+                      : 'border-amd-border hover:border-purple-400/50'
+                  }`}
+                >
+                  <div className="h-[52px] w-[93px] shrink-0 overflow-hidden rounded-md border border-amd-border bg-amd-card">
+                    {thumb && (
+                      <img
+                        src={thumb}
+                        alt={r.name}
+                        loading="lazy"
+                        className="h-full w-full object-cover"
+                        onError={(e) => handleSearchImgError(e, r)}
+                      />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
                       <p className="truncate text-sm font-bold text-white" title={r.name}>
                         {r.name}
                       </p>
-                      <p className="text-[10px] text-amd-muted">Steam AppID: {r.appId}</p>
+                      {isNonSteam && (
+                        <span className="shrink-0 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-300">
+                          Non-Steam
+                        </span>
+                      )}
                     </div>
-                    {existing ? (
-                      <span className="flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-2 text-xs font-bold text-sky-300">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        <span>Đã có ({WISHLIST_STATUS_LABELS[existing.status] || existing.status})</span>
+                    <p className="text-[10px] text-amd-muted">
+                      {isNonSteam ? formatNonSteamMeta(r) : `Steam AppID: ${r.appId}`}
+                    </p>
+                  </div>
+                  {existing ? (
+                    <span className="flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-2 text-xs font-bold text-sky-300">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>Đã có ({WISHLIST_STATUS_LABELS[existing.status] || existing.status})</span>
+                    </span>
+                  ) : added ? (
+                    <span className="flex shrink-0 items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-600/20 px-3 py-2 text-xs font-bold text-emerald-400">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>{added === 'completed' ? 'Đã phá đảo' : 'Đã thêm'}</span>
+                    </span>
+                  ) : (
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        onClick={() => handlePick(r, 'completed')}
+                        disabled={isAdding}
+                        className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-amd-red to-[#e02424] px-3 py-2 text-xs font-bold text-white shadow hover:brightness-110 disabled:opacity-60"
+                        title="Đã chơi game này (máy khác) — thêm vào thư viện với trạng thái Đã phá đảo"
+                      >
+                        <Trophy className="h-3.5 w-3.5" />
+                        <span>Đã phá đảo</span>
+                      </button>
+                      <button
+                        onClick={() => handlePick(r, 'backlog')}
+                        disabled={isAdding}
+                        className="flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-2 text-xs font-bold text-white shadow hover:brightness-110 disabled:opacity-60"
+                      >
+                        {isAdding ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <BookmarkPlus className="h-3.5 w-3.5" />
+                        )}
+                        <span>Chờ chơi</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            };
+            return (
+              <div className="space-y-4">
+                {results.length > 0 ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-sky-400">
+                        Steam
                       </span>
-                    ) : added ? (
-                      <span className="flex shrink-0 items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-600/20 px-3 py-2 text-xs font-bold text-emerald-400">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        <span>{added === 'completed' ? 'Đã phá đảo' : 'Đã thêm'}</span>
+                      <span className="rounded bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-300">
+                        {results.length}
                       </span>
-                    ) : (
-                      <div className="flex shrink-0 items-center gap-2">
-                        <button
-                          onClick={() => handlePick(r, 'completed')}
-                          disabled={isAdding}
-                          className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-amd-red to-[#e02424] px-3 py-2 text-xs font-bold text-white shadow hover:brightness-110 disabled:opacity-60"
-                          title="Đã chơi game này (máy khác) — thêm vào thư viện với trạng thái Đã phá đảo"
-                        >
-                          <Trophy className="h-3.5 w-3.5" />
-                          <span>Đã phá đảo</span>
-                        </button>
-                        <button
-                          onClick={() => handlePick(r, 'backlog')}
-                          disabled={isAdding}
-                          className="flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-2 text-xs font-bold text-white shadow hover:brightness-110 disabled:opacity-60"
-                        >
-                          {isAdding ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <BookmarkPlus className="h-3.5 w-3.5" />
-                          )}
-                          <span>Chờ chơi</span>
-                        </button>
+                    </div>
+                    <div className="space-y-2">{results.map(renderResultRow)}</div>
+                  </div>
+                ) : searched ? (
+                  <div className="flex flex-col items-center justify-center rounded-xl border border-amd-border bg-amd-dark/60 py-6 text-center">
+                    <Gamepad2 className="mb-2 h-6 w-6 text-amd-muted" />
+                    <p className="text-xs font-bold text-white">Không tìm thấy trên Steam</p>
+                    <p className="mt-0.5 text-[11px] text-amd-muted">
+                      Thử tìm trong mục Non-Steam bên dưới nếu game phát hành trên Epic, PC riêng hoặc Console.
+                    </p>
+                  </div>
+                ) : null}
+
+                {window.electronAPI?.searchNonSteamGames && (
+                  <div className="space-y-2 border-t border-amd-border pt-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
+                        Non-Steam • Epic, PC, Console
+                      </span>
+                      {nonSteamSearched && (
+                        <span className="rounded border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                          {nonSteamResults.length}
+                        </span>
+                      )}
+                    </div>
+                    {!nonSteamSearched && !nonSteamSearching ? (
+                      <button
+                        type="button"
+                        onClick={handleSearchNonSteam}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs font-bold text-amber-300 transition-colors hover:bg-amber-500/20 hover:text-amber-200"
+                      >
+                        <Search className="h-3.5 w-3.5" />
+                        <span>Tìm thêm Non-Steam (Epic, Minecraft, Console...)</span>
+                      </button>
+                    ) : nonSteamSearching ? (
+                      <div className="flex items-center gap-2 rounded-xl border border-amber-500/25 bg-amd-dark px-3 py-3 text-xs text-amber-300">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <span>Đang tìm mục Non-Steam...</span>
                       </div>
+                    ) : nonSteamResults.length > 0 ? (
+                      <div className="space-y-2">{nonSteamResults.map(renderResultRow)}</div>
+                    ) : (
+                      <p className="text-xs text-amd-muted">
+                        Không tìm thấy kết quả Non-Steam cho "{query.trim()}".
+                      </p>
                     )}
                   </div>
-                );
-              })}
-            </div>
-          )}
+                )}
+              </div>
+            );
+          })()}
         </div>
       </div>
 
         {/* Rating/review prompt before the actual add */}
         <AddGameDetailsModal
           pending={pendingAdd}
-          busy={addingId !== null}
+          busy={addingKey !== null}
           error={pendingError}
           onClose={() => setPendingAdd(null)}
           onConfirm={handleConfirmAdd}

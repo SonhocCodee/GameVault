@@ -115,8 +115,12 @@ const electronAPI: ElectronAPI = {
   },
 
   // Covers
-  searchSteamCovers: (gameTitle: string, steamId?: number): Promise<SteamCoversResult> => {
-    return ipcRenderer.invoke('covers:searchSteam', gameTitle, steamId);
+  searchSteamCovers: (
+    gameTitle: string,
+    steamId?: number,
+    hints?: { source?: 'steam' | 'igdb'; posterUrl?: string | null; bannerUrl?: string | null }
+  ): Promise<SteamCoversResult> => {
+    return ipcRenderer.invoke('covers:searchSteam', gameTitle, steamId, hints);
   },
   uploadCustomCover: (gameId: number, type: 'poster' | 'banner'): Promise<string | null> => {
     return ipcRenderer.invoke('covers:uploadCustom', gameId, type);
@@ -146,6 +150,9 @@ const electronAPI: ElectronAPI = {
   // Wishlist ('Chờ chơi')
   searchWishlistGames: (query: string): Promise<WishlistSearchResult[]> => {
     return ipcRenderer.invoke('wishlist:search', query);
+  },
+  searchNonSteamGames: (query: string, excludeTitles?: string[]): Promise<WishlistSearchResult[]> => {
+    return ipcRenderer.invoke('wishlist:searchNonSteam', query, excludeTitles);
   },
   addWishlistGame: (payload: AddWishlistPayload): Promise<Game> => {
     return ipcRenderer.invoke('wishlist:add', payload);

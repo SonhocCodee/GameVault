@@ -89,6 +89,7 @@ import {
 } from './local-game-scanner.js';
 import {
   searchWishlistGames,
+  searchNonSteamGames,
   addWishlistGame,
 } from './wishlist.js';
 import { getF6CaptureManager } from './f6-capture.js';
@@ -173,6 +174,7 @@ import {
   toggleAppStartup,
   applyDefaultAppStartup,
   applyDefaultFpsPublicSharing,
+  applyDefaultPsuSilver,
   repairWindowsAppShortcuts,
   getPlaytimeWatchStatus,
   togglePlaytimeWatch,
@@ -339,6 +341,10 @@ async function resolveLiveSnapshot(): Promise<LivePowerSnapshot> {
     cpuSource: 'unavailable',
     cpuLoadPct: null,
     cpuName: null,
+    fanLedWatts: 0,
+    fanLedSource: 'unavailable',
+    deviceFormFactor: 'unknown',
+    hasDiscreteFans: false,
     monitorWatts: 0,
     monitorSource: 'unavailable',
     monitorBrightnessPct: null,
@@ -463,6 +469,7 @@ async function changeAccount<T>(operation: () => Promise<T>): Promise<T> {
     const uid = getAuthStatus().profile?.uid || null;
     const db = openAccountLibrary(uid, app.getPath('userData'));
     applyDefaultFpsPublicSharing(db);
+    applyDefaultPsuSilver(db);
     getTracker().useDatabase(db);
     runAutoPauseInactiveGames();
     getPowerService().useDatabase(db);
@@ -885,9 +892,13 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     return getGameMedia(gameTitle);
   });
 
-  // Wishlist: search Steam catalogue + add as 'Chờ chơi' (cover/banner only, no media folder)
+  // Wishlist: pure Steam search while typing (0 Worker requests); Non-Steam is on-demand
   ipcMain.handle('wishlist:search', async (_event, query: string) => {
     return searchWishlistGames(query);
+  });
+
+  ipcMain.handle('wishlist:searchNonSteam', async (_event, query: string, excludeTitles?: string[]) => {
+    return searchNonSteamGames(query, { excludeTitles });
   });
 
   ipcMain.handle('wishlist:add', async (_event, payload: AddWishlistPayload) => {
@@ -913,9 +924,17 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     };
   });
 
-  ipcMain.handle('covers:searchSteam', async (_event, gameTitle: string, steamId?: number) => {
-    return searchSteamCovers(gameTitle, steamId);
-  });
+  ipcMain.handle(
+    'covers:searchSteam',
+    async (
+      _event,
+      gameTitle: string,
+      steamId?: number,
+      hints?: { source?: 'steam' | 'igdb'; posterUrl?: string | null; bannerUrl?: string | null }
+    ) => {
+      return searchSteamCovers(gameTitle, steamId, {}, hints);
+    }
+  );
 
   ipcMain.handle('covers:uploadCustom', async (_event, gameId: number, type: 'poster' | 'banner') => {
     return uploadCustomCover(gameId, type);
@@ -1795,6 +1814,10 @@ app.whenReady().then(() => {
   if (applyDefaultFpsPublicSharing()) {
     appSettings.fpsAutoCaptureEnabled = true;
     appSettings.fpsAutoShareEnabled = true;
+  }
+  if (applyDefaultPsuSilver()) {
+    appSettings.powerConfig = loadAppSettings().powerConfig;
+    persistDevicePreferences(app.getPath('userData'));
   }
   lifecycle.setCloseToTrayEnabled(appSettings.closeToTray);
   // Route every media resolver through the user's chosen storage drive

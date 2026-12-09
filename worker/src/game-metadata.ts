@@ -10,6 +10,8 @@ type ClassificationResult = {
 };
 
 const MAX_AGE_DAYS = 30;
+const METADATA_REFRESH_COOLDOWN_MS = 30 * 60 * 1000;
+let lastMetadataRefreshAt = 0;
 let metadataFetch: typeof fetch | undefined;
 let twitchToken: { clientId: string; token: string; expiresAt: number } | null = null;
 let inFlight = new WeakMap<D1Database, Map<string, Promise<ClassificationResult>>>();
@@ -22,6 +24,7 @@ export function configureGameMetadata(fetcher?: typeof fetch) {
   inFlight = new WeakMap();
   igdbQueue = Promise.resolve();
   nextIgdbRequest = 0;
+  lastMetadataRefreshAt = 0;
 }
 
 async function requestJson(url: string, init?: RequestInit): Promise<any> {
@@ -154,10 +157,54 @@ function normalizedTitle(title: string) {
   return title.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+export function pickBestIgdbMatch(rows: any[], wantedTitle: string): any | null {
+  if (!Array.isArray(rows) || !rows.length) return null;
+  const wanted = normalizedTitle(wantedTitle);
+  if (!wanted) return null;
+
+  let matches = rows.filter((r: any) =>
+    [r?.name, ...(Array.isArray(r?.alternative_names) ? r.alternative_names : []).map((a: any) => a?.name)]
+      .some((name) => typeof name === 'string' && normalizedTitle(name) === wanted),
+  );
+  if (matches.length <= 1) return matches[0] ?? null;
+
+  const baseGames = matches.filter((r: any) => !r?.version_parent && !r?.parent_game);
+  if (baseGames.length > 0) {
+    matches = baseGames;
+    if (matches.length === 1) return matches[0];
+  }
+
+  const withModes = matches.filter(
+    (r: any) => Array.isArray(r?.game_modes) && r.game_modes.length > 0,
+  );
+  if (withModes.length > 0) {
+    matches = withModes;
+    if (matches.length === 1) return matches[0];
+  }
+
+  const exactPrimary = matches.filter(
+    (r: any) => typeof r?.name === 'string' && normalizedTitle(r.name) === wanted,
+  );
+  if (exactPrimary.length > 0) {
+    matches = exactPrimary;
+    if (matches.length === 1) return matches[0];
+  }
+
+  const ranked = [...matches].sort(
+    (a: any, b: any) => (Number(b?.total_rating_count) || 0) - (Number(a?.total_rating_count) || 0),
+  );
+  const topScore = Number(ranked[0]?.total_rating_count) || 0;
+  const runnerUpScore = Number(ranked[1]?.total_rating_count) || 0;
+  if (topScore >= 25 && topScore >= Math.max(25, runnerUpScore * 4)) {
+    return ranked[0];
+  }
+  return null;
+}
+
 async function loadIgdb(env: Env, game: GameInput): Promise<ClassificationResult | null> {
   const auth = await igdbAuth(env);
   if (!auth) return null;
-  const fields = 'fields name,alternative_names.name,game_modes,multiplayer_modes.*;';
+  const fields = 'fields name,alternative_names.name,game_modes,multiplayer_modes.*,version_parent,parent_game,total_rating_count,follows,hypes;';
   const post = (body: string) => {
     const run = igdbQueue.catch(() => {}).then(async () => {
       const delay = Math.max(0, nextIgdbRequest - Date.now());
@@ -177,10 +224,8 @@ async function loadIgdb(env: Env, game: GameInput): Promise<ClassificationResult
   const escaped = game.title.replace(/["\\]/g, ' ').slice(0, 160);
   const rows = await post(`search "${escaped}"; ${fields} limit 10;`);
   if (!Array.isArray(rows)) return null;
-  const wanted = normalizedTitle(game.title);
-  const matches = rows.filter((r: any) => [r.name, ...(r.alternative_names || []).map((a: any) => a.name)]
-    .some(name => typeof name === 'string' && normalizedTitle(name) === wanted));
-  return matches.length === 1 ? classifyIgdb(matches[0]) : null;
+  const best = pickBestIgdbMatch(rows, game.title);
+  return best ? classifyIgdb(best) : null;
 }
 
 async function resolveMetadata(env: Env, game: GameInput): Promise<ClassificationResult> {
@@ -249,5 +294,11 @@ export async function refreshCatalogMetadata(env: Env, limit = 2): Promise<numbe
 }
 
 export function queueMetadataRefresh(env: Env, executionCtx: any): void {
-  if (executionCtx?.waitUntil) executionCtx.waitUntil(refreshCatalogMetadata(env, 5).catch(error => console.warn('[game-metadata]', error)));
+  if (!executionCtx?.waitUntil) return;
+  const now = Date.now();
+  if (now - lastMetadataRefreshAt < METADATA_REFRESH_COOLDOWN_MS) return;
+  lastMetadataRefreshAt = now;
+  executionCtx.waitUntil(
+    refreshCatalogMetadata(env, 5).catch((error) => console.warn('[game-metadata]', error)),
+  );
 }

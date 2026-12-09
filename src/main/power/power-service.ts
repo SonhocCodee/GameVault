@@ -31,6 +31,11 @@ import { getWorkerBaseUrl } from '../auth.ts';
 import { GpuPowerMonitor } from './gpu-power.ts';
 import { CpuPowerMonitor, setLhmProbeQuietMode } from './cpu-power.ts';
 import { MonitorPowerManager } from './monitor-power.ts';
+import {
+  DeviceCoolingDetector,
+  resolveFanLedPower,
+  type CoolingDetectionResult,
+} from './device-cooling.ts';
 
 export const DEFAULT_SAMPLE_INTERVAL_MS = 1000;
 export const BACKGROUND_SAMPLE_INTERVAL_MS = 3000;
@@ -49,11 +54,13 @@ export interface PowerServiceOptions {
   gpuMonitor?: GpuPowerMonitor;
   cpuMonitor?: CpuPowerMonitor;
   monitorManager?: MonitorPowerManager;
+  coolingDetector?: DeviceCoolingDetector;
   getActiveGame?: () => ActiveGameContext;
   getLiveFps?: () => { fpsCurrent: number | null; fps1PctLow: number | null; frametimeMs: number | null };
   fetchImpl?: typeof fetch;
   getWorkerBaseUrl?: () => string;
   skipHardwareHint?: boolean;
+  skipCoolingProbe?: boolean;
   nowFn?: () => number;
 }
 
@@ -79,11 +86,14 @@ export class PowerService {
   private gpuMonitor: GpuPowerMonitor;
   private cpuMonitor: CpuPowerMonitor;
   private monitorManager: MonitorPowerManager;
+  private coolingDetector: DeviceCoolingDetector;
+  private hasCustomCoolingDetector: boolean;
   private getActiveGameFn: () => ActiveGameContext;
   private getLiveFpsFn: () => { fpsCurrent: number | null; fps1PctLow: number | null; frametimeMs: number | null };
   private fetchImpl: typeof fetch;
   private workerBaseUrlFn: () => string;
   private skipHardwareHint: boolean;
+  private skipCoolingProbe: boolean;
   private nowFn: () => number;
 
   private powerConfig: PowerConfig = { ...DEFAULT_POWER_CONFIG, pricing: { ...DEFAULT_POWER_CONFIG.pricing } };
@@ -122,11 +132,14 @@ export class PowerService {
         fetchImpl: options.fetchImpl,
         getWorkerBaseUrl: options.getWorkerBaseUrl,
       });
+    this.hasCustomCoolingDetector = Boolean(options.coolingDetector);
+    this.coolingDetector = options.coolingDetector ?? new DeviceCoolingDetector();
     this.getActiveGameFn = options.getActiveGame ?? (() => this.defaultGetActiveGame());
     this.getLiveFpsFn = options.getLiveFps ?? (() => getFpsMonitor().getLiveMetrics());
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
     this.workerBaseUrlFn = options.getWorkerBaseUrl ?? (() => getWorkerBaseUrl());
     this.skipHardwareHint = Boolean(options.skipHardwareHint);
+    this.skipCoolingProbe = Boolean(options.skipCoolingProbe ?? options.skipHardwareHint);
     this.nowFn = options.nowFn ?? (() => Date.now());
 
     this.reloadConfigFromDb();
@@ -584,6 +597,32 @@ export class PowerService {
 
       this.lastTickMs = nowMs;
 
+      const coolingDetection: CoolingDetectionResult =
+        this.skipCoolingProbe && !this.hasCustomCoolingDetector
+          ? {
+              deviceFormFactor: 'unknown',
+              hasDiscreteFans: false,
+              reason: 'probe_skipped',
+              detectedAt: new Date(nowMs).toISOString(),
+            }
+          : await this.coolingDetector
+              .detect({
+                cpuName: cpu.name,
+                hasInternalDisplay: mon.monitors.some((m) => m.isLaptopInternal),
+              })
+              .catch(() => ({
+                deviceFormFactor: 'unknown' as const,
+                hasDiscreteFans: false,
+                reason: 'probe_error',
+                detectedAt: new Date(nowMs).toISOString(),
+              }));
+
+      if (this.dbEpoch !== epoch || this.paused) {
+        return this.latestSnapshot;
+      }
+
+      const fanLed = resolveFanLedPower(this.powerConfig, coolingDetection);
+
       const fps = this.getLiveFpsFn();
       const activeGame = this.getActiveGameFn();
       const pricing = this.getPricingConfig();
@@ -591,9 +630,12 @@ export class PowerService {
       const agg = computePowerAggregate({
         gpuWatts: gpu.watts,
         cpuWatts: cpu.watts,
+        fanLedWatts: fanLed.watts,
         monitorWatts: mon.totalMonitorWatts,
         psuEfficiencyEnabled: this.powerConfig.psuEfficiencyEnabled,
         psuEfficiency: this.powerConfig.psuEfficiency,
+        onBattery: cpu.onBattery,
+        deviceFormFactor: coolingDetection.deviceFormFactor,
       });
 
       const nowDate = new Date(nowMs);
@@ -603,9 +645,10 @@ export class PowerService {
         const hours = dtSeconds / 3600;
         const vgaWh = agg.gpuWatts * hours;
         const cpuWh = agg.cpuWatts * hours;
+        const fanLedWh = agg.fanLedWatts * hours;
         const monitorWh = agg.monitorWatts * hours;
         const totalWh = agg.totalWatts * hours;
-        const psuLossWh = Math.max(0, totalWh - (vgaWh + cpuWh + monitorWh));
+        const psuLossWh = Math.max(0, totalWh - (vgaWh + cpuWh + monitorWh + fanLedWh));
         const costVnd = computeElectricityCostVnd(totalWh, pricing.effectiveRateVndPerKwh);
 
         const gameId = activeGame.gameId && activeGame.gameId > 0 ? activeGame.gameId : null;
@@ -617,6 +660,7 @@ export class PowerService {
           existing.durationSeconds += dtSeconds;
           existing.vgaWh += vgaWh;
           existing.cpuWh += cpuWh;
+          existing.fanLedWh = (existing.fanLedWh ?? 0) + fanLedWh;
           existing.monitorWh += monitorWh;
           existing.psuLossWh += psuLossWh;
           existing.totalWh += totalWh;
@@ -632,6 +676,7 @@ export class PowerService {
             durationSeconds: dtSeconds,
             vgaWh,
             cpuWh,
+            fanLedWh,
             monitorWh,
             psuLossWh,
             totalWh,
@@ -670,6 +715,12 @@ export class PowerService {
         cpuSource: cpu.source,
         cpuLoadPct: cpu.loadPct,
         cpuName: cpu.name,
+        fanLedWatts: Math.round(agg.fanLedWatts * 10) / 10,
+        fanLedSource: fanLed.source,
+        deviceFormFactor: coolingDetection.deviceFormFactor,
+        hasDiscreteFans: coolingDetection.hasDiscreteFans,
+        coolingDetectionReason: coolingDetection.reason,
+        onBattery: Boolean(cpu.onBattery),
         monitorWatts: Math.round(agg.monitorWatts * 10) / 10,
         monitorSource: mon.primarySource,
         monitorBrightnessPct: mon.primaryBrightnessPct,

@@ -26,6 +26,13 @@ import { Avatar, PlaytimeDisplay } from "./CommunityWidgets.tsx";
 import { shopItem } from "../../shared/shop.ts";
 import { ShopBanner, ShopName } from "./ShopVisuals.tsx";
 import { useProfileHover } from "./ProfileHover.tsx";
+import type { CommunityTabCache } from "./tab-cache.ts";
+
+type CachedPlayerBoard = {
+  board: Page<PlayerRanking>;
+  currentMonth?: string;
+  monthState?: "live" | "ended";
+};
 
 const monthLabel = (month: string) => `${Number(month.slice(5))}/${month.slice(0, 4)}`;
 
@@ -35,12 +42,14 @@ export function PlayerBoard({
   onProfile,
   onGame,
   onShareLibrary,
+  cache,
 }: {
   api: CommunityAdapter;
   myUid?: string;
   onProfile: (uid: string) => void;
   onGame?: (g: PublicGame) => void;
   onShareLibrary: () => void;
+  cache?: CommunityTabCache;
 }) {
   const [currentMonth, setCurrentMonth] = useState(currentRankingMonth);
   const availableMonths = useMemo(
@@ -56,13 +65,20 @@ export function PlayerBoard({
       ? currentRankingMonth()
       : FIRST_PLAYER_RANKING_MONTH,
   );
-  const [monthState, setMonthState] = useState<"live" | "ended">("live");
   const [sort, setSort] = useState("completed");
-  const [board, setBoard] = useState<Page<PlayerRanking>>({
-    items: [],
-    hasMore: false,
-    nextOffset: 0,
-  });
+  const cacheKey = mode === "monthly" ? `players:monthly:${month}` : `players:all:${sort}`;
+  const initialCached = cache?.peek<CachedPlayerBoard>(cacheKey);
+  const [monthState, setMonthState] = useState<"live" | "ended">(
+    () => initialCached?.monthState ?? "live",
+  );
+  const [board, setBoard] = useState<Page<PlayerRanking>>(
+    () =>
+      initialCached?.board ?? {
+        items: [],
+        hasMore: false,
+        nextOffset: 0,
+      },
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const ticket = useRef(0);
@@ -80,38 +96,75 @@ export function PlayerBoard({
     return () => clearInterval(timer);
   }, [currentMonth, month]);
 
-  const load = async (more = false) => {
+  const load = async (more = false, refresh = false) => {
     if (mode === "monthly" && !monthlyReady) {
       setBoard({ items: [], hasMore: false, nextOffset: 0 });
       setLoading(false);
       setError("");
       return;
     }
+    const key = mode === "monthly" ? `players:monthly:${month}` : `players:all:${sort}`;
+    const ttlMs = mode === "monthly" && month < currentRankingMonth() ? 30 * 60_000 : 3 * 60_000;
+    if (!more && !refresh && cache) {
+      const cached = cache.peek<CachedPlayerBoard>(key);
+      if (cached) {
+        if (cached.currentMonth) setCurrentMonth(cached.currentMonth);
+        if (cached.monthState) setMonthState(cached.monthState);
+        setBoard(cached.board);
+        setLoading(false);
+        setError("");
+        return;
+      }
+    }
     const current = ++ticket.current;
     setLoading(true);
     setError("");
     try {
       if (mode === "monthly") {
-        const data = await api.request<MonthlyPlayerRankings>(
-          `/players/monthly?month=${encodeURIComponent(month)}&includeTopGames=1&offset=${more ? board.nextOffset : 0}`,
-        );
+        const loader = () =>
+          api.request<MonthlyPlayerRankings>(
+            `/players/monthly?month=${encodeURIComponent(month)}&includeTopGames=1&offset=${more ? board.nextOffset : 0}`,
+          );
+        const data = !more && cache
+          ? await cache.read<MonthlyPlayerRankings>(
+              `${key}:page0`,
+              loader,
+              { ttlMs, refresh },
+            )
+          : await loader();
         if (current !== ticket.current) return;
-        setCurrentMonth(data.currentMonth);
-        setMonthState(data.state);
-        setBoard((previous) => ({
-          items: more ? [...previous.items, ...data.items] : data.items,
+        const nextBoard = {
+          items: more ? [...board.items, ...data.items] : data.items,
           hasMore: data.hasMore,
           nextOffset: data.nextOffset,
-        }));
-      } else {
-        const data = await api.request<Page<PlayerRanking>>(
-          `/players?sort=${sort}&includeTopGames=1&offset=${more ? board.nextOffset : 0}`,
+        };
+        setCurrentMonth(data.currentMonth);
+        setMonthState(data.state);
+        setBoard(nextBoard);
+        cache?.set<CachedPlayerBoard>(
+          key,
+          { board: nextBoard, currentMonth: data.currentMonth, monthState: data.state },
+          ttlMs,
         );
+      } else {
+        const loader = () =>
+          api.request<Page<PlayerRanking>>(
+            `/players?sort=${sort}&includeTopGames=1&offset=${more ? board.nextOffset : 0}`,
+          );
+        const data = !more && cache
+          ? await cache.read<Page<PlayerRanking>>(
+              `${key}:page0`,
+              loader,
+              { ttlMs, refresh },
+            )
+          : await loader();
         if (current !== ticket.current) return;
-        setBoard((previous) => ({
+        const nextBoard = {
           ...data,
-          items: more ? [...previous.items, ...data.items] : data.items,
-        }));
+          items: more ? [...board.items, ...data.items] : data.items,
+        };
+        setBoard(nextBoard);
+        cache?.set<CachedPlayerBoard>(key, { board: nextBoard }, ttlMs);
       }
     } catch (e) {
       if (current === ticket.current) setError(communityError(e));
@@ -121,12 +174,24 @@ export function PlayerBoard({
   };
 
   useEffect(() => {
+    const key = mode === "monthly" ? `players:monthly:${month}` : `players:all:${sort}`;
+    const cached = cache?.peek<CachedPlayerBoard>(key);
+    if (cached) {
+      if (cached.currentMonth) setCurrentMonth(cached.currentMonth);
+      if (cached.monthState) setMonthState(cached.monthState);
+      setBoard(cached.board);
+      setLoading(false);
+      setError("");
+      return () => {
+        ++ticket.current;
+      };
+    }
     setBoard({ items: [], hasMore: false, nextOffset: 0 });
     void load();
     return () => {
       ++ticket.current;
     };
-  }, [api, mode, month, sort, myUid, monthlyReady]);
+  }, [api, cache, mode, month, sort, myUid, monthlyReady]);
 
   return (
     <section className="gv-stack">
@@ -144,7 +209,7 @@ export function PlayerBoard({
             <Award size={15} />
             Hồ sơ của tôi
           </button>
-          <button type="button" disabled={loading || (mode === "monthly" && !monthlyReady)} onClick={() => void load()}>
+          <button type="button" disabled={loading || (mode === "monthly" && !monthlyReady)} onClick={() => void load(false, true)}>
             <RefreshCw size={15} />
             Làm mới
           </button>

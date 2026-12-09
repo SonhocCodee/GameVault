@@ -7,6 +7,7 @@ import { communityError, qualifyCommunityUrl } from './client.ts';
 import { Avatar } from './CommunityWidgets.tsx';
 import { ShopBanner, ShopName } from './ShopVisuals.tsx';
 import { ThemePreview } from './ThemePreview.tsx';
+import type { CommunityTabCache } from './tab-cache.ts';
 
 const currency = new Intl.NumberFormat('vi-VN');
 const asCoins = (amount: number) => `${currency.format(amount)} xu`;
@@ -30,55 +31,82 @@ function TileArt({ item }: { item: ShopItem }) {
   return <Avatar size={50} look={item.category === 'avatar' ? { avatar: item.id } : { frame: item.id }} />;
 }
 
-export function ShopView({ api, user, desktop, items, onEquip }: {
+const SHOP_ME_TTL_MS = 120_000;
+
+export function ShopView({ api, user, desktop, items, onEquip, cache }: {
   api: CommunityAdapter;
   user: PublicProfile | null;
   desktop: boolean;
   items: ShopItem[];
   onEquip: (look: ShopLook) => void;
+  cache?: CommunityTabCache;
 }) {
   const uid = user?.uid;
+  const shopCacheKey = uid ? `shop:me:${uid}` : '';
+  const initialShopState = cache && shopCacheKey ? (cache.peek<ShopState>(shopCacheKey) ?? null) : null;
   const [view, setView] = useState<typeof views[number][0]>('store');
   const [category, setCategory] = useState<ShopCategory>('avatar');
   const [selected, setSelected] = useState<string | null>(null);
   const [trial, setTrial] = useState<ShopLook>({});
-  const [state, setState] = useState<ShopState | null>(null);
+  const [state, setState] = useState<ShopState | null>(initialShopState);
   const [activeTheme, setActiveTheme] = useState<string | null>(() => desktop && uid ? getShopTheme(uid) : null);
   const [testingTheme, setTestingTheme] = useState(false);
   const [preview, setPreview] = useState<ShopItem | null>(null);
   const [pending, setPending] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(!!uid);
+  const [loading, setLoading] = useState(Boolean(uid && !initialShopState));
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
   const snapshotVersion = useRef(0);
   const mutating = useRef(false);
+  const mountedRef = useRef(true);
+
+  const loadShopState = async (force = false) => {
+    if (!uid || mutating.current) return;
+    if (!force && cache && shopCacheKey) {
+      const cached = cache.peek<ShopState>(shopCacheKey);
+      if (cached) {
+        setState(cached);
+        setError('');
+        setLoading(false);
+        return;
+      }
+    }
+    const version = ++snapshotVersion.current;
+    setLoading(true);
+    try {
+      const loader = () => api.request<ShopState>(`${prefix}/me`);
+      const next = cache && shopCacheKey
+        ? await cache.read(shopCacheKey, loader, { ttlMs: SHOP_ME_TTL_MS, refresh: force })
+        : await loader();
+      if (mountedRef.current && version === snapshotVersion.current) {
+        setState(next);
+        setError('');
+      }
+    } catch (e) {
+      if (mountedRef.current && version === snapshotVersion.current) setError(communityError(e));
+    } finally {
+      if (mountedRef.current) setLoading(false);
+    }
+    if (desktop) {
+      void window.electronAPI?.shopPlayPending?.().then((value) => {
+        if (mountedRef.current) setPending(value);
+      }).catch(() => {});
+    }
+  };
 
   useEffect(() => {
-    let alive = true;
-    const refresh = () => {
-      if (!uid || mutating.current) return;
-      const version = ++snapshotVersion.current;
-      void api.request<ShopState>(`${prefix}/me`).then((next) => {
-        if (alive && version === snapshotVersion.current) {
-          setState(next);
-          setError('');
-        }
-      }).catch((e) => {
-        if (alive && version === snapshotVersion.current) setError(communityError(e));
-      }).finally(() => { if (alive) setLoading(false); });
-      if (desktop) void window.electronAPI?.shopPlayPending?.().then((value) => {
-        if (alive) setPending(value);
-      }).catch(() => {});
-    };
-    refresh();
-    const refreshInterval = window.setInterval(refresh, 30_000);
+    mountedRef.current = true;
+    if (uid) {
+      void loadShopState(false);
+    } else {
+      setLoading(false);
+    }
     return () => {
-      alive = false;
-      window.clearInterval(refreshInterval);
+      mountedRef.current = false;
       if (desktop && uid) previewShopTheme(uid, getShopTheme(uid));
     };
-  }, [api, desktop, uid]);
+  }, [api, cache, desktop, uid]);
 
   const filters = categories.filter(({ id }) => desktop || id !== 'theme');
   const owned = new Set(state?.owned);
@@ -121,6 +149,7 @@ export function ShopView({ api, user, desktop, items, onEquip }: {
       } else if (!ownedNow) {
         const next = await api.request<ShopState>(`${prefix}/purchase`, 'POST', { itemId: entry.id });
         setState(next);
+        if (cache && shopCacheKey) cache.set(shopCacheKey, next, SHOP_ME_TTL_MS);
         setFeedback(`Đã mua ${entry.name}. Bạn có thể trang bị ngay.`);
       } else if (entry.category === 'theme') {
         const next = equippedNow ? null : entry.id;
@@ -131,6 +160,7 @@ export function ShopView({ api, user, desktop, items, onEquip }: {
       } else {
         const next = await api.request<ShopState>(`${prefix}/equip`, 'PUT', { slot: entry.category, itemId: equippedNow ? null : entry.id });
         setState(next);
+        if (cache && shopCacheKey) cache.set(shopCacheKey, next, SHOP_ME_TTL_MS);
         setTrial((previous) => {
           const updated = { ...previous };
           if (entry.category !== 'theme') delete updated[entry.category];
@@ -156,7 +186,10 @@ export function ShopView({ api, user, desktop, items, onEquip }: {
   return <section className="gv-shop" aria-labelledby="shop-title">
     <header className="gv-shop-heading">
       <h2 id="shop-title">Cửa hàng GameVault</h2>
-      {state && <span className="gv-shop-wallet" aria-label={`Số dư ${asCoins(state.balance)}`}><Coins size={18} />{asCoins(state.balance)}</span>}
+      <div className="gv-actions">
+        {state && <span className="gv-shop-wallet" aria-label={`Số dư ${asCoins(state.balance)}`}><Coins size={18} />{asCoins(state.balance)}</span>}
+        {uid && <button type="button" className="gv-shop-refresh" disabled={loading || busy} onClick={() => void loadShopState(true)}><RefreshCw size={15} /> Làm mới</button>}
+      </div>
     </header>
     <nav className="gv-shop-views" aria-label="Cửa hàng và nhiệm vụ">
       {views.map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => {

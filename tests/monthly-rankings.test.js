@@ -153,7 +153,7 @@ test("cross-month sessions split at GMT+7 and overlapping sources and aliases co
   assert.equal(mergedMinutes([[0, 60000], [30000, 90000], [120000, 180000]]), 2.5);
 });
 
-test("single-player ratings ignore hours and place unrated games after rated ones", async () => {
+test("single-player ranks by recorded monthly hours regardless of ratings or unrated status", async () => {
   const f = await fixture();
   f.user("a");
   for (const key of ["10", "20", "30", "40"]) { f.game(key, "offline"); f.library("a", key); }
@@ -163,16 +163,16 @@ test("single-player ratings ignore hours and place unrated games after rated one
   f.session("a", "30", "2026-11-02T00:00:00", 12000);
   f.session("a", "40", "2026-11-02T00:00:00", 15000);
   const result = await f.board();
-  assert.deepEqual(result.singlePlayer.map(g => g.gameKey), ["20", "10", "40", "30"]);
-  assert.equal(result.singlePlayer[0].rankingScore, 7.5);
-  assert.equal(result.singlePlayer[0].reviewCount, 1);
-  assert.equal(result.singlePlayer[0].averageScore, 10);
-  assert.equal(result.singlePlayer[2].reviewCount, 0);
-  assert.equal(result.singlePlayer[2].averageScore, null);
-  assert.equal(result.singlePlayer[2].rankingScore, null);
+  assert.deepEqual(result.singlePlayer.map(g => g.gameKey), ["40", "30", "10", "20"]);
+  assert.equal(result.singlePlayer[0].reviewCount, 0);
+  assert.equal(result.singlePlayer[0].averageScore, null);
+  assert.equal(result.singlePlayer[0].rankingScore, null);
+  assert.equal(result.singlePlayer[3].rankingScore, 7.5);
+  assert.equal(result.singlePlayer[3].reviewCount, 1);
+  assert.equal(result.singlePlayer[3].averageScore, 10);
 });
 
-test("single-player ranks by average score first then review count, and requires monthly playtime", async () => {
+test("single-player ranks by monthly hours first then players and score, and requires monthly playtime", async () => {
   const f = await fixture();
   f.game("10", "offline"); f.game("20", "hybrid"); f.game("30", "offline");
   f.user("solo"); f.library("solo", "10"); f.session("solo", "10", "2026-11-05T08:00:00", 60); f.rating("solo", "10", 10);
@@ -181,9 +181,10 @@ test("single-player ranks by average score first then review count, and requires
     f.user(`p${i}`); f.library(`p${i}`, "20"); f.session(`p${i}`, "20", "2026-11-05T08:00:00", 60); f.rating(`p${i}`, "20", 9.3);
   }
   const result = await f.board();
-  assert.deepEqual(result.singlePlayer.map(g => g.gameKey), ["10", "20"]);
-  assert.equal(result.singlePlayer[0].averageScore, 10);
-  assert.equal(result.singlePlayer[1].reviewCount, 3);
+  assert.deepEqual(result.singlePlayer.map(g => g.gameKey), ["20", "10"]);
+  assert.equal(result.singlePlayer[0].totalMinutes, 180);
+  assert.equal(result.singlePlayer[0].reviewCount, 3);
+  assert.equal(result.singlePlayer[1].averageScore, 10);
 });
 
 test("one player has one vote across Steam aliases and hidden alias reviews cannot leak", async () => {
@@ -274,7 +275,7 @@ test("monthly endpoint is public, validates dates/limits and never returns playe
     assert.equal((await request(query)).status, 400, query);
 });
 
-test("future events cannot affect the live board and tied single-player scores never use hours", async () => {
+test("future events cannot affect the live board and single-player uses monthly hours then score and title", async () => {
   const f = await fixture();
   f.user("a");
   f.game("10", "offline", "Alpha"); f.game("20", "offline", "Zeta");
@@ -283,7 +284,8 @@ test("future events cannot affect the live board and tied single-player scores n
   f.session("a", "20", "2026-11-02T00:00:00", 4800);
   f.db.prepare("INSERT INTO community_rating_history(uid,game_key,game_title,score,effective_at) VALUES ('a','20','Zeta',10,'2026-11-29 12:00:00')").run();
   const result = await getMonthlyRankings(f.env, "2026-11", 20, new Date("2026-11-20T12:00:00Z"));
-  assert.deepEqual(result.singlePlayer.map(g => g.gameKey), ["10", "20"]);
+  assert.deepEqual(result.singlePlayer.map(g => g.gameKey), ["20", "10"]);
+  assert.equal(result.singlePlayer[0].averageScore, 9);
 });
 
 test("monthly online data excludes background apps, invalid intervals and future time", async () => {

@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, Clock, Gamepad2, RefreshCw, Star } from "lucide-react";
+import { CalendarDays, Clock, Gamepad2, RefreshCw } from "lucide-react";
 import type { CommunityAdapter, MonthlyGameRanking, MonthlyRankings as MonthlyData, PublicGame } from "../../shared/community.ts";
 import { currentRankingMonth, rankingMonths } from "../../shared/monthly.ts";
 import { communityError, qualifyCommunityUrl } from "./client.ts";
+import type { CommunityTabCache } from "./tab-cache.ts";
 import "./monthly.css";
 
 const decimal = (value: number, digits = 1) => value.toLocaleString("vi-VN", {
@@ -18,24 +19,44 @@ function MonthlyCover({ url }: { url: string }) {
     <span className="gv-monthly-cover gv-monthly-cover-empty"><Gamepad2 size={22} /></span>;
 }
 
-export function MonthlyRankings({ api, onGame, month, onMonthChange }: {
+export function MonthlyRankings({ api, onGame, month, onMonthChange, cache }: {
   api: CommunityAdapter;
   onGame: (game: PublicGame) => void;
   month: string;
   onMonthChange: (month: string) => void;
+  cache?: CommunityTabCache;
 }) {
-  const [currentMonth, setCurrentMonth] = useState(currentRankingMonth);
-  const [data, setData] = useState<MonthlyData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = `monthly:${month}:20`;
+  const initialData = cache?.peek<MonthlyData>(cacheKey) ?? null;
+  const [currentMonth, setCurrentMonth] = useState(
+    () => initialData?.currentMonth || currentRankingMonth(),
+  );
+  const [data, setData] = useState<MonthlyData | null>(initialData);
+  const [loading, setLoading] = useState(!initialData);
   const [error, setError] = useState("");
   const sequence = useRef(0);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
+    const key = `monthly:${month}:20`;
+    if (!force && cache) {
+      const cached = cache.peek<MonthlyData>(key);
+      if (cached) {
+        setData(cached);
+        setCurrentMonth(cached.currentMonth);
+        setLoading(false);
+        setError("");
+        return;
+      }
+    }
     const ticket = ++sequence.current;
     setLoading(true);
     setError("");
+    const ttlMs = month < currentRankingMonth() ? 30 * 60_000 : 3 * 60_000;
     try {
-      const result = await api.request<MonthlyData>(`/rankings/monthly?month=${month}&limit=20`);
+      const loader = () => api.request<MonthlyData>(`/rankings/monthly?month=${month}&limit=20`);
+      const result = cache
+        ? await cache.read(key, loader, { ttlMs, refresh: force })
+        : await loader();
       if (ticket !== sequence.current) return;
       setData(result);
       setCurrentMonth(result.currentMonth);
@@ -44,13 +65,21 @@ export function MonthlyRankings({ api, onGame, month, onMonthChange }: {
     } finally {
       if (ticket === sequence.current) setLoading(false);
     }
-  }, [api, month]);
+  }, [api, cache, month]);
 
   useEffect(() => {
+    const cached = cache?.peek<MonthlyData>(cacheKey);
+    if (cached) {
+      setData(cached);
+      setCurrentMonth(cached.currentMonth);
+      setLoading(false);
+      setError("");
+      return () => { sequence.current++; };
+    }
     setData(null);
     void load();
     return () => { sequence.current++; };
-  }, [load]);
+  }, [cache, cacheKey, load]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -75,13 +104,12 @@ export function MonthlyRankings({ api, onGame, month, onMonthChange }: {
   const renderGame = (
     game: MonthlyGameRanking,
     index: number,
-    online: boolean,
   ) => {
     const cover = game.coverUrl
       ? qualifyCommunityUrl(api.publicBase, game.coverUrl)
       : "";
     const score = game.averageScore;
-    const value = online ? decimal(game.totalMinutes / 60) : (score === null ? "—" : decimal(score));
+    const value = decimal(game.totalMinutes / 60);
     return (
       <li key={game.gameKey}>
         <button
@@ -96,35 +124,23 @@ export function MonthlyRankings({ api, onGame, month, onMonthChange }: {
           <span className="gv-monthly-game-info">
             <span className="gv-monthly-game-title">{game.title}</span>
             <span className="gv-monthly-meta">
-              {online ? (
-                <>
-                  {score === null ? (
-                    "Chưa có đánh giá · "
-                  ) : (
-                    <>
-                      <strong>{decimal(score)}</strong> điểm ·{" "}
-                      {game.reviewCount} đánh giá ·{" "}
-                    </>
-                  )}
-                  {game.players} người chơi
-                </>
-              ) : score === null ? (
-                <>Chưa có đánh giá · {game.players} người chơi</>
+              {score === null ? (
+                "Chưa có đánh giá · "
               ) : (
                 <>
-                  {game.reviewCount} đánh giá · Bấm để xem chi tiết
+                  <strong>{decimal(score)}</strong> điểm ·{" "}
+                  {game.reviewCount} đánh giá ·{" "}
                 </>
               )}
+              {game.players} người chơi
             </span>
           </span>
           <span className="gv-monthly-metric">
             <span className="gv-monthly-metric-value">
               <strong>{value}</strong>
-              {online && <span className="gv-monthly-metric-unit">giờ</span>}
+              <span className="gv-monthly-metric-unit">giờ</span>
             </span>
-            <span className="gv-monthly-metric-label">
-              {online ? "trong tháng" : (score === null ? "chưa đánh giá" : "điểm trung bình")}
-            </span>
+            <span className="gv-monthly-metric-label">trong tháng</span>
           </span>
         </button>
       </li>
@@ -136,9 +152,9 @@ export function MonthlyRankings({ api, onGame, month, onMonthChange }: {
       <div className="gv-top">
         <div className="gv-stack-sm">
           <h2 id="gv-monthly-title">Game tháng {monthLabel(month)}</h2>
-          <p className="gv-muted">Online xếp theo giờ chơi trong tháng. Chơi đơn xếp theo điểm và số lượt đánh giá.</p>
+          <p className="gv-muted">Xếp hạng theo tổng giờ app ghi nhận trong tháng cho cả Chơi đơn và Online. Giờ nhập tay không được tính.</p>
         </div>
-        <button type="button" disabled={loading} onClick={() => void load()}><RefreshCw size={15} /> Làm mới</button>
+        <button type="button" disabled={loading} onClick={() => void load(true)}><RefreshCw size={15} /> Làm mới</button>
       </div>
       <div className="gv-monthly-layout">
         <nav className="gv-monthly-history" aria-label="Lịch sử bảng xếp hạng theo tháng">
@@ -165,14 +181,14 @@ export function MonthlyRankings({ api, onGame, month, onMonthChange }: {
             </div>
             <div className="gv-monthly-boards">
               <section className="gv-monthly-board" aria-labelledby="gv-monthly-solo-title">
-                <header><h3 id="gv-monthly-solo-title"><Star size={17} /> Top Chơi đơn</h3><p className="gv-muted">Điểm cao, có xét số người chấm. Giờ chơi không ảnh hưởng thứ hạng.</p></header>
-                {data.singlePlayer.length ? <ol>{data.singlePlayer.map((game, i) => renderGame(game, i, false))}</ol> :
+                <header><h3 id="gv-monthly-solo-title"><Gamepad2 size={17} /> Top Chơi đơn</h3><p className="gv-muted">Cộng giờ app ghi nhận trong tháng. Giờ nhập tay không được tính.</p></header>
+                {data.singlePlayer.length ? <ol>{data.singlePlayer.map((game, i) => renderGame(game, i))}</ol> :
                   <p className="gv-monthly-empty">Chưa có phiên chơi được đồng bộ cho game chơi đơn trong tháng này.</p>}
                 <footer>{data.singlePlayerCount} game có phiên chơi · Gồm game chơi đơn và game có cả chơi đơn/online.</footer>
               </section>
               <section className="gv-monthly-board" aria-labelledby="gv-monthly-online-title">
                 <header><h3 id="gv-monthly-online-title"><Clock size={17} /> Top Online</h3><p className="gv-muted">Cộng giờ app ghi nhận trong tháng. Giờ nhập tay không được tính.</p></header>
-                {data.online.length ? <ol>{data.online.map((game, i) => renderGame(game, i, true))}</ol> :
+                {data.online.length ? <ol>{data.online.map((game, i) => renderGame(game, i))}</ol> :
                   <p className="gv-monthly-empty">Chưa có phiên chơi được đồng bộ cho game online trong tháng này.</p>}
                 <footer>{data.onlineCount} game có phiên chơi trong tháng.</footer>
               </section>

@@ -33,6 +33,13 @@ import {
   saveCompletionReminderSnooze,
 } from '../shared/completion-reminder.js';
 import {
+  formatNonSteamMeta,
+  getSearchResultKey,
+  isNonSteamSearchResult,
+} from '../shared/catalog-search.js';
+import { canonicalNonSteamGameKeyFromTitle } from '../shared/game-identity.js';
+import { getCatalogThumbSrc, handleNonSteamImgError } from './utils/catalog-thumb.js';
+import {
   Plus,
   Gamepad2,
   HardDrive,
@@ -89,6 +96,17 @@ const handleSteamImgError = (e: React.SyntheticEvent<HTMLImageElement>, appId: n
   } else {
     img.style.visibility = 'hidden';
   }
+};
+
+const handleExternalImgError = (
+  e: React.SyntheticEvent<HTMLImageElement>,
+  item: Pick<WishlistSearchResult, 'source' | 'appId'>
+) => {
+  if (isNonSteamSearchResult(item)) {
+    handleNonSteamImgError(e);
+    return;
+  }
+  handleSteamImgError(e, item.appId);
 };
 
 export default function App() {
@@ -283,12 +301,16 @@ export default function App() {
   const [allStatusSubFilter, setAllStatusSubFilter] = useState<string>('all');
   const [allSortBy, setAllSortBy] = useState<string>('title_asc');
 
-  // External (Steam) search — shown under the library grid when searching,
+  // External (Steam + on-demand Non-Steam) search — shown under the library grid when searching,
   // lets you add games played on other machines as 'Đã phá đảo' or Wishlist
   const [externalResults, setExternalResults] = useState<WishlistSearchResult[]>([]);
   const [externalSearching, setExternalSearching] = useState<boolean>(false);
-  const [externalAdded, setExternalAdded] = useState<Record<number, 'backlog' | 'completed'>>({});
+  const [externalAdded, setExternalAdded] = useState<Record<string, 'backlog' | 'completed'>>({});
   const [externalError, setExternalError] = useState<string | null>(null);
+  const [nonSteamExternalResults, setNonSteamExternalResults] = useState<WishlistSearchResult[]>([]);
+  const [nonSteamExternalSearching, setNonSteamExternalSearching] = useState<boolean>(false);
+  const [nonSteamExternalSearched, setNonSteamExternalSearched] = useState<boolean>(false);
+  const nonSteamExternalSeqRef = useRef<number>(0);
 
   // Tracker status
   const [trackerStatus, setTrackerStatus] = useState<TrackerStatus | null>(null);
@@ -582,6 +604,11 @@ export default function App() {
   // Debounced external Steam search under the library grid while typing.
   // Games already in the library (by normalized title or Steam AppID) are excluded.
   useEffect(() => {
+    ++nonSteamExternalSeqRef.current;
+    setNonSteamExternalResults([]);
+    setNonSteamExternalSearching(false);
+    setNonSteamExternalSearched(false);
+
     if (view !== 'library') return;
     const q = searchQuery.trim();
     if (q.length < 2) {
@@ -613,7 +640,9 @@ export default function App() {
         );
         setExternalResults(
           (ext as WishlistSearchResult[]).filter(
-            (r) => !libNorm.has(normTitle(r.name)) && !libSteamIds.has(Number(r.appId))
+            (r) =>
+              !libNorm.has(normTitle(r.name)) &&
+              !(r.appId > 0 && libSteamIds.has(Number(r.appId)))
           )
         );
       } catch (err) {
@@ -631,6 +660,34 @@ export default function App() {
       clearTimeout(timer);
     };
   }, [searchQuery, view]);
+
+  const handleSearchNonSteamExternal = async () => {
+    const q = searchQuery.trim();
+    if (q.length < 2 || nonSteamExternalSearching || !window.electronAPI?.searchNonSteamGames) return;
+    const seq = ++nonSteamExternalSeqRef.current;
+    setNonSteamExternalSearching(true);
+    try {
+      const [found, allLibrary] = await Promise.all([
+        window.electronAPI.searchNonSteamGames(
+          q,
+          externalResults.map((r) => r.name)
+        ),
+        window.electronAPI.getGames ? window.electronAPI.getGames({}) : Promise.resolve([] as Game[]),
+      ]);
+      if (seq !== nonSteamExternalSeqRef.current) return;
+      const libNorm = new Set((allLibrary as Game[]).map((g) => normTitle(g.title)));
+      setNonSteamExternalResults(
+        (found || []).filter((r) => !libNorm.has(normTitle(r.name)))
+      );
+      setNonSteamExternalSearched(true);
+    } catch {
+      if (seq !== nonSteamExternalSeqRef.current) return;
+      setNonSteamExternalResults([]);
+      setNonSteamExternalSearched(true);
+    } finally {
+      if (seq === nonSteamExternalSeqRef.current) setNonSteamExternalSearching(false);
+    }
+  };
 
   // Real-time tracker status push + fallback poll (skipped while hidden)
   useEffect(() => {
@@ -1063,24 +1120,41 @@ export default function App() {
 
   const handleAddExternal = (result: WishlistSearchResult, status: 'backlog' | 'completed') => {
     setPendingAddError(null);
-    setPendingAdd({ appId: result.appId, name: result.name, status });
+    setPendingAdd({
+      appId: result.appId,
+      name: result.name,
+      status,
+      source: result.source,
+      resultKey: getSearchResultKey(result),
+      igdbId: result.igdbId,
+      releaseYear: result.releaseYear,
+      platformLabel: result.platformLabel,
+      posterUrl: result.posterUrl,
+      bannerUrl: result.bannerUrl,
+    });
   };
 
   const confirmAddExternal = async (rating: number | null, notes: string) => {
     if (!pendingAdd || !window.electronAPI?.addWishlistGame) return;
+    const key = getSearchResultKey(pendingAdd);
+    const isNonSteam = isNonSteamSearchResult(pendingAdd);
     setPendingAddBusy(true);
     setPendingAddError(null);
     try {
       await window.electronAPI.addWishlistGame({
         title: pendingAdd.name,
-        steamId: pendingAdd.appId,
+        steamId: isNonSteam ? undefined : pendingAdd.appId,
+        source: pendingAdd.source,
+        posterUrl: pendingAdd.posterUrl,
+        bannerUrl: pendingAdd.bannerUrl,
         status: pendingAdd.status,
         user_rating: rating,
         notes,
       });
-      setExternalAdded((prev) => ({ ...prev, [pendingAdd.appId]: pendingAdd.status }));
+      setExternalAdded((prev) => ({ ...prev, [key]: pendingAdd.status }));
       // Drop from external list — the game now lives in the library grid above
-      setExternalResults((prev) => prev.filter((r) => r.appId !== pendingAdd.appId));
+      setExternalResults((prev) => prev.filter((r) => getSearchResultKey(r) !== key));
+      setNonSteamExternalResults((prev) => prev.filter((r) => getSearchResultKey(r) !== key));
       setPendingAdd(null);
       await fetchGames();
     } catch (err: any) {
@@ -1606,13 +1680,13 @@ export default function App() {
                   </div>
                 )}
 
-                {/* External Steam Results — add games played elsewhere as 'Đã phá đảo' or Wishlist */}
+                {/* External Steam & On-Demand Non-Steam Results — add games played elsewhere as 'Đã phá đảo' or Wishlist */}
                 {searchQuery.trim().length >= 2 && (
                   <div className="mt-8">
                     <div className="mb-3 flex items-center gap-2">
                       <Search className="h-4 w-4 text-amd-muted" />
                       <h3 className="text-sm font-bold text-white">
-                        Không có trong thư viện? Kết quả trên Steam
+                        Không có trong thư viện? Kết quả trên Steam &amp; Non-Steam
                       </h3>
                       {externalSearching && (
                         <Loader2 className="h-3.5 w-3.5 animate-spin text-amd-muted" />
@@ -1626,84 +1700,155 @@ export default function App() {
                       </div>
                     )}
 
-                    {!externalSearching && externalResults.length === 0 && !externalError ? (
-                      <p className="text-xs text-amd-muted">
-                        Không tìm thấy game nào trùng khớp trên Steam.
-                      </p>
-                    ) : (
-                      <div className="space-y-2">
-                        {externalResults.map((r) => {
-                          const added = externalAdded[r.appId];
-                          return (
-                            <div
-                              key={r.appId}
-                              className="flex items-center gap-3 rounded-xl border border-amd-border bg-amd-card p-2.5 transition-all hover:border-amd-red/50"
-                            >
-                              <img
-                                src={r.headerUrl}
-                                alt={r.name}
-                                loading="lazy"
-                                className="h-[52px] w-[93px] shrink-0 rounded-md border border-amd-border object-cover"
-                                onError={(e) => handleSteamImgError(e, r.appId)}
-                              />
-                              <div className="min-w-0 flex-1">
+                    {(() => {
+                      const renderExternalRow = (r: WishlistSearchResult) => {
+                        const rowKey = getSearchResultKey(r);
+                        const isNonSteam = isNonSteamSearchResult(r);
+                        const added = externalAdded[rowKey];
+                        const thumb = getCatalogThumbSrc(r);
+                        return (
+                          <div
+                            key={rowKey}
+                            className={`flex items-center gap-3 rounded-xl border bg-amd-card p-2.5 transition-all ${
+                              isNonSteam
+                                ? 'border-amber-500/25 hover:border-amber-400/55'
+                                : 'border-amd-border hover:border-amd-red/50'
+                            }`}
+                          >
+                            <div className="h-[52px] w-[93px] shrink-0 overflow-hidden rounded-md border border-amd-border bg-amd-dark">
+                              {thumb && (
+                                <img
+                                  src={thumb}
+                                  alt={r.name}
+                                  loading="lazy"
+                                  className="h-full w-full object-cover"
+                                  onError={(e) => handleExternalImgError(e, r)}
+                                />
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
                                 <p className="truncate text-sm font-bold text-white" title={r.name}>
                                   {r.name}
                                 </p>
-                                <p className="text-[10px] text-amd-muted">
-                                  Steam AppID: {r.appId} — chơi ở máy khác thì thêm &amp; đánh dấu đã phá đảo
-                                </p>
+                                {isNonSteam && (
+                                  <span className="shrink-0 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-300">
+                                    Non-Steam
+                                  </span>
+                                )}
                               </div>
-                              {added ? (
-                                <span className="flex shrink-0 items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-600/20 px-3 py-2 text-xs font-bold text-emerald-400">
-                                  <CheckCircle2 className="h-3.5 w-3.5" />
-                                  <span>Đã thêm</span>
+                              <p className="text-[10px] text-amd-muted">
+                                {isNonSteam ? formatNonSteamMeta(r) : `Steam AppID: ${r.appId}`} — chơi ở máy khác thì thêm &amp; đánh dấu đã phá đảo
+                              </p>
+                            </div>
+                            {added ? (
+                              <span className="flex shrink-0 items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-600/20 px-3 py-2 text-xs font-bold text-emerald-400">
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                <span>Đã thêm</span>
+                              </span>
+                            ) : (
+                              <div className="flex shrink-0 items-center gap-2">
+                                <button
+                                  onClick={() => {
+                                    setProfileRequest(0);
+                                    setDiscoverRequest(0);
+                                    setCommunityGame({
+                                      gameKey: isNonSteam
+                                        ? canonicalNonSteamGameKeyFromTitle(r.name)
+                                        : String(r.appId),
+                                      title: r.name,
+                                      steamId: isNonSteam ? null : r.appId,
+                                      coverUrl: r.posterUrl || r.headerUrl,
+                                    });
+                                    setCommunitySearch(undefined);
+                                    setView('community');
+                                    window.scrollTo({ top: 0 });
+                                  }}
+                                  className="flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-400 transition-all hover:bg-sky-500 hover:text-white"
+                                  title="Xem cộng đồng có ai chơi chưa và đọc review"
+                                >
+                                  <Users className="h-3.5 w-3.5" />
+                                  <span>Xem review</span>
+                                </button>
+                                <button
+                                  onClick={() => handleAddExternal(r, 'completed')}
+                                  className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-amd-red to-[#e02424] px-3 py-2 text-xs font-bold text-white shadow hover:brightness-110"
+                                  title="Đã chơi game này (máy khác) — thêm vào thư viện với trạng thái Đã phá đảo"
+                                >
+                                  <Trophy className="h-3.5 w-3.5" />
+                                  <span>Đã phá đảo</span>
+                                </button>
+                                <button
+                                  onClick={() => handleAddExternal(r, 'backlog')}
+                                  className="flex items-center gap-1.5 rounded-lg border border-purple-400/40 bg-purple-600/15 px-3 py-2 text-xs font-bold text-purple-300 transition-all hover:bg-purple-600 hover:text-white"
+                                  title="Chưa chơi — thêm vào danh sách Chờ chơi (Wishlist)"
+                                >
+                                  <BookmarkPlus className="h-3.5 w-3.5" />
+                                  <span>Chờ chơi</span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      };
+                      return (
+                        <div className="space-y-4">
+                          {externalResults.length > 0 ? (
+                            <div className="space-y-2">
+                              <div className="flex items-center gap-2">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-sky-400">
+                                  Steam
                                 </span>
-                              ) : (
-                                <div className="flex shrink-0 items-center gap-2">
-                                  <button
-                                    onClick={() => {
-                                      setProfileRequest(0);
-                                      setDiscoverRequest(0);
-                                      setCommunityGame({
-                                        gameKey: String(r.appId),
-                                        title: r.name,
-                                        steamId: r.appId,
-                                        coverUrl: r.headerUrl,
-                                      });
-                                      setCommunitySearch(undefined);
-                                      setView('community');
-                                      window.scrollTo({ top: 0 });
-                                    }}
-                                    className="flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-400 transition-all hover:bg-sky-500 hover:text-white"
-                                    title="Xem cộng đồng có ai chơi chưa và đọc review"
-                                  >
-                                    <Users className="h-3.5 w-3.5" />
-                                    <span>Xem review</span>
-                                  </button>
-                                  <button
-                                    onClick={() => handleAddExternal(r, 'completed')}
-                                    className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-amd-red to-[#e02424] px-3 py-2 text-xs font-bold text-white shadow hover:brightness-110"
-                                    title="Đã chơi game này (máy khác) — thêm vào thư viện với trạng thái Đã phá đảo"
-                                  >
-                                    <Trophy className="h-3.5 w-3.5" />
-                                    <span>Đã phá đảo</span>
-                                  </button>
-                                  <button
-                                    onClick={() => handleAddExternal(r, 'backlog')}
-                                    className="flex items-center gap-1.5 rounded-lg border border-purple-400/40 bg-purple-600/15 px-3 py-2 text-xs font-bold text-purple-300 transition-all hover:bg-purple-600 hover:text-white"
-                                    title="Chưa chơi — thêm vào danh sách Chờ chơi (Wishlist)"
-                                  >
-                                    <BookmarkPlus className="h-3.5 w-3.5" />
-                                    <span>Chờ chơi</span>
-                                  </button>
+                                <span className="rounded bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-300">
+                                  {externalResults.length}
+                                </span>
+                              </div>
+                              <div className="space-y-2">{externalResults.map(renderExternalRow)}</div>
+                            </div>
+                          ) : !externalSearching && !externalError ? (
+                            <p className="text-xs text-amd-muted">
+                              Không tìm thấy game nào trùng khớp trên Steam.
+                            </p>
+                          ) : null}
+
+                          {window.electronAPI?.searchNonSteamGames && (
+                            <div className="space-y-2 border-t border-amd-border/80 pt-3">
+                              <div className="flex items-center gap-2">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
+                                  Non-Steam • Epic, PC, Console
+                                </span>
+                                {nonSteamExternalSearched && (
+                                  <span className="rounded border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                                    {nonSteamExternalResults.length}
+                                  </span>
+                                )}
+                              </div>
+                              {!nonSteamExternalSearched && !nonSteamExternalSearching ? (
+                                <button
+                                  type="button"
+                                  onClick={handleSearchNonSteamExternal}
+                                  className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-xs font-bold text-amber-300 transition-colors hover:bg-amber-500/20 hover:text-amber-200"
+                                >
+                                  <Search className="h-3.5 w-3.5" />
+                                  <span>Tìm thêm Non-Steam (Epic, Minecraft, Console...)</span>
+                                </button>
+                              ) : nonSteamExternalSearching ? (
+                                <div className="flex items-center gap-2 text-xs text-amber-300">
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  <span>Đang tìm mục Non-Steam...</span>
                                 </div>
+                              ) : nonSteamExternalResults.length > 0 ? (
+                                <div className="space-y-2">{nonSteamExternalResults.map(renderExternalRow)}</div>
+                              ) : (
+                                <p className="text-xs text-amd-muted">
+                                  Không tìm thấy game Non-Steam nào trùng khớp.
+                                </p>
                               )}
                             </div>
-                          );
-                        })}
-                      </div>
-                    )}
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
               </>

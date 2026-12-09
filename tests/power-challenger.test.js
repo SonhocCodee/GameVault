@@ -28,6 +28,7 @@ import {
 } from '../src/main/db.ts';
 import { openAccountLibrary } from '../src/main/account-library.ts';
 import { PowerService } from '../src/main/power/power-service.ts';
+import { DeviceCoolingDetector } from '../src/main/power/device-cooling.ts';
 import { MonitorPowerManager } from '../src/main/power/monitor-power.ts';
 import { FpsMonitor } from '../src/main/fps-monitor.ts';
 import { trustedOverlayIpc } from '../src/main/renderer-security.ts';
@@ -286,6 +287,7 @@ describe('Challenger Shard 1: SQLite & PowerService Stress / Edge Cases', () => 
 
   it('handles rapid ticks across 23:59 -> 00:00 local date/month/year boundary and clamps +3600s sleep gap to <= 15s', async () => {
     const svc = makeStaticService({ gpuWatts: 120, cpuWatts: 60, monitorWatts: 20 });
+    svc.updatePowerConfig({ psuEfficiencyEnabled: false, fanLedEnabled: false });
     await svc.setMonitorManualWatts('VIRTUAL_DISPLAY', 20);
     // Disable default heuristic difference by checking exact total: 120 + 60 + 20 = 200W
 
@@ -334,6 +336,7 @@ describe('Challenger Shard 1: SQLite & PowerService Stress / Edge Cases', () => 
 
     let active = { gameId: g1.id, gameTitle: g1.title, sessionId: s1.id };
     const svc = makeStaticService({ gpuWatts: 200, cpuWatts: 70, monitorWatts: 30, getActiveGame: () => active });
+    svc.updatePowerConfig({ psuEfficiencyEnabled: false, fanLedEnabled: false });
     await svc.setMonitorManualWatts('VIRTUAL_DISPLAY', 30);
 
     const t0 = new Date(2026, 11, 8, 15, 0, 0).getTime();
@@ -503,6 +506,147 @@ describe('Challenger Shard 1: SQLite & PowerService Stress / Edge Cases', () => 
     assert.equal(getSessionById(sessionB.id)?.energy_wh ?? null, null);
 
     svc.dispose();
+  });
+
+  it('PowerService cooling integration applies desktop +5W fan LED vs laptop 0W under default 0.88 Silver PSU', async () => {
+    let laptopDisplayConnected = false;
+    const desktopSvc = makeStaticService({
+      gpuWatts: 176,
+      cpuWatts: 83,
+      monitorWatts: 25,
+      extra: {
+        coolingDetector: new DeviceCoolingDetector({
+          platform: 'win32',
+          wmiProbe: async () => ({ chassisTypes: [7], pcSystemType: 1, batteries: [] }),
+          readSystemPowerStatus: () => ({ onBattery: false, hasBattery: false }),
+          readHwinfoFanStats: () => ({ count: null, activeCount: null }),
+          readLhmFanStats: () => ({ count: null, activeCount: null }),
+        }),
+        monitorManager: new MonitorPowerManager({
+          db,
+          wmiProvider: async () => [
+            {
+              instanceName: 'DISPLAY\\DELA1B2\\1',
+              manufacturer: 'DEL',
+              productCode: 'A1B2',
+              friendlyName: 'DELL U2723QE',
+              serialNumber: 'S1',
+              diagonalInches: 27,
+              isLaptopInternal: laptopDisplayConnected,
+              wmiBrightnessPct: null,
+            },
+          ],
+          screenProvider: () => [],
+          ddcProvider: () => [],
+        }),
+      },
+    });
+    await desktopSvc.setMonitorManualWatts('DELA1B2', 25);
+
+    const t0 = new Date(2026, 11, 9, 12, 0, 0).getTime();
+    // Desktop: (176 + 83 + 5) / 0.88 + 25 = 300 + 25 = 325W (psuLoss = 36W)
+    const snapDesk = await desktopSvc.sampleOnce(t0);
+    assert.ok(snapDesk);
+    assert.equal(snapDesk.deviceFormFactor, 'desktop');
+    assert.equal(snapDesk.fanLedWatts, 5);
+    assert.equal(snapDesk.psuEfficiencyApplied, 0.88);
+    assert.equal(snapDesk.psuLossWatts, 36);
+    assert.equal(snapDesk.totalWatts, 325);
+
+    // If an internal display appears dynamically on next refresh, cooling flips to laptop -> 0W fan LED
+    laptopDisplayConnected = true;
+    await desktopSvc.getMonitors(true);
+    // (176 + 83 + 0) / 0.88 + 25 = 294.318... + 25 = 319.3W
+    const snapFlipped = await desktopSvc.sampleOnce(t0 + 1000);
+    assert.ok(snapFlipped);
+    assert.equal(snapFlipped.deviceFormFactor, 'laptop');
+    assert.equal(snapFlipped.fanLedWatts, 0);
+    assert.equal(snapFlipped.fanLedSource, 'unavailable');
+    assert.equal(snapFlipped.psuEfficiencyApplied, 0.88);
+    assert.ok(Math.abs(snapFlipped.totalWatts - 319.3) < 0.1);
+
+    desktopSvc.dispose();
+  });
+
+  it('PowerService bypasses PSU efficiency loss when laptop runs on battery and restores 0.88 when plugged in', async () => {
+    let laptopOnBattery = true;
+    const laptopSvc = new PowerService({
+      db,
+      gpuMonitor: {
+        setGpuHint() {},
+        async sample() {
+          return { watts: 60, source: 'nvml', loadPct: 65, tempC: 68, name: 'RTX 4060 Laptop GPU' };
+        },
+        dispose() {},
+      },
+      cpuMonitor: {
+        setCpuHint() {},
+        setTdpOverride() {},
+        async sample() {
+          return {
+            watts: 28,
+            source: 'estimated',
+            loadPct: 45,
+            freqRatio: 1.0,
+            tdpWatts: 45,
+            name: 'Intel Core i7-13700H',
+            onBattery: laptopOnBattery,
+            acpiBatteryWatts: null,
+          };
+        },
+        dispose() {},
+      },
+      coolingDetector: new DeviceCoolingDetector({
+        platform: 'win32',
+        wmiProbe: async () => ({ chassisTypes: [10], pcSystemType: 2, batteries: [{ Name: 'Primary Battery' }] }),
+        readSystemPowerStatus: () => ({ onBattery: laptopOnBattery, hasBattery: true }),
+        readHwinfoFanStats: () => ({ count: null, activeCount: null }),
+        readLhmFanStats: () => ({ count: null, activeCount: null }),
+      }),
+      monitorManager: new MonitorPowerManager({
+        db,
+        wmiProvider: async () => [
+          {
+            instanceName: 'DISPLAY\\BOE0975\\1',
+            manufacturer: 'BOE',
+            productCode: '0975',
+            friendlyName: 'Internal Display',
+            serialNumber: 'L1',
+            diagonalInches: 15.6,
+            isLaptopInternal: true,
+            wmiBrightnessPct: 100,
+          },
+        ],
+        screenProvider: () => [],
+        ddcProvider: () => [],
+      }),
+      getActiveGame: () => ({ gameId: null, gameTitle: null, sessionId: null }),
+      getLiveFps: () => ({ fpsCurrent: 60, fps1PctLow: 50, frametimeMs: 16.67 }),
+      skipHardwareHint: true,
+    });
+    await laptopSvc.setMonitorManualWatts('BOE0975', 7);
+
+    const t0 = new Date(2026, 11, 9, 13, 0, 0).getTime();
+    const snapBattery = await laptopSvc.sampleOnce(t0);
+    assert.ok(snapBattery);
+    assert.equal(snapBattery.deviceFormFactor, 'laptop');
+    assert.equal(snapBattery.onBattery, true);
+    assert.equal(snapBattery.fanLedWatts, 0);
+    assert.equal(snapBattery.psuEfficiencyApplied, 1);
+    assert.equal(snapBattery.psuLossWatts, 0);
+    assert.equal(snapBattery.totalWatts, 95);
+
+    laptopOnBattery = false;
+    const snapAc = await laptopSvc.sampleOnce(t0 + 1000);
+    assert.ok(snapAc);
+    assert.equal(snapAc.deviceFormFactor, 'laptop');
+    assert.equal(snapAc.onBattery, false);
+    assert.equal(snapAc.fanLedWatts, 0);
+    assert.equal(snapAc.psuEfficiencyApplied, 0.88);
+    assert.equal(snapAc.psuLossWatts, 12);
+    assert.equal(snapAc.totalWatts, 107);
+
+    laptopSvc.dispose();
   });
 });
 

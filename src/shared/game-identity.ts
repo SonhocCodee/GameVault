@@ -40,6 +40,12 @@ export const NON_STEAM_GAME_IDENTITIES: readonly NonSteamGameIdentity[] = [
     ],
     keyAliases: ["t_easportsfconline", "t_fifaonline4"],
   },
+  {
+    gameKey: "t_fortnite",
+    title: "Fortnite",
+    titleAliases: ["Fortnite", "Fortnite Battle Royale"],
+    keyAliases: ["t_fortnitebattleroyale"],
+  },
 ];
 
 function legacyTitleToken(value: string): string {

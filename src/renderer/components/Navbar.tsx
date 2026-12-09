@@ -21,6 +21,13 @@ import {
 } from 'lucide-react';
 import { proxyIgdbImageUrl } from '../community/client.ts';
 import type { AuthStatus, Game, GameStatus, TrackerStatus, WishlistSearchResult } from '../../shared/types.js';
+import {
+  formatNonSteamMeta,
+  getSearchResultKey,
+  isNonSteamSearchResult,
+} from '../../shared/catalog-search.js';
+import { canonicalNonSteamGameKeyFromTitle } from '../../shared/game-identity.js';
+import { getCatalogThumbSrc, handleNonSteamImgError } from '../utils/catalog-thumb.js';
 import { AuthBadge } from './AuthBadge.js';
 import { CommunitySearch } from '../community/CommunitySearch.tsx';
 import { gameToPublic } from '../community/desktop-adapter.ts';
@@ -137,9 +144,13 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [libraryMatches, setLibraryMatches] = useState<Game[]>([]);
   const [steamMatches, setSteamMatches] = useState<WishlistSearchResult[]>([]);
   const [steamSearching, setSteamSearching] = useState<boolean>(false);
+  const [nonSteamMatches, setNonSteamMatches] = useState<WishlistSearchResult[]>([]);
+  const [nonSteamSearching, setNonSteamSearching] = useState<boolean>(false);
+  const [nonSteamSearched, setNonSteamSearched] = useState<boolean>(false);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const steamSearchSeq = useRef<number>(0);
+  const nonSteamSearchSeq = useRef<number>(0);
 
   useEffect(() => {
     const onTourFocusSearch = () => {
@@ -218,8 +229,13 @@ export const Navbar: React.FC<NavbarProps> = ({
     };
   }, [searchOpen]);
 
-  // Dual-section search (Game của bạn + Game trên Steam) in Library view
+  // Dual-section search (Game của bạn + Game trên Steam; Non-Steam is on-demand) in Library view
   useEffect(() => {
+    ++nonSteamSearchSeq.current;
+    setNonSteamMatches([]);
+    setNonSteamSearching(false);
+    setNonSteamSearched(false);
+
     if (!isLibrary) return;
     const q = searchQuery.trim();
     if (!q) {
@@ -266,7 +282,9 @@ export const Navbar: React.FC<NavbarProps> = ({
           (allLib || []).map((g) => Number(g.steam_id)).filter((id) => Number.isFinite(id) && id > 0)
         );
         const filtered = (found || []).filter(
-          (r) => !libNorm.has(normSearchTitle(r.name)) && !libSteamIds.has(Number(r.appId))
+          (r) =>
+            !libNorm.has(normSearchTitle(r.name)) &&
+            !(r.appId > 0 && libSteamIds.has(Number(r.appId)))
         );
         setSteamMatches(filtered);
       } catch {
@@ -289,6 +307,32 @@ export const Navbar: React.FC<NavbarProps> = ({
       clearTimeout(timer);
     };
   }, [isLibrary, searchQuery]);
+
+  const handleSearchNonSteamQuick = async () => {
+    const q = searchQuery.trim();
+    if (q.length < 2 || nonSteamSearching || !window.electronAPI?.searchNonSteamGames) return;
+    const seq = ++nonSteamSearchSeq.current;
+    setNonSteamSearching(true);
+    try {
+      const [found, allLib] = await Promise.all([
+        window.electronAPI.searchNonSteamGames(
+          q,
+          steamMatches.map((r) => r.name)
+        ),
+        window.electronAPI.getGames ? window.electronAPI.getGames({}) : Promise.resolve([] as Game[]),
+      ]);
+      if (seq !== nonSteamSearchSeq.current) return;
+      const libNorm = new Set((allLib || []).map((g) => normSearchTitle(g.title)));
+      setNonSteamMatches((found || []).filter((r) => !libNorm.has(normSearchTitle(r.name))));
+      setNonSteamSearched(true);
+    } catch {
+      if (seq !== nonSteamSearchSeq.current) return;
+      setNonSteamMatches([]);
+      setNonSteamSearched(true);
+    } finally {
+      if (seq === nonSteamSearchSeq.current) setNonSteamSearching(false);
+    }
+  };
 
   return (
     <header className="sticky top-0 z-30 border-b border-amd-border bg-amd-dark/95 backdrop-blur-md">
@@ -517,43 +561,108 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
                       <span>Đang tìm kiếm...</span>
                     </div>
-                  ) : steamMatches.length === 0 ? (
-                    <div className="px-2.5 py-2 text-xs text-[#6b7280]">
-                      Không tìm thấy kết quả phù hợp.
-                    </div>
-                  ) : (
-                    <div className="space-y-1">
-                      {steamMatches.map((r) => (
+                  ) : (() => {
+                    const renderQuickRow = (r: WishlistSearchResult) => {
+                      const isNonSteam = isNonSteamSearchResult(r);
+                      const thumb = getCatalogThumbSrc(r);
+                      return (
                         <button
-                          key={r.appId}
+                          key={getSearchResultKey(r)}
                           type="button"
                           onClick={() => {
                             setSearchOpen(false);
                             onOpenCommunityGame?.({
-                              gameKey: String(r.appId),
+                              gameKey: isNonSteam
+                                ? canonicalNonSteamGameKeyFromTitle(r.name)
+                                : String(r.appId),
                               title: r.name,
-                              steamId: r.appId,
-                              coverUrl: r.headerUrl,
+                              steamId: isNonSteam ? null : r.appId,
+                              coverUrl: r.posterUrl || r.headerUrl,
                             });
                           }}
                           className="group flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-[#1e2230]"
                         >
-                          <img
-                            src={r.headerUrl}
-                            alt={r.name}
-                            className="h-10 w-[72px] shrink-0 rounded border border-amd-border object-cover bg-amd-dark"
-                            loading="lazy"
-                            onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).style.display = 'none';
-                            }}
-                          />
-                          <span className="min-w-0 flex-1 truncate text-xs font-bold text-white group-hover:text-sky-400">
-                            {r.name}
-                          </span>
+                          {thumb && (
+                            <img
+                              src={thumb}
+                              alt={r.name}
+                              className="h-10 w-[72px] shrink-0 rounded border border-amd-border object-cover bg-amd-dark"
+                              loading="lazy"
+                              onError={(e) => {
+                                if (isNonSteam) {
+                                  handleNonSteamImgError(e);
+                                } else {
+                                  (e.currentTarget as HTMLImageElement).style.display = 'none';
+                                }
+                              }}
+                            />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-xs font-bold text-white group-hover:text-sky-400">
+                                {r.name}
+                              </span>
+                              {isNonSteam && (
+                                <span className="shrink-0 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-300">
+                                  Non-Steam
+                                </span>
+                              )}
+                            </div>
+                            <span className="block truncate text-[10px] text-amd-muted">
+                              {isNonSteam ? formatNonSteamMeta(r) : `Steam AppID: ${r.appId}`}
+                            </span>
+                          </div>
                         </button>
-                      ))}
-                    </div>
-                  )}
+                      );
+                    };
+                    return (
+                      <div className="space-y-2">
+                        {steamMatches.length > 0 ? (
+                          <div className="space-y-1">
+                            <div className="px-2 pt-0.5 text-[9px] font-bold uppercase tracking-wider text-sky-400">
+                              Steam
+                            </div>
+                            {steamMatches.map(renderQuickRow)}
+                          </div>
+                        ) : (
+                          <div className="px-2.5 py-1.5 text-xs text-[#6b7280]">
+                            Không thấy trên Steam.
+                          </div>
+                        )}
+
+                        {window.electronAPI?.searchNonSteamGames && (
+                          <div className="space-y-1 border-t border-amd-border/80 pt-1.5">
+                            <div className="px-2 text-[9px] font-bold uppercase tracking-wider text-amber-400">
+                              Non-Steam • Epic, PC, Console
+                            </div>
+                            {!nonSteamSearched && !nonSteamSearching ? (
+                              <div className="px-2 pb-1">
+                                <button
+                                  type="button"
+                                  onClick={handleSearchNonSteamQuick}
+                                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-bold text-amber-300 transition-colors hover:bg-amber-500/20"
+                                >
+                                  <Search className="h-3 w-3" />
+                                  <span>Tìm thêm Non-Steam (Epic, Minecraft...)</span>
+                                </button>
+                              </div>
+                            ) : nonSteamSearching ? (
+                              <div className="flex items-center gap-2 px-2.5 py-1.5 text-xs text-amber-300">
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                                <span>Đang tìm mục Non-Steam...</span>
+                              </div>
+                            ) : nonSteamMatches.length > 0 ? (
+                              nonSteamMatches.map(renderQuickRow)
+                            ) : (
+                              <div className="px-2.5 py-1.5 text-[11px] text-[#6b7280]">
+                                Không thấy kết quả Non-Steam phù hợp.
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             )}

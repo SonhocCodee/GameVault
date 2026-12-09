@@ -4,9 +4,14 @@ import {
   COMMUNITY_POST_ID,
   NOW_PLAYING_MAX_ENTRIES,
   NOW_PLAYING_TTL_MS,
+  RECENT_PLAYING_MAX_ENTRIES,
+  RECENT_PLAYING_TTL_MS,
+  type CommunityNotifyPing,
   type CommunityNowPlayingSnapshot,
   type CommunityPostCreated,
+  type CommunityPostDeleted,
   type NowPlayingPlayer,
+  type RecentPlayingPlayer,
 } from "../../src/shared/community-live.ts";
 import type { Env, RouteHandler } from "./types.ts";
 import { base64UrlEncode } from "./auth.ts";
@@ -41,6 +46,7 @@ function emptyNowPlayingSnapshot(): CommunityNowPlayingSnapshot {
   return {
     type: "now-playing",
     players: [],
+    recentPlayers: [],
     totalPlayers: 0,
     totalGames: 0,
   };
@@ -59,17 +65,19 @@ export class CommunityLive {
   private readonly state: LiveState;
   private recent: CommunityPostCreated[] = [];
   private nowPlaying = new Map<string, NowPlayingPlayer>();
+  private recentPlaying = new Map<string, RecentPlayingPlayer>();
 
   constructor(state: LiveState) {
     this.state = state;
     void state.blockConcurrencyWhile(async () => {
-      const [recent, savedPlaying] = await Promise.all([
+      const [recent, savedPlaying, savedRecent] = await Promise.all([
         state.storage.get<CommunityPostCreated[]>("recent"),
         state.storage.get<NowPlayingPlayer[]>("nowPlaying"),
+        state.storage.get<RecentPlayingPlayer[]>("recentPlaying"),
       ]);
       this.recent = recent ?? [];
+      const now = Date.now();
       if (Array.isArray(savedPlaying)) {
-        const now = Date.now();
         for (const entry of savedPlaying) {
           if (
             entry &&
@@ -86,7 +94,62 @@ export class CommunityLive {
           }
         }
       }
+      if (Array.isArray(savedRecent)) {
+        for (const entry of savedRecent) {
+          if (
+            entry &&
+            typeof entry.uid === "string" &&
+            entry.uid &&
+            typeof entry.gameKey === "string" &&
+            entry.gameKey &&
+            typeof entry.title === "string" &&
+            entry.title &&
+            Number.isFinite(entry.endedAtMs) &&
+            now - entry.endedAtMs <= RECENT_PLAYING_TTL_MS
+          ) {
+            this.recentPlaying.set(
+              `${entry.uid}|${entry.gameKey.toLowerCase()}`,
+              entry,
+            );
+          }
+        }
+      }
     });
+  }
+
+  private archiveToRecent(
+    entry: NowPlayingPlayer,
+    endedAtMs: number,
+    now = Date.now(),
+  ): boolean {
+    if (!Number.isFinite(endedAtMs) || now - endedAtMs > RECENT_PLAYING_TTL_MS) {
+      return false;
+    }
+    const key = `${entry.uid}|${entry.gameKey.toLowerCase()}`;
+    this.recentPlaying.set(key, {
+      uid: entry.uid,
+      nickname: entry.nickname,
+      avatarUrl: entry.avatarUrl ?? null,
+      ...(entry.shopLook ? { shopLook: entry.shopLook } : {}),
+      gameKey: entry.gameKey,
+      title: entry.title,
+      steamId: entry.steamId ?? null,
+      coverUrl: entry.coverUrl ?? null,
+      bannerUrl: entry.bannerUrl ?? null,
+      startedAt: entry.startedAt,
+      endedAt: new Date(endedAtMs).toISOString(),
+      endedAtMs,
+    });
+    if (this.recentPlaying.size > RECENT_PLAYING_MAX_ENTRIES) {
+      const ordered = Array.from(this.recentPlaying.entries()).sort(
+        (a, b) => a[1].endedAtMs - b[1].endedAtMs,
+      );
+      const overflow = this.recentPlaying.size - RECENT_PLAYING_MAX_ENTRIES;
+      for (let i = 0; i < overflow; i += 1) {
+        this.recentPlaying.delete(ordered[i][0]);
+      }
+    }
+    return true;
   }
 
   private pruneExpired(now = Date.now()): boolean {
@@ -94,6 +157,15 @@ export class CommunityLive {
     for (const [uid, entry] of this.nowPlaying.entries()) {
       if (!Number.isFinite(entry.updatedAt) || now - entry.updatedAt > NOW_PLAYING_TTL_MS) {
         this.nowPlaying.delete(uid);
+        if (Number.isFinite(entry.updatedAt)) {
+          this.archiveToRecent(entry, Math.min(now, entry.updatedAt), now);
+        }
+        pruned = true;
+      }
+    }
+    for (const [key, entry] of this.recentPlaying.entries()) {
+      if (!Number.isFinite(entry.endedAtMs) || now - entry.endedAtMs > RECENT_PLAYING_TTL_MS) {
+        this.recentPlaying.delete(key);
         pruned = true;
       }
     }
@@ -106,31 +178,49 @@ export class CommunityLive {
       if (b.updatedAt !== a.updatedAt) return b.updatedAt - a.updatedAt;
       return a.uid.localeCompare(b.uid);
     });
+    const livePairs = new Set(
+      players.map((player) => `${player.uid}|${player.gameKey.toLowerCase()}`),
+    );
+    const recentPlayers = Array.from(this.recentPlaying.values())
+      .filter((entry) => !livePairs.has(`${entry.uid}|${entry.gameKey.toLowerCase()}`))
+      .sort((a, b) => {
+        if (b.endedAtMs !== a.endedAtMs) return b.endedAtMs - a.endedAtMs;
+        return a.uid.localeCompare(b.uid);
+      });
     const distinctGames = new Set(players.map((player) => player.gameKey.toLowerCase()));
     return {
       type: "now-playing",
       players,
+      recentPlayers,
       totalPlayers: players.length,
       totalGames: distinctGames.size,
     };
   }
 
   private async syncAlarm(now = Date.now()): Promise<void> {
-    if (this.nowPlaying.size === 0) {
+    if (this.nowPlaying.size === 0 && this.recentPlaying.size === 0) {
       await this.state.storage.deleteAlarm?.();
       return;
     }
-    let earliest = Infinity;
+    let earliestExpiry = Infinity;
     for (const entry of this.nowPlaying.values()) {
-      if (entry.updatedAt < earliest) earliest = entry.updatedAt;
+      const candidate = entry.updatedAt + NOW_PLAYING_TTL_MS + 1000;
+      if (candidate < earliestExpiry) earliestExpiry = candidate;
     }
-    const nextAt = Math.max(now + 1000, earliest + NOW_PLAYING_TTL_MS + 1000);
+    for (const entry of this.recentPlaying.values()) {
+      const candidate = entry.endedAtMs + RECENT_PLAYING_TTL_MS + 1000;
+      if (candidate < earliestExpiry) earliestExpiry = candidate;
+    }
+    const nextAt = Math.max(now + 1000, earliestExpiry);
     await this.state.storage.setAlarm?.(nextAt);
   }
 
   private async persistAndBroadcastNowPlaying(broadcast: boolean, now = Date.now()): Promise<void> {
     const snapshot = this.buildNowPlayingSnapshot(now);
-    await this.state.storage.put("nowPlaying", snapshot.players);
+    await Promise.all([
+      this.state.storage.put("nowPlaying", snapshot.players),
+      this.state.storage.put("recentPlaying", Array.from(this.recentPlaying.values())),
+    ]);
     await this.syncAlarm(now);
     if (broadcast) {
       const message = JSON.stringify(snapshot);
@@ -168,6 +258,34 @@ export class CommunityLive {
         for (const socket of this.state.getWebSockets()) send(socket, message);
         return new Response(null, { status: 204 });
       });
+    }
+
+    if (request.method === "POST" && url.pathname === "/broadcast") {
+      let incoming: Partial<CommunityPostDeleted | CommunityNotifyPing>;
+      try {
+        incoming = (await request.json()) as Partial<CommunityPostDeleted | CommunityNotifyPing>;
+      } catch {
+        return errorResponse("Invalid broadcast payload", 400);
+      }
+      let event: CommunityPostDeleted | CommunityNotifyPing | null = null;
+      if (
+        incoming?.type === "post-deleted" &&
+        typeof incoming.postId === "string" &&
+        COMMUNITY_POST_ID.test(incoming.postId)
+      ) {
+        event = { type: "post-deleted", postId: incoming.postId };
+      } else if (
+        incoming?.type === "notify" &&
+        typeof incoming.uid === "string" &&
+        incoming.uid.trim().length > 0 &&
+        incoming.uid.trim().length <= 160
+      ) {
+        event = { type: "notify", uid: incoming.uid.trim() };
+      }
+      if (!event) return errorResponse("Invalid broadcast payload", 400);
+      const message = JSON.stringify(event);
+      for (const socket of this.state.getWebSockets()) send(socket, message);
+      return new Response(null, { status: 204 });
     }
 
     if (request.method === "PUT" && url.pathname === "/now-playing") {
@@ -209,6 +327,7 @@ export class CommunityLive {
               ? incoming.steamId
               : null,
           coverUrl: incoming.coverUrl ?? null,
+          bannerUrl: incoming.bannerUrl ?? null,
           startedAt: sameGame && prev?.startedAt ? prev.startedAt : incoming.startedAt || new Date(now).toISOString(),
           updatedAt: Number.isFinite(incoming.updatedAt) ? incoming.updatedAt : now,
         };
@@ -217,10 +336,18 @@ export class CommunityLive {
           prev.gameKey !== entry.gameKey ||
           prev.title !== entry.title ||
           prev.coverUrl !== entry.coverUrl ||
+          (prev.bannerUrl ?? null) !== (entry.bannerUrl ?? null) ||
           prev.nickname !== entry.nickname ||
           prev.avatarUrl !== entry.avatarUrl ||
           prev.steamId !== entry.steamId ||
           !isSameShopLook(prev.shopLook, entry.shopLook);
+
+        if (prev && prev.gameKey.toLowerCase() !== entry.gameKey.toLowerCase()) {
+          this.archiveToRecent(prev, now, now);
+        }
+        const clearedRecent = this.recentPlaying.delete(
+          `${uid}|${entry.gameKey.toLowerCase()}`,
+        );
 
         this.nowPlaying.set(uid, entry);
         if (this.nowPlaying.size > NOW_PLAYING_MAX_ENTRIES) {
@@ -232,7 +359,10 @@ export class CommunityLive {
             this.nowPlaying.delete(ordered[i][0]);
           }
         }
-        await this.persistAndBroadcastNowPlaying(changed || pruned, now);
+        await this.persistAndBroadcastNowPlaying(
+          changed || clearedRecent || pruned,
+          now,
+        );
         return new Response(null, { status: 204 });
       });
     }
@@ -240,11 +370,24 @@ export class CommunityLive {
     if (request.method === "DELETE" && url.pathname === "/now-playing") {
       const uid = (await request.text()).trim();
       if (!uid) return errorResponse("Invalid user ID", 400);
+      const purgeRecent = url.searchParams.get("purgeRecent") === "1";
       return this.state.blockConcurrencyWhile(async () => {
         const now = Date.now();
         const pruned = this.pruneExpired(now);
+        const prev = this.nowPlaying.get(uid);
         const removed = this.nowPlaying.delete(uid);
-        if (removed || pruned) {
+        let recentChanged = false;
+        if (purgeRecent) {
+          for (const [key, entry] of this.recentPlaying.entries()) {
+            if (entry.uid === uid) {
+              this.recentPlaying.delete(key);
+              recentChanged = true;
+            }
+          }
+        } else if (prev) {
+          recentChanged = this.archiveToRecent(prev, now, now);
+        }
+        if (removed || recentChanged || pruned) {
           await this.persistAndBroadcastNowPlaying(true, now);
         }
         return new Response(null, { status: 204 });
@@ -257,7 +400,10 @@ export class CommunityLive {
         const pruned = this.pruneExpired(now);
         const snapshot = this.buildNowPlayingSnapshot(now);
         if (pruned) {
-          await this.state.storage.put("nowPlaying", snapshot.players);
+          await Promise.all([
+            this.state.storage.put("nowPlaying", snapshot.players),
+            this.state.storage.put("recentPlaying", Array.from(this.recentPlaying.values())),
+          ]);
           await this.syncAlarm(now);
         }
         return jsonResponse(snapshot, 200, { "Cache-Control": "no-store" });
@@ -337,6 +483,36 @@ export async function broadcastCommunityPost(env: Env, postId: string) {
   }
 }
 
+async function broadcastLiveEvent(
+  env: Env,
+  payload: CommunityPostDeleted | CommunityNotifyPing,
+  label: string,
+): Promise<void> {
+  const hub = liveHub(env);
+  if (!hub) return;
+  try {
+    const response = await hub.fetch(new Request("https://community-live.internal/broadcast", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }));
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  } catch (error) {
+    console.warn(`[community-live] Could not broadcast ${label}`, error);
+  }
+}
+
+export async function broadcastCommunityPostDeleted(env: Env, postId: string): Promise<void> {
+  if (!COMMUNITY_POST_ID.test(postId)) return;
+  await broadcastLiveEvent(env, { type: "post-deleted", postId }, "deleted post");
+}
+
+export async function broadcastCommunityNotify(env: Env, uid: string): Promise<void> {
+  const cleanUid = String(uid || "").trim();
+  if (!cleanUid) return;
+  await broadcastLiveEvent(env, { type: "notify", uid: cleanUid }, "notification ping");
+}
+
 export async function updateCommunityNowPlaying(env: Env, player: NowPlayingPlayer): Promise<void> {
   const hub = liveHub(env);
   if (!hub) return;
@@ -352,11 +528,16 @@ export async function updateCommunityNowPlaying(env: Env, player: NowPlayingPlay
   }
 }
 
-export async function clearCommunityNowPlaying(env: Env, uid: string): Promise<void> {
+export async function clearCommunityNowPlaying(
+  env: Env,
+  uid: string,
+  options?: { purgeRecent?: boolean },
+): Promise<void> {
   const hub = liveHub(env);
   if (!hub || !uid) return;
   try {
-    const response = await hub.fetch(new Request("https://community-live.internal/now-playing", {
+    const qs = options?.purgeRecent ? "?purgeRecent=1" : "";
+    const response = await hub.fetch(new Request(`https://community-live.internal/now-playing${qs}`, {
       method: "DELETE",
       body: uid,
     }));

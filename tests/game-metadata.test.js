@@ -7,6 +7,7 @@ import {
   mergeClassifications,
   configureGameMetadata,
   ensureGameMetadata,
+  pickBestIgdbMatch,
 } from "../worker/src/game-metadata.ts";
 import {
   createTestWorkerEnv,
@@ -280,4 +281,68 @@ test("rankings filter by classification, validate invalid values, enforce score 
   assert.equal(waited.length, 1);
   if (resolveFetch) resolveFetch(new Response("{}", { status: 200 }));
   await Promise.allSettled(waited);
+
+  // Second immediate GET /rankings within cooldown must not enqueue another waitUntil refresh
+  const waitedAgain = [];
+  const res2 = await f.call("/rankings?classification=all", "GET", undefined, undefined, {
+    waitUntil(p) { waitedAgain.push(p); },
+  });
+  assert.equal(res2.status, 200);
+  assert.equal(waitedAgain.length, 0);
+});
+
+test("pickBestIgdbMatch disambiguates base games from editions/bundles while rejecting true ambiguity", async (t) => {
+  t.after(() => configureGameMetadata(undefined));
+
+  const pickedBase = pickBestIgdbMatch(
+    [
+      { id: 1905, name: "Fortnite", game_modes: [1, 2, 3, 6] },
+      { id: 299999, name: "Fortnite", version_parent: 1905, game_modes: [1, 2, 3] },
+    ],
+    "Fortnite",
+  );
+  assert.equal(pickedBase?.id, 1905);
+
+  const pickedPopular = pickBestIgdbMatch(
+    [
+      { id: 1905, name: "Fortnite", game_modes: [2, 6], total_rating_count: 850 },
+      { id: 300001, name: "Fortnite", game_modes: [2], total_rating_count: 2 },
+    ],
+    "Fortnite",
+  );
+  assert.equal(pickedPopular?.id, 1905);
+
+  assert.equal(
+    pickBestIgdbMatch(
+      [
+        { id: 1, name: "Doom", game_modes: [1] },
+        { id: 2, name: "DOOM", game_modes: [1, 2] },
+      ],
+      "Doom",
+    ),
+    null,
+  );
+
+  const f = await fixture({
+    TWITCH_CLIENT_ID: "cid",
+    TWITCH_CLIENT_SECRET: "csec",
+  });
+  configureGameMetadata(async (url) => {
+    if (String(url).includes("id.twitch.tv/oauth2/token")) {
+      return new Response(JSON.stringify({ access_token: "tok", expires_in: 3600 }), { status: 200 });
+    }
+    if (String(url).includes("api.igdb.com/v4/games")) {
+      return new Response(
+        JSON.stringify([
+          { id: 1905, name: "Fortnite", game_modes: [1, 2, 3, 6] },
+          { id: 299999, name: "Fortnite", version_parent: 1905, game_modes: [1, 2, 3] },
+        ]),
+        { status: 200 },
+      );
+    }
+    throw new Error(`Unexpected URL ${url}`);
+  });
+  const fn = await ensureGameMetadata(f.env, { gameKey: "t_fortnite", title: "Fortnite" });
+  assert.equal(fn.classification, "online");
+  assert.equal(fn.source, "igdb");
 });

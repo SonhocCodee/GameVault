@@ -6,6 +6,43 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-09 10:58] — Máy: CNTT-PM6 — Branch: main
+
+### Tóm tắt công việc
+- **Release `v1.0.39` — Đo điện mặc định 80 Plus Silver (88%), LED quạt tản 5W theo loại máy, tự bỏ qua hao hụt khi laptop chạy pin, tìm kiếm Non-Steam IGDB, nâng cấp UI "Đang chơi", tối ưu cache tab Cộng đồng & sửa Top Chơi đơn / Timeline**:
+  - **Đo công suất & tiết kiệm pin/điện (`src/shared/power.ts`, `src/main/power/device-cooling.ts`, `src/main/power/power-service.ts`, `src/main/power/cpu-power.ts`, `src/main/settings.ts`, `src/main/account-library.ts`, `src/main/main.ts`, `src/main/db.ts`, `SettingsModal.tsx`, `PowerStatsView.tsx`, `power-chart-utils.ts`)**:
+    - Đặt mặc định hiệu suất nguồn PC sang **80 Plus Silver (`0.88`, `psuEfficiencyEnabled: true`)** và bổ sung migration 1 lần `applyDefaultPsuSilver` (`power_psu_silver_default_v1`) cho máy nâng cấp từ bản cũ (giữ nguyên PSU custom đã bật sẵn và opt-out sau này).
+    - Tự động **bỏ qua hao hụt PSU (`100% / 0 W`)** khi laptop/handheld rút sạc chạy pin (`shouldBypassPsuEfficiencyOnBattery`), trong khi vẫn giữ `88%` khi cắm sạc hoặc desktop dùng UPS.
+    - Thêm ước tính **LED quạt tản `5.0 W`** dựa trên nhận diện phần cứng `DeviceCoolingDetector` (Desktop tower có quạt tản rời → `5 W`, có ngoại lệ UPS USB và lọc quạt GPU `!/gpu/i`; **khóa cứng `0 W`** cho `laptop`, `handheld`, `mini_pc`, và mặc định `0 W` khi BIOS `unknown`), kèm migration SQLite `fan_led_wh` / `avg_fan_led_w` và hiển thị trên biểu đồ/Inspector.
+  - **Tìm kiếm game Non-Steam qua IGDB (`src/shared/catalog-search.ts`, `worker/src/routes/covers.ts`, `src/main/wishlist.ts`, `src/main/covers.ts`, `AddGameModal.tsx`, `WishlistModal.tsx`, `AddGameDetailsModal.tsx`, `Navbar.tsx`, `CommunityHub.tsx`)**:
+    - Thêm endpoint `GET /api/catalog/non-steam-search` (Edge Cache, 0 D1 reads/writes) và nút `Tìm thêm Non-Steam` dưới mục Steam để tìm game Epic, Minecraft, Valorant, Console... với URL ảnh trực tiếp từ IGDB.
+  - **Nâng cấp UI mục "Đang chơi" (Now Playing) + Chơi gần đây 24h (`src/shared/community-live.ts`, `worker/src/community-live.ts`, `now-playing-media.ts`, `CommunityHub.tsx`, `community.css`, `NowPlayingPanel.tsx`)**:
+    - Truyền `bannerUrl`, hiển thị thẻ showcase hero artwork, poster 2:3 và tự hiển thị mục `Chơi gần đây (24 giờ qua)` lưu trên Durable Object (0 D1 writes) khi không có ai đang chơi trực tiếp.
+  - **Tối ưu chuyển tab Cộng đồng & giữ vị trí cuộn (`tab-cache.ts`, `scroll-restore.ts`, `live-feed.ts`, `public-cache.ts`, `game-metadata.ts`, `CommunityHub.tsx`, `MonthlyRankings.tsx`, `PlayerBoard.tsx`, `ShopView.tsx`)**:
+    - Client Cache TTL + WebSocket `post-deleted` / `notify` invalidation + Edge Cache cho `/rankings/monthly`, `/shop/catalog`, `/players` + cooldown 30 phút làm mới metadata; giữ nguyên vị trí cuộn và danh sách phân trang khi mở chi tiết game/hồ sơ/bài viết rồi bấm `Esc` / Quay lại.
+  - **Sửa Top Chơi đơn, Fortnite & Timeline (`worker/src/monthly-rankings.ts`, `worker/src/game-metadata.ts`, `src/shared/game-identity.ts`, `src/shared/completion-reminder.ts`, `TimelineView.tsx`)**:
+    - Đổi xếp hạng Top Chơi đơn theo tháng sang tổng giờ app ghi nhận; cải thiện `pickBestIgdbMatch` & bổ sung `Fortnite` (`t_fortnite -> online`); thay nhóm `"2020 về trước"` trong Timeline bằng `"Không có dữ liệu thời gian"` và giữ nguyên các năm hợp lệ `<= 2020`.
+  - **Nâng `version` `1.0.38` → `1.0.39` trong `package.json`, `package-lock.json`, cập nhật `src/shared/changelog.ts`, và làm sạch `PENDING_PUSH.md`.**
+
+### File chính đã thay đổi
+- `src/shared/power.ts`, `src/shared/types.ts`, `src/shared/changelog.ts`, `src/shared/catalog-search.ts` (mới), `src/shared/community-live.ts`, `src/shared/completion-reminder.ts`, `src/shared/game-identity.ts`
+- `src/main/power/device-cooling.ts` (mới), `src/main/power/power-service.ts`, `src/main/power/cpu-power.ts`, `src/main/settings.ts`, `src/main/account-library.ts`, `src/main/db.ts`, `src/main/main.ts`, `src/main/now-playing.ts`, `src/main/cloud-db.ts`, `src/main/covers.ts`, `src/main/wishlist.ts`, `src/preload/preload.ts`
+- `src/renderer/components/SettingsModal.tsx`, `src/renderer/components/PowerStatsView.tsx`, `src/renderer/components/power/power-chart-utils.ts`, `src/renderer/components/TimelineView.tsx`, `src/renderer/components/AddGameModal.tsx`, `src/renderer/components/WishlistModal.tsx`, `src/renderer/components/AddGameDetailsModal.tsx`, `src/renderer/components/Navbar.tsx`, `src/renderer/App.tsx`, `src/renderer/utils/catalog-thumb.ts` (mới)
+- `src/renderer/community/CommunityHub.tsx`, `src/renderer/community/MonthlyRankings.tsx`, `src/renderer/community/PlayerBoard.tsx`, `src/renderer/community/ShopView.tsx`, `src/renderer/community/community.css`, `src/renderer/community/live-feed.ts`, `src/renderer/community/now-playing-media.ts` (mới), `src/renderer/community/scroll-restore.ts` (mới), `src/renderer/community/tab-cache.ts` (mới)
+- `admin-web/src/components/NowPlayingPanel.tsx`, `worker/src/community-live.ts`, `worker/src/game-metadata.ts`, `worker/src/index.ts`, `worker/src/monthly-rankings.ts`, `worker/src/public-cache.ts`, `worker/src/request-limits.ts`, `worker/src/routes/community.ts`, `worker/src/routes/covers.ts`, `worker/src/routes/shop.ts`, `worker/src/routes/users.ts`
+- `scripts/probe-power-hardware.mjs`, `package.json`, `package-lock.json`, `PUSH_LOG.md`, `PENDING_PUSH.md`
+- `tests/*` (`power-*`, `settings.test.js`, `monthly-rankings.test.js`, `game-metadata.test.js`, `completion-reminder.test.js`, `community-live-client.test.js`, `community-scroll-restore.test.js`, `now-playing-publisher.test.js`, `worker-now-playing.test.js`, `worker-public-hardening.test.js`, `wishlist.test.js`, `catalog-search.test.js`, `worker-non-steam-search.test.js`, `ui.test.js`)
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit` & `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0).
+- `npx cross-env ELECTRON_RUN_AS_NODE=1 electron --test` trên 22 file test liên quan: PASS (**202/202** pass, `32` suites, `0` fail).
+- `node scripts/build.js` & `npx vite build --target esnext --minify false` (`2218` modules): PASS (exit 0; đã xóa `dist-electron/cloud-config.json` & `*.map`).
+- Probe phần cứng thực tế (`probe-power-hardware.mjs`): PASS (`deviceFormFactor: "desktop"`, `hasDiscreteFans: true`, `fanLed.watts: 5`, `psuEfficiencyApplied: 0.88`).
+- Cloudflare Worker (`game-vault-worker`): đã deploy bản mới nhất lên production (Version ID `d2eb0a30-309f-49d0-895f-e5077eec4a3f`).
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã push `main` và tag `v1.0.39` để kích hoạt `.github/workflows/release.yml` (tự động build & publish bản cài đặt Windows auto-update lên GitHub Releases). Kiểm tra tab Actions/Releases trên GitHub để xác nhận bản `v1.0.39` hoàn tất phát hành.
+
 ## [2026-12-08 20:25] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc

@@ -14,6 +14,26 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.39',
+    date: '2026-12-09',
+    summary:
+      'Cập nhật mặc định đo điện sang 80 Plus Silver (88%) kèm ước tính LED quạt tản 5W an toàn theo loại máy (tự bỏ qua hao hụt khi laptop/handheld chạy pin), bổ sung tìm kiếm game Non-Steam qua IGDB, nâng cấp giao diện Đang chơi với hero artwork & lịch sử 24h, tối ưu chuyển tab Cộng đồng bằng cache & WebSocket và sửa xếp hạng Top Chơi đơn theo tháng.',
+    features: [
+      'Tìm kiếm game Non-Steam (Epic Games, Minecraft, Valorant, Console...) qua IGDB ngay dưới mục tìm kiếm Steam bằng nút Tìm thêm Non-Steam (tải ảnh trực tiếp từ IGDB, không tốn D1 reads/writes).',
+      'Nâng cấp mục "Đang chơi" (Now Playing) trên App, Web Cộng đồng và Web Admin với hero artwork game lớn, banner ngang thật (bannerUrl), poster 2:3 và tự hiển thị mục "Chơi gần đây (24 giờ qua)" khi chưa có ai đang chơi trực tiếp.',
+      'Đo công suất dùng mặc định hiệu suất nguồn 80 Plus Silver (88%, tự nâng cấp 1 lần cho máy cài bản cũ và tự bỏ qua hao hụt nguồn 100% khi laptop/handheld rút sạc chạy pin) cùng ước tính LED quạt tản 5W theo nhận diện thiết bị (khóa cứng 0W trên laptop/handheld/mini-PC).',
+    ],
+    improvements: [
+      'Tối ưu tốc độ chuyển tab Cộng đồng bằng Client Cache, WebSocket Live Invalidation (xóa bài, thông báo), Edge Cache và cooldown 30 phút làm mới metadata để giảm tải đọc/ghi D1.',
+      'Giữ nguyên vị trí cuộn trang và danh sách đang phân trang trong tab Cộng đồng khi mở chi tiết game, hồ sơ hoặc bài viết rồi bấm Esc / Quay lại.',
+      'Đổi Top Chơi đơn theo tháng sang xếp hạng theo tổng giờ app ghi nhận trong tháng (vẫn hiển thị điểm trung bình và số đánh giá ở dòng phụ).',
+    ],
+    fixes: [
+      'Sửa lỗi thiếu Fortnite trên Top Online nhờ cải thiện phân giải trùng tên IGDB và bổ sung định danh Non-Steam.',
+      'Thay nhóm "2020 về trước" trong Dòng thời gian (Timeline) thành "Không có dữ liệu thời gian" và giữ đúng các mốc năm hợp lệ <= 2020.',
+    ],
+  },
+  {
     version: '1.0.38',
     date: '2026-12-08',
     summary:

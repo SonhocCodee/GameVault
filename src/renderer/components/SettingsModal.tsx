@@ -28,6 +28,7 @@ import {
   Gauge,
   Cpu,
   Eye,
+  Fan,
 } from 'lucide-react';
 import type {
   AppSettings,
@@ -37,21 +38,27 @@ import type {
   DriveStorageQuota,
 } from '../../shared/types.js';
 import {
+  DEFAULT_FAN_LED_WATTS,
   DEFAULT_OVERLAY_CONFIG,
   DEFAULT_OVERLAY_METRICS_CONFIG,
   DEFAULT_POWER_CONFIG,
+  DEFAULT_PSU_EFFICIENCY,
   MAX_CPU_TDP_WATTS,
   MAX_ELECTRICITY_RATE_VND,
+  MAX_FAN_LED_WATTS,
   MAX_MONITOR_WATTS,
   MIN_CPU_TDP_WATTS,
   MIN_ELECTRICITY_RATE_VND,
+  MIN_FAN_LED_WATTS,
   MIN_MONITOR_WATTS,
   OVERLAY_LAYOUTS,
   OVERLAY_POSITIONS,
+  PSU_EFFICIENCY_PRESETS,
   clampNumber,
   resolveEffectivePricing,
   sanitizeOverlayConfig,
   sanitizePowerConfig,
+  type LivePowerSnapshot,
   type MonitorProfile,
   type OverlayConfig,
   type OverlayLayout,
@@ -603,6 +610,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }));
   const latestServerPricingRef = useRef<PowerConfig['pricing']>({ ...DEFAULT_POWER_CONFIG.pricing });
   const [monitors, setMonitors] = useState<MonitorProfile[]>([]);
+  const [livePowerSnapshot, setLivePowerSnapshot] = useState<LivePowerSnapshot | null>(null);
   const [monitorDraftWatts, setMonitorDraftWatts] = useState<Record<string, string>>({});
   const [loadingMonitors, setLoadingMonitors] = useState<boolean>(false);
   const [savingMonitorKey, setSavingMonitorKey] = useState<string | null>(null);
@@ -728,6 +736,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         })
         .catch(() => {})
         .finally(() => setLoadingMonitors(false));
+    }
+    if (window.electronAPI?.getLivePowerSnapshot) {
+      window.electronAPI
+        .getLivePowerSnapshot()
+        .then((snap) => {
+          if (snap) setLivePowerSnapshot(snap);
+        })
+        .catch(() => {});
     }
     if (window.electronAPI?.getPricingConfig) {
       window.electronAPI
@@ -965,6 +981,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         ...prev,
         monitorOverrides: mergeMonitorOverridesFromProfiles(prev.monitorOverrides, list || []),
       }));
+      if (window.electronAPI?.getLivePowerSnapshot) {
+        window.electronAPI
+          .getLivePowerSnapshot()
+          .then((snap) => {
+            if (snap) setLivePowerSnapshot(snap);
+          })
+          .catch(() => {});
+      }
     } catch (err: any) {
       setStatusMsg({ type: 'error', text: err?.message || 'Không thể quét danh sách màn hình.' });
     } finally {
@@ -1101,6 +1125,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         if (updated.powerConfig) {
           setPowerConfig(updated.powerConfig);
           latestServerPricingRef.current = { ...updated.powerConfig.pricing };
+        }
+        if (window.electronAPI?.getLivePowerSnapshot) {
+          window.electronAPI
+            .getLivePowerSnapshot()
+            .then((snap) => {
+              if (snap) setLivePowerSnapshot(snap);
+            })
+            .catch(() => {});
         }
         setStatusMsg({ type: 'success', text: 'Đã lưu cài đặt thành công!' });
         if (onSaved) onSaved();
@@ -2079,6 +2111,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   );
                   const effectivePricing = resolveEffectivePricing(powerConfig.pricing);
                   const enabledMetricCount = Object.values(overlayConfig.metrics).filter(Boolean).length;
+                  const detectedFormFactor = livePowerSnapshot?.deviceFormFactor ?? 'unknown';
+                  const isNonDesktopBlocked =
+                    detectedFormFactor === 'laptop' ||
+                    detectedFormFactor === 'handheld' ||
+                    detectedFormFactor === 'mini_pc';
+                  const isUnknownChassis = detectedFormFactor === 'unknown';
+                  const isBatteryPsuBypassed =
+                    Boolean(livePowerSnapshot?.onBattery) && detectedFormFactor !== 'desktop';
+                  const coolingBadgeTone: Tone =
+                    detectedFormFactor === 'desktop' && livePowerSnapshot?.hasDiscreteFans
+                      ? 'emerald'
+                      : isNonDesktopBlocked
+                        ? 'zinc'
+                        : 'amber';
+                  const coolingBadgeLabel =
+                    detectedFormFactor === 'desktop'
+                      ? livePowerSnapshot?.hasDiscreteFans
+                        ? 'Desktop · Có quạt tản rời'
+                        : 'Desktop · Không có quạt rời (0 W)'
+                      : detectedFormFactor === 'laptop'
+                        ? 'Laptop · Không có quạt tản rời → 0 W'
+                        : detectedFormFactor === 'handheld'
+                          ? 'Handheld · Không có quạt tản rời → 0 W'
+                          : detectedFormFactor === 'mini_pc'
+                            ? 'Mini-PC / AIO · Không có quạt tản rời → 0 W'
+                            : 'Chưa rõ vỏ máy (BIOS Unknown) → tự động 0 W';
+                  const activePsuPreset = PSU_EFFICIENCY_PRESETS.find(
+                    (preset) => Math.round(preset.efficiency * 100) === Math.round(powerConfig.psuEfficiency * 100),
+                  );
                   return (
                     <>
                       {/* Card 1: Overlay Trực tiếp */}
@@ -2447,19 +2508,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         icon={<Cpu />}
                         tone="amber"
                         title="Nguồn đo Phần cứng & Màn hình"
-                        description="Chỉ đo đúng 3 thành phần chính: VGA + CPU + Màn hình. LED RGB, RAM, SSD và quạt case được loại trừ hoàn toàn."
+                        description="Đo công suất VGA + CPU + Màn hình, kèm tự động ước tính LED quạt tản 5 W trên Desktop có quạt tản rời. RAM và SSD vẫn được loại trừ."
                       >
                         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200/90">
-                          Hệ thống chỉ tổng hợp công suất từ <strong>VGA + CPU + Màn hình</strong> (loại trừ RAM, SSD,
-                          mainboard, LED và quạt case để giữ số đo nhất quán và chính xác).
+                          Hệ thống tổng hợp công suất từ <strong>VGA + CPU + Màn hình</strong>
+                          {' '}và tự động cộng ước tính <strong>LED quạt tản (5 W)</strong> chỉ khi xác nhận là{' '}
+                          <strong>Desktop có quạt tản rời</strong> (Laptop/Mini-PC luôn 0 W; RAM, SSD và mainboard vẫn
+                          được loại trừ).
                         </div>
 
                         {/* PSU Efficiency */}
-                        <div className="space-y-2 rounded-lg border border-amd-border/60 bg-amd-dark/60 p-3">
+                        <div className="space-y-2.5 rounded-lg border border-amd-border/60 bg-amd-dark/60 p-3">
                           <SettingRow
                             bare
-                            title="Áp dụng hiệu suất nguồn PSU"
-                            description="Quy đổi từ công suất DC sang điện lưới AC cho CPU + VGA: (VGA + CPU) / Hiệu suất + Màn hình. Màn hình cắm điện AC trực tiếp nên không nhân hệ số PSU."
+                            title={
+                              <span className="flex flex-wrap items-center gap-2">
+                                <span>Áp dụng hiệu suất nguồn PSU</span>
+                                <Badge tone={Math.round(powerConfig.psuEfficiency * 100) === 88 ? 'emerald' : 'amber'}>
+                                  {activePsuPreset
+                                    ? `${activePsuPreset.label} (${Math.round(activePsuPreset.efficiency * 100)}%${activePsuPreset.id === 'silver' ? ' · Mặc định' : ''})`
+                                    : `Tùy chỉnh (${Math.round(powerConfig.psuEfficiency * 100)}%)`}
+                                </Badge>
+                                {isBatteryPsuBypassed && (
+                                  <Badge tone="sky">Đang dùng pin · Bỏ qua hao hụt (100%)</Badge>
+                                )}
+                              </span>
+                            }
+                            description="Quy đổi từ công suất DC sang điện lưới AC cho CPU + VGA + LED quạt: (VGA + CPU + LED quạt) / Hiệu suất + Màn hình. Mặc định: 80 Plus Silver (88%). Màn hình cắm điện AC trực tiếp nên không nhân hệ số PSU. Khi laptop/handheld rút sạc chạy pin, hệ thống tự động bỏ qua hao hụt nguồn (100%)."
                           >
                             <ToggleSwitch
                               checked={powerConfig.psuEfficiencyEnabled}
@@ -2470,7 +2545,34 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             />
                           </SettingRow>
 
-                          <div className="flex flex-wrap items-center gap-3 pt-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {PSU_EFFICIENCY_PRESETS.map((preset) => {
+                              const presetPct = Math.round(preset.efficiency * 100);
+                              const isSelected = Math.round(powerConfig.psuEfficiency * 100) === presetPct;
+                              return (
+                                <button
+                                  key={preset.id}
+                                  type="button"
+                                  disabled={!powerConfig.psuEfficiencyEnabled}
+                                  onClick={() =>
+                                    setPowerConfig((prev) => ({
+                                      ...prev,
+                                      psuEfficiency: preset.efficiency,
+                                    }))
+                                  }
+                                  className={`rounded-md px-2 py-1 text-[10px] font-semibold transition-colors disabled:opacity-40 ${
+                                    isSelected
+                                      ? 'bg-amber-500 text-black font-bold'
+                                      : 'border border-amd-border bg-amd-dark text-amd-muted hover:border-amber-400 hover:text-white'
+                                  }`}
+                                >
+                                  {preset.label} {presetPct}%{preset.id === 'silver' ? ' · Mặc định' : ''}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-3 pt-0.5">
                             <span className="text-[11px] font-semibold text-amd-muted">
                               Hiệu suất PSU (60%–100%):
                             </span>
@@ -2484,7 +2586,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               onChange={(e) =>
                                 setPowerConfig((prev) => ({
                                   ...prev,
-                                  psuEfficiency: clampNumber(Number(e.target.value) / 100, 0.6, 1.0, 0.85),
+                                  psuEfficiency: clampNumber(
+                                    Number(e.target.value) / 100,
+                                    0.6,
+                                    1.0,
+                                    DEFAULT_PSU_EFFICIENCY,
+                                  ),
                                 }))
                               }
                               className="min-w-[140px] flex-1 accent-amber-400 disabled:opacity-40"
@@ -2499,13 +2606,104 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 onChange={(e) =>
                                   setPowerConfig((prev) => ({
                                     ...prev,
-                                    psuEfficiency: clampNumber(Number(e.target.value) / 100, 0.6, 1.0, 0.85),
+                                    psuEfficiency: clampNumber(
+                                      Number(e.target.value) / 100,
+                                      0.6,
+                                      1.0,
+                                      DEFAULT_PSU_EFFICIENCY,
+                                    ),
                                   }))
                                 }
                                 className="w-16 rounded-lg border border-amd-border bg-amd-dark px-2 py-1 text-right font-mono text-[11px] text-white outline-none focus:border-amber-400 disabled:opacity-40"
                               />
                               <span className="font-mono text-[11px] text-amd-muted">%</span>
                             </div>
+                          </div>
+                        </div>
+
+                        {/* Fan LED Estimation (Desktop discrete fans) */}
+                        <div className="space-y-2.5 rounded-lg border border-amd-border/60 bg-amd-dark/60 p-3">
+                          <SettingRow
+                            bare
+                            title={
+                              <span className="flex flex-wrap items-center gap-2">
+                                <Fan className="h-3.5 w-3.5 text-purple-400" />
+                                <span>Ước tính LED quạt tản gió (Desktop)</span>
+                                <Badge tone={coolingBadgeTone}>{coolingBadgeLabel}</Badge>
+                              </span>
+                            }
+                            description={
+                              isNonDesktopBlocked
+                                ? 'Thiết bị này được nhận diện là Laptop / Mini-PC / Handheld nên công suất LED quạt tản rời luôn là 0 W.'
+                                : 'Tự động cộng 5 W cho LED 5V ARGB quạt tản gió trên Desktop có quạt tản rời. Khi BIOS báo vỏ máy Unknown, chế độ tự động giữ 0 W trừ khi bạn nhập tay bên dưới.'
+                            }
+                          >
+                            <ToggleSwitch
+                              checked={powerConfig.fanLedEnabled}
+                              onChange={(next) =>
+                                setPowerConfig((prev) => ({ ...prev, fanLedEnabled: next }))
+                              }
+                              label="Ước tính LED quạt tản gió (Desktop)"
+                            />
+                          </SettingRow>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amd-border/50 pt-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-[11px] font-semibold text-amd-muted">
+                                Công suất LED quạt (0–50 W):
+                              </span>
+                              <input
+                                type="number"
+                                min={MIN_FAN_LED_WATTS}
+                                max={MAX_FAN_LED_WATTS}
+                                step={0.5}
+                                disabled={!powerConfig.fanLedEnabled || isNonDesktopBlocked}
+                                placeholder={
+                                  isNonDesktopBlocked
+                                    ? '0 W (Khóa)'
+                                    : isUnknownChassis
+                                      ? '0 W (Tự động)'
+                                      : `Tự động (${DEFAULT_FAN_LED_WATTS} W)`
+                                }
+                                value={isNonDesktopBlocked ? '0' : powerConfig.fanLedWattsOverride ?? ''}
+                                onChange={(e) => {
+                                  const raw = e.target.value.trim();
+                                  setPowerConfig((prev) => ({
+                                    ...prev,
+                                    fanLedWattsOverride:
+                                      raw === ''
+                                        ? null
+                                        : Math.round(
+                                            clampNumber(
+                                              raw,
+                                              MIN_FAN_LED_WATTS,
+                                              MAX_FAN_LED_WATTS,
+                                              DEFAULT_FAN_LED_WATTS,
+                                            ) * 10,
+                                          ) / 10,
+                                  }));
+                                }}
+                                className="w-36 rounded-lg border border-amd-border bg-amd-dark px-2.5 py-1 font-mono text-[11px] text-white outline-none focus:border-purple-400 disabled:opacity-40"
+                              />
+                              <span className="text-[11px] text-amd-muted">W</span>
+                              {!isNonDesktopBlocked && powerConfig.fanLedWattsOverride !== null && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPowerConfig((prev) => ({ ...prev, fanLedWattsOverride: null }))
+                                  }
+                                  className="rounded-lg border border-amd-border bg-[#202433] px-2.5 py-1 text-[11px] font-semibold text-amd-muted hover:text-white"
+                                >
+                                  Về tự động
+                                </button>
+                              )}
+                            </div>
+                            <span className="font-mono text-[11px] text-purple-300">
+                              Đang áp dụng:{' '}
+                              <strong>
+                                {livePowerSnapshot ? `${(livePowerSnapshot.fanLedWatts ?? 0).toFixed(1)} W` : '--'}
+                              </strong>
+                            </span>
                           </div>
                         </div>
 

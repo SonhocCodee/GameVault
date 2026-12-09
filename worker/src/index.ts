@@ -1,6 +1,7 @@
 import { Router } from './router.ts';
 import { checkApiRateLimit } from './request-limits.ts';
-import { servePublicRankings } from './public-cache.ts';
+import { servePublicCommunityCache } from './public-cache.ts';
+import { refreshCatalogMetadata } from './game-metadata.ts';
 import {
   applySecurityHeaders,
   buildCorsHeaders,
@@ -38,6 +39,7 @@ import {
 import {
   handleGetCover,
   handleIgdbFallback,
+  handleNonSteamCatalogSearch,
   handleCacheCover,
   handleUploadCover,
   handleAdminConfig,
@@ -109,6 +111,7 @@ router.get('/api/images/:key', handleImageGet);
 
 // Central Game Covers Catalog (Single Source of Truth)
 router.get('/api/covers/igdb-fallback', handleIgdbFallback);
+router.get('/api/catalog/non-steam-search', handleNonSteamCatalogSearch);
 router.get('/api/covers/:gameKey', handleGetCover);
 router.post('/api/covers/cache', handleCacheCover);
 router.post('/api/covers/upload', handleUploadCover);
@@ -285,7 +288,7 @@ export default {
         executionCtx,
       };
 
-      const response = await servePublicRankings(request, url, executionCtx, async () => match.handler(request, env, ctx));
+      const response = await servePublicCommunityCache(request, url, executionCtx, async () => match.handler(request, env, ctx));
       if (response.status === 101) return response;
 
       return finalizeApiResponse(response, request, env, url, cors);
@@ -302,8 +305,15 @@ export default {
   },
 
   async scheduled(_event: any, env: Env, executionCtx: any): Promise<void> {
-    const task = maybeAutoRefreshPricing(env).catch((err) => {
-      console.error('[Worker Scheduled Error]', err);
+    const task = Promise.allSettled([
+      maybeAutoRefreshPricing(env),
+      refreshCatalogMetadata(env, 15),
+    ]).then((results) => {
+      for (const result of results) {
+        if (result.status === 'rejected') {
+          console.error('[Worker Scheduled Error]', result.reason);
+        }
+      }
     });
     if (executionCtx && typeof executionCtx.waitUntil === 'function') {
       executionCtx.waitUntil(task);

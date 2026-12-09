@@ -23,6 +23,7 @@ const ONLINE_ONLY_NON_STEAM_KEYS = new Set([
   't_valorant',
   't_roblox',
   't_fconline',
+  't_fortnite',
 ]);
 
 const ONLINE_ONLY_STEAM_IDS = new Set([

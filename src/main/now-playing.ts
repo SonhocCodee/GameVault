@@ -11,7 +11,7 @@ export const DEFAULT_NOW_PLAYING_DEBOUNCE_MS = 3_000;
 export function pickPrimaryNowPlayingGame(
   status: Pick<TrackerStatus, 'activeGames'> | null | undefined,
   resolveLocalGame: (gameId: number) => Game | null,
-): { game: Pick<Game, 'title' | 'steam_id' | 'cover_url'>; startedAt?: Date } | null {
+): { game: Pick<Game, 'title' | 'steam_id' | 'cover_url' | 'banner_url'>; startedAt?: Date } | null {
   const primary = status?.activeGames?.[0];
   if (!primary || !primary.title) return null;
   const localGame = primary.gameId > 0 ? resolveLocalGame(primary.gameId) : null;
@@ -22,6 +22,7 @@ export function pickPrimaryNowPlayingGame(
       title: primary.title,
       steam_id: undefined,
       cover_url: undefined,
+      banner_url: undefined,
     },
     startedAt,
   };
@@ -35,6 +36,7 @@ export type NowPlayingPayload =
       title: string;
       steamId?: number | null;
       coverUrl?: string | null;
+      bannerUrl?: string | null;
       startedAt?: string;
     };
 
@@ -56,7 +58,7 @@ function sanitizeRemoteCoverUrl(value?: string | null): string | null {
 }
 
 export function buildNowPlayingPayload(
-  game: Pick<Game, 'title' | 'steam_id' | 'cover_url'> | null | undefined,
+  game: Pick<Game, 'title' | 'steam_id' | 'cover_url' | 'banner_url'> | null | undefined,
   startedAt?: Date,
 ): (NowPlayingPayload & { playing: true }) | null {
   const title = typeof game?.title === 'string' ? game.title.trim() : '';
@@ -81,6 +83,7 @@ export function buildNowPlayingPayload(
     title,
     steamId,
     coverUrl: sanitizeRemoteCoverUrl(game?.cover_url),
+    bannerUrl: sanitizeRemoteCoverUrl(game?.banner_url),
     startedAt: (startedAt instanceof Date && !Number.isNaN(startedAt.getTime()) ? startedAt : new Date()).toISOString(),
   };
 }
@@ -134,7 +137,7 @@ export class NowPlayingPublisher {
   }
 
   public syncActiveGame(
-    game: Pick<Game, 'title' | 'steam_id' | 'cover_url'> | null | undefined,
+    game: Pick<Game, 'title' | 'steam_id' | 'cover_url' | 'banner_url'> | null | undefined,
     startedAt?: Date,
     options?: { immediate?: boolean },
   ): void {

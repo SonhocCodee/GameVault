@@ -375,6 +375,8 @@ describe('Power SQLite Persistence, Rollups & Merge Suite', () => {
           psuEfficiencyEnabled: true,
           psuEfficiency: 0.88,
           cpuTdpOverrideWatts: 105,
+          fanLedEnabled: false,
+          fanLedWattsOverride: 11.5,
           monitorOverrides: { DELA1B2: 32 },
           pricing: {
             customRateEnabled: true,
@@ -383,6 +385,10 @@ describe('Power SQLite Persistence, Rollups & Merge Suite', () => {
         },
       }, dbA);
       persistDevicePreferences(tmpDir);
+
+      const prefsJson = JSON.parse(fs.readFileSync(path.join(tmpDir, 'device-preferences.json'), 'utf8'));
+      assert.equal(prefsJson.power_fan_led_enabled, 'false');
+      assert.equal(prefsJson.power_fan_led_watts_override, '11.5');
 
       const dbB = openAccountLibrary('acc-power-2', tmpDir);
       const loadedB = loadAppSettings(dbB);
@@ -393,6 +399,8 @@ describe('Power SQLite Persistence, Rollups & Merge Suite', () => {
       assert.equal(loadedB.powerConfig?.psuEfficiencyEnabled, true);
       assert.equal(loadedB.powerConfig?.psuEfficiency, 0.88);
       assert.equal(loadedB.powerConfig?.cpuTdpOverrideWatts, 105);
+      assert.equal(loadedB.powerConfig?.fanLedEnabled, false);
+      assert.equal(loadedB.powerConfig?.fanLedWattsOverride, 11.5);
       assert.deepEqual(loadedB.powerConfig?.monitorOverrides, { DELA1B2: 32 });
       assert.equal(loadedB.powerConfig?.pricing.customRateEnabled, true);
       assert.equal(loadedB.powerConfig?.pricing.customRateVndPerKwh, 3800);
@@ -564,5 +572,187 @@ describe('Power SQLite Persistence, Rollups & Merge Suite', () => {
     assert.equal(dash.topGames[0].gameId, g2.id);
     assert.equal(dash.topGames[1].gameId, g1.id);
     assert.ok(Math.abs(dash.today.totalKwh - 0.0025) < 1e-9);
+  });
+
+  it('migrates v1 power_buckets & sessions with pre-existing rows to v2 fan_led_wh and rolls up / merges fanLedWh cleanly', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gv-power-v1-v2-'));
+    const v1Path = path.join(tmpDir, 'v1-power.db');
+    try {
+      const legacy = new DatabaseSync(v1Path);
+      legacy.exec(`
+        CREATE TABLE games (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          title TEXT NOT NULL,
+          exe_name TEXT,
+          exe_path TEXT,
+          playtime_minutes INTEGER NOT NULL DEFAULT 0,
+          user_rating REAL DEFAULT NULL,
+          status TEXT NOT NULL DEFAULT 'playing',
+          cover_url TEXT DEFAULT NULL,
+          banner_url TEXT DEFAULT NULL,
+          media_folder TEXT DEFAULT NULL,
+          completed_at TEXT DEFAULT NULL,
+          notes TEXT DEFAULT NULL,
+          steam_id INTEGER DEFAULT -1,
+          uplay_id INTEGER DEFAULT -1,
+          origin_id INTEGER DEFAULT -1,
+          amd_game_id INTEGER DEFAULT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE TABLE sessions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+          pid INTEGER DEFAULT NULL,
+          start_time TEXT NOT NULL,
+          end_time TEXT,
+          duration_minutes INTEGER NOT NULL DEFAULT 0,
+          is_running INTEGER NOT NULL DEFAULT 0,
+          energy_wh REAL DEFAULT NULL,
+          vga_wh REAL DEFAULT NULL,
+          cpu_wh REAL DEFAULT NULL,
+          monitor_wh REAL DEFAULT NULL,
+          psu_loss_wh REAL DEFAULT NULL,
+          cost_vnd REAL DEFAULT NULL,
+          avg_watts REAL DEFAULT NULL,
+          source TEXT NOT NULL DEFAULT 'tracker',
+          created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE TABLE app_settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL,
+          updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE TABLE power_buckets (
+          slot_key TEXT PRIMARY KEY,
+          bucket_start TEXT NOT NULL,
+          local_date TEXT NOT NULL,
+          local_month TEXT NOT NULL,
+          game_id INTEGER DEFAULT NULL REFERENCES games(id) ON DELETE SET NULL,
+          session_id INTEGER DEFAULT NULL REFERENCES sessions(id) ON DELETE SET NULL,
+          duration_seconds REAL NOT NULL DEFAULT 0,
+          vga_wh REAL NOT NULL DEFAULT 0,
+          cpu_wh REAL NOT NULL DEFAULT 0,
+          monitor_wh REAL NOT NULL DEFAULT 0,
+          psu_loss_wh REAL NOT NULL DEFAULT 0,
+          total_wh REAL NOT NULL DEFAULT 0,
+          cost_vnd REAL NOT NULL DEFAULT 0,
+          rate_vnd_per_kwh REAL NOT NULL DEFAULT 3000,
+          avg_vga_w REAL NOT NULL DEFAULT 0,
+          avg_cpu_w REAL NOT NULL DEFAULT 0,
+          avg_monitor_w REAL NOT NULL DEFAULT 0,
+          avg_total_w REAL NOT NULL DEFAULT 0,
+          updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+      `);
+      legacy.prepare("INSERT INTO games (id, title, exe_name) VALUES (1, 'Legacy Game', 'legacy.exe')").run();
+      legacy.prepare(`
+        INSERT INTO sessions (id, game_id, start_time, end_time, duration_minutes, is_running, energy_wh, vga_wh, cpu_wh, monitor_wh, psu_loss_wh, cost_vnd, avg_watts)
+        VALUES (1, 1, '2026-12-08T10:00:00Z', '2026-12-08T10:30:00Z', 30, 0, 100.0, 60.0, 25.0, 15.0, 0.0, 300.0, 200.0)
+      `).run();
+      legacy.prepare(`
+        INSERT INTO power_buckets (
+          slot_key, bucket_start, local_date, local_month, game_id, session_id,
+          duration_seconds, vga_wh, cpu_wh, monitor_wh, psu_loss_wh, total_wh, cost_vnd,
+          rate_vnd_per_kwh, avg_vga_w, avg_cpu_w, avg_monitor_w, avg_total_w
+        ) VALUES (
+          '2026-12-08T10:00:00|1|1', '2026-12-08T10:00:00', '2026-12-08', '2026-12', 1, 1,
+          1800, 60.0, 25.0, 15.0, 0.0, 100.0, 300.0, 3000, 120.0, 50.0, 30.0, 200.0
+        )
+      `).run();
+      legacy.close();
+
+      closeDb();
+      const migrated = initDb(v1Path);
+
+      const sessionCols = migrated.prepare('PRAGMA table_info(sessions)').all().map((c) => c.name);
+      assert.ok(sessionCols.includes('fan_led_wh'));
+      const bucketCols = migrated.prepare('PRAGMA table_info(power_buckets)').all().map((c) => c.name);
+      assert.ok(bucketCols.includes('fan_led_wh'));
+      assert.ok(bucketCols.includes('avg_fan_led_w'));
+
+      // Pre-existing v1 historical row must remain intact with 0 fan_led_wh
+      const preBucket = migrated.prepare("SELECT total_wh, fan_led_wh, avg_fan_led_w FROM power_buckets WHERE slot_key = '2026-12-08T10:00:00|1|1'").get();
+      assert.equal(preBucket.total_wh, 100.0);
+      assert.equal(preBucket.fan_led_wh, 0);
+      assert.equal(preBucket.avg_fan_led_w, 0);
+      const preSession = getSessionById(1);
+      assert.equal(preSession?.energy_wh, 100.0);
+      assert.equal(preSession?.fan_led_wh, null);
+
+      // Flush new v2 deltas with fanLedWh across two fragmented sessions and merge them
+      const s2 = createSession({
+        game_id: 1,
+        start_time: '2026-12-09T11:00:00Z',
+        end_time: '2026-12-09T11:00:30Z',
+        duration_minutes: 1,
+        source: 'tracker',
+      });
+      const s3 = createSession({
+        game_id: 1,
+        start_time: '2026-12-09T11:00:50Z',
+        end_time: '2026-12-09T11:01:20Z',
+        duration_minutes: 1,
+        source: 'tracker',
+      });
+
+      flushPowerBuckets([
+        {
+          bucketStart: '2026-12-09T11:00:00',
+          localDate: '2026-12-09',
+          localMonth: '2026-12',
+          gameId: 1,
+          sessionId: s2.id,
+          durationSeconds: 360, // 0.1h @ 5W fan LED -> 0.5 Wh
+          vgaWh: 10,
+          cpuWh: 5,
+          monitorWh: 2,
+          fanLedWh: 0.5,
+          psuLossWh: 2.5,
+          totalWh: 20,
+          costVnd: 60,
+          rateVndPerKwh: 3000,
+        },
+        {
+          bucketStart: '2026-12-09T11:00:00',
+          localDate: '2026-12-09',
+          localMonth: '2026-12',
+          gameId: 1,
+          sessionId: s3.id,
+          durationSeconds: 360, // colliding slot on s3, 0.1h @ 5W fan LED -> 0.5 Wh
+          vgaWh: 10,
+          cpuWh: 5,
+          monitorWh: 2,
+          fanLedWh: 0.5,
+          psuLossWh: 2.5,
+          totalWh: 20,
+          costVnd: 60,
+          rateVndPerKwh: 3000,
+        },
+      ], migrated);
+
+      const s2AfterFlush = getSessionById(s2.id);
+      assert.ok(Math.abs((s2AfterFlush?.fan_led_wh ?? 0) - 0.5) < 1e-6);
+
+      const merged = mergeFragmentedSessions(migrated, 120_000);
+      assert.equal(merged.mergedGroups, 1);
+      const s2Merged = getSessionById(s2.id);
+      assert.ok(Math.abs((s2Merged?.fan_led_wh ?? 0) - 1.0) < 1e-6);
+      assert.ok(Math.abs((s2Merged?.energy_wh ?? 0) - 40.0) < 1e-6);
+
+      const mergedBucket = migrated.prepare('SELECT fan_led_wh, avg_fan_led_w FROM power_buckets WHERE session_id = ?').get(s2.id);
+      assert.ok(Math.abs(mergedBucket.fan_led_wh - 1.0) < 1e-6);
+      assert.ok(Math.abs(mergedBucket.avg_fan_led_w - 5.0) < 1e-6);
+
+      const dash = getPowerStatsDashboard({ referenceDate: new Date(2026, 11, 9, 12, 0, 0) }, migrated);
+      assert.ok(Math.abs((dash.today.fanLedKwh ?? 0) - 0.001) < 1e-9);
+      assert.ok(Math.abs((dash.today.fanLedCostVnd ?? 0) - 3.0) < 1e-6);
+      assert.ok(Math.abs((dash.allTime.fanLedKwh ?? 0) - 0.001) < 1e-9);
+      assert.ok(Math.abs((dash.topGames[0].fanLedKwh ?? 0) - 0.001) < 1e-9);
+      assert.ok(Math.abs((dash.recentSessions[0].fanLedKwh ?? 0) - 0.001) < 1e-9);
+    } finally {
+      closeDb();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

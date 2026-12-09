@@ -30,7 +30,9 @@ import {
   deleteCommunityImagesFromCloud,
 } from "./images.ts";
 import {
+  broadcastCommunityNotify,
   broadcastCommunityPost,
+  broadcastCommunityPostDeleted,
   clearCommunityNowPlaying,
   getCommunityNowPlaying,
   handleCommunityLive,
@@ -102,6 +104,7 @@ async function notify(
   actor: string,
   postId: string,
   kind: string,
+  executionCtx?: any,
 ) {
   if (uid === actor) return;
   const blocked = await env.DB.prepare(
@@ -116,6 +119,11 @@ async function notify(
   )
     .bind(crypto.randomUUID(), uid, actor, postId, kind)
     .run();
+  if (env.COMMUNITY_LIVE) {
+    const ping = broadcastCommunityNotify(env, uid);
+    if (executionCtx?.waitUntil) executionCtx.waitUntil(ping);
+    else await ping;
+  }
 }
 async function deletePost(env: Env, id: string) {
   const images =
@@ -217,7 +225,7 @@ function moderationPost(
       .map((image) => `/api/community/images/${image.key}`),
   };
 }
-async function deleteModeratedPost(env: Env, post: any) {
+async function deleteModeratedPost(env: Env, post: any, executionCtx?: any) {
   if (!post) return;
   if (post.kind === "review")
     await env.DB.batch([
@@ -237,6 +245,11 @@ async function deleteModeratedPost(env: Env, post: any) {
     .bind(post.id)
     .run();
   await deletePost(env, post.id);
+  if (env.COMMUNITY_LIVE) {
+    const announce = broadcastCommunityPostDeleted(env, post.id);
+    if (executionCtx?.waitUntil) executionCtx.waitUntil(announce);
+    else await announce;
+  }
   await env.DB.prepare(
     `UPDATE community_reports SET status='deleted'
     WHERE target_type='post' AND target_id=?`,
@@ -248,9 +261,10 @@ async function deleteReportedContent(
   env: Env,
   targetType: string,
   target: any,
+  executionCtx?: any,
 ) {
   if (targetType === "post") {
-    await deleteModeratedPost(env, target);
+    await deleteModeratedPost(env, target, executionCtx);
     return;
   }
   if (targetType === "comment") {
@@ -290,7 +304,7 @@ async function deleteReportedContent(
         kind: "review",
         uid: target.uid,
         game_key: target.game_key,
-      });
+      }, executionCtx);
     return;
   }
   if (targetType === "performance" && target)
@@ -930,37 +944,141 @@ export function registerCommunityRoutes(router: Router) {
     listPosts(r, e, c.url, text(c.params?.id, 100, true)),
   );
   add("GET", "/live", handleCommunityLive);
+async function enrichNowPlayingBanners<
+  T extends {
+    gameKey: string;
+    steamId?: number | null;
+    coverUrl: string | null;
+    bannerUrl?: string | null;
+  },
+  U extends {
+    gameKey: string;
+    steamId?: number | null;
+    coverUrl: string | null;
+    bannerUrl?: string | null;
+  } = T,
+>(
+  env: Env,
+  players: T[],
+  recentPlayers: U[],
+): Promise<{ players: T[]; recentPlayers: U[] }> {
+  const combined: Array<T | U> = [...players, ...recentPlayers];
+  if (combined.length === 0) return { players, recentPlayers };
+  const missingKeys: string[] = [];
+  const seenKeys = new Set<string>();
+  for (const item of combined) {
+    if (item.bannerUrl) continue;
+    const rawKey = String(item.gameKey || "").trim();
+    if (!rawKey) continue;
+    const lowerKey = rawKey.toLowerCase();
+    if (seenKeys.has(lowerKey)) continue;
+    seenKeys.add(lowerKey);
+    missingKeys.push(rawKey);
+    if (missingKeys.length >= 50) break;
+  }
+  if (missingKeys.length === 0) return { players, recentPlayers };
+
+  const placeholders = missingKeys.map(() => "?").join(",");
+  const rows =
+    (
+      await env.DB.prepare(
+        `SELECT game_key, cover_url, banner_url FROM game_covers WHERE game_key IN (${placeholders}) LIMIT 50`,
+      )
+        .bind(...missingKeys)
+        .all<{
+          game_key: string;
+          cover_url?: string | null;
+          banner_url?: string | null;
+        }>()
+    ).results || [];
+
+  const byKey = new Map<
+    string,
+    { coverUrl: string | null; bannerUrl: string | null }
+  >();
+  for (const row of rows) {
+    if (!row?.game_key) continue;
+    byKey.set(row.game_key.toLowerCase(), {
+      coverUrl: publicUrl(row.cover_url),
+      bannerUrl: publicUrl(row.banner_url),
+    });
+  }
+
+  const apply = <Item extends T | U>(list: Item[]): Item[] =>
+    list.map((item) => {
+      const hit = byKey.get(String(item.gameKey || "").trim().toLowerCase());
+      const coverUrl = publicUrl(item.coverUrl) || hit?.coverUrl || null;
+      const steamBanner = item.steamId
+        ? `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${item.steamId}/header.jpg`
+        : null;
+      const bannerUrl =
+        publicUrl(item.bannerUrl) || hit?.bannerUrl || steamBanner || null;
+      if (
+        coverUrl === (item.coverUrl ?? null) &&
+        bannerUrl === (item.bannerUrl ?? null)
+      ) {
+        return item;
+      }
+      return {
+        ...item,
+        coverUrl,
+        bannerUrl,
+      };
+    });
+
+  return {
+    players: apply(players),
+    recentPlayers: apply(recentPlayers),
+  };
+}
+
   add("GET", "/now-playing", async (request, env) => {
     const snapshot = await getCommunityNowPlaying(env);
-    if (snapshot.players.length === 0) {
+    const rawRecent = Array.isArray(snapshot.recentPlayers)
+      ? snapshot.recentPlayers
+      : [];
+    if (snapshot.players.length === 0 && rawRecent.length === 0) {
       return jsonResponse(snapshot, 200, { "Cache-Control": "no-store" });
     }
     const uid = await viewer(request, env);
-    if (!uid) {
-      return jsonResponse(snapshot, 200, { "Cache-Control": "no-store" });
+    let visiblePlayers = snapshot.players;
+    let visibleRecent = rawRecent;
+    if (uid) {
+      const blockRows =
+        (
+          await env.DB.prepare(
+            "SELECT uid, blocked_uid FROM community_blocks WHERE uid=? OR blocked_uid=?",
+          )
+            .bind(uid, uid)
+            .all<{ uid: string; blocked_uid: string }>()
+        ).results || [];
+      if (blockRows.length > 0) {
+        const blockedUids = new Set<string>();
+        for (const row of blockRows) {
+          blockedUids.add(row.uid === uid ? row.blocked_uid : row.uid);
+        }
+        visiblePlayers = snapshot.players.filter(
+          (player) => !blockedUids.has(player.uid),
+        );
+        visibleRecent = rawRecent.filter(
+          (player) => !blockedUids.has(player.uid),
+        );
+      }
     }
-    const blockRows =
-      (
-        await env.DB.prepare(
-          "SELECT uid, blocked_uid FROM community_blocks WHERE uid=? OR blocked_uid=?",
-        )
-          .bind(uid, uid)
-          .all<{ uid: string; blocked_uid: string }>()
-      ).results || [];
-    if (blockRows.length === 0) {
-      return jsonResponse(snapshot, 200, { "Cache-Control": "no-store" });
-    }
-    const blockedUids = new Set<string>();
-    for (const row of blockRows) {
-      blockedUids.add(row.uid === uid ? row.blocked_uid : row.uid);
-    }
-    const players = snapshot.players.filter((player) => !blockedUids.has(player.uid));
-    const totalGames = new Set(players.map((player) => player.gameKey.toLowerCase())).size;
+    const enriched = await enrichNowPlayingBanners(
+      env,
+      visiblePlayers,
+      visibleRecent,
+    );
+    const totalGames = new Set(
+      enriched.players.map((player) => player.gameKey.toLowerCase()),
+    ).size;
     return jsonResponse(
       {
         type: "now-playing",
-        players,
-        totalPlayers: players.length,
+        players: enriched.players,
+        recentPlayers: enriched.recentPlayers,
+        totalPlayers: enriched.players.length,
         totalGames,
       },
       200,
@@ -1008,6 +1126,7 @@ export function registerCommunityRoutes(router: Router) {
     );
     const displayTitle = canonicalNonSteamGameTitle(resolved.gameKey, title);
     const directCover = publicUrl(b.coverUrl);
+    const directBanner = publicUrl(b.bannerUrl);
 
     const [profileRow, userRow, looksMap, coverRow] = await Promise.all([
       env.DB.prepare(
@@ -1021,18 +1140,33 @@ export function registerCommunityRoutes(router: Router) {
         .bind(user.uid)
         .first<{ display_name?: string | null; photo_url?: string | null }>(),
       shopLooks(env, [user.uid], false),
-      directCover
+      directCover && directBanner
         ? Promise.resolve(null)
         : env.DB.prepare(
-            "SELECT cover_url FROM game_covers WHERE LOWER(game_key)=LOWER(?) OR (? IS NOT NULL AND steam_id=?) LIMIT 1",
+            "SELECT cover_url, banner_url FROM game_covers WHERE LOWER(game_key)=LOWER(?) OR (? IS NOT NULL AND steam_id=?) LIMIT 1",
           )
             .bind(resolved.gameKey, resolved.steamId, resolved.steamId)
-            .first<{ cover_url?: string | null }>(),
+            .first<{ cover_url?: string | null; banner_url?: string | null }>(),
     ]);
 
-    let coverUrl = directCover || publicUrl(coverRow?.cover_url);
+    const libRow =
+      !directBanner && !publicUrl(coverRow?.banner_url)
+        ? await env.DB.prepare(
+            "SELECT cover_url, banner_url FROM user_library WHERE uid=? AND game_key=? LIMIT 1",
+          )
+            .bind(user.uid, resolved.gameKey)
+            .first<{ cover_url?: string | null; banner_url?: string | null }>()
+        : null;
+
+    let coverUrl =
+      directCover || publicUrl(coverRow?.cover_url) || publicUrl(libRow?.cover_url);
+    let bannerUrl =
+      directBanner || publicUrl(coverRow?.banner_url) || publicUrl(libRow?.banner_url);
     if (!coverUrl && resolved.steamId) {
       coverUrl = `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${resolved.steamId}/header.jpg`;
+    }
+    if (!bannerUrl && resolved.steamId) {
+      bannerUrl = `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${resolved.steamId}/header.jpg`;
     }
 
     const nowMs = Date.now();
@@ -1066,6 +1200,7 @@ export function registerCommunityRoutes(router: Router) {
       title: displayTitle,
       steamId: resolved.steamId,
       coverUrl: coverUrl || null,
+      bannerUrl: bannerUrl || null,
       startedAt,
       updatedAt: nowMs,
     };
@@ -1227,6 +1362,11 @@ export function registerCommunityRoutes(router: Router) {
         ).bind(user.uid, p.game_key),
       ]);
     await deletePost(env, id);
+    if (env.COMMUNITY_LIVE) {
+      const announce = broadcastCommunityPostDeleted(env, id);
+      if (ctx.executionCtx) ctx.executionCtx.waitUntil(announce);
+      else await announce;
+    }
     return jsonResponse({
       success: true,
     });
@@ -1246,7 +1386,7 @@ export function registerCommunityRoutes(router: Router) {
             .bind(user.uid, id)
             .run();
           if (action === "like" && (result.meta?.changes || 0) > 0)
-            await notify(env, p.uid, user.uid, id, "like");
+            await notify(env, p.uid, user.uid, id, "like", ctx.executionCtx);
         } else
           await env.DB.prepare(`DELETE FROM ${table} WHERE uid=? AND post_id=?`)
             .bind(user.uid, id)
@@ -1317,9 +1457,9 @@ export function registerCommunityRoutes(router: Router) {
       "INSERT INTO community_comments(id,uid,post_id,parent_id,body) VALUES (?,?,?,?,?)",
     ).bind(id, user.uid, p.id, effectiveParentId, body);
     await insertShopComment(env, insert, { id, uid: user.uid, postId: p.id, postAuthor: p.uid, body });
-    await notify(env, p.uid, user.uid, p.id, "comment");
+    await notify(env, p.uid, user.uid, p.id, "comment", ctx.executionCtx);
     if (parentAuthorUid && parentAuthorUid !== p.uid) {
-      await notify(env, parentAuthorUid, user.uid, p.id, "comment");
+      await notify(env, parentAuthorUid, user.uid, p.id, "comment", ctx.executionCtx);
     }
     return jsonResponse(
       {
@@ -2032,7 +2172,7 @@ export function registerCommunityRoutes(router: Router) {
       .bind(report.target_id)
       .first<any>();
     if (b.action === "delete") {
-      await deleteReportedContent(env, report.target_type, target);
+      await deleteReportedContent(env, report.target_type, target, ctx.executionCtx);
       await env.DB.prepare(
         `UPDATE community_reports SET status='deleted'
         WHERE target_type=? AND target_id=?`,

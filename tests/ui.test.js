@@ -1,8 +1,10 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
+import Module from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -336,6 +338,109 @@ describe('Milestone 4: React UI & AMD Adrenalin Theme Suite', () => {
       const leftCenter = leftCard.left + leftCard.width / 2;
       const leftSide = leftCenter > windowWidth / 2 ? 'left' : 'right';
       assert.strictEqual(leftSide, 'right', 'HUD should dock on right when card is on left half');
+    });
+
+    test('TimelineView removes 2020-or-earlier labels and uses Không có dữ liệu thời gian', () => {
+      const timelineSource = fs.readFileSync(
+        path.join(projectRoot, 'src/renderer/components/TimelineView.tsx'),
+        'utf8'
+      );
+
+      assert.ok(!timelineSource.includes('2020 về trước'));
+      assert.ok(!timelineSource.includes('NĂM 2020 VỀ TRƯỚC'));
+      assert.ok(!timelineSource.includes('≤ 2020'));
+      assert.ok(timelineSource.includes('KHÔNG CÓ DỮ LIỆU THỜI GIAN'));
+      assert.ok(timelineSource.includes('Không có dữ liệu thời gian'));
+    });
+
+    test('parseTimelineDate and buildTimelineYearGroups group undated games without lumping <= 2020 dates', () => {
+      const fullPath = path.join(projectRoot, 'src/renderer/components/TimelineView.tsx');
+      const source = fs.readFileSync(fullPath, 'utf8');
+      const transpiled = ts.transpileModule(source, {
+        fileName: fullPath,
+        compilerOptions: {
+          module: ts.ModuleKind.CommonJS,
+          target: ts.ScriptTarget.ES2022,
+          jsx: ts.JsxEmit.ReactJSX,
+          esModuleInterop: true,
+          allowImportingTsExtensions: true,
+        },
+      });
+
+      const mod = new Module(fullPath);
+      mod.filename = fullPath;
+      mod.paths = Module._nodeModulePaths(path.dirname(fullPath));
+      const baseRequire = Module.createRequire(fullPath);
+      mod.require = (specifier) => {
+        if (specifier === './GameCard.js') {
+          return {
+            formatPlaytime: (m) => `${m || 0}m`,
+            getStatusMeta: (s) => ({ label: s, colorClass: '' }),
+            formatDisplayUrl: (u) => u || '',
+          };
+        }
+        return baseRequire(specifier);
+      };
+      mod._compile(transpiled.outputText, fullPath);
+
+      const {
+        UNDATED_YEAR,
+        UNDATED_MONTH_KEY,
+        UNDATED_LABELS,
+        parseTimelineDate,
+        buildTimelineYearGroups,
+      } = mod.exports;
+
+      assert.strictEqual(parseTimelineDate(null), null);
+      assert.strictEqual(parseTimelineDate(''), null);
+      assert.strictEqual(parseTimelineDate('invalid-date'), null);
+      assert.strictEqual(parseTimelineDate('1970-01-01T00:00:00'), null);
+      assert.strictEqual(parseTimelineDate('2020-13-01'), null);
+      assert.deepStrictEqual(parseTimelineDate('2020-05-10T12:00:00'), {
+        year: 2020,
+        month: 5,
+        monthKey: '2020-05',
+      });
+      assert.deepStrictEqual(parseTimelineDate('2019-11-01'), {
+        year: 2019,
+        month: 11,
+        monthKey: '2019-11',
+      });
+
+      const sampleGames = [
+        { id: 1, title: 'Zelda', status: 'completed', playtime_minutes: 600, completed_at: null, last_played_at: '2025-02-10' },
+        { id: 2, title: 'Balatro', status: 'completed', playtime_minutes: 120, completed_at: '1970-01-01', last_played_at: null },
+        { id: 3, title: 'Hades', status: 'completed', playtime_minutes: 300, completed_at: '2020-05-10', last_played_at: null },
+        { id: 4, title: 'Control', status: 'completed', playtime_minutes: 240, completed_at: '2019-11-01', last_played_at: null },
+        { id: 5, title: 'Alan Wake', status: 'playing', playtime_minutes: 90, completed_at: null, last_played_at: null },
+      ];
+
+      const completedGroups = buildTimelineYearGroups(sampleGames, 'completed');
+      assert.deepStrictEqual(
+        completedGroups.map((yg) => yg.year),
+        [2020, 2019, UNDATED_YEAR]
+      );
+      assert.strictEqual(completedGroups[0].months[0].games[0].game.title, 'Hades');
+      assert.strictEqual(completedGroups[1].months[0].games[0].game.title, 'Control');
+
+      const undatedGroup = completedGroups[2];
+      assert.strictEqual(undatedGroup.months[0].key, UNDATED_MONTH_KEY);
+      assert.strictEqual(undatedGroup.months[0].monthLabel, UNDATED_LABELS.month);
+      assert.deepStrictEqual(
+        undatedGroup.months[0].games.map((g) => g.game.title),
+        ['Alan Wake', 'Balatro', 'Zelda']
+      );
+
+      const allGroups = buildTimelineYearGroups(sampleGames, 'all');
+      assert.deepStrictEqual(
+        allGroups.map((yg) => yg.year),
+        [2025, 2020, 2019, UNDATED_YEAR]
+      );
+      assert.strictEqual(allGroups[0].months[0].games[0].game.title, 'Zelda');
+      assert.deepStrictEqual(
+        allGroups[3].months[0].games.map((g) => g.game.title),
+        ['Alan Wake', 'Balatro']
+      );
     });
   });
 });

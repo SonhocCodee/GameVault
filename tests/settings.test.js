@@ -7,8 +7,10 @@ import {
   loadAppSettings,
   saveAppSettings,
   applyDefaultFpsPublicSharing,
+  applyDefaultPsuSilver,
   repairWindowsAppShortcuts,
   FPS_PUBLIC_DEFAULT_KEY,
+  PSU_SILVER_DEFAULT_KEY,
   VK_MAP,
 } from '../src/main/settings.ts';
 import { F6CaptureManager } from '../src/main/f6-capture.ts';
@@ -302,5 +304,98 @@ describe('Settings & Customizable Screenshot Hotkey Suite', () => {
     });
     assert.equal(third.removedStaleElectronLnk, false);
     assert.equal(links.has(electronLnk), true);
+  });
+
+  it('defaults powerConfig to 80 Plus Silver (0.88, enabled) & fanLedEnabled true on fresh DB', () => {
+    const s = loadAppSettings(db);
+    assert.ok(s.powerConfig);
+    assert.equal(s.powerConfig.psuEfficiencyEnabled, true);
+    assert.equal(s.powerConfig.psuEfficiency, 0.88);
+    assert.equal(s.powerConfig.fanLedEnabled, true);
+    assert.equal(s.powerConfig.fanLedWattsOverride, null);
+  });
+
+  it('round-trips fanLedEnabled, fanLedWattsOverride (0 & null), and preserves explicit custom PSU settings', () => {
+    // Explicit user opt-out / Bronze PSU setting must be preserved untouched
+    saveAppSettings({
+      powerConfig: {
+        psuEfficiencyEnabled: false,
+        psuEfficiency: 0.85,
+        fanLedEnabled: false,
+        fanLedWattsOverride: 12.5,
+      },
+    }, db);
+
+    const afterDisable = loadAppSettings(db);
+    assert.equal(afterDisable.powerConfig?.psuEfficiencyEnabled, false);
+    assert.equal(afterDisable.powerConfig?.psuEfficiency, 0.85);
+    assert.equal(afterDisable.powerConfig?.fanLedEnabled, false);
+    assert.equal(afterDisable.powerConfig?.fanLedWattsOverride, 12.5);
+
+    // Explicitly saving fanLedWattsOverride = 0 must round-trip as 0 (not null)
+    saveAppSettings({
+      powerConfig: {
+        fanLedEnabled: true,
+        fanLedWattsOverride: 0,
+      },
+    }, db);
+
+    const afterZero = loadAppSettings(db);
+    assert.equal(afterZero.powerConfig?.psuEfficiencyEnabled, false);
+    assert.equal(afterZero.powerConfig?.psuEfficiency, 0.85);
+    assert.equal(afterZero.powerConfig?.fanLedEnabled, true);
+    assert.equal(afterZero.powerConfig?.fanLedWattsOverride, 0);
+
+    // Clearing fanLedWattsOverride back to null
+    saveAppSettings({
+      powerConfig: {
+        fanLedWattsOverride: null,
+      },
+    }, db);
+
+    const afterNull = loadAppSettings(db);
+    assert.equal(afterNull.powerConfig?.fanLedWattsOverride, null);
+    assert.equal(afterNull.powerConfig?.psuEfficiencyEnabled, false);
+    assert.equal(afterNull.powerConfig?.psuEfficiency, 0.85);
+  });
+
+  it('applyDefaultPsuSilver migrates legacy disabled PSU once to 80 Plus Silver (0.88) and preserves opt-out or custom enabled PSU', () => {
+    // 1. Legacy DB stored psuEfficiencyEnabled: false, psuEfficiency: 0.85
+    saveAppSettings({
+      powerConfig: {
+        psuEfficiencyEnabled: false,
+        psuEfficiency: 0.85,
+      },
+    }, db);
+    assert.equal(loadAppSettings(db).powerConfig?.psuEfficiencyEnabled, false);
+
+    assert.equal(applyDefaultPsuSilver(db), true);
+    assert.equal(getSetting(PSU_SILVER_DEFAULT_KEY, db), 'done');
+    assert.equal(loadAppSettings(db).powerConfig?.psuEfficiencyEnabled, true);
+    assert.equal(loadAppSettings(db).powerConfig?.psuEfficiency, 0.88);
+
+    // Subsequent user opt-out must be preserved when migration runs again
+    saveAppSettings({
+      powerConfig: {
+        psuEfficiencyEnabled: false,
+        psuEfficiency: 0.85,
+      },
+    }, db);
+    assert.equal(applyDefaultPsuSilver(db), false);
+    assert.equal(loadAppSettings(db).powerConfig?.psuEfficiencyEnabled, false);
+    assert.equal(loadAppSettings(db).powerConfig?.psuEfficiency, 0.85);
+
+    // 2. Existing DB with already-enabled custom Gold PSU (0.90) must stay untouched
+    setSetting(PSU_SILVER_DEFAULT_KEY, '', db);
+    saveAppSettings({
+      powerConfig: {
+        psuEfficiencyEnabled: true,
+        psuEfficiency: 0.90,
+      },
+    }, db);
+    assert.equal(applyDefaultPsuSilver(db), false);
+    assert.equal(getSetting(PSU_SILVER_DEFAULT_KEY, db), 'done');
+    assert.equal(loadAppSettings(db).powerConfig?.psuEfficiencyEnabled, true);
+    assert.equal(loadAppSettings(db).powerConfig?.psuEfficiency, 0.90);
   });
 });

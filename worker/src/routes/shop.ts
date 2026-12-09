@@ -3,6 +3,7 @@ import {
   shopDayKey, shopDayNumber, shopItem, type ShopLook, type ShopSlot, type ShopState, type ShopStats, type ShopWindow,
 } from '../../../src/shared/shop.ts';
 import { CommunityError, communityFailure, jsonBody, rateLimit, requireAdmin, requireUser, text } from '../community-common.ts';
+import { invalidateShopCatalogCache } from '../public-cache.ts';
 import type { Router } from '../router.ts';
 import type { D1PreparedStatement, Env, RouteHandler } from '../types.ts';
 import { jsonResponse } from '../utils.ts';
@@ -223,12 +224,13 @@ export function registerShopRoutes(router: Router) {
     return jsonResponse({ ok: true, fullDays: fullDays.map(({ day }) => day) });
   });
 
-  add('PUT', '/admin/config', async (request, env) => {
+  add('PUT', '/admin/config', async (request, env, ctx) => {
     await requireAdmin(request, env);
     const body = await jsonBody(request);
     if (typeof body?.enabled !== 'boolean') throw new CommunityError('Trạng thái cửa hàng không hợp lệ.');
     await env.DB.prepare(`UPDATE shop_config SET enabled=?,launched_at=CASE WHEN ?=1 THEN coalesce(launched_at,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ELSE launched_at END WHERE id=1`)
       .bind(Number(body.enabled), Number(body.enabled)).run();
+    invalidateShopCatalogCache(request, ctx.executionCtx);
     return jsonResponse({ enabled: body.enabled });
   });
 

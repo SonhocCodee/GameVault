@@ -4,6 +4,7 @@ import {
   Calendar,
   Clock,
   Cpu,
+  Fan,
   Flame,
   Gamepad2,
   Gauge,
@@ -16,6 +17,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type {
+  DeviceFormFactor,
   ElectricityPricingConfig,
   GamePowerRankingEntry,
   LivePowerSnapshot,
@@ -74,7 +76,7 @@ export interface PowerStatsViewProps {
 export type BreakdownPeriodKey = 'today' | 'thisMonth' | 'allTime';
 export type ChartGranularity = 'daily' | 'monthly';
 export type SessionSortMode = 'recent' | 'energy';
-export type ComponentId = 'vga' | 'cpu' | 'monitor' | 'psuLoss';
+export type ComponentId = 'vga' | 'cpu' | 'monitor' | 'fanLed' | 'psuLoss';
 export type AnalyticsTabMode = 'games' | 'sessions';
 
 export interface ComponentBreakdownItem {
@@ -94,6 +96,7 @@ export interface ChartBarPoint {
   vgaPct: number;
   cpuPct: number;
   monitorPct: number;
+  fanLedPct: number;
   psuLossPct: number;
   totalHeightPct: number;
 }
@@ -104,10 +107,12 @@ const EMPTY_PERIOD_SUMMARY: PowerPeriodSummary = {
   vgaKwh: 0,
   cpuKwh: 0,
   monitorKwh: 0,
+  fanLedKwh: 0,
   psuLossKwh: 0,
   vgaCostVnd: 0,
   cpuCostVnd: 0,
   monitorCostVnd: 0,
+  fanLedCostVnd: 0,
   psuLossCostVnd: 0,
   avgWatts: 0,
   trackedHours: 0,
@@ -229,8 +234,9 @@ export function computeComponentBreakdown(summary: PowerPeriodSummary): Componen
   const safeVga = nonNegFinite(summary.vgaKwh);
   const safeCpu = nonNegFinite(summary.cpuKwh);
   const safeMon = nonNegFinite(summary.monitorKwh);
+  const safeFanLed = nonNegFinite(summary.fanLedKwh);
   const safePsu = nonNegFinite(summary.psuLossKwh);
-  const componentSum = safeVga + safeCpu + safeMon + safePsu;
+  const componentSum = safeVga + safeCpu + safeMon + safeFanLed + safePsu;
   const total = Math.max(componentSum, nonNegFinite(summary.totalKwh));
 
   const rawItems: Array<Omit<ComponentBreakdownItem, 'percent'>> = [
@@ -262,6 +268,18 @@ export function computeComponentBreakdown(summary: PowerPeriodSummary): Componen
       dotClass: 'bg-indigo-400',
     },
   ];
+
+  if (safeFanLed > 0.000001) {
+    rawItems.push({
+      id: 'fanLed',
+      label: 'LED quạt tản',
+      kwh: safeFanLed,
+      costVnd: nonNegFinite(summary.fanLedCostVnd),
+      barClass: 'bg-purple-500',
+      textClass: "text-purple-300 [[data-gamevault-theme='theme-retro']_&]:text-purple-700",
+      dotClass: 'bg-purple-500',
+    });
+  }
 
   if (safePsu > 0.000001) {
     rawItems.push({
@@ -333,8 +351,9 @@ export function computeChartBars(
     const vga = nonNegFinite(point.vgaKwh);
     const cpu = nonNegFinite(point.cpuKwh);
     const monitor = nonNegFinite(point.monitorKwh);
+    const fanLed = nonNegFinite(point.fanLedKwh);
     const psuLoss = nonNegFinite(point.psuLossKwh);
-    const denom = Math.max(total, vga + cpu + monitor + psuLoss);
+    const denom = Math.max(total, vga + cpu + monitor + psuLoss + fanLed);
 
     return {
       point,
@@ -342,6 +361,7 @@ export function computeChartBars(
       vgaPct: denom > 0 ? (vga / denom) * 100 : 0,
       cpuPct: denom > 0 ? (cpu / denom) * 100 : 0,
       monitorPct: denom > 0 ? (monitor / denom) * 100 : 0,
+      fanLedPct: denom > 0 ? (fanLed / denom) * 100 : 0,
       psuLossPct: denom > 0 ? (psuLoss / denom) * 100 : 0,
       totalHeightPct: maxKwh > 0 ? Math.max(total > 0 ? 4 : 0, (total / maxKwh) * 100) : 0,
     };
@@ -396,8 +416,26 @@ function getShortComponentName(id: ComponentId): string {
       return 'CPU';
     case 'monitor':
       return 'Màn hình';
+    case 'fanLed':
+      return 'LED quạt';
     case 'psuLoss':
       return 'PSU';
+  }
+}
+
+function getDeviceFormFactorLabel(formFactor: DeviceFormFactor | undefined): string {
+  switch (formFactor) {
+    case 'desktop':
+      return 'Desktop';
+    case 'laptop':
+      return 'Laptop';
+    case 'mini_pc':
+      return 'Mini-PC / AIO';
+    case 'handheld':
+      return 'Handheld';
+    case 'unknown':
+    default:
+      return 'Chưa rõ';
   }
 }
 
@@ -549,15 +587,33 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
     [selectedSummary],
   );
 
+  const fanLedActive = Boolean(live && (live.fanLedWatts ?? 0) > 0.05);
+  const showFanLedRow = fanLedActive || (selectedSummary.fanLedKwh ?? 0) > 0.000001;
   const psuLossActive = Boolean(live && live.psuEfficiencyApplied < 0.999);
   const showPsuRow = psuLossActive || selectedSummary.psuLossKwh > 0.000001;
 
   const displayComponentRows = useMemo<ComponentBreakdownItem[]>(() => {
-    if (!showPsuRow) return breakdownItems;
-    if (breakdownItems.some((item) => item.id === 'psuLoss')) return breakdownItems;
-    return [
-      ...breakdownItems,
-      {
+    const rows = [...breakdownItems];
+    if (showFanLedRow && !rows.some((item) => item.id === 'fanLed')) {
+      const fanLedFallback: ComponentBreakdownItem = {
+        id: 'fanLed',
+        label: 'LED quạt tản',
+        kwh: 0,
+        costVnd: 0,
+        percent: 0,
+        barClass: 'bg-purple-500',
+        textClass: "text-purple-300 [[data-gamevault-theme='theme-retro']_&]:text-purple-700",
+        dotClass: 'bg-purple-500',
+      };
+      const psuIdx = rows.findIndex((item) => item.id === 'psuLoss');
+      if (psuIdx >= 0) {
+        rows.splice(psuIdx, 0, fanLedFallback);
+      } else {
+        rows.push(fanLedFallback);
+      }
+    }
+    if (showPsuRow && !rows.some((item) => item.id === 'psuLoss')) {
+      rows.push({
         id: 'psuLoss',
         label: 'Hao hụt PSU',
         kwh: 0,
@@ -566,9 +622,10 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
         barClass: 'bg-amber-400',
         textClass: "text-amber-300 [[data-gamevault-theme='theme-retro']_&]:text-amber-700",
         dotClass: 'bg-amber-400',
-      },
-    ];
-  }, [breakdownItems, showPsuRow]);
+      });
+    }
+    return rows;
+  }, [breakdownItems, showFanLedRow, showPsuRow]);
 
   const donutSegments = useMemo(
     () => computeDonutSegments(breakdownItems, 52),
@@ -640,6 +697,11 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
         pickXAxisLabelIndices(chartData.bars.length, barPlotWidth < 440 ? 5 : 7),
       ),
     [chartData.bars.length, barPlotWidth],
+  );
+
+  const hasAnyFanLedInTrend = useMemo(
+    () => chartData.bars.some((b) => b.fanLedPct > 0) || fanLedActive,
+    [chartData.bars, fanLedActive],
   );
 
   const hasAnyPsuInTrend = useMemo(
@@ -849,7 +911,8 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
           </div>
 
           <p className="text-xs text-amd-muted">
-            Đo liên tục VGA + CPU + Màn hình (loại trừ LED, RAM, SSD, quạt).
+            Đo liên tục VGA + CPU + Màn hình
+            {fanLedActive ? ' + LED quạt tản Desktop' : ''} (loại trừ RAM, SSD).
           </p>
         </div>
 
@@ -1203,6 +1266,9 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                     VGA {formatWatts(activeSparkPoint.sample.gpuWatts)} · CPU{' '}
                     {formatWatts(activeSparkPoint.sample.cpuWatts)} · Màn{' '}
                     {formatWatts(activeSparkPoint.sample.monitorWatts)}
+                    {activeSparkPoint.sample.fanLedWatts > 0.05
+                      ? ` · LED ${formatWatts(activeSparkPoint.sample.fanLedWatts)}`
+                      : ''}
                     {activeSparkPoint.sample.psuLossWatts > 0.05
                       ? ` · PSU ${formatWatts(activeSparkPoint.sample.psuLossWatts)}`
                       : ''}
@@ -1361,7 +1427,9 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                         ? live?.cpuWatts
                         : item.id === 'monitor'
                           ? live?.monitorWatts
-                          : live?.psuLossWatts;
+                          : item.id === 'fanLed'
+                            ? (live?.fanLedWatts ?? 0)
+                            : live?.psuLossWatts;
 
                   return (
                     <button
@@ -1423,6 +1491,9 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                   )}
                   {activeComponentItem.id === 'monitor' && (
                     <Monitor className="h-3.5 w-3.5 shrink-0 text-indigo-400 [[data-gamevault-theme='theme-retro']_&]:text-indigo-700" />
+                  )}
+                  {activeComponentItem.id === 'fanLed' && (
+                    <Fan className="h-3.5 w-3.5 shrink-0 text-purple-400 [[data-gamevault-theme='theme-retro']_&]:text-purple-700" />
                   )}
                   {activeComponentItem.id === 'psuLoss' && (
                     <Gauge className="h-3.5 w-3.5 shrink-0 text-amber-400 [[data-gamevault-theme='theme-retro']_&]:text-amber-700" />
@@ -1545,6 +1616,29 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                 </div>
               )}
 
+              {activeComponentItem.id === 'fanLed' && (
+                <div className="mt-2 space-y-1 text-[11px] text-amd-muted">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      Trực tiếp:{' '}
+                      <strong className="font-mono tabular-nums text-amd-text">
+                        {formatWatts(live?.fanLedWatts ?? 0)}
+                      </strong>
+                    </span>
+                    <span className="font-mono tabular-nums">
+                      {getDeviceFormFactorLabel(live?.deviceFormFactor)} ·{' '}
+                      {live?.hasDiscreteFans ? 'Có quạt tản rời' : 'Không có quạt rời (0 W)'}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                    <span>Ước tính LED 5V ARGB quạt tản gió trên đường DC</span>
+                    <span className="shrink-0 font-mono">
+                      Nguồn: {getPowerSourceLabel(live?.fanLedSource)}
+                    </span>
+                  </div>
+                </div>
+              )}
+
               {activeComponentItem.id === 'psuLoss' && (
                 <div className="mt-2 space-y-1 text-[11px] text-amd-muted">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1559,7 +1653,9 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                       {live ? `${Math.round(live.psuEfficiencyApplied * 100)}%` : '--'}
                     </span>
                   </div>
-                  <div className="text-[10px]">Chỉ tính trên đường DC (CPU + VGA)</div>
+                  <div className="text-[10px]">
+                    Chỉ tính trên đường DC (CPU + VGA{(live?.fanLedWatts ?? 0) > 0.05 ? ' + LED quạt' : ''})
+                  </div>
                 </div>
               )}
             </div>
@@ -1593,6 +1689,11 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                 <span className="inline-flex items-center gap-1">
                   <span className="h-2 w-2 rounded-sm bg-indigo-400" /> Màn hình
                 </span>
+                {hasAnyFanLedInTrend && (
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-sm bg-purple-500" /> LED quạt
+                  </span>
+                )}
                 {hasAnyPsuInTrend && (
                   <span className="inline-flex items-center gap-1">
                     <span className="h-2 w-2 rounded-sm bg-amber-400" /> PSU
@@ -1756,13 +1857,15 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                       const vgaH = (bar.vgaPct / 100) * barH;
                       const cpuH = (bar.cpuPct / 100) * barH;
                       const monH = (bar.monitorPct / 100) * barH;
+                      const fanLedH = (bar.fanLedPct / 100) * barH;
                       const psuH = (bar.psuLossPct / 100) * barH;
 
                       const yBase = barPlotTopPad + barPlotHeight;
                       const vgaY = yBase - vgaH;
                       const cpuY = vgaY - cpuH;
                       const monY = cpuY - monH;
-                      const psuY = monY - psuH;
+                      const fanLedY = monY - fanLedH;
+                      const psuY = fanLedY - psuH;
 
                       return (
                         <g key={key}>
@@ -1806,6 +1909,15 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                                   width={barWidth}
                                   height={monH + 0.5}
                                   fill={POWER_CHART_COLORS.monitor}
+                                />
+                              )}
+                              {fanLedH > 0 && (
+                                <rect
+                                  x={barX}
+                                  y={fanLedY}
+                                  width={barWidth}
+                                  height={fanLedH + 0.5}
+                                  fill={POWER_CHART_COLORS.fanLed}
                                 />
                               )}
                               {psuH > 0 && (
@@ -1920,6 +2032,17 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                             {formatKwh(hoveredBar.point.monitorKwh, 3)}
                           </span>
                         </span>
+                        {(hoveredBar.point.fanLedKwh ?? 0) > 0 && (
+                          <span className="flex items-center justify-between">
+                            <span className="flex items-center gap-1">
+                              <span className="h-1.5 w-1.5 rounded-full bg-purple-500" />
+                              LED quạt
+                            </span>
+                            <span className="text-amd-text">
+                              {formatKwh(hoveredBar.point.fanLedKwh, 3)}
+                            </span>
+                          </span>
+                        )}
                         {hoveredBar.point.psuLossKwh > 0 && (
                           <span className="flex items-center justify-between">
                             <span className="flex items-center gap-1">
@@ -2015,6 +2138,14 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                   <span>
                     Màn <strong className="text-amd-text">{formatKwh(inspectorBar.point.monitorKwh, 3)}</strong>
                   </span>
+                  {(inspectorBar.point.fanLedKwh ?? 0) > 0 && (
+                    <span>
+                      LED quạt{' '}
+                      <strong className="text-amd-text">
+                        {formatKwh(inspectorBar.point.fanLedKwh, 3)}
+                      </strong>
+                    </span>
+                  )}
                   {inspectorBar.point.psuLossKwh > 0 && (
                     <span>
                       PSU <strong className="text-amd-text">{formatKwh(inspectorBar.point.psuLossKwh, 3)}</strong>
@@ -2097,6 +2228,11 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
               <span className="inline-flex items-center gap-1">
                 <span className="h-2 w-2 rounded-sm bg-indigo-400" /> Màn hình
               </span>
+              {showFanLedRow && (
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-sm bg-purple-500" /> LED quạt
+                </span>
+              )}
               {showPsuRow && (
                 <span className="inline-flex items-center gap-1">
                   <span className="h-2 w-2 rounded-sm bg-amber-400" /> PSU
@@ -2241,6 +2377,12 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                               style={{ width: `${item.monitorPct}%` }}
                             />
                           )}
+                          {item.fanLedPct > 0 && (
+                            <div
+                              className="h-full bg-purple-500"
+                              style={{ width: `${item.fanLedPct}%` }}
+                            />
+                          )}
                           {item.psuLossPct > 0 && (
                             <div
                               className="h-full bg-amber-400"
@@ -2382,6 +2524,16 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                             pct: activeGameItem.monitorPct,
                             barClass: 'bg-indigo-400',
                           },
+                          ...((activeGameItem.entry.fanLedKwh ?? 0) > 0
+                            ? [
+                                {
+                                  label: 'LED quạt',
+                                  kwh: activeGameItem.entry.fanLedKwh ?? 0,
+                                  pct: activeGameItem.fanLedPct,
+                                  barClass: 'bg-purple-500',
+                                },
+                              ]
+                            : []),
                           ...(activeGameItem.entry.psuLossKwh > 0
                             ? [
                                 {
@@ -2515,6 +2667,12 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                             style={{ width: `${item.monitorPct}%` }}
                           />
                         )}
+                        {item.fanLedPct > 0 && (
+                          <div
+                            className="h-full bg-purple-500"
+                            style={{ width: `${item.fanLedPct}%` }}
+                          />
+                        )}
                         {item.psuLossPct > 0 && (
                           <div
                             className="h-full bg-amber-400"
@@ -2646,6 +2804,16 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                           pct: activeSessionItem.monitorPct,
                           barClass: 'bg-indigo-400',
                         },
+                        ...((activeSessionItem.session.fanLedKwh ?? 0) > 0
+                          ? [
+                              {
+                                label: 'LED quạt',
+                                kwh: activeSessionItem.session.fanLedKwh ?? 0,
+                                pct: activeSessionItem.fanLedPct,
+                                barClass: 'bg-purple-500',
+                              },
+                            ]
+                          : []),
                         ...(activeSessionItem.session.psuLossKwh > 0
                           ? [
                               {

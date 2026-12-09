@@ -16,6 +16,12 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { Game, GameStatus, WishlistSearchResult } from '../../shared/types.js';
+import {
+  formatNonSteamMeta,
+  getSearchResultKey,
+  isNonSteamSearchResult,
+} from '../../shared/catalog-search.js';
+import { getCatalogThumbSrc, handleNonSteamImgError } from '../utils/catalog-thumb.js';
 
 export interface AddGameModalProps {
   isOpen: boolean;
@@ -65,6 +71,17 @@ const handleSteamImgError = (e: React.SyntheticEvent<HTMLImageElement>, appId: n
   }
 };
 
+const handleSearchResultImgError = (
+  e: React.SyntheticEvent<HTMLImageElement>,
+  item: Pick<WishlistSearchResult, 'source' | 'appId'>
+) => {
+  if (isNonSteamSearchResult(item)) {
+    handleNonSteamImgError(e);
+    return;
+  }
+  handleSteamImgError(e, item.appId);
+};
+
 /**
  * Modal thêm game vào thư viện ('Đang chơi'):
  * - Tìm kiếm trực tiếp qua Steam API khi gõ tên game để lấy đúng tên, AppID và ảnh bìa/banner.
@@ -89,6 +106,9 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
   const [steamResults, setSteamResults] = useState<WishlistSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [searched, setSearched] = useState(false);
+  const [nonSteamResults, setNonSteamResults] = useState<WishlistSearchResult[]>([]);
+  const [nonSteamSearching, setNonSteamSearching] = useState(false);
+  const [nonSteamSearched, setNonSteamSearched] = useState(false);
   const [browsingExe, setBrowsingExe] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -97,10 +117,12 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchRequestRef = useRef(0);
+  const nonSteamRequestRef = useRef(0);
 
   // Reset all state cleanly whenever modal opens/closes
   useEffect(() => {
     ++searchRequestRef.current;
+    ++nonSteamRequestRef.current;
     if (debounceRef.current) {
       clearTimeout(debounceRef.current);
       debounceRef.current = null;
@@ -118,6 +140,9 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
       setSteamResults([]);
       setSearching(false);
       setSearched(false);
+      setNonSteamResults([]);
+      setNonSteamSearching(false);
+      setNonSteamSearched(false);
       setBrowsingExe(false);
       setSubmitting(false);
       setError(null);
@@ -141,6 +166,11 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
       clearTimeout(debounceRef.current);
       debounceRef.current = null;
     }
+
+    ++nonSteamRequestRef.current;
+    setNonSteamResults([]);
+    setNonSteamSearching(false);
+    setNonSteamSearched(false);
 
     if (!isOpen) return;
 
@@ -179,7 +209,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
           setSearching(false);
         }
       }
-    }, 150);
+    }, 200);
 
     return () => {
       ++searchRequestRef.current;
@@ -202,10 +232,14 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
     });
   };
 
-  const duplicateMatch = findDuplicateGame(title.trim(), selectedSteam?.appId);
+  const duplicateMatch = findDuplicateGame(
+    title.trim(),
+    selectedSteam && !isNonSteamSearchResult(selectedSteam) ? selectedSteam.appId : null
+  );
 
   const handlePickSteam = (item: WishlistSearchResult) => {
-    const dup = findDuplicateGame(item.name, item.appId);
+    const isNonSteam = isNonSteamSearchResult(item);
+    const dup = findDuplicateGame(item.name, isNonSteam ? null : item.appId);
     if (dup) {
       setError(`"${dup.title}" đã có trong thư viện (${STATUS_DISPLAY[dup.status] || dup.status}). Hãy mở game đó trong Thư viện để chỉnh sửa.`);
       return;
@@ -214,6 +248,10 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
     setTitle(item.name);
     setSteamResults([]);
     setSearched(false);
+    ++nonSteamRequestRef.current;
+    setNonSteamResults([]);
+    setNonSteamSearching(false);
+    setNonSteamSearched(false);
     setError(null);
   };
 
@@ -221,7 +259,35 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
     setSelectedSteam(null);
     setSteamResults([]);
     setSearched(false);
+    ++nonSteamRequestRef.current;
+    setNonSteamResults([]);
+    setNonSteamSearching(false);
+    setNonSteamSearched(false);
     setTimeout(() => titleInputRef.current?.focus(), 0);
+  };
+
+  const handleSearchNonSteam = async () => {
+    const clean = title.trim();
+    if (clean.length < 2 || nonSteamSearching || !window.electronAPI?.searchNonSteamGames) return;
+    const reqId = ++nonSteamRequestRef.current;
+    setNonSteamSearching(true);
+    try {
+      const found = await window.electronAPI.searchNonSteamGames(
+        clean,
+        steamResults.map((r) => r.name)
+      );
+      if (reqId !== nonSteamRequestRef.current) return;
+      setNonSteamResults(found || []);
+      setNonSteamSearched(true);
+    } catch {
+      if (reqId !== nonSteamRequestRef.current) return;
+      setNonSteamResults([]);
+      setNonSteamSearched(true);
+    } finally {
+      if (reqId === nonSteamRequestRef.current) {
+        setNonSteamSearching(false);
+      }
+    }
   };
 
   const handleBrowseExe = async () => {
@@ -275,7 +341,10 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
       return;
     }
 
-    const dup = findDuplicateGame(cleanTitle, selectedSteam?.appId);
+    const dup = findDuplicateGame(
+      cleanTitle,
+      selectedSteam && !isNonSteamSearchResult(selectedSteam) ? selectedSteam.appId : null
+    );
     if (dup) {
       setError(`"${dup.title}" đã có trong thư viện (${STATUS_DISPLAY[dup.status] || dup.status}). Không thể thêm trùng hoặc đánh giá lại từ đây.`);
       return;
@@ -289,22 +358,35 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
     try {
       let coverUrl: string | null = null;
       let bannerUrl: string | null = null;
-      let resolvedSteamId: number = selectedSteam?.appId ?? -1;
+      const pickedNonSteam = Boolean(selectedSteam && isNonSteamSearchResult(selectedSteam));
+      let resolvedSteamId: number = pickedNonSteam ? -1 : (selectedSteam?.appId ?? -1);
 
       if (window.electronAPI.searchSteamCovers) {
         try {
           const covers = await window.electronAPI.searchSteamCovers(
             cleanTitle,
-            selectedSteam?.appId
+            pickedNonSteam ? undefined : selectedSteam?.appId,
+            pickedNonSteam
+              ? {
+                  source: 'igdb',
+                  posterUrl: selectedSteam?.posterUrl ?? null,
+                  bannerUrl: selectedSteam?.bannerUrl ?? null,
+                }
+              : undefined
           );
           coverUrl = covers.posterUrl || covers.poster || null;
           bannerUrl = covers.bannerUrl || covers.banner || null;
-          if (resolvedSteamId <= 0 && covers.appId && covers.appId > 0) {
+          if (!pickedNonSteam && resolvedSteamId <= 0 && covers.appId && covers.appId > 0) {
             resolvedSteamId = covers.appId;
           }
         } catch {
           // Offline / lookup timeout — still allow creating the game
         }
+      }
+
+      if (pickedNonSteam) {
+        if (!coverUrl) coverUrl = selectedSteam?.posterUrl || selectedSteam?.headerUrl || null;
+        if (!bannerUrl) bannerUrl = selectedSteam?.bannerUrl || selectedSteam?.headerUrl || null;
       }
 
       const created = await window.electronAPI.createGame({
@@ -422,22 +504,37 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
             )}
           </div>
 
-          {/* Selected Steam Game Preview */}
-          {selectedSteam ? (
-            <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3">
+          {/* Selected Game Preview */}
+          {selectedSteam ? (() => {
+            const selectedIsNonSteam = isNonSteamSearchResult(selectedSteam);
+            const selectedThumb = getCatalogThumbSrc(selectedSteam);
+            return (
+            <div className={`rounded-xl border p-3 ${
+              selectedIsNonSteam
+                ? 'border-amber-500/40 bg-amber-500/10'
+                : 'border-emerald-500/35 bg-emerald-500/10'
+            }`}>
               <div className="flex items-center gap-3">
                 <div className="h-12 w-24 shrink-0 overflow-hidden rounded-lg border border-amd-border bg-amd-dark">
-                  <img
-                    src={selectedSteam.headerUrl}
-                    alt={selectedSteam.name}
-                    onError={(e) => handleSteamImgError(e, selectedSteam.appId)}
-                    className="h-full w-full object-cover"
-                  />
+                  {selectedThumb && (
+                    <img
+                      src={selectedThumb}
+                      alt={selectedSteam.name}
+                      onError={(e) => handleSearchResultImgError(e, selectedSteam)}
+                      className="h-full w-full object-cover"
+                    />
+                  )}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-emerald-400">
+                  <div className={`flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide ${
+                    selectedIsNonSteam ? 'text-amber-300' : 'text-emerald-400'
+                  }`}>
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    <span>Đã liên kết Steam (AppID: {selectedSteam.appId})</span>
+                    <span>
+                      {selectedIsNonSteam
+                        ? `NON-STEAM (${formatNonSteamMeta(selectedSteam)})`
+                        : `Đã liên kết Steam (AppID: ${selectedSteam.appId})`}
+                    </span>
                   </div>
                   <p className="truncate text-sm font-bold text-white">{selectedSteam.name}</p>
                 </div>
@@ -451,7 +548,8 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
                 </button>
               </div>
             </div>
-          ) : (
+            );
+          })() : (
             <div>
               <label className="mb-1 flex items-center justify-between font-semibold text-amd-muted">
                 <span>Tìm trên Steam hoặc nhập tên game (*):</span>
@@ -472,57 +570,126 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
                     setTitle(e.target.value);
                     if (error) setError(null);
                   }}
-                  placeholder="Gõ tên game để tìm từ Steam (vd: Cyberpunk 2077, Elden Ring)..."
+                  placeholder="Gõ tên game (Steam, Epic, Minecraft, Valorant...)..."
                   className="w-full rounded-lg border border-amd-border bg-amd-dark py-2 pl-9 pr-3 text-white outline-none focus:border-amd-red"
                 />
               </div>
 
-              {/* Steam Search Results Dropdown */}
-              {steamResults.length > 0 && (
-                <div className="mt-2 max-h-52 space-y-1 overflow-y-auto rounded-xl border border-amd-border bg-amd-dark p-1.5">
-                  {steamResults.map((item) => {
-                    const dup = findDuplicateGame(item.name, item.appId);
-                    return (
-                      <button
-                        key={item.appId}
-                        type="button"
-                        disabled={Boolean(dup)}
-                        onClick={() => handlePickSteam(item)}
-                        className={`flex w-full items-center gap-3 rounded-lg p-1.5 text-left transition-colors ${
-                          dup ? 'opacity-65 cursor-not-allowed bg-amd-card/60' : 'hover:bg-[#1e2230]'
-                        }`}
-                      >
-                        <div className="h-9 w-16 shrink-0 overflow-hidden rounded border border-amd-border bg-amd-card">
+              {/* Steam (Primary) + On-demand Non-Steam Dropdown */}
+              {title.trim().length >= 2 &&
+                (steamResults.length > 0 || nonSteamResults.length > 0 || nonSteamSearching || nonSteamSearched || searched) && (() => {
+                const renderRow = (item: WishlistSearchResult) => {
+                  const isNonSteam = isNonSteamSearchResult(item);
+                  const dup = findDuplicateGame(item.name, isNonSteam ? null : item.appId);
+                  const thumb = getCatalogThumbSrc(item);
+                  return (
+                    <button
+                      key={getSearchResultKey(item)}
+                      type="button"
+                      disabled={Boolean(dup)}
+                      onClick={() => handlePickSteam(item)}
+                      className={`flex w-full items-center gap-3 rounded-lg p-1.5 text-left transition-colors ${
+                        dup ? 'opacity-65 cursor-not-allowed bg-amd-card/60' : 'hover:bg-[#1e2230]'
+                      }`}
+                    >
+                      <div className="h-9 w-16 shrink-0 overflow-hidden rounded border border-amd-border bg-amd-card">
+                        {thumb && (
                           <img
-                            src={item.headerUrl}
+                            src={thumb}
                             alt={item.name}
-                            onError={(e) => handleSteamImgError(e, item.appId)}
+                            onError={(e) => handleSearchResultImgError(e, item)}
                             className="h-full w-full object-cover"
                           />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate font-semibold text-white">{item.name}</p>
-                          <p className="text-[10px] text-amd-muted">Steam AppID: {item.appId}</p>
-                        </div>
-                        {dup ? (
-                          <span className="shrink-0 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-                            Đã có ({STATUS_DISPLAY[dup.status] || dup.status})
-                          </span>
-                        ) : (
-                          <span className="shrink-0 rounded-md bg-amd-red/15 px-2 py-0.5 text-[10px] font-bold text-amd-red">
-                            Chọn
-                          </span>
                         )}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <p className="truncate font-semibold text-white">{item.name}</p>
+                          {isNonSteam && (
+                            <span className="shrink-0 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-300">
+                              Non-Steam
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-amd-muted">
+                          {isNonSteam ? formatNonSteamMeta(item) : `Steam AppID: ${item.appId}`}
+                        </p>
+                      </div>
+                      {dup ? (
+                        <span className="shrink-0 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                          Đã có ({STATUS_DISPLAY[dup.status] || dup.status})
+                        </span>
+                      ) : (
+                        <span className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                          isNonSteam
+                            ? 'bg-amber-500/15 text-amber-300'
+                            : 'bg-amd-red/15 text-amd-red'
+                        }`}>
+                          Chọn
+                        </span>
+                      )}
+                    </button>
+                  );
+                };
+                return (
+                  <div className="mt-2 max-h-64 space-y-2 overflow-y-auto rounded-xl border border-amd-border bg-amd-dark p-1.5">
+                    {steamResults.length > 0 ? (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between px-2 pt-1 text-[10px] font-bold uppercase tracking-wider text-sky-400">
+                          <span>Steam</span>
+                          <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[9px]">{steamResults.length}</span>
+                        </div>
+                        {steamResults.map(renderRow)}
+                      </div>
+                    ) : searched && !searching ? (
+                      <p className="px-2 py-1.5 text-[11px] text-amd-muted">
+                        Không thấy trên Steam.
+                      </p>
+                    ) : null}
 
-              {searched && !searching && steamResults.length === 0 && title.trim().length >= 2 && (
+                    {window.electronAPI?.searchNonSteamGames && (
+                      <div className="space-y-1.5 border-t border-amd-border/80 pt-2">
+                        <div className="flex items-center justify-between px-2 text-[10px] font-bold uppercase tracking-wider text-amber-400">
+                          <span>Non-Steam • Epic, PC, Console</span>
+                          {nonSteamSearched && (
+                            <span className="rounded border border-amber-500/30 bg-amber-500/15 px-1.5 py-0.5 text-[9px]">
+                              {nonSteamResults.length}
+                            </span>
+                          )}
+                        </div>
+                        {!nonSteamSearched && !nonSteamSearching ? (
+                          <div className="px-1 pb-1">
+                            <button
+                              type="button"
+                              onClick={handleSearchNonSteam}
+                              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-[11px] font-bold text-amber-300 transition-colors hover:bg-amber-500/20 hover:text-amber-200"
+                            >
+                              <Search className="h-3.5 w-3.5" />
+                              <span>Tìm thêm Non-Steam (Epic, Minecraft, Console...)</span>
+                            </button>
+                          </div>
+                        ) : nonSteamSearching ? (
+                          <div className="flex items-center gap-2 px-2 py-1.5 text-[11px] text-amber-300">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <span>Đang tìm mục Non-Steam...</span>
+                          </div>
+                        ) : nonSteamResults.length > 0 ? (
+                          nonSteamResults.map(renderRow)
+                        ) : (
+                          <p className="px-2 pb-1 text-[11px] text-amd-muted">
+                            Không thấy game Non-Steam phù hợp — bạn vẫn có thể bấm "Thêm vào Thư viện" để thêm thủ công.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {searched && !searching && steamResults.length === 0 && nonSteamSearched && nonSteamResults.length === 0 && title.trim().length >= 2 && (
                 <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-amd-muted">
                   <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-                  <span>Không thấy trên Steam — bạn vẫn có thể bấm "Thêm vào Thư viện" để thêm thủ công.</span>
+                  <span>Vẫn có thể bấm "Thêm vào Thư viện" để tự thêm thủ công.</span>
                 </p>
               )}
             </div>

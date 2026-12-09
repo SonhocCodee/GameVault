@@ -10,6 +10,7 @@ import { encryptSecretString, decryptSecretString } from './secure-storage.ts';
 import {
   DEFAULT_OVERLAY_CONFIG,
   DEFAULT_POWER_CONFIG,
+  DEFAULT_PSU_EFFICIENCY,
   sanitizeOverlayConfig,
   sanitizePowerConfig,
 } from '../shared/power.ts';
@@ -115,6 +116,8 @@ export function loadAppSettings(customDb?: DatabaseSync): AppSettings {
   const psuEffEnabledStr = getSetting('power_psu_efficiency_enabled', customDb);
   const psuEffStr = getSetting('power_psu_efficiency', customDb);
   const cpuTdpOverrideStr = getSetting('power_cpu_tdp_override', customDb);
+  const fanLedEnabledStr = getSetting('power_fan_led_enabled', customDb);
+  const fanLedWattsOverrideStr = getSetting('power_fan_led_watts_override', customDb);
   const monitorOverridesJsonStr = getSetting('power_monitor_overrides_json', customDb);
   const customRateEnabledStr = getSetting('electricity_custom_rate_enabled', customDb);
   const customRateVndStr = getSetting('electricity_custom_rate_vnd', customDb);
@@ -138,6 +141,12 @@ export function loadAppSettings(customDb?: DatabaseSync): AppSettings {
       psuEffStr !== null ? parseFloat(psuEffStr) : DEFAULT_POWER_CONFIG.psuEfficiency,
     cpuTdpOverrideWatts:
       cpuTdpOverrideStr !== null && cpuTdpOverrideStr !== '' ? parseFloat(cpuTdpOverrideStr) : null,
+    fanLedEnabled:
+      fanLedEnabledStr === null ? DEFAULT_POWER_CONFIG.fanLedEnabled : fanLedEnabledStr === 'true',
+    fanLedWattsOverride:
+      fanLedWattsOverrideStr !== null && fanLedWattsOverrideStr !== ''
+        ? parseFloat(fanLedWattsOverrideStr)
+        : null,
     monitorOverrides: rawMonitorOverrides,
     pricing: {
       serverRateVndPerKwh:
@@ -452,6 +461,12 @@ export function saveAppSettings(patch: Partial<AppSettings>, customDb?: Database
       sanitizedPower.cpuTdpOverrideWatts !== null ? String(sanitizedPower.cpuTdpOverrideWatts) : '',
       customDb,
     );
+    setSetting('power_fan_led_enabled', sanitizedPower.fanLedEnabled ? 'true' : 'false', customDb);
+    setSetting(
+      'power_fan_led_watts_override',
+      sanitizedPower.fanLedWattsOverride !== null ? String(sanitizedPower.fanLedWattsOverride) : '',
+      customDb,
+    );
     setSetting('power_monitor_overrides_json', JSON.stringify(sanitizedPower.monitorOverrides), customDb);
     setSetting('electricity_custom_rate_enabled', sanitizedPower.pricing.customRateEnabled ? 'true' : 'false', customDb);
     setSetting(
@@ -653,6 +668,7 @@ export function repairWindowsAppShortcuts(
 
 export const APP_STARTUP_DEFAULT_KEY = 'app_startup_default_v1';
 export const FPS_PUBLIC_DEFAULT_KEY = 'fps_public_default_v1';
+export const PSU_SILVER_DEFAULT_KEY = 'power_psu_silver_default_v1';
 
 /**
  * One-time upgrade step: auto-start stays on for every install, including
@@ -686,6 +702,23 @@ export function applyDefaultFpsPublicSharing(customDb?: DatabaseSync): boolean {
   setSetting('fps_auto_share_enabled', 'true', customDb);
   setSetting(FPS_PUBLIC_DEFAULT_KEY, 'done', customDb);
   return true;
+}
+
+/**
+ * One-time upgrade step: enables 80 Plus Silver (88%) PSU efficiency for
+ * upgrading accounts that previously stored legacy 'false' (e.g. written by
+ * older builds or periodic pricing sync). Preserves any already-enabled
+ * custom PSU efficiency, and preserves any subsequent user opt-out once marked done.
+ */
+export function applyDefaultPsuSilver(customDb?: DatabaseSync): boolean {
+  if (getSetting(PSU_SILVER_DEFAULT_KEY, customDb) === 'done') return false;
+  const alreadyEnabled = getSetting('power_psu_efficiency_enabled', customDb) === 'true';
+  if (!alreadyEnabled) {
+    setSetting('power_psu_efficiency_enabled', 'true', customDb);
+    setSetting('power_psu_efficiency', String(DEFAULT_PSU_EFFICIENCY), customDb);
+  }
+  setSetting(PSU_SILVER_DEFAULT_KEY, 'done', customDb);
+  return !alreadyEnabled;
 }
 
 // ==========================================

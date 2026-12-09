@@ -5,7 +5,12 @@ import { readFileSync } from 'node:fs';
 import worker from '../worker/src/index.ts';
 import { verifySessionToken } from '../worker/src/auth.ts';
 import { CommunityLive } from '../worker/src/community-live.ts';
-import { publicRankingCacheKey } from '../worker/src/public-cache.ts';
+import {
+  publicCommunityCacheSpec,
+  publicMonthlyRankingCacheKey,
+  publicRankingCacheKey,
+  publicShopCatalogCacheKey,
+} from '../worker/src/public-cache.ts';
 import { createTestWorkerEnv, createTestSessionToken, authHeader } from './test-helpers-cloudflare.js';
 
 const origin = 'https://example.com';
@@ -267,5 +272,39 @@ test('X-GameVault-Client-IP is only trusted when X-GameVault-Proxy-Auth matches 
     },
   }), env);
   assert.equal(seenKeys.at(-1), '203.0.113.99');
+});
+
+test('monthly rankings and shop catalog edge cache keys normalize viewer-independent requests', () => {
+  const monthlyCurrent = new URL('/api/community/rankings/monthly?month=2099-01&limit=20', origin);
+  const monthlySpecCurrent = publicMonthlyRankingCacheKey(monthlyCurrent);
+  assert.ok(monthlySpecCurrent);
+  assert.equal(monthlySpecCurrent.ttlSeconds, 60);
+
+  const monthlyPast = new URL('/api/community/rankings/monthly?month=2025-01&limit=20', origin);
+  const monthlySpecPast = publicMonthlyRankingCacheKey(monthlyPast);
+  assert.ok(monthlySpecPast);
+  assert.equal(monthlySpecPast.ttlSeconds, 600);
+
+  const authedMonthly = publicCommunityCacheSpec(
+    new Request(monthlyPast, { headers: { Authorization: 'Bearer session' } }),
+    monthlyPast,
+  );
+  assert.ok(authedMonthly);
+  assert.equal(authedMonthly.ttlSeconds, 600);
+
+  const catalogUrl = new URL('/api/community/shop/catalog', origin);
+  const catalogKey = publicShopCatalogCacheKey(catalogUrl);
+  assert.ok(catalogKey);
+  assert.equal(
+    publicCommunityCacheSpec(new Request(catalogUrl, { headers: { Authorization: 'Bearer session' } }), catalogUrl)?.key.url,
+    catalogKey.url,
+  );
+
+  const playersUrl = new URL('/api/community/players?sort=hours&includeTopGames=1', origin);
+  assert.ok(publicCommunityCacheSpec(new Request(playersUrl), playersUrl));
+  assert.equal(
+    publicCommunityCacheSpec(new Request(playersUrl, { headers: { Authorization: 'Bearer session' } }), playersUrl),
+    null,
+  );
 });
 

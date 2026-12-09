@@ -58,6 +58,136 @@ export interface TimelineYearGroup {
   months: TimelineMonthGroup[];
 }
 
+export const UNDATED_YEAR = 0;
+export const UNDATED_MONTH_KEY = 'undated';
+export const UNDATED_LABELS = {
+  header: 'KHÔNG CÓ DỮ LIỆU THỜI GIAN',
+  month: 'Không có dữ liệu thời gian',
+  pill: 'Chưa rõ',
+  card: 'Không rõ ngày',
+  hud: 'Không có dữ liệu',
+} as const;
+
+export function parseTimelineDate(
+  dateStr?: string | null
+): { year: number; month: number; monthKey: string } | null {
+  if (!dateStr) return null;
+  const match = dateStr.trim().match(/^(\d{4})-(\d{2})/);
+  if (!match) return null;
+  const year = parseInt(match[1], 10);
+  const month = parseInt(match[2], 10);
+  if (isNaN(year) || isNaN(month) || year < 1971 || year > 2100 || month < 1 || month > 12) {
+    return null;
+  }
+  return { year, month, monthKey: `${match[1]}-${match[2]}` };
+}
+
+export function buildTimelineYearGroups(
+  games: Iterable<Game>,
+  treeTab: TimelineTreeTab
+): TimelineYearGroup[] {
+  const monthGamesMap = new Map<string, TimelineGameItem[]>();
+  const undatedGames: TimelineGameItem[] = [];
+
+  for (const game of games) {
+    const refDate =
+      treeTab === 'completed'
+        ? game.completed_at
+        : (game.completed_at || game.last_played_at);
+    const item: TimelineGameItem = {
+      game,
+      monthPlaytimeMinutes: game.playtime_minutes || 0,
+      sessionCount: 1,
+      lastSessionDate: refDate || undefined,
+      isCompletedInMonth: treeTab === 'completed' ? true : game.status === 'completed',
+    };
+
+    const parsed = parseTimelineDate(refDate);
+    if (parsed) {
+      let bucket = monthGamesMap.get(parsed.monthKey);
+      if (!bucket) {
+        bucket = [];
+        monthGamesMap.set(parsed.monthKey, bucket);
+      }
+      bucket.push(item);
+    } else {
+      undatedGames.push(item);
+    }
+  }
+
+  const monthsArray: TimelineMonthGroup[] = [];
+  monthGamesMap.forEach((items, monthKey) => {
+    const [yearStr, monthStr] = monthKey.split('-');
+    const year = parseInt(yearStr, 10);
+    const month = parseInt(monthStr, 10);
+    if (isNaN(year) || isNaN(month)) return;
+
+    items.sort((a, b) => {
+      const da = a.game.completed_at || a.game.last_played_at || '';
+      const db = b.game.completed_at || b.game.last_played_at || '';
+      return db.localeCompare(da);
+    });
+
+    const totalMinutes = items.reduce((acc, it) => acc + (it.game.playtime_minutes || 0), 0);
+    monthsArray.push({
+      key: monthKey,
+      year,
+      month,
+      monthLabel: `Tháng ${month.toString().padStart(2, '0')}`,
+      totalMinutes,
+      games: items,
+    });
+  });
+
+  const yearMap = new Map<number, TimelineMonthGroup[]>();
+  for (const m of monthsArray) {
+    let yearMonths = yearMap.get(m.year);
+    if (!yearMonths) {
+      yearMonths = [];
+      yearMap.set(m.year, yearMonths);
+    }
+    yearMonths.push(m);
+  }
+
+  const yearGroups: TimelineYearGroup[] = [];
+  yearMap.forEach((months, year) => {
+    months.sort((a, b) => b.month - a.month);
+    const totalMinutes = months.reduce((acc, m) => acc + m.totalMinutes, 0);
+    const uniqueGameIds = new Set(months.flatMap((m) => m.games.map((g) => g.game.id)));
+
+    yearGroups.push({
+      year,
+      totalMinutes,
+      uniqueGamesCount: uniqueGameIds.size,
+      months,
+    });
+  });
+
+  yearGroups.sort((a, b) => b.year - a.year);
+
+  if (undatedGames.length > 0) {
+    undatedGames.sort((a, b) => a.game.title.localeCompare(b.game.title));
+    const totalMinutes = undatedGames.reduce((acc, it) => acc + (it.game.playtime_minutes || 0), 0);
+    yearGroups.push({
+      year: UNDATED_YEAR,
+      totalMinutes,
+      uniqueGamesCount: undatedGames.length,
+      months: [
+        {
+          key: UNDATED_MONTH_KEY,
+          year: UNDATED_YEAR,
+          month: 0,
+          monthLabel: UNDATED_LABELS.month,
+          totalMinutes,
+          games: undatedGames,
+        },
+      ],
+    });
+  }
+
+  return yearGroups;
+}
+
 export function formatCompactPlaytime(minutes?: number | null): string {
   if (!minutes || minutes <= 0) return '0p';
   if (minutes >= 6000) {
@@ -157,225 +287,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   // Aggregate Sessions & Games into Timeline Tree (Year -> Month -> Games)
   const timelineData = useMemo<TimelineYearGroup[]>(() => {
     if (filteredGamesMap.size === 0) return [];
-
-    // =========================================================================
-    // TAB 1 (CHÍNH): "ĐÃ PHÁ ĐẢO" (Hall of Fame)
-    // Phân nhóm đúng theo tháng/năm phá đảo (completed_at).
-    // Mỗi game xuất hiện DUY NHẤT 1 LẦN tại đúng tháng hoàn thành - không kéo dài qua nhiều tháng!
-    // Các game không có mốc thời gian hoặc <= 2020 được gom vào nhóm "2020 về trước".
-    // =========================================================================
-    if (treeTab === 'completed') {
-      const monthGamesMap = new Map<string, TimelineGameItem[]>();
-      const before2020Games: TimelineGameItem[] = [];
-
-      for (const game of filteredGamesMap.values()) {
-        const completedDate = game.completed_at;
-        const item: TimelineGameItem = {
-          game,
-          monthPlaytimeMinutes: game.playtime_minutes || 0,
-          sessionCount: 1,
-          lastSessionDate: completedDate || undefined,
-          isCompletedInMonth: true,
-        };
-
-        if (completedDate && completedDate.length >= 7 && completedDate.includes('-')) {
-          const yearNum = parseInt(completedDate.slice(0, 4), 10);
-          if (yearNum <= 2020) {
-            before2020Games.push(item);
-          } else {
-            const monthKey = completedDate.slice(0, 7); // 'YYYY-MM'
-            if (!monthGamesMap.has(monthKey)) {
-              monthGamesMap.set(monthKey, []);
-            }
-            monthGamesMap.get(monthKey)!.push(item);
-          }
-        } else {
-          before2020Games.push(item);
-        }
-      }
-
-      const monthsArray: TimelineMonthGroup[] = [];
-
-      monthGamesMap.forEach((items, monthKey) => {
-        const [yearStr, monthStr] = monthKey.split('-');
-        const year = parseInt(yearStr, 10);
-        const month = parseInt(monthStr, 10);
-        if (isNaN(year) || isNaN(month)) return;
-
-        // Sắp xếp game trong tháng: game phá đảo gần nhất lên đầu
-        items.sort((a, b) => {
-          const da = a.game.completed_at || a.game.last_played_at || '';
-          const db = b.game.completed_at || b.game.last_played_at || '';
-          return db.localeCompare(da);
-        });
-
-        const totalMinutes = items.reduce((acc, it) => acc + (it.game.playtime_minutes || 0), 0);
-
-        monthsArray.push({
-          key: monthKey,
-          year,
-          month,
-          monthLabel: `Tháng ${month.toString().padStart(2, '0')}`,
-          totalMinutes,
-          games: items,
-        });
-      });
-
-      const yearMap = new Map<number, TimelineMonthGroup[]>();
-      for (const m of monthsArray) {
-        if (!yearMap.has(m.year)) {
-          yearMap.set(m.year, []);
-        }
-        yearMap.get(m.year)!.push(m);
-      }
-
-      const yearGroups: TimelineYearGroup[] = [];
-      yearMap.forEach((months, year) => {
-        months.sort((a, b) => b.month - a.month);
-        const totalMinutes = months.reduce((acc, m) => acc + m.totalMinutes, 0);
-        const uniqueGameIds = new Set(months.flatMap((m) => m.games.map((g) => g.game.id)));
-
-        yearGroups.push({
-          year,
-          totalMinutes,
-          uniqueGamesCount: uniqueGameIds.size,
-          months,
-        });
-      });
-
-      yearGroups.sort((a, b) => b.year - a.year);
-
-      // Cột mốc "2020 về trước" cho các game không có thời gian hoặc chơi trước 2020
-      if (before2020Games.length > 0) {
-        before2020Games.sort((a, b) => a.game.title.localeCompare(b.game.title));
-        const totalMinutes = before2020Games.reduce((acc, it) => acc + (it.game.playtime_minutes || 0), 0);
-        yearGroups.push({
-          year: 2020,
-          totalMinutes,
-          uniqueGamesCount: before2020Games.length,
-          months: [
-            {
-              key: '2020-00',
-              year: 2020,
-              month: 0,
-              monthLabel: '2020 về trước',
-              totalMinutes,
-              games: before2020Games,
-            },
-          ],
-        });
-      }
-
-      return yearGroups;
-    }
-
-    // =========================================================================
-    // TAB 2: "TẤT CẢ GAME" (All Library Games Tree)
-    // Toàn bộ game trong thư viện. Mỗi game xuất hiện DUY NHẤT 1 LẦN
-    // theo mốc thời gian hoàn thành hoặc chơi gần nhất.
-    // Các game không có mốc thời gian hoặc <= 2020 được gom vào nhóm "2020 về trước".
-    // =========================================================================
-    const monthGamesMap = new Map<string, TimelineGameItem[]>();
-    const before2020Games: TimelineGameItem[] = [];
-
-    for (const game of filteredGamesMap.values()) {
-      const refDate = game.completed_at || game.last_played_at;
-      const item: TimelineGameItem = {
-        game,
-        monthPlaytimeMinutes: game.playtime_minutes || 0,
-        sessionCount: 1,
-        lastSessionDate: refDate || undefined,
-        isCompletedInMonth: game.status === 'completed',
-      };
-
-      if (refDate && refDate.length >= 7 && refDate.includes('-')) {
-        const yearNum = parseInt(refDate.slice(0, 4), 10);
-        if (yearNum <= 2020) {
-          before2020Games.push(item);
-        } else {
-          const monthKey = refDate.slice(0, 7); // 'YYYY-MM'
-          if (!monthGamesMap.has(monthKey)) {
-            monthGamesMap.set(monthKey, []);
-          }
-          monthGamesMap.get(monthKey)!.push(item);
-        }
-      } else {
-        before2020Games.push(item);
-      }
-    }
-
-    const monthsArray: TimelineMonthGroup[] = [];
-
-    monthGamesMap.forEach((items, monthKey) => {
-      const [yearStr, monthStr] = monthKey.split('-');
-      const year = parseInt(yearStr, 10);
-      const month = parseInt(monthStr, 10);
-      if (isNaN(year) || isNaN(month)) return;
-
-      items.sort((a, b) => {
-        const da = a.game.completed_at || a.game.last_played_at || '';
-        const db = b.game.completed_at || b.game.last_played_at || '';
-        return db.localeCompare(da);
-      });
-
-      const totalMinutes = items.reduce((acc, it) => acc + (it.game.playtime_minutes || 0), 0);
-
-      monthsArray.push({
-        key: monthKey,
-        year,
-        month,
-        monthLabel: `Tháng ${month.toString().padStart(2, '0')}`,
-        totalMinutes,
-        games: items,
-      });
-    });
-
-    const yearMap = new Map<number, TimelineMonthGroup[]>();
-    for (const m of monthsArray) {
-      if (!yearMap.has(m.year)) {
-        yearMap.set(m.year, []);
-      }
-      yearMap.get(m.year)!.push(m);
-    }
-
-    const yearGroups: TimelineYearGroup[] = [];
-    yearMap.forEach((months, year) => {
-      months.sort((a, b) => b.month - a.month);
-      const totalMinutes = months.reduce((acc, m) => acc + m.totalMinutes, 0);
-      const uniqueGameIds = new Set(months.flatMap((m) => m.games.map((g) => g.game.id)));
-
-      yearGroups.push({
-        year,
-        totalMinutes,
-        uniqueGamesCount: uniqueGameIds.size,
-        months,
-      });
-    });
-
-    yearGroups.sort((a, b) => b.year - a.year);
-
-    // Cột mốc 2020 về trước cho các game không có thời gian
-    if (before2020Games.length > 0) {
-      before2020Games.sort((a, b) => a.game.title.localeCompare(b.game.title));
-      const totalMinutes = before2020Games.reduce((acc, it) => acc + (it.game.playtime_minutes || 0), 0);
-      yearGroups.push({
-        year: 2020,
-        totalMinutes,
-        uniqueGamesCount: before2020Games.length,
-        months: [
-          {
-            key: '2020-00',
-            year: 2020,
-            month: 0,
-            monthLabel: '2020 về trước',
-            totalMinutes,
-            games: before2020Games,
-          },
-        ],
-      });
-    }
-
-    return yearGroups;
+    return buildTimelineYearGroups(filteredGamesMap.values(), treeTab);
   }, [filteredGamesMap, treeTab]);
 
   const loadMediaForGame = useCallback((gameTitle: string) => {
@@ -624,8 +536,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                           ? 'bg-amd-red text-white shadow-sm shadow-amd-red/30'
                           : 'text-amd-muted hover:bg-[#1b1f2d] hover:text-white'
                       }`}
+                      title={yg.year === UNDATED_YEAR ? UNDATED_LABELS.month : `Năm ${yg.year}`}
                     >
-                      {yg.year === 2020 ? '≤ 2020' : yg.year}
+                      {yg.year === UNDATED_YEAR ? UNDATED_LABELS.pill : yg.year}
                     </button>
                   );
                 })}
@@ -677,7 +590,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                     className="group flex items-center gap-3.5 rounded-2xl border border-amd-border bg-amd-card px-4 py-2.5 text-left transition-all hover:border-amd-red hover:bg-[#1a1e2c]"
                   >
                     <span className="text-xl font-black tracking-wide text-white group-hover:text-amd-red transition-colors">
-                      {yearGroup.year === 2020 ? 'NĂM 2020 VỀ TRƯỚC' : `NĂM ${yearGroup.year}`}
+                      {yearGroup.year === UNDATED_YEAR ? UNDATED_LABELS.header : `NĂM ${yearGroup.year}`}
                     </span>
                     <div className="flex items-center gap-2 border-l border-amd-border pl-3 text-xs text-amd-muted">
                       <span className="font-semibold text-amd-text">
@@ -718,8 +631,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                             <div className="flex items-center gap-2 rounded-xl border border-amd-border bg-amd-card/80 px-3 py-1.5 backdrop-blur-sm">
                               <Calendar className="h-3.5 w-3.5 text-amd-red" />
                               <h3 className="text-sm font-bold text-white">
-                                {monthGroup.year === 2020 && monthGroup.month === 0
-                                  ? '2020 về trước'
+                                {monthGroup.year === UNDATED_YEAR && monthGroup.month === 0
+                                  ? UNDATED_LABELS.month
                                   : `${monthGroup.monthLabel} / ${monthGroup.year}`}
                               </h3>
                             </div>
@@ -799,9 +712,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                                         <div
                                           className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-amber-400/50 bg-amber-950/85 text-amber-300 shadow-sm backdrop-blur-md"
                                           title={
-                                            item.game.completed_at && parseInt(item.game.completed_at.slice(0, 4), 10) > 2020
+                                            parseTimelineDate(item.game.completed_at)
                                               ? `Đã phá đảo: ${formatSafeDate(item.game.completed_at)}`
-                                              : 'Đã phá đảo'
+                                              : 'Đã phá đảo (chưa rõ thời gian)'
                                           }
                                         >
                                           <Trophy className="h-3 w-3" />
@@ -842,18 +755,35 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                                     >
                                       {item.game.title}
                                     </p>
-                                    <div className="mt-0.5 flex items-center justify-between text-[10px] text-amd-muted">
-                                      <span>
-                                        {treeTab === 'completed'
-                                          ? (item.game.completed_at && parseInt(item.game.completed_at.slice(0, 4), 10) > 2020
+                                    <div className="mt-0.5 flex items-center justify-between gap-1 text-[10px] text-amd-muted">
+                                      {(() => {
+                                        const hasCompletedDate = Boolean(parseTimelineDate(item.game.completed_at));
+                                        const hasLastPlayedDate = Boolean(parseTimelineDate(item.game.last_played_at));
+                                        const label =
+                                          treeTab === 'completed'
+                                            ? hasCompletedDate
                                               ? formatSafeDate(item.game.completed_at)
-                                              : '2020 về trước')
-                                          : (item.game.last_played_at && parseInt(item.game.last_played_at.slice(0, 4), 10) > 2020
-                                              ? `Chơi: ${formatSafeDate(item.game.last_played_at)}`
-                                              : '2020 về trước')}
-                                      </span>
+                                              : UNDATED_LABELS.card
+                                            : hasLastPlayedDate
+                                            ? `Chơi: ${formatSafeDate(item.game.last_played_at)}`
+                                            : hasCompletedDate
+                                            ? `Phá đảo: ${formatSafeDate(item.game.completed_at)}`
+                                            : UNDATED_LABELS.card;
+                                        const isUndated =
+                                          treeTab === 'completed'
+                                            ? !hasCompletedDate
+                                            : !hasLastPlayedDate && !hasCompletedDate;
+                                        return (
+                                          <span
+                                            className="truncate"
+                                            title={isUndated ? UNDATED_LABELS.month : label}
+                                          >
+                                            {label}
+                                          </span>
+                                        );
+                                      })()}
                                       {item.game.user_rating && (
-                                        <span className="flex items-center gap-0.5 font-bold text-amber-400">
+                                        <span className="flex shrink-0 items-center gap-0.5 font-bold text-amber-400">
                                           <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
                                           {item.game.user_rating}
                                         </span>
@@ -983,18 +913,18 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                   <>
                     <Trophy className="h-3 w-3 text-amber-400" />
                     <span>
-                      {hoveredData.item.game.completed_at && parseInt(hoveredData.item.game.completed_at.slice(0, 4), 10) > 2020
+                      {parseTimelineDate(hoveredData.item.game.completed_at)
                         ? formatSafeDate(hoveredData.item.game.completed_at)
-                        : '2020 về trước'}
+                        : UNDATED_LABELS.hud}
                     </span>
                   </>
                 ) : (
                   <>
                     <Calendar className="h-3 w-3 text-blue-400" />
                     <span>
-                      {hoveredData.item.lastSessionDate && parseInt(hoveredData.item.lastSessionDate.slice(0, 4), 10) > 2020
+                      {parseTimelineDate(hoveredData.item.lastSessionDate)
                         ? formatSafeDate(hoveredData.item.lastSessionDate)
-                        : '2020 về trước'}
+                        : UNDATED_LABELS.hud}
                     </span>
                   </>
                 )}

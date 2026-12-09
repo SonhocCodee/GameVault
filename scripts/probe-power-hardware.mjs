@@ -1,8 +1,13 @@
 import os from 'node:os';
-import { computePowerAggregate } from '../src/shared/power.ts';
+import {
+  computePowerAggregate,
+  DEFAULT_POWER_CONFIG,
+  DEFAULT_PSU_EFFICIENCY,
+} from '../src/shared/power.ts';
 import { GpuPowerMonitor } from '../src/main/power/gpu-power.ts';
 import { CpuPowerMonitor } from '../src/main/power/cpu-power.ts';
 import { MonitorPowerManager } from '../src/main/power/monitor-power.ts';
+import { DeviceCoolingDetector, resolveFanLedPower } from '../src/main/power/device-cooling.ts';
 
 async function main() {
   const cpuName = os.cpus()?.[0]?.model || null;
@@ -13,6 +18,7 @@ async function main() {
     fetchImpl: async () => new Response('{"found":false}', { status: 200 }),
     getAuthToken: async () => null,
   });
+  const coolingDetector = new DeviceCoolingDetector();
 
   try {
     // Prime delta-based sensors (GetSystemTimes, IGCL energy counter)
@@ -25,12 +31,21 @@ async function main() {
       monitor.sample(),
     ]);
 
+    const cooling = await coolingDetector.detect({
+      cpuName: cpuReading.name ?? cpuName,
+      hasInternalDisplay: monitorSnapshot.monitors.some((m) => m.isLaptopInternal),
+    });
+    const fanLed = resolveFanLedPower(DEFAULT_POWER_CONFIG, cooling);
+
     const aggregate = computePowerAggregate({
       gpuWatts: gpuReading.watts,
       cpuWatts: cpuReading.watts,
+      fanLedWatts: fanLed.watts,
       monitorWatts: monitorSnapshot.totalMonitorWatts,
-      psuEfficiencyEnabled: false,
-      psuEfficiency: 0.85,
+      psuEfficiencyEnabled: DEFAULT_POWER_CONFIG.psuEfficiencyEnabled,
+      psuEfficiency: DEFAULT_PSU_EFFICIENCY,
+      onBattery: cpuReading.onBattery,
+      deviceFormFactor: cooling.deviceFormFactor,
     });
 
     const summary = {
@@ -39,6 +54,8 @@ async function main() {
       timestamp: new Date().toISOString(),
       gpu: gpuReading,
       cpu: cpuReading,
+      cooling,
+      fanLed,
       monitors: monitorSnapshot.monitors,
       monitorSummary: {
         count: monitorSnapshot.monitors.length,

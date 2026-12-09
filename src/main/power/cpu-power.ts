@@ -27,6 +27,8 @@ export interface LhmSensorSnapshot {
   gpuLoadPct: number | null;
   gpuTempC: number | null;
   acpiBatteryDischargeWatts: number | null;
+  nonGpuFanCount: number | null;
+  nonGpuActiveFanCount: number | null;
   collectedAt: number;
 }
 
@@ -132,8 +134,9 @@ const FILE_MAP_READ = 0x0004;
 const HWINFO_SM2_NAMES = ['Global\\HWiNFO_SENS_SM2', 'HWiNFO_SENS_SM2'] as const;
 const HWINFO_HEADER_SIZE = 44;
 const MAX_HWINFO_MAP_BYTES = 4 * 1024 * 1024;
-const SENSOR_TYPE_POWER = 5;
 const SENSOR_TYPE_TEMP = 1;
+const SENSOR_TYPE_FAN = 3;
+const SENSOR_TYPE_POWER = 5;
 const SENSOR_TYPE_USAGE = 7;
 
 function readNullTerminatedAscii(buf: Buffer, start: number, maxLen: number): string {
@@ -383,6 +386,8 @@ export function maybeRefreshLhmSensors(
     let gpuPowerWatts: number | null = null;
     let gpuLoadPct: number | null = null;
     let gpuTempC: number | null = null;
+    let fanCount = 0;
+    let activeFanCount = 0;
 
     for (const s of list) {
       const name = String(s?.Name || '');
@@ -409,6 +414,11 @@ export function maybeRefreshLhmSensors(
         if (/gpu\s*core/i.test(name) && gpuTempC === null && val > 0 && val < 150) {
           gpuTempC = val;
         }
+      } else if (type === 'Fan') {
+        if (!/gpu/i.test(name) && !/gpu/i.test(parent) && val >= 0) {
+          fanCount++;
+          if (val > 0) activeFanCount++;
+        }
       }
     }
 
@@ -416,6 +426,8 @@ export function maybeRefreshLhmSensors(
       raw?.batteryDischargeWatts != null && Number.isFinite(Number(raw.batteryDischargeWatts))
         ? Number(raw.batteryDischargeWatts)
         : null;
+    const nonGpuFanCount = list.length > 0 ? fanCount : null;
+    const nonGpuActiveFanCount = list.length > 0 ? activeFanCount : null;
 
     if (
       cpuPackageWatts === null &&
@@ -423,7 +435,8 @@ export function maybeRefreshLhmSensors(
       gpuPowerWatts === null &&
       gpuLoadPct === null &&
       gpuTempC === null &&
-      batt === null
+      batt === null &&
+      nonGpuFanCount === null
     ) {
       cachedLhmSnapshot = null;
       return null;
@@ -436,6 +449,8 @@ export function maybeRefreshLhmSensors(
       gpuLoadPct,
       gpuTempC,
       acpiBatteryDischargeWatts: batt,
+      nonGpuFanCount,
+      nonGpuActiveFanCount,
       collectedAt: customNowFn(),
     };
     return cachedLhmSnapshot;
@@ -477,7 +492,7 @@ $sensors = @()
 foreach ($ns in @('root\\LibreHardwareMonitor', 'root\\OpenHardwareMonitor')) {
   $rows = @(Get-CimInstance -Namespace $ns -ClassName Sensor)
   if ($rows.Count -gt 0) {
-    $sensors = $rows | Where-Object { $_.SensorType -in @('Power', 'Load', 'Temperature') } | ForEach-Object {
+    $sensors = $rows | Where-Object { $_.SensorType -in @('Power', 'Load', 'Temperature', 'Fan') } | ForEach-Object {
       [ordered]@{
         Name = "$($_.Name)"
         Parent = "$($_.Parent)"
@@ -537,7 +552,7 @@ function fileTimeToBigInt(ft: { dwLowDateTime: number; dwHighDateTime: number })
   return (BigInt(ft.dwHighDateTime >>> 0) << 32n) | BigInt(ft.dwLowDateTime >>> 0);
 }
 
-function readWin32SystemPowerStatus(): { onBattery: boolean; hasBattery: boolean } {
+export function readWin32SystemPowerStatus(): { onBattery: boolean; hasBattery: boolean } {
   const win = getWin32CpuBindings();
   if (!win) return { onBattery: false, hasBattery: false };
   try {
@@ -755,4 +770,4 @@ export class CpuPowerMonitor {
   }
 }
 
-export { SENSOR_TYPE_POWER, SENSOR_TYPE_TEMP, SENSOR_TYPE_USAGE };
+export { SENSOR_TYPE_FAN, SENSOR_TYPE_POWER, SENSOR_TYPE_TEMP, SENSOR_TYPE_USAGE };

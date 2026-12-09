@@ -7,6 +7,8 @@ import type { CommunityPost } from "../../shared/community.ts";
 
 export interface LiveFeedHandlers {
   onPost?: (postId: string) => void;
+  onPostDeleted?: (postId: string) => void;
+  onNotify?: (uid: string) => void;
   onNowPlaying?: (snapshot: CommunityNowPlayingSnapshot) => void;
 }
 
@@ -62,6 +64,9 @@ export function subscribeToFeed(
         handlers.onNowPlaying?.({
           type: "now-playing",
           players: event.players,
+          recentPlayers: Array.isArray(event.recentPlayers)
+            ? event.recentPlayers
+            : [],
           totalPlayers:
             typeof event.totalPlayers === "number"
               ? event.totalPlayers
@@ -69,6 +74,16 @@ export function subscribeToFeed(
           totalGames:
             typeof event.totalGames === "number" ? event.totalGames : 0,
         });
+        return;
+      }
+      if (event?.type === "post-deleted" && typeof event.postId === "string" && COMMUNITY_POST_ID.test(event.postId)) {
+        retryDelay = 1000;
+        handlers.onPostDeleted?.(event.postId);
+        return;
+      }
+      if (event?.type === "notify" && typeof event.uid === "string" && event.uid.trim()) {
+        retryDelay = 1000;
+        handlers.onNotify?.(event.uid.trim());
         return;
       }
       if (!Number.isSafeInteger(event?.sequence) || event.sequence < 0) return;

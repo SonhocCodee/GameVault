@@ -107,6 +107,7 @@ export interface Session {
   vga_wh?: number | null;
   cpu_wh?: number | null;
   monitor_wh?: number | null;
+  fan_led_wh?: number | null;
   psu_loss_wh?: number | null;
   cost_vnd?: number | null;
   avg_watts?: number | null;
@@ -670,16 +671,28 @@ export interface PlaytimeWatchStatus {
   lastLogActivity: string | null;
 }
 
+export type CatalogSearchSource = 'steam' | 'igdb';
+
 export interface WishlistSearchResult {
   appId: number;
   name: string;
-  /** 16:9 header capsule preview from the Steam CDN. */
+  /** 16:9 header capsule preview from the Steam CDN (or IGDB artwork/cover proxy). */
   headerUrl: string;
+  source?: CatalogSearchSource;
+  resultKey?: string;
+  igdbId?: number;
+  releaseYear?: number | null;
+  platformLabel?: string | null;
+  posterUrl?: string | null;
+  bannerUrl?: string | null;
 }
 
 export interface AddWishlistPayload {
   title: string;
   steamId?: number;
+  source?: CatalogSearchSource;
+  posterUrl?: string | null;
+  bannerUrl?: string | null;
   /** 'backlog' (mặc định) = Chờ chơi (Wishlist); 'completed' = Đã phá đảo (đã chơi ở máy khác, không có giờ chơi tại đây). */
   status?: 'backlog' | 'completed';
   /** Điểm cá nhân 1-10 (không bắt buộc — null = chưa chấm). */
@@ -766,7 +779,11 @@ export interface ElectronAPI {
   getGameMedia(gameTitle: string): Promise<MediaItem[]>;
   
   // Covers
-  searchSteamCovers(gameTitle: string, steamId?: number): Promise<SteamCoversResult>;
+  searchSteamCovers(
+    gameTitle: string,
+    steamId?: number,
+    hints?: { source?: CatalogSearchSource; posterUrl?: string | null; bannerUrl?: string | null }
+  ): Promise<SteamCoversResult>;
   uploadCustomCover(gameId: number, type: 'poster' | 'banner'): Promise<string | null>;
   setCoverFromScreenshot?(gameId: number, type: 'poster' | 'banner', screenshotPath: string): Promise<string>;
   enrichCovers?(): Promise<number>;
@@ -778,6 +795,7 @@ export interface ElectronAPI {
 
   // Wishlist & external catalog ('Chờ chơi' / 'Đã phá đảo' — search Steam, add with cover/banner only)
   searchWishlistGames?(query: string): Promise<WishlistSearchResult[]>;
+  searchNonSteamGames?(query: string, excludeTitles?: string[]): Promise<WishlistSearchResult[]>;
   addWishlistGame?(payload: AddWishlistPayload): Promise<Game>;
   browseGameExe?(): Promise<BrowseGameExeResult | null>;
   

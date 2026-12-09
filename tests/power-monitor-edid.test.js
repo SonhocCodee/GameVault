@@ -33,6 +33,7 @@ import {
   GpuPowerMonitor,
 } from '../src/main/power/gpu-power.ts';
 import { PowerService } from '../src/main/power/power-service.ts';
+import { DeviceCoolingDetector } from '../src/main/power/device-cooling.ts';
 import { FpsMonitor } from '../src/main/fps-monitor.ts';
 
 function toUint16Chars(str) {
@@ -630,6 +631,7 @@ describe('Hardware Sensor Parsers & PowerService 24/7 Loop', () => {
       getWorkerBaseUrl: () => 'https://worker.test',
       skipHardwareHint: true,
     });
+    service.updatePowerConfig({ psuEfficiencyEnabled: false, fanLedEnabled: false });
     await service.setMonitorManualWatts('VIRTUAL_DISPLAY', 40);
 
     await service.syncServerPricing(true);
@@ -708,6 +710,7 @@ describe('Hardware Sensor Parsers & PowerService 24/7 Loop', () => {
       getLiveFps: () => ({ fpsCurrent: null, fps1PctLow: null, frametimeMs: null }),
       skipHardwareHint: true,
     });
+    service.updatePowerConfig({ psuEfficiencyEnabled: false, fanLedEnabled: false });
     await service.setMonitorManualWatts('VIRTUAL_DISPLAY', 20);
 
     // Sample 5 seconds (buffered in memory, not yet flushed to SQLite since < 15s)
@@ -738,5 +741,141 @@ describe('Hardware Sensor Parsers & PowerService 24/7 Loop', () => {
     assert.equal(refreshed[0].source, 'heuristic');
 
     service.dispose();
+  });
+
+  it('PowerService applies 80 Plus Silver (0.88) + 5W Fan LED on verified desktop and 0W Fan LED on laptop', async () => {
+    const makeMockMon = (isLaptopInternal) =>
+      new MonitorPowerManager({
+        db,
+        wmiProvider: async () => [
+          {
+            instanceName: isLaptopInternal ? 'DISPLAY\\AUO1234\\1' : 'DISPLAY\\DELA1B2\\1',
+            manufacturer: isLaptopInternal ? 'AUO' : 'DEL',
+            productCode: isLaptopInternal ? '1234' : 'A1B2',
+            friendlyName: isLaptopInternal ? 'Internal eDP' : 'DELL U2723QE',
+            serialNumber: 'S1',
+            diagonalInches: isLaptopInternal ? 15.6 : 27,
+            isLaptopInternal,
+            wmiBrightnessPct: isLaptopInternal ? 100 : null,
+          },
+        ],
+        screenProvider: () => [],
+        ddcProvider: () => [],
+      });
+
+    // 1. Verified Desktop: GPU 176W + CPU 83W + Fan LED 5W = 264W DC / 0.88 = 300W AC + 28W Monitor = 328W total
+    const desktopDetector = new DeviceCoolingDetector({
+      platform: 'win32',
+      wmiProbe: async () => ({ chassisTypes: [3], pcSystemType: 1, batteries: [] }),
+      readSystemPowerStatus: () => ({ onBattery: false, hasBattery: false }),
+      readHwinfoFanStats: () => ({ count: null, activeCount: null }),
+      readLhmFanStats: () => ({ count: null, activeCount: null }),
+    });
+    const desktopSvc = new PowerService({
+      db,
+      gpuMonitor: {
+        setGpuHint() {},
+        async sample() {
+          return { watts: 176, source: 'nvml', loadPct: 90, tempC: 68, name: 'RTX 4070' };
+        },
+        dispose() {},
+      },
+      cpuMonitor: {
+        setCpuHint() {},
+        setTdpOverride() {},
+        async sample() {
+          return {
+            watts: 83,
+            source: 'estimated',
+            loadPct: 60,
+            freqRatio: 1,
+            tdpWatts: 65,
+            name: 'Intel(R) Core(TM) i5-14400',
+            onBattery: false,
+            acpiBatteryWatts: null,
+          };
+        },
+        dispose() {},
+      },
+      monitorManager: makeMockMon(false),
+      coolingDetector: desktopDetector,
+      getActiveGame: () => ({ gameId: null, gameTitle: null, sessionId: null }),
+      getLiveFps: () => ({ fpsCurrent: null, fps1PctLow: null, frametimeMs: null }),
+      skipHardwareHint: true,
+    });
+    await desktopSvc.setMonitorManualWatts('DELA1B2', 28);
+
+    const t0 = new Date(2026, 11, 9, 10, 0, 0).getTime();
+    await desktopSvc.sampleOnce(t0);
+    const deskSnap = await desktopSvc.sampleOnce(t0 + 10_000);
+    assert.ok(deskSnap);
+    assert.equal(deskSnap.deviceFormFactor, 'desktop');
+    assert.equal(deskSnap.hasDiscreteFans, true);
+    assert.equal(deskSnap.fanLedWatts, 5);
+    assert.equal(deskSnap.fanLedSource, 'estimated');
+    assert.equal(deskSnap.psuEfficiencyApplied, 0.88);
+    assert.equal(deskSnap.psuLossWatts, 36);
+    assert.equal(deskSnap.totalWatts, 328);
+
+    desktopSvc.flushNow();
+    const bucket = db.prepare('SELECT fan_led_wh, avg_fan_led_w, total_wh FROM power_buckets LIMIT 1').get();
+    assert.ok(Math.abs(bucket.fan_led_wh - (5 * 10) / 3600) < 1e-6);
+    assert.ok(Math.abs(bucket.avg_fan_led_w - 5) < 1e-6);
+    desktopSvc.dispose();
+
+    // 2. Laptop (internal eDP + mobile chassis + battery): GPU 60W + CPU 28W + Fan LED 0W = 88W DC / 0.88 = 100W AC + 10W Monitor = 110W
+    const laptopDetector = new DeviceCoolingDetector({
+      platform: 'win32',
+      wmiProbe: async () => ({ chassisTypes: [10], pcSystemType: 2, batteries: [{ Name: 'Laptop Battery' }] }),
+      readSystemPowerStatus: () => ({ onBattery: false, hasBattery: true }),
+      readHwinfoFanStats: () => ({ count: null, activeCount: null }),
+      readLhmFanStats: () => ({ count: null, activeCount: null }),
+    });
+    const laptopSvc = new PowerService({
+      db,
+      gpuMonitor: {
+        setGpuHint() {},
+        async sample() {
+          return { watts: 60, source: 'nvml', loadPct: 75, tempC: 72, name: 'RTX 4060 Laptop' };
+        },
+        dispose() {},
+      },
+      cpuMonitor: {
+        setCpuHint() {},
+        setTdpOverride() {},
+        async sample() {
+          return {
+            watts: 28,
+            source: 'estimated',
+            loadPct: 40,
+            freqRatio: 1,
+            tdpWatts: 45,
+            name: 'Intel(R) Core(TM) i7-13700H',
+            onBattery: false,
+            acpiBatteryWatts: null,
+          };
+        },
+        dispose() {},
+      },
+      monitorManager: makeMockMon(true),
+      coolingDetector: laptopDetector,
+      getActiveGame: () => ({ gameId: null, gameTitle: null, sessionId: null }),
+      getLiveFps: () => ({ fpsCurrent: null, fps1PctLow: null, frametimeMs: null }),
+      skipHardwareHint: true,
+    });
+    await laptopSvc.setMonitorManualWatts('AUO1234', 10);
+    // Even if user somehow passed a manual fanLedWattsOverride, laptop blocks it to 0 W
+    laptopSvc.updatePowerConfig({ fanLedWattsOverride: 15 });
+
+    const lapSnap = await laptopSvc.sampleOnce(t0 + 20_000);
+    assert.ok(lapSnap);
+    assert.equal(lapSnap.deviceFormFactor, 'laptop');
+    assert.equal(lapSnap.hasDiscreteFans, false);
+    assert.equal(lapSnap.fanLedWatts, 0);
+    assert.equal(lapSnap.fanLedSource, 'unavailable');
+    assert.equal(lapSnap.psuEfficiencyApplied, 0.88);
+    assert.equal(lapSnap.psuLossWatts, 12);
+    assert.equal(lapSnap.totalWatts, 110);
+    laptopSvc.dispose();
   });
 });

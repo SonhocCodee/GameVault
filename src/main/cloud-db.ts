@@ -258,6 +258,76 @@ export async function lookupCloudIgdbCover(
   }
 }
 
+export interface NonSteamCatalogItem {
+  igdbId: number;
+  name: string;
+  headerUrl: string;
+  posterUrl: string | null;
+  bannerUrl: string | null;
+  releaseYear: number | null;
+  platformLabel: string | null;
+}
+
+export async function searchCloudNonSteamCatalog(
+  query: string,
+  opts?: { limit?: number; fetchImpl?: FetchLike }
+): Promise<NonSteamCatalogItem[]> {
+  const cleanQuery = (query || '').trim().replace(/\s+/g, ' ');
+  if (cleanQuery.length < 2) return [];
+
+  const limit = Number.isFinite(opts?.limit) ? Math.min(12, Math.max(1, Math.trunc(opts!.limit!))) : 8;
+  const params = new URLSearchParams({
+    q: cleanQuery.slice(0, 100),
+    limit: String(limit),
+  });
+  const reqPath = `/api/catalog/non-steam-search?${params.toString()}`;
+
+  try {
+    let resp: Response;
+    if (opts?.fetchImpl) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 4500);
+      try {
+        resp = (await opts.fetchImpl(`${getWorkerBaseUrl()}${reqPath}`, {
+          method: 'GET',
+          signal: ctrl.signal,
+        })) as Response;
+      } finally {
+        clearTimeout(timer);
+      }
+    } else {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 4500);
+      try {
+        resp = await apiFetch(reqPath, { method: 'GET', signal: ctrl.signal }, false);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    if (!resp || !resp.ok) return [];
+    const data = await resp.json();
+    if (!Array.isArray(data?.results)) return [];
+    const items: NonSteamCatalogItem[] = [];
+    for (const row of data.results) {
+      const igdbId = Number(row?.igdbId);
+      const name = typeof row?.name === 'string' ? row.name.trim() : '';
+      if (!Number.isInteger(igdbId) || igdbId <= 0 || !name) continue;
+      items.push({
+        igdbId,
+        name,
+        headerUrl: typeof row?.headerUrl === 'string' ? row.headerUrl : '',
+        posterUrl: typeof row?.posterUrl === 'string' ? row.posterUrl : null,
+        bannerUrl: typeof row?.bannerUrl === 'string' ? row.bannerUrl : null,
+        releaseYear: typeof row?.releaseYear === 'number' && Number.isFinite(row.releaseYear) ? row.releaseYear : null,
+        platformLabel: typeof row?.platformLabel === 'string' ? row.platformLabel : null,
+      });
+    }
+    return items;
+  } catch {
+    return [];
+  }
+}
+
 export async function getCloudGameCover(gameKey: string): Promise<CloudCoverResult | null> {
   try {
     const resp = await apiFetch(`/api/covers/${encodeURIComponent(gameKey)}`, { method: 'GET' }, false);
@@ -854,6 +924,7 @@ export async function sendCommunityNowPlaying(
         title: string;
         steamId?: number | null;
         coverUrl?: string | null;
+        bannerUrl?: string | null;
         startedAt?: string;
       },
 ): Promise<void> {

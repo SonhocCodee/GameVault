@@ -1723,6 +1723,86 @@ async function resolveSteamArtForTitle(
 }
 
 /**
+ * Resolves cover & banner art strictly for a Non-Steam title using curated
+ * overrides, the shared cloud catalog, IGDB search hints, or Worker IGDB
+ * fallback — never runs Steam AppID lookup.
+ */
+export async function resolveNonSteamCovers(
+  gameTitle: string,
+  hints?: { posterUrl?: string | null; bannerUrl?: string | null },
+  opts: LiveResolveOptions = {}
+): Promise<SteamCoversResult> {
+  const cleanTitle = (gameTitle || '').trim();
+  const nonSteamItem = findNonSteamCover(cleanTitle);
+  const gameKey = canonicalNonSteamGameKeyFromTitle(cleanTitle);
+
+  let posterUrl: string | undefined = nonSteamItem?.poster;
+  let bannerUrl: string | undefined = nonSteamItem?.banner;
+
+  if (!posterUrl || !bannerUrl) {
+    try {
+      const cloudCover = await getCloudGameCover(gameKey);
+      if (cloudCover && cloudCover.found && (cloudCover.coverUrl || cloudCover.bannerUrl)) {
+        const coverHealthy =
+          !cloudCover.coverUrl ||
+          !isSteamStaticUrl(cloudCover.coverUrl) ||
+          (await isUrlHealthy(cloudCover.coverUrl, opts));
+        const bannerHealthy =
+          !cloudCover.bannerUrl ||
+          !isSteamStaticUrl(cloudCover.bannerUrl) ||
+          (await isUrlHealthy(cloudCover.bannerUrl, opts));
+        if (coverHealthy && !posterUrl && cloudCover.coverUrl) {
+          posterUrl = cloudCover.coverUrl;
+        }
+        if (bannerHealthy && !bannerUrl && cloudCover.bannerUrl) {
+          bannerUrl = cloudCover.bannerUrl;
+        }
+      }
+    } catch {}
+  }
+
+  if (!posterUrl && hints?.posterUrl) {
+    posterUrl = hints.posterUrl;
+  }
+  if (!bannerUrl && hints?.bannerUrl) {
+    bannerUrl = hints.bannerUrl;
+  }
+
+  if (!posterUrl || !bannerUrl) {
+    try {
+      const cloudIgdb = await lookupCloudIgdbCover(cleanTitle, null, { fetchImpl: opts.fetchImpl });
+      if (cloudIgdb?.found) {
+        if (!posterUrl && cloudIgdb.posterUrl) posterUrl = cloudIgdb.posterUrl;
+        if (!bannerUrl && cloudIgdb.bannerUrl) bannerUrl = cloudIgdb.bannerUrl;
+      }
+    } catch {}
+  }
+
+  if (posterUrl || bannerUrl) {
+    try {
+      const cached = await cacheCloudGameCover({
+        gameKey,
+        title: cleanTitle,
+        steamId: null,
+        sourcePosterUrl: posterUrl,
+        sourceBannerUrl: bannerUrl,
+      });
+      if (cached && (cached.coverUrl || cached.bannerUrl)) {
+        posterUrl = cached.coverUrl || posterUrl;
+        bannerUrl = cached.bannerUrl || bannerUrl;
+      }
+    } catch {}
+  }
+
+  return {
+    posterUrl,
+    bannerUrl,
+    poster: posterUrl,
+    banner: bannerUrl,
+  };
+}
+
+/**
  * Fast search for Steam cover art.
  * Returns direct CDN URLs for vertical 2:3 poster and 16:9 hero banner.
  * Resolution order: curated non-Steam map → Steam AppID (param → dictionary →
@@ -1732,8 +1812,12 @@ async function resolveSteamArtForTitle(
 export async function searchSteamCovers(
   gameTitle: string,
   steamId?: number,
-  opts: LiveResolveOptions = {}
+  opts: LiveResolveOptions = {},
+  hints?: { source?: 'steam' | 'igdb'; posterUrl?: string | null; bannerUrl?: string | null }
 ): Promise<SteamCoversResult> {
+  if (hints?.source === 'igdb') {
+    return resolveNonSteamCovers(gameTitle, hints, opts);
+  }
   const normMatch = normalizeForMatch(gameTitle);
 
   // 1. Check curated non-steam covers first (e.g. Alan Wake 2, Requiem, Bloodborne, LoL, FC Online)

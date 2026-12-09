@@ -6,6 +6,16 @@ export interface CommunityPostCreated {
   sequence: number;
 }
 
+export interface CommunityPostDeleted {
+  type: "post-deleted";
+  postId: string;
+}
+
+export interface CommunityNotifyPing {
+  type: "notify";
+  uid: string;
+}
+
 export interface NowPlayingPlayer {
   uid: string;
   nickname: string;
@@ -15,6 +25,7 @@ export interface NowPlayingPlayer {
   title: string;
   steamId?: number | null;
   coverUrl: string | null;
+  bannerUrl?: string | null;
   startedAt: string;
   updatedAt: number;
 }
@@ -24,6 +35,7 @@ export interface NowPlayingGameGroup {
   title: string;
   steamId?: number | null;
   coverUrl: string | null;
+  bannerUrl?: string | null;
   players: Array<{
     uid: string;
     nickname: string;
@@ -33,12 +45,52 @@ export interface NowPlayingGameGroup {
   }>;
 }
 
+export interface RecentPlayingPlayer {
+  uid: string;
+  nickname: string;
+  avatarUrl: string | null;
+  shopLook?: ShopLook;
+  gameKey: string;
+  title: string;
+  steamId?: number | null;
+  coverUrl: string | null;
+  bannerUrl?: string | null;
+  startedAt: string;
+  endedAt: string;
+  endedAtMs: number;
+}
+
+export interface RecentPlayingGameGroup {
+  gameKey: string;
+  title: string;
+  steamId?: number | null;
+  coverUrl: string | null;
+  bannerUrl?: string | null;
+  lastPlayedAt: string;
+  lastPlayedAtMs: number;
+  players: Array<{
+    uid: string;
+    nickname: string;
+    avatarUrl: string | null;
+    shopLook?: ShopLook;
+    startedAt: string;
+    endedAt: string;
+  }>;
+}
+
 export interface CommunityNowPlayingSnapshot {
   type: "now-playing";
   players: NowPlayingPlayer[];
+  recentPlayers?: RecentPlayingPlayer[];
   totalPlayers: number;
   totalGames: number;
 }
+
+export type CommunityLiveEvent =
+  | CommunityPostCreated
+  | CommunityPostDeleted
+  | CommunityNotifyPing
+  | CommunityNowPlayingSnapshot;
 
 export const COMMUNITY_LIVE_PATH = "/api/community/live";
 export const COMMUNITY_NOW_PLAYING_PATH = "/api/community/now-playing";
@@ -47,6 +99,17 @@ export const COMMUNITY_POST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 export const NOW_PLAYING_TTL_MS = 25 * 60 * 1000;
 export const NOW_PLAYING_REFRESH_MS = 15 * 60 * 1000;
 export const NOW_PLAYING_MAX_ENTRIES = 200;
+export const RECENT_PLAYING_TTL_MS = 24 * 60 * 60 * 1000;
+export const RECENT_PLAYING_MAX_ENTRIES = 200;
+
+function normalizeSteamId(value?: number | null): number | null {
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    value > 0 &&
+    value < 2147483647
+    ? value
+    : null;
+}
 
 export function groupNowPlayingByGame(
   players: readonly NowPlayingPlayer[],
@@ -61,13 +124,7 @@ export function groupNowPlayingByGame(
     if (!rawKey || !player?.uid || !player?.title) continue;
     const mapKey = rawKey.toLowerCase();
     const existing = groups.get(mapKey);
-    const validSteamId =
-      typeof player.steamId === "number" &&
-      Number.isInteger(player.steamId) &&
-      player.steamId > 0 &&
-      player.steamId < 2147483647
-        ? player.steamId
-        : null;
+    const validSteamId = normalizeSteamId(player.steamId);
     const playerUpdatedAt = Number.isFinite(player.updatedAt) ? player.updatedAt : 0;
 
     if (!existing) {
@@ -76,6 +133,7 @@ export function groupNowPlayingByGame(
         title: player.title,
         steamId: validSteamId,
         coverUrl: player.coverUrl || null,
+        bannerUrl: player.bannerUrl || null,
         latestUpdatedAt: playerUpdatedAt,
         players: [
           {
@@ -92,6 +150,9 @@ export function groupNowPlayingByGame(
 
     if (!existing.coverUrl && player.coverUrl) {
       existing.coverUrl = player.coverUrl;
+    }
+    if (!existing.bannerUrl && player.bannerUrl) {
+      existing.bannerUrl = player.bannerUrl;
     }
     if (!existing.steamId && validSteamId) {
       existing.steamId = validSteamId;
@@ -128,4 +189,112 @@ export function groupNowPlayingByGame(
       return a.title.localeCompare(b.title, "vi");
     })
     .map(({ latestUpdatedAt: _latest, ...group }) => group);
+}
+
+/**
+ * Groups recent (<= 24h) sessions by game, omitting any user currently live in that same game.
+ */
+export function groupRecentPlayingByGame(
+  recentPlayers: readonly RecentPlayingPlayer[] = [],
+  livePlayers: readonly NowPlayingPlayer[] = [],
+  nowMs = Date.now(),
+): RecentPlayingGameGroup[] {
+  const livePairSet = new Set<string>();
+  for (const player of livePlayers) {
+    const rawKey = String(player?.gameKey || "").trim();
+    if (!rawKey || !player?.uid) continue;
+    livePairSet.add(`${player.uid}|${rawKey.toLowerCase()}`);
+  }
+
+  const groups = new Map<string, RecentPlayingGameGroup>();
+
+  for (const player of recentPlayers) {
+    const rawKey = String(player?.gameKey || "").trim();
+    if (!rawKey || !player?.uid || !player?.title) continue;
+    if (!Number.isFinite(player.endedAtMs)) continue;
+    if (nowMs - player.endedAtMs > RECENT_PLAYING_TTL_MS) continue;
+
+    const mapKey = rawKey.toLowerCase();
+    if (livePairSet.has(`${player.uid}|${mapKey}`)) continue;
+
+    const validSteamId = normalizeSteamId(player.steamId);
+    const existing = groups.get(mapKey);
+
+    if (!existing) {
+      groups.set(mapKey, {
+        gameKey: rawKey,
+        title: player.title,
+        steamId: validSteamId,
+        coverUrl: player.coverUrl || null,
+        bannerUrl: player.bannerUrl || null,
+        lastPlayedAt: player.endedAt,
+        lastPlayedAtMs: player.endedAtMs,
+        players: [
+          {
+            uid: player.uid,
+            nickname: player.nickname,
+            avatarUrl: player.avatarUrl ?? null,
+            shopLook: player.shopLook,
+            startedAt: player.startedAt,
+            endedAt: player.endedAt,
+          },
+        ],
+      });
+      continue;
+    }
+
+    if (!existing.coverUrl && player.coverUrl) {
+      existing.coverUrl = player.coverUrl;
+    }
+    if (!existing.bannerUrl && player.bannerUrl) {
+      existing.bannerUrl = player.bannerUrl;
+    }
+    if (!existing.steamId && validSteamId) {
+      existing.steamId = validSteamId;
+    }
+    if (player.endedAtMs > existing.lastPlayedAtMs) {
+      existing.lastPlayedAtMs = player.endedAtMs;
+      existing.lastPlayedAt = player.endedAt;
+    }
+    const existingPlayerIdx = existing.players.findIndex(
+      (entry) => entry.uid === player.uid,
+    );
+    if (existingPlayerIdx === -1) {
+      existing.players.push({
+        uid: player.uid,
+        nickname: player.nickname,
+        avatarUrl: player.avatarUrl ?? null,
+        shopLook: player.shopLook,
+        startedAt: player.startedAt,
+        endedAt: player.endedAt,
+      });
+    } else if (existing.players[existingPlayerIdx].endedAt < player.endedAt) {
+      existing.players[existingPlayerIdx] = {
+        uid: player.uid,
+        nickname: player.nickname,
+        avatarUrl: player.avatarUrl ?? null,
+        shopLook: player.shopLook,
+        startedAt: player.startedAt,
+        endedAt: player.endedAt,
+      };
+    }
+  }
+
+  return Array.from(groups.values())
+    .map((group) => {
+      group.players.sort((a, b) => {
+        if (a.endedAt !== b.endedAt) return a.endedAt < b.endedAt ? 1 : -1;
+        return a.nickname.localeCompare(b.nickname, "vi");
+      });
+      return group;
+    })
+    .sort((a, b) => {
+      if (a.lastPlayedAtMs !== b.lastPlayedAtMs) {
+        return b.lastPlayedAtMs - a.lastPlayedAtMs;
+      }
+      if (a.players.length !== b.players.length) {
+        return b.players.length - a.players.length;
+      }
+      return a.title.localeCompare(b.title, "vi");
+    });
 }

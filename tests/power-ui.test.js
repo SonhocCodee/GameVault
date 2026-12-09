@@ -287,6 +287,38 @@ describe('M5 Power UI & Overlay Settings Suite', () => {
       assert.ok(settingsSrc.includes('refreshServerPricing'));
       assert.ok(settingsSrc.includes('Borderless Windowed'));
       assert.ok(settingsSrc.includes('LED'));
+      assert.ok(settingsSrc.includes('80 Plus Silver'));
+      assert.ok(settingsSrc.includes('PSU_EFFICIENCY_PRESETS'));
+      assert.ok(settingsSrc.includes('fanLedEnabled'));
+      assert.ok(settingsSrc.includes('fanLedWattsOverride'));
+      assert.ok(settingsSrc.includes('deviceFormFactor'));
+      assert.ok(settingsSrc.includes('hasDiscreteFans'));
+
+      const powerStatsSrc = fs.readFileSync(path.join(projectRoot, 'src/renderer/components/PowerStatsView.tsx'), 'utf8');
+      assert.ok(powerStatsSrc.includes('fanLedPct'));
+      assert.ok(powerStatsSrc.includes('LED quạt tản'));
+      assert.ok(powerStatsSrc.includes('POWER_CHART_COLORS.fanLed'));
+      assert.ok(powerStatsSrc.includes('deviceFormFactor'));
+      assert.ok(powerStatsSrc.includes('hasDiscreteFans'));
+    });
+
+    it('preserves fanLedEnabled and fanLedWattsOverride in buildPowerConfigForSave', () => {
+      const saved = settingsModalMod.buildPowerConfigForSave(
+        {
+          ...DEFAULT_POWER_CONFIG,
+          fanLedEnabled: true,
+          fanLedWattsOverride: 7.5,
+        },
+        {
+          serverRateVndPerKwh: 3250,
+          serverSourceLabel: 'EVN',
+          serverUpdatedAt: '2026-12-09T00:00:00Z',
+        },
+      );
+      assert.equal(saved.fanLedEnabled, true);
+      assert.equal(saved.fanLedWattsOverride, 7.5);
+      assert.equal(saved.psuEfficiencyEnabled, true);
+      assert.equal(saved.psuEfficiency, 0.88);
     });
   });
 
@@ -761,9 +793,176 @@ describe('M5 Power UI & Overlay Settings Suite', () => {
           assert.equal(Number.isFinite(bar.vgaPct), true);
           assert.equal(Number.isFinite(bar.cpuPct), true);
           assert.equal(Number.isFinite(bar.monitorPct), true);
+          assert.equal(Number.isFinite(bar.fanLedPct), true);
           assert.equal(Number.isFinite(bar.psuLossPct), true);
           assert.equal(Number.isFinite(bar.totalHeightPct), true);
         }
+      });
+
+      it('includes fanLedKwh and fanLedWatts across breakdown, charts, donut, games, sessions, and sparkline samples', () => {
+        assert.equal(POWER_CHART_COLORS.fanLed, '#a855f7');
+
+        const withFanLed = powerStatsMod.computeComponentBreakdown({
+          totalKwh: 2.0,
+          totalCostVnd: 6000,
+          vgaKwh: 1.0,
+          cpuKwh: 0.5,
+          monitorKwh: 0.2,
+          fanLedKwh: 0.1,
+          psuLossKwh: 0.2,
+          vgaCostVnd: 3000,
+          cpuCostVnd: 1500,
+          monitorCostVnd: 600,
+          fanLedCostVnd: 300,
+          psuLossCostVnd: 600,
+          avgWatts: 200,
+          trackedHours: 10,
+          gamingKwh: 1.6,
+          idleKwh: 0.4,
+        });
+        assert.equal(withFanLed.length, 5);
+        const fanItem = withFanLed.find((i) => i.id === 'fanLed');
+        assert.ok(fanItem);
+        assert.equal(fanItem.label, 'LED quạt tản');
+        assert.equal(fanItem.percent, 5.0);
+        assert.equal(Math.round(withFanLed.reduce((acc, i) => acc + i.percent, 0) * 10) / 10, 100.0);
+
+        const donut = computeDonutSegments(withFanLed);
+        const fanSeg = donut.find((s) => s.id === 'fanLed');
+        assert.ok(fanSeg);
+        assert.equal(fanSeg.color, POWER_CHART_COLORS.fanLed);
+        assert.equal(Math.round(donut.reduce((acc, s) => acc + s.percent, 0) * 10) / 10, 100.0);
+
+        const bars = powerStatsMod.computeChartBars(
+          [
+            {
+              periodKey: '2026-12-09',
+              vgaKwh: 1.0,
+              cpuKwh: 0.5,
+              monitorKwh: 0.2,
+              fanLedKwh: 0.1,
+              psuLossKwh: 0.2,
+              totalKwh: 2.0,
+              totalCostVnd: 6000,
+              avgWatts: 200,
+              trackedHours: 10,
+            },
+          ],
+          'daily',
+        );
+        assert.ok(Math.abs(bars.bars[0].fanLedPct - 5) < 1e-6);
+        const barPctSum =
+          bars.bars[0].vgaPct +
+          bars.bars[0].cpuPct +
+          bars.bars[0].monitorPct +
+          bars.bars[0].fanLedPct +
+          bars.bars[0].psuLossPct;
+        assert.ok(Math.abs(barPctSum - 100) < 1e-6);
+
+        const gameItems = computeGameChartItems([
+          {
+            gameId: 1,
+            title: 'Fan LED Game',
+            coverUrl: null,
+            sessionCount: 1,
+            trackedHours: 2,
+            avgWatts: 200,
+            vgaKwh: 0.5,
+            cpuKwh: 0.2,
+            monitorKwh: 0.1,
+            fanLedKwh: 0.1,
+            psuLossKwh: 0.1,
+            totalKwh: 1.0,
+            totalCostVnd: 3000,
+            lastPlayedAt: '2026-12-09T10:00:00Z',
+          },
+          {
+            gameId: 2,
+            title: 'Legacy No Fan LED Field',
+            coverUrl: null,
+            sessionCount: 1,
+            trackedHours: 1,
+            avgWatts: 100,
+            vgaKwh: 0.3,
+            cpuKwh: 0.1,
+            monitorKwh: 0.1,
+            psuLossKwh: 0,
+            totalKwh: 0.5,
+            totalCostVnd: 1500,
+            lastPlayedAt: '2026-12-09T08:00:00Z',
+          },
+        ]);
+        assert.ok(Math.abs(gameItems[0].fanLedPct - 10) < 1e-6);
+        assert.equal(gameItems[1].fanLedPct, 0);
+
+        const sessionItems = computeSessionChartItems(
+          [
+            {
+              sessionId: 501,
+              gameId: 1,
+              gameTitle: 'Fan LED Session',
+              coverUrl: null,
+              startTime: '2026-12-09T10:00:00Z',
+              endTime: null,
+              durationMinutes: 60,
+              avgWatts: 200,
+              vgaKwh: 0.5,
+              cpuKwh: 0.2,
+              monitorKwh: 0.1,
+              fanLedKwh: 0.1,
+              psuLossKwh: 0.1,
+              totalKwh: 1.0,
+              totalCostVnd: 3000,
+            },
+          ],
+          'recent',
+        );
+        assert.ok(Math.abs(sessionItems[0].fanLedPct - 10) < 1e-6);
+
+        const sparkSamples = appendLiveWattsSample([], {
+          timestamp: '2026-12-09T10:00:00Z',
+          fpsCurrent: 60,
+          fps1PctLow: 55,
+          frametimeMs: 16.6,
+          gpuWatts: 176,
+          gpuSource: 'nvml',
+          gpuLoadPct: 90,
+          gpuTempC: 68,
+          gpuName: 'RTX 4070',
+          cpuWatts: 83,
+          cpuSource: 'estimated',
+          cpuLoadPct: 50,
+          cpuName: 'i5-14400',
+          fanLedWatts: 5,
+          fanLedSource: 'estimated',
+          monitorWatts: 30,
+          monitorSource: 'heuristic',
+          monitorBrightnessPct: 100,
+          monitorDisplayState: 'on',
+          monitors: [],
+          rawComponentWatts: 294,
+          psuEfficiencyApplied: 0.88,
+          psuLossWatts: 36,
+          totalWatts: 330,
+          rateVndPerKwh: 3000,
+          pricingLayer: 'server_default',
+          hourlyCostVnd: 990,
+          activeGameId: null,
+          activeGameTitle: null,
+          activeSessionId: null,
+          sessionKwh: 0,
+          sessionCostVnd: 0,
+          todayKwh: 0,
+          todayCostVnd: 0,
+        });
+        assert.equal(sparkSamples[0].fanLedWatts, 5);
+
+        const invalidSpark = appendLiveWattsSample([], {
+          ...sparkSamples[0],
+          timestamp: '2026-12-09T10:00:01Z',
+          fanLedWatts: Number.NaN,
+        });
+        assert.equal(invalidSpark[0].fanLedWatts, 0);
       });
     });
   });

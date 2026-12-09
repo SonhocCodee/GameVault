@@ -1,5 +1,5 @@
 import type { RouteHandler, Env, CoverCachePayload, AuthUser } from '../types.ts';
-import { jsonResponse, errorResponse, PayloadTooLargeError, readBoundedBody, readJsonBody, readOptionalJsonBody } from '../utils.ts';
+import { jsonResponse, errorResponse, getPublicOrigin, PayloadTooLargeError, readBoundedBody, readJsonBody, readOptionalJsonBody } from '../utils.ts';
 import {
   saveImageToCloud,
   getImageFromCloud,
@@ -52,6 +52,176 @@ function cleanTitleForIgdbSearch(query: string): string {
     .replace(/\s*\((?:19|20)\d{2}\)\s*$/i, '')
     .replace(/([a-z])([A-Z])/g, '$1 $2');
   return withoutNoise.replace(/"/g, '').replace(/\s+/g, ' ').trim();
+}
+
+function sanitizeIgdbSearchQuery(raw: string): string {
+  return cleanTitleForIgdbSearch(raw)
+    .replace(/["\\;\r\n]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 100);
+}
+
+const EXCLUDED_IGDB_GAME_TYPES = new Set([1, 2, 3, 5, 6, 7, 13, 14]);
+const MAIN_IGDB_GAME_TYPES = new Set([0, 8, 9]);
+
+function deriveNonSteamPlatformLabel(row: any): { label: string; hasEpicOrPc: boolean } {
+  const labels: string[] = [];
+  const addLabel = (val: string) => {
+    if (!labels.includes(val)) labels.push(val);
+  };
+
+  let hasEpicOrPc = false;
+  const externalGames = Array.isArray(row?.external_games) ? row.external_games : [];
+  for (const eg of externalGames) {
+    const src = Number(eg?.external_game_source ?? eg?.category);
+    if (src === 26) {
+      addLabel('Epic Games');
+      hasEpicOrPc = true;
+    } else if (src === 5) {
+      addLabel('GOG');
+      hasEpicOrPc = true;
+    }
+  }
+
+  const platforms = Array.isArray(row?.platforms) ? row.platforms : [];
+  for (const p of platforms) {
+    const raw = `${p?.abbreviation || ''} ${p?.name || ''}`.toLowerCase();
+    if (/\b(pc|windows|mac|linux)\b/.test(raw)) {
+      addLabel('PC');
+      hasEpicOrPc = true;
+    } else if (/ps5|playstation 5/.test(raw)) {
+      addLabel('PS5');
+    } else if (/ps4|playstation 4/.test(raw)) {
+      addLabel('PS4');
+    } else if (/playstation|\bps[1-3]?\b|\bpsp\b|\bvita\b/.test(raw)) {
+      addLabel('PlayStation');
+    } else if (/xbox/.test(raw)) {
+      addLabel('Xbox');
+    } else if (/switch/.test(raw)) {
+      addLabel('Switch');
+    } else if (/android|ios|iphone|ipad/.test(raw)) {
+      addLabel('Mobile');
+    }
+  }
+
+  const trimmed = labels.slice(0, 3);
+  return {
+    label: trimmed.length > 0 ? trimmed.join(' • ') : 'Non-Steam',
+    hasEpicOrPc,
+  };
+}
+
+export interface NonSteamCatalogSearchCandidate {
+  igdbId: number;
+  name: string;
+  headerUrl: string;
+  posterUrl: string | null;
+  bannerUrl: string | null;
+  releaseYear: number | null;
+  platformLabel: string;
+}
+
+export function filterAndRankNonSteamIgdbRows(
+  rows: any[],
+  query: string,
+  _publicOrigin: string,
+  limit = 8
+): NonSteamCatalogSearchCandidate[] {
+  if (!Array.isArray(rows) || limit <= 0) return [];
+  const targetClean = sanitizeIgdbSearchQuery(query);
+  const targetNorm = normalizeTitleForIgdbRank(targetClean || query);
+
+  const scored = new Map<string, { item: NonSteamCatalogSearchCandidate; score: number }>();
+
+  for (const row of rows) {
+    const igdbId = Number(row?.id);
+    const name = typeof row?.name === 'string' ? row.name.trim() : '';
+    if (!Number.isInteger(igdbId) || igdbId <= 0 || !name) continue;
+
+    const rawKind = row?.game_type ?? row?.category;
+    const kind = rawKind !== null && rawKind !== undefined ? Number(rawKind) : null;
+    if (kind !== null && Number.isFinite(kind) && EXCLUDED_IGDB_GAME_TYPES.has(kind)) {
+      continue;
+    }
+
+    const externalGames = Array.isArray(row?.external_games) ? row.external_games : [];
+    const hasSteamLink = externalGames.some((eg: any) => {
+      const src = Number(eg?.external_game_source ?? eg?.category);
+      if (src !== 1) return false;
+      const uid = Number(eg?.uid);
+      return Number.isFinite(uid) && uid > 0;
+    });
+    if (hasSteamLink) continue;
+
+    const coverId = typeof row?.cover?.image_id === 'string' && row.cover.image_id.trim()
+      ? row.cover.image_id.trim()
+      : null;
+    const landscapeId =
+      (typeof row?.artworks?.[0]?.image_id === 'string' && row.artworks[0].image_id.trim()) ||
+      (typeof row?.screenshots?.[0]?.image_id === 'string' && row.screenshots[0].image_id.trim()) ||
+      null;
+
+    const headerUrl = landscapeId
+      ? `${IGDB_IMAGE_CDN}/t_720p/${landscapeId}.jpg`
+      : coverId
+        ? `${IGDB_IMAGE_CDN}/t_cover_big/${coverId}.jpg`
+        : '';
+    const posterUrl = coverId ? `${IGDB_IMAGE_CDN}/t_cover_big_2x/${coverId}.jpg` : null;
+    const bannerId = landscapeId || coverId;
+    const bannerUrl = bannerId ? `${IGDB_IMAGE_CDN}/t_1080p/${bannerId}.jpg` : null;
+
+    let releaseYear: number | null = null;
+    const firstRelease = Number(row?.first_release_date);
+    if (Number.isFinite(firstRelease) && firstRelease > 0) {
+      const year = new Date(firstRelease * 1000).getUTCFullYear();
+      if (year >= 1970 && year <= 2100) releaseYear = year;
+    }
+
+    const { label: platformLabel, hasEpicOrPc } = deriveNonSteamPlatformLabel(row);
+
+    const candNorm = normalizeTitleForIgdbRank(cleanTitleForIgdbSearch(name) || name);
+    let score = 0;
+    if (targetNorm && candNorm) {
+      if (candNorm === targetNorm) score += 200;
+      else if (candNorm.startsWith(targetNorm)) score += 110;
+      else if (candNorm.includes(targetNorm)) score += 55;
+    }
+
+    const isEdition = Boolean(row?.version_parent || row?.parent_game);
+    if (isEdition) {
+      score -= 40;
+    } else if (kind === null || MAIN_IGDB_GAME_TYPES.has(kind)) {
+      score += 45;
+    }
+
+    const popSignal = Math.max(0, Number(row?.total_rating_count || 0)) + Math.max(0, Number(row?.follows || 0));
+    score += Math.min(60, Math.round(Math.log10(1 + popSignal) * 20));
+    if (coverId) score += 20;
+    if (landscapeId) score += 10;
+    if (hasEpicOrPc) score += 12;
+
+    const dedupeKey = candNorm || `id:${igdbId}`;
+    const candidate: NonSteamCatalogSearchCandidate = {
+      igdbId,
+      name,
+      headerUrl,
+      posterUrl,
+      bannerUrl,
+      releaseYear,
+      platformLabel,
+    };
+
+    const prev = scored.get(dedupeKey);
+    if (!prev || score > prev.score) {
+      scored.set(dedupeKey, { item: candidate, score });
+    }
+  }
+
+  return Array.from(scored.values())
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map((entry) => entry.item);
 }
 
 function normalizeTitleForIgdbRank(value: string): string {
@@ -1427,6 +1597,115 @@ export const handleIgdbFallback: RouteHandler = async (request, env) => {
     200,
     { 'Cache-Control': 'public, max-age=86400' }
   );
+};
+
+const NON_STEAM_SEARCH_FIELDS =
+  'fields name, first_release_date, game_type, category, version_parent, parent_game, cover.image_id, artworks.image_id, screenshots.image_id, external_games.category, external_games.external_game_source, external_games.uid, platforms.name, platforms.abbreviation, total_rating_count, follows;';
+
+/**
+ * GET /api/catalog/non-steam-search?q=...&limit=...
+ * Read-only, edge-cached Non-Steam catalog search backed by IGDB (0 D1 reads/writes).
+ */
+export const handleNonSteamCatalogSearch: RouteHandler = async (request, env, ctx) => {
+  const url = new URL(request.url);
+  const rawQuery = String(url.searchParams.get('q') || '').trim().replace(/\s+/g, ' ').slice(0, 100);
+  const rawLimit = Number(url.searchParams.get('limit') || 8);
+  const limit = Number.isFinite(rawLimit) ? Math.min(12, Math.max(1, Math.trunc(rawLimit))) : 8;
+
+  const clean = sanitizeIgdbSearchQuery(rawQuery);
+  if (clean.length < 2) {
+    return jsonResponse(
+      { configured: true, results: [] },
+      200,
+      { 'Cache-Control': 'public, max-age=300' }
+    );
+  }
+
+  if (!env.TWITCH_CLIENT_ID || !env.TWITCH_CLIENT_SECRET) {
+    return jsonResponse(
+      { configured: false, results: [] },
+      200,
+      { 'Cache-Control': 'public, max-age=300' }
+    );
+  }
+
+  const publicOrigin = getPublicOrigin(request, env);
+  const cache = typeof caches !== 'undefined'
+    ? (caches as CacheStorage & { default?: Cache }).default
+    : undefined;
+  let cacheKey: Request | null = null;
+  if (cache) {
+    const keyUrl = new URL('/api/catalog/non-steam-search', publicOrigin);
+    keyUrl.search = new URLSearchParams({
+      q: clean.toLowerCase(),
+      limit: String(limit),
+      cache: 'non-steam-search-v1',
+    }).toString();
+    cacheKey = new Request(keyUrl.toString());
+    const cached = await cache.match(cacheKey).catch(() => undefined);
+    if (cached) {
+      return new Response(cached.body, cached);
+    }
+  }
+
+  const auth = await getTwitchAccessToken(env);
+  if (!auth) {
+    return jsonResponse(
+      { configured: true, results: [] },
+      200,
+      { 'Cache-Control': 'public, max-age=60' }
+    );
+  }
+
+  const runIgdbPost = async (body: string): Promise<any[]> => {
+    try {
+      const res = await fetch(IGDB_API_URL, {
+        method: 'POST',
+        headers: {
+          'Client-ID': auth.clientId,
+          'Authorization': `Bearer ${auth.token}`,
+          'Accept': 'application/json',
+        },
+        body,
+      });
+      if (!res.ok) return [];
+      const rows = (await res.json()) as any[];
+      return Array.isArray(rows) ? rows : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const primaryRows = await runIgdbPost(`search "${clean}"; ${NON_STEAM_SEARCH_FIELDS} limit 25;`);
+  let results = filterAndRankNonSteamIgdbRows(primaryRows, clean, publicOrigin, limit);
+
+  if (results.length === 0 && clean.length >= 4 && !/\s/.test(clean)) {
+    const fallbackRows = await runIgdbPost(
+      `where name ~ *"${clean}"*; ${NON_STEAM_SEARCH_FIELDS} sort total_rating_count desc; limit 15;`
+    );
+    results = filterAndRankNonSteamIgdbRows(fallbackRows, clean, publicOrigin, limit);
+  }
+
+  const cacheHeader = results.length > 0
+    ? 'public, max-age=1800, s-maxage=3600'
+    : 'public, max-age=300, s-maxage=600';
+
+  const response = jsonResponse(
+    { configured: true, results },
+    200,
+    { 'Cache-Control': cacheHeader }
+  );
+
+  if (cache && cacheKey) {
+    const entry = new Response(response.clone().body, response);
+    if (ctx.executionCtx && typeof ctx.executionCtx.waitUntil === 'function') {
+      ctx.executionCtx.waitUntil(cache.put(cacheKey, entry).catch(() => {}));
+    } else {
+      await cache.put(cacheKey, entry).catch(() => {});
+    }
+  }
+
+  return response;
 };
 
 async function checkSingleImageUrl(

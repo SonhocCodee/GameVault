@@ -1,10 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import { X, Loader2, Star, Trophy, BookmarkPlus, AlertCircle } from 'lucide-react';
+import type { CatalogSearchSource } from '../../shared/types.js';
+import { formatNonSteamMeta, isNonSteamSearchResult } from '../../shared/catalog-search.js';
 
 export interface PendingAddGame {
   appId: number;
   name: string;
   status: 'backlog' | 'completed';
+  source?: CatalogSearchSource;
+  resultKey?: string;
+  igdbId?: number;
+  releaseYear?: number | null;
+  platformLabel?: string | null;
+  posterUrl?: string | null;
+  bannerUrl?: string | null;
 }
 
 export interface AddGameDetailsModalProps {
@@ -37,11 +46,12 @@ export const AddGameDetailsModal: React.FC<AddGameDetailsModalProps> = ({
       setRating(null);
       setNotes('');
     }
-  }, [pending?.appId, pending?.status]);
+  }, [pending?.resultKey, pending?.appId, pending?.name, pending?.status]);
 
   if (!pending) return null;
 
   const isCompleted = pending.status === 'completed';
+  const isNonSteam = isNonSteamSearchResult(pending);
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150">
@@ -60,7 +70,16 @@ export const AddGameDetailsModal: React.FC<AddGameDetailsModalProps> = ({
             <p className="mt-1 truncate text-xs font-semibold text-amd-text" title={pending.name}>
               {pending.name}
             </p>
-            <p className="text-[10px] text-amd-muted">Steam AppID: {pending.appId}</p>
+            {isNonSteam ? (
+              <div className="mt-1 flex items-center gap-1.5 text-[10px] text-amber-300">
+                <span className="rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 font-bold uppercase tracking-wider">
+                  Non-Steam
+                </span>
+                <span className="text-amd-muted">{formatNonSteamMeta(pending)}</span>
+              </div>
+            ) : (
+              <p className="text-[10px] text-amd-muted">Steam AppID: {pending.appId}</p>
+            )}
           </div>
           <button
             onClick={onClose}

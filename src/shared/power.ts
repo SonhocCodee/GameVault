@@ -91,10 +91,20 @@ export interface ElectricityPricingConfig {
   activeLayer: 'user_override' | 'server_default' | 'offline_fallback';
 }
 
+export type DeviceFormFactor = 'desktop' | 'laptop' | 'mini_pc' | 'handheld' | 'unknown';
+
+export interface PsuEfficiencyPreset {
+  id: string;
+  label: string;
+  efficiency: number;
+}
+
 export interface PowerConfig {
   psuEfficiencyEnabled: boolean;
-  psuEfficiency: number; // 0.60..1.00 (e.g., 0.85 for 85%)
+  psuEfficiency: number; // 0.60..1.00 (default 0.88 for 80 Plus Silver)
   cpuTdpOverrideWatts: number | null; // null = auto from preset/heuristic
+  fanLedEnabled: boolean; // default true (only adds watts when desktop discrete fans are verified)
+  fanLedWattsOverride: number | null; // null = auto (DEFAULT_FAN_LED_WATTS = 5W on verified desktop, 0W otherwise)
   monitorOverrides: Record<string, number>; // monitorKey -> manual rated watts
   pricing: {
     serverRateVndPerKwh: number;
@@ -111,7 +121,7 @@ export interface LivePowerSnapshot {
   fpsCurrent: number | null;
   fps1PctLow: number | null;
   frametimeMs: number | null;
-  // Component wattage (strictly VGA + CPU + Monitor)
+  // Component wattage (VGA + CPU + Fan LED + Monitor)
   gpuWatts: number;
   gpuSource: PowerSensorSource;
   gpuLoadPct: number | null;
@@ -121,16 +131,22 @@ export interface LivePowerSnapshot {
   cpuSource: PowerSensorSource;
   cpuLoadPct: number | null;
   cpuName: string | null;
+  fanLedWatts?: number;
+  fanLedSource?: PowerSensorSource;
+  deviceFormFactor?: DeviceFormFactor;
+  hasDiscreteFans?: boolean;
+  coolingDetectionReason?: string;
+  onBattery?: boolean;
   monitorWatts: number;
   monitorSource: PowerSensorSource;
   monitorBrightnessPct: number | null;
   monitorDisplayState: 'on' | 'off' | 'standby' | 'dimmed';
   monitors: MonitorProfile[];
   // Totals
-  rawComponentWatts: number; // gpuWatts + cpuWatts + monitorWatts
+  rawComponentWatts: number; // gpuWatts + cpuWatts + fanLedWatts + monitorWatts
   psuEfficiencyApplied: number; // 1.0 when disabled
   psuLossWatts: number; // max(0, totalWatts - rawComponentWatts)
-  totalWatts: number; // (gpuWatts + cpuWatts) / psuEfficiencyApplied + monitorWatts
+  totalWatts: number; // (gpuWatts + cpuWatts + fanLedWatts) / psuEfficiencyApplied + monitorWatts
   // Pricing & accumulations
   rateVndPerKwh: number;
   pricingLayer: 'user_override' | 'server_default' | 'offline_fallback';
@@ -152,10 +168,12 @@ export interface PowerPeriodSummary {
   vgaKwh: number;
   cpuKwh: number;
   monitorKwh: number;
+  fanLedKwh?: number;
   psuLossKwh: number;
   vgaCostVnd: number;
   cpuCostVnd: number;
   monitorCostVnd: number;
+  fanLedCostVnd?: number;
   psuLossCostVnd: number;
   avgWatts: number;
   trackedHours: number;
@@ -168,6 +186,7 @@ export interface PowerTimeBucketPoint {
   vgaKwh: number;
   cpuKwh: number;
   monitorKwh: number;
+  fanLedKwh?: number;
   psuLossKwh: number;
   totalKwh: number;
   totalCostVnd: number;
@@ -185,6 +204,7 @@ export interface GamePowerRankingEntry {
   vgaKwh: number;
   cpuKwh: number;
   monitorKwh: number;
+  fanLedKwh?: number;
   psuLossKwh: number;
   totalKwh: number;
   totalCostVnd: number;
@@ -203,6 +223,7 @@ export interface SessionPowerEntry {
   vgaKwh: number;
   cpuKwh: number;
   monitorKwh: number;
+  fanLedKwh?: number;
   psuLossKwh: number;
   totalKwh: number;
   totalCostVnd: number;
@@ -224,7 +245,18 @@ export const MIN_ELECTRICITY_RATE_VND = 100;
 export const MAX_ELECTRICITY_RATE_VND = 50000;
 export const MIN_PSU_EFFICIENCY = 0.60;
 export const MAX_PSU_EFFICIENCY = 1.00;
-export const DEFAULT_PSU_EFFICIENCY = 0.85;
+export const DEFAULT_PSU_EFFICIENCY = 0.88;
+export const PSU_EFFICIENCY_PRESETS: readonly PsuEfficiencyPreset[] = [
+  { id: 'white', label: '80 Plus White', efficiency: 0.80 },
+  { id: 'bronze', label: '80 Plus Bronze', efficiency: 0.85 },
+  { id: 'silver', label: '80 Plus Silver', efficiency: 0.88 },
+  { id: 'gold', label: '80 Plus Gold', efficiency: 0.90 },
+  { id: 'platinum', label: '80 Plus Platinum', efficiency: 0.92 },
+  { id: 'titanium', label: '80 Plus Titanium', efficiency: 0.94 },
+];
+export const DEFAULT_FAN_LED_WATTS = 5;
+export const MIN_FAN_LED_WATTS = 0;
+export const MAX_FAN_LED_WATTS = 50;
 export const MIN_CPU_TDP_WATTS = 5;
 export const MAX_CPU_TDP_WATTS = 500;
 export const MIN_MONITOR_WATTS = 3;
@@ -281,9 +313,11 @@ export const DEFAULT_OVERLAY_CONFIG: OverlayConfig = {
 };
 
 export const DEFAULT_POWER_CONFIG: PowerConfig = {
-  psuEfficiencyEnabled: false,
+  psuEfficiencyEnabled: true,
   psuEfficiency: DEFAULT_PSU_EFFICIENCY,
   cpuTdpOverrideWatts: null,
+  fanLedEnabled: true,
+  fanLedWattsOverride: null,
   monitorOverrides: {},
   pricing: {
     serverRateVndPerKwh: DEFAULT_SERVER_RATE_VND_PER_KWH,
@@ -313,13 +347,17 @@ export interface PowerAggregateInput {
   gpuWatts: number;
   cpuWatts: number;
   monitorWatts: number;
+  fanLedWatts?: number;
   psuEfficiencyEnabled: boolean;
   psuEfficiency: number;
+  onBattery?: boolean;
+  deviceFormFactor?: DeviceFormFactor;
 }
 
 export interface PowerAggregateResult {
   gpuWatts: number;
   cpuWatts: number;
+  fanLedWatts: number;
   monitorWatts: number;
   rawComponentWatts: number;
   psuEfficiencyApplied: number;
@@ -327,28 +365,41 @@ export interface PowerAggregateResult {
   totalWatts: number;
 }
 
+export function shouldBypassPsuEfficiencyOnBattery(
+  onBattery: boolean | undefined,
+  deviceFormFactor?: DeviceFormFactor,
+): boolean {
+  return Boolean(onBattery) && deviceFormFactor !== 'desktop';
+}
+
 /**
- * Aggregates strictly VGA + CPU + Monitor wattage.
- * When PSU efficiency is enabled, scales only the DC rail (VGA + CPU) while
- * leaving Monitor AC wall draw unscaled, and reconciles PSU loss explicitly
- * so `gpuWatts + cpuWatts + monitorWatts + psuLossWatts === totalWatts`.
+ * Aggregates VGA + CPU + Fan LED + Monitor wattage.
+ * When PSU efficiency is enabled (and not bypassed on laptop/handheld battery), scales only
+ * the DC rail (VGA + CPU + Fan LED) while leaving Monitor AC wall draw unscaled, and
+ * reconciles PSU loss explicitly so `gpuWatts + cpuWatts + fanLedWatts + monitorWatts + psuLossWatts === totalWatts`.
  */
 export function computePowerAggregate(input: PowerAggregateInput): PowerAggregateResult {
   const gpuWatts = nonNegativeFinite(input.gpuWatts);
   const cpuWatts = nonNegativeFinite(input.cpuWatts);
+  const fanLedWatts = nonNegativeFinite(input.fanLedWatts);
   const monitorWatts = nonNegativeFinite(input.monitorWatts);
-  const rawComponentWatts = gpuWatts + cpuWatts + monitorWatts;
+  const rawComponentWatts = gpuWatts + cpuWatts + fanLedWatts + monitorWatts;
 
-  const psuEfficiencyApplied = input.psuEfficiencyEnabled
+  const effectivePsuEnabled =
+    input.psuEfficiencyEnabled &&
+    !shouldBypassPsuEfficiencyOnBattery(input.onBattery, input.deviceFormFactor);
+
+  const psuEfficiencyApplied = effectivePsuEnabled
     ? clampNumber(input.psuEfficiency, MIN_PSU_EFFICIENCY, MAX_PSU_EFFICIENCY, DEFAULT_PSU_EFFICIENCY)
     : 1.0;
 
-  const totalWatts = (gpuWatts + cpuWatts) / psuEfficiencyApplied + monitorWatts;
+  const totalWatts = (gpuWatts + cpuWatts + fanLedWatts) / psuEfficiencyApplied + monitorWatts;
   const psuLossWatts = Math.max(0, totalWatts - rawComponentWatts);
 
   return {
     gpuWatts,
     cpuWatts,
+    fanLedWatts,
     monitorWatts,
     rawComponentWatts,
     psuEfficiencyApplied,
@@ -613,6 +664,30 @@ export function sanitizePowerConfig(
     }
   }
 
+  let fanLedWattsOverride: number | null = base.fanLedWattsOverride;
+  if ('fanLedWattsOverride' in src) {
+    const rawFanLed = src.fanLedWattsOverride;
+    if (
+      rawFanLed === null ||
+      rawFanLed === undefined ||
+      (typeof rawFanLed === 'string' && rawFanLed.trim() === '')
+    ) {
+      fanLedWattsOverride = null;
+    } else if (
+      typeof rawFanLed === 'boolean' ||
+      (typeof rawFanLed !== 'number' && typeof rawFanLed !== 'string')
+    ) {
+      fanLedWattsOverride = base.fanLedWattsOverride;
+    } else {
+      const parsed = Number(rawFanLed);
+      fanLedWattsOverride = Number.isFinite(parsed)
+        ? Math.round(
+            clampNumber(parsed, MIN_FAN_LED_WATTS, MAX_FAN_LED_WATTS, DEFAULT_FAN_LED_WATTS) * 10,
+          ) / 10
+        : base.fanLedWattsOverride;
+    }
+  }
+
   let customRateVndPerKwh: number | null = base.pricing.customRateVndPerKwh;
   if ('customRateVndPerKwh' in pricingSrc) {
     if (
@@ -647,6 +722,9 @@ export function sanitizePowerConfig(
     psuEfficiency:
       Math.round(clampNumber(src.psuEfficiency, MIN_PSU_EFFICIENCY, MAX_PSU_EFFICIENCY, base.psuEfficiency) * 100) / 100,
     cpuTdpOverrideWatts,
+    fanLedEnabled:
+      typeof src.fanLedEnabled === 'boolean' ? src.fanLedEnabled : base.fanLedEnabled,
+    fanLedWattsOverride,
     monitorOverrides:
       'monitorOverrides' in src
         ? sanitizeMonitorOverrides(src.monitorOverrides)

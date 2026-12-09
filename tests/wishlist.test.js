@@ -13,7 +13,7 @@ process.env.GAMEVAULT_MEDIA_ROOT = tempDir;
 
 // Dynamic imports so the env override above is picked up at module load time
 const { initDb, getDb, closeDb } = await import('../src/main/db.ts');
-const { addWishlistGame, searchWishlistGames } = await import('../src/main/wishlist.ts');
+const { addWishlistGame, searchWishlistGames, searchNonSteamGames } = await import('../src/main/wishlist.ts');
 const { PlaytimeTracker } = await import('../src/main/tracker.ts');
 const { DEFAULT_MEDIA_ROOT } = await import('../src/main/media.ts');
 const { configureCloudDb } = await import('../src/main/cloud-db.ts');
@@ -326,5 +326,212 @@ describe('Wishlist ("Chờ chơi") Suite', () => {
     assert.equal(results.length, 1);
     assert.equal(results[0].appId, 4115450);
     assert.equal(results[0].headerUrl, hashedThumb);
+  });
+
+  it('combines Steam first and Non-Steam (IGDB) second when includeNonSteam is true, deduplicating Steam overlaps', async () => {
+    const cacheDir = path.join(searchTempDir, 'search-combined-nonsteam');
+    configureCloudDb({
+      workerApiUrl: 'https://search-worker.invalid',
+      userDataDir: tempDir,
+    });
+    const fetchImpl = async (input) => {
+      const url = new URL(String(input));
+      if (url.hostname === 'search-worker.invalid' && url.pathname === '/api/catalog/non-steam-search') {
+        return new Response(
+          JSON.stringify({
+            configured: true,
+            results: [
+              {
+                igdbId: 101,
+                name: 'Alan Wake',
+                headerUrl: 'https://search-worker.invalid/api/community/igdb-image/t_720p/aw1.jpg',
+                posterUrl: 'https://images.igdb.com/igdb/image/upload/t_cover_big_2x/aw1.jpg',
+                bannerUrl: 'https://images.igdb.com/igdb/image/upload/t_1080p/aw1.jpg',
+                releaseYear: 2010,
+                platformLabel: 'PC',
+              },
+              {
+                igdbId: 119388,
+                name: 'Alan Wake 2',
+                headerUrl: 'https://search-worker.invalid/api/community/igdb-image/t_720p/aw2art.jpg',
+                posterUrl: 'https://images.igdb.com/igdb/image/upload/t_cover_big_2x/co6jar.jpg',
+                bannerUrl: 'https://images.igdb.com/igdb/image/upload/t_1080p/aw2art.jpg',
+                releaseYear: 2023,
+                platformLabel: 'Epic Games • PC',
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.hostname === 'www.cheapshark.com') {
+        return new Response(JSON.stringify([{ steamAppID: '108710', external: 'Alan Wake' }]), { status: 200 });
+      }
+      if (url.hostname === 'steamcommunity.com') {
+        return new Response(JSON.stringify([{ appid: 108710, name: 'Alan Wake' }]), { status: 200 });
+      }
+      if (url.hostname === 'store.steampowered.com') {
+        return new Response(JSON.stringify({ items: [{ id: 108710, name: 'Alan Wake' }] }), { status: 200 });
+      }
+      return new Response('[]', { status: 200 });
+    };
+
+    try {
+      const results = await searchWishlistGames('alan wake', {
+        cacheDir,
+        fetchImpl,
+        includeNonSteam: true,
+      });
+      assert.equal(results.length, 2);
+      assert.equal(results[0].source, 'steam');
+      assert.equal(results[0].appId, 108710);
+      assert.equal(results[0].name, 'Alan Wake');
+
+      assert.equal(results[1].source, 'igdb');
+      assert.equal(results[1].appId, 0);
+      assert.equal(results[1].igdbId, 119388);
+      assert.equal(results[1].name, 'Alan Wake 2');
+      assert.equal(results[1].platformLabel, 'Epic Games • PC');
+      assert.equal(results[1].releaseYear, 2023);
+    } finally {
+      configureCloudDb({ fetchImpl: undefined, workerApiUrl: undefined, userDataDir: undefined });
+    }
+  });
+
+  it('keeps Steam search working cleanly when the Non-Steam Worker endpoint fails', async () => {
+    const cacheDir = path.join(searchTempDir, 'search-nonsteam-degraded');
+    configureCloudDb({
+      workerApiUrl: 'https://search-worker.invalid',
+      userDataDir: tempDir,
+    });
+    const fetchImpl = async (input) => {
+      const url = new URL(String(input));
+      if (url.hostname === 'search-worker.invalid') {
+        return new Response('Upstream error', { status: 502 });
+      }
+      if (url.hostname === 'steamcommunity.com') {
+        return new Response(JSON.stringify([{ appid: 108710, name: 'Alan Wake' }]), { status: 200 });
+      }
+      return new Response('[]', { status: 200 });
+    };
+
+    try {
+      const results = await searchWishlistGames('alan wake', {
+        cacheDir,
+        fetchImpl,
+        includeNonSteam: true,
+      });
+      assert.equal(results.length, 1);
+      assert.equal(results[0].appId, 108710);
+      assert.equal(results[0].source, 'steam');
+    } finally {
+      configureCloudDb({ fetchImpl: undefined, workerApiUrl: undefined, userDataDir: undefined });
+    }
+  });
+
+  it('addWishlistGame with source="igdb" stores steam_id=-1, uses IGDB artwork, creates no folder, and rejects duplicates', async () => {
+    const igdbPoster = 'https://images.igdb.com/igdb/image/upload/t_cover_big_2x/co_minecraft.jpg';
+    const igdbBanner = 'https://images.igdb.com/igdb/image/upload/t_1080p/sc_minecraft.jpg';
+    const workerFetch = async () => new Response(JSON.stringify({ found: false }), { status: 200 });
+
+    const created = await addWishlistGame(
+      {
+        title: 'Minecraft',
+        source: 'igdb',
+        posterUrl: igdbPoster,
+        bannerUrl: igdbBanner,
+        status: 'completed',
+        user_rating: 9,
+        notes: 'Classic sandbox',
+      },
+      { fetchImpl: workerFetch }
+    );
+
+    assert.equal(created.steam_id, -1);
+    assert.equal(created.status, 'completed');
+    assert.equal(created.media_folder, null);
+    assert.equal(created.cover_url, igdbPoster);
+    assert.equal(created.banner_url, igdbBanner);
+    assert.equal(fs.existsSync(path.join(DEFAULT_MEDIA_ROOT, 'Minecraft')), false);
+
+    await assert.rejects(
+      () => addWishlistGame({ title: 'Minecraft', source: 'igdb', status: 'backlog' }, { fetchImpl: workerFetch }),
+      /thư viện/
+    );
+  });
+
+  it('searchNonSteamGames excludes excludeTitles and CURATED_STEAM_APP_IDS, caches repeated clicks, and handles Worker failures cleanly', async () => {
+    configureCloudDb({
+      workerApiUrl: 'https://search-worker.invalid',
+      userDataDir: tempDir,
+    });
+    let workerHits = 0;
+    const fetchImpl = async (input) => {
+      const url = new URL(String(input));
+      if (url.hostname === 'search-worker.invalid' && url.pathname === '/api/catalog/non-steam-search') {
+        workerHits += 1;
+        return new Response(
+          JSON.stringify({
+            configured: true,
+            results: [
+              {
+                igdbId: 101,
+                name: 'Alan Wake',
+                headerUrl: 'https://images.igdb.com/igdb/image/upload/t_720p/aw1.jpg',
+                posterUrl: 'https://images.igdb.com/igdb/image/upload/t_cover_big_2x/aw1.jpg',
+                bannerUrl: 'https://images.igdb.com/igdb/image/upload/t_1080p/aw1.jpg',
+                releaseYear: 2010,
+                platformLabel: 'PC',
+              },
+              {
+                igdbId: 202,
+                name: 'Elden Ring',
+                headerUrl: 'https://images.igdb.com/igdb/image/upload/t_720p/er.jpg',
+                posterUrl: 'https://images.igdb.com/igdb/image/upload/t_cover_big_2x/er.jpg',
+                bannerUrl: 'https://images.igdb.com/igdb/image/upload/t_1080p/er.jpg',
+                releaseYear: 2022,
+                platformLabel: 'PC',
+              },
+              {
+                igdbId: 185246,
+                name: 'Alan Wake II',
+                headerUrl: 'https://images.igdb.com/igdb/image/upload/t_720p/ar3nuh.jpg',
+                posterUrl: 'https://images.igdb.com/igdb/image/upload/t_cover_big_2x/co6jar.jpg',
+                bannerUrl: 'https://images.igdb.com/igdb/image/upload/t_1080p/ar3nuh.jpg',
+                releaseYear: 2023,
+                platformLabel: 'Epic Games • Xbox • PC',
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    try {
+      const first = await searchNonSteamGames('alan wake', {
+        fetchImpl,
+        excludeTitles: ['Alan Wake'],
+      });
+      assert.equal(first.length, 1);
+      assert.equal(first[0].igdbId, 185246);
+      assert.equal(first[0].name, 'Alan Wake II');
+      assert.equal(workerHits, 1);
+
+      const second = await searchNonSteamGames('  ALAN   WAKE ', {
+        fetchImpl,
+        excludeTitles: ['Alan Wake'],
+      });
+      assert.equal(second.length, 1);
+      assert.equal(second[0].igdbId, 185246);
+      assert.equal(workerHits, 1, 'repeated clicks must reuse the 10-minute Non-Steam TTL cache');
+
+      const failingFetch = async () => new Response('Server error', { status: 500 });
+      const failed = await searchNonSteamGames('fortnite', { fetchImpl: failingFetch });
+      assert.deepEqual(failed, []);
+    } finally {
+      configureCloudDb({ fetchImpl: undefined, workerApiUrl: undefined, userDataDir: undefined });
+    }
   });
 });
