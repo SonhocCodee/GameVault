@@ -338,6 +338,8 @@ function findBestGameExecutable(installPath: string, gameTitle: string): string 
       }
       if (!ent.isFile() || !ent.name.toLowerCase().endsWith('.exe')) continue;
       if (INSTALLER_OR_TOOL_EXE_REGEX.test(ent.name) || KNOWN_LAUNCHER_OR_CLIENT_REGEX.test(ent.name)) continue;
+      const lowerEnt = ent.name.toLowerCase();
+      if (lowerEnt === 'browser.exe' || lowerEnt === 'coccoc.exe') continue;
       if (/(?:crash|report|redist|dxweb|unins|launcher|config|settings|editor|dedicatedserver|server)/i.test(ent.name)) {
         continue;
       }

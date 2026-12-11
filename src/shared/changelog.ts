@@ -14,6 +14,15 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.45',
+    date: '2026-12-11',
+    summary: 'Sửa lỗi nhận nhầm trình duyệt Cốc Cốc và tiến trình nền thành game khi theo dõi thời gian chơi.',
+    fixes: [
+      'Chặn hoàn toàn trình duyệt Cốc Cốc (browser.exe, coccoc.exe) khỏi hệ thống theo dõi giờ chơi và quét file chạy trong thư mục game.',
+      'Siết chặt quy tắc nhận diện Discord Detectable khi quét tiến trình nền: không ghép theo tên file đơn lẻ đối với các game yêu cầu đường dẫn thư mục (tránh nhận nhầm tiến trình nền như awc.exe thành Assemble With Care).',
+    ],
+  },
+  {
     version: '1.0.44',
     date: '2026-12-11',
     summary: 'Thêm lịch phát hành game, giới hạn FPS theo từng game qua RTSS và công cụ quản lý ảnh, video trong thư viện.',

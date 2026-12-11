@@ -586,8 +586,8 @@ function matchRulesForExe(
     }
   }
 
-  // 2. Basename match (for rules without a required subpath, or when exePath is unavailable)
-  const basenameRules = normalizedFullPath ? rules.filter((r) => !r.hasSubpath) : rules;
+  // 2. Basename match (ONLY for rules without a required subpath; never drop subpath when exePath is unavailable)
+  const basenameRules = rules.filter((r) => !r.hasSubpath);
   const uniqueApp = pickUniqueApp(basenameRules);
   if (uniqueApp && !isGenericExeName(base)) {
     return {

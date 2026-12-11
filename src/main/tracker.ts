@@ -658,6 +658,8 @@ export class PlaytimeTracker {
     'vivaldi.exe',
     'tor.exe',
     'arc.exe',
+    'browser.exe',
+    'coccoc.exe',
 
     // System & OS Processes
     'taskmgr.exe',

@@ -6,6 +6,27 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-11 16:53] — Máy: CNTT-PM6 — Branch: main
+
+### Tóm tắt công việc
+- Phát hành GameVault `v1.0.45` sửa lỗi nhận diện nhầm trình duyệt Cốc Cốc và tiến trình nền thành game:
+  - Thêm `browser.exe` và `coccoc.exe` vào `ignoreList` trong `src/main/tracker.ts` và bỏ qua trong `findBestGameExecutable` (`src/main/local-game-scanner.ts`).
+  - Sửa `matchRulesForExe` trong `src/main/discord-detectable.ts` luôn lọc `!r.hasSubpath` khi match theo basename (kể cả khi `exePath = null` lúc quét tiến trình nền), chặn nhận nhầm `awc.exe` thành `Assemble With Care`.
+  - Thêm 2 unit test hồi quy trong `tests/tracker.test.js`, cập nhật `package.json`/`package-lock.json` lên `1.0.45` và thêm release notes trong `src/shared/changelog.ts`.
+
+### File chính đã thay đổi
+- `src/main/tracker.ts`, `src/main/discord-detectable.ts`, `src/main/local-game-scanner.ts`
+- `src/shared/changelog.ts`, `tests/tracker.test.js`, `package.json`, `package-lock.json`, `PENDING_PUSH.md`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS (exit 0)
+- `npm run build`: PASS (exit 0)
+- `electron --test tests/tracker.test.js`: PASS (50/50)
+- `npm test`: 986 passed, 4 skipped, 1 pre-existing `tests/security.test.js:35` (`esbuild: The service was stopped` khi load `vite.config.ts` dưới `ELECTRON_RUN_AS_NODE=1` trên Windows)
+
+### Release
+- Tag `v1.0.45` kích hoạt workflow build bộ cài Windows và auto-update.
+
 ## [2026-12-11 15:55] — Machine: CNTT-PM6 — Branch: main
 
 ### Summary

@@ -1383,5 +1383,42 @@ describe('Zero-Impact Playtime Tracker Suite (R2)', () => {
       assert.equal(byTitle['Dropped RPG'].manual_status_at, null);
       assert.equal(byTitle['Completed Story'].status, 'completed');
     });
+
+    it('ignores browser.exe and coccoc.exe even if bound to an existing game', () => {
+      realDb.prepare(`
+        INSERT INTO games (title, exe_name, status, playtime_minutes)
+        VALUES ('LEGO Batman', 'browser.exe', 'playing', 100)
+      `).run();
+
+      const tracker = new PlaytimeTracker(realDb, {
+        autoDetectNewGames: true,
+        getForegroundProcess: () => ({
+          exeName: 'browser.exe',
+          pid: 4242,
+          exePath: 'C:\\Program Files\\CocCoc\\Browser\\Application\\browser.exe',
+        }),
+        getRunningProcesses: () => [
+          { exeName: 'browser.exe', pid: 4242 },
+          { exeName: 'coccoc.exe', pid: 4243 },
+        ],
+      });
+
+      assert.equal(tracker.isSystemProcess('browser.exe'), true);
+      assert.equal(tracker.isSystemProcess('coccoc.exe'), true);
+      tracker.pollOnce(new Date('2026-12-11T10:00:00Z'));
+      assert.equal(tracker.getStatus().activeGames.length, 0);
+    });
+
+    it('does not match subpath-scoped Discord Detectable rules when exePath is null', () => {
+      setDiscordDetectableEntries([
+        { id: '1124354919646900418', name: 'Assemble With Care', steamId: 1202900, exes: ['assemble with care/awc.exe'] },
+      ]);
+
+      assert.equal(matchDiscordDetectableGame('awc.exe', null), null);
+      assert.equal(
+        matchDiscordDetectableGame('awc.exe', 'C:\\Games\\Assemble With Care\\awc.exe')?.title,
+        'Assemble With Care'
+      );
+    });
   });
 });
