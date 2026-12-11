@@ -96,7 +96,7 @@ tag = "community-live-v1"
 new_sqlite_classes = ["CommunityLive"]
 
 [triggers]
-crons = ["0 2 * * *"]
+crons = ["0 2 * * *", "15 * * * *"]
 
 # Cloudflare R2 Images Bucket Binding (Enable if you activate R2 in Cloudflare dashboard)
 # [[r2_buckets]]

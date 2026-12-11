@@ -443,6 +443,7 @@ export const handleDeleteAccount: RouteHandler = async (request, env) => {
     env.DB.prepare('DELETE FROM community_performance WHERE uid = ?').bind(user.uid),
     env.DB.prepare('DELETE FROM community_images WHERE uid = ?').bind(user.uid),
     env.DB.prepare('DELETE FROM community_notifications WHERE uid = ? OR actor_uid = ?').bind(user.uid, user.uid),
+    env.DB.prepare('DELETE FROM release_calendar_interests WHERE uid = ?').bind(user.uid),
     env.DB.prepare('DELETE FROM community_blocks WHERE uid = ? OR blocked_uid = ?').bind(user.uid, user.uid),
     env.DB.prepare('DELETE FROM community_follows WHERE uid = ? OR followed_uid = ?').bind(user.uid, user.uid),
     env.DB.prepare('DELETE FROM community_reports WHERE reporter_uid = ?').bind(user.uid),

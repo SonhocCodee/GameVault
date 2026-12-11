@@ -575,6 +575,15 @@ describe('Hardware Sensor Parsers & PowerService 24/7 Loop', () => {
     assert.ok(m2.fpsCurrent !== null && m2.fpsCurrent > 55 && m2.fpsCurrent < 61);
     assert.ok(m2.fps1PctLow !== null && Math.abs(m2.fps1PctLow - 50) < 0.5);
     assert.ok(m2.frametimeMs !== null && m2.frametimeMs > 16 && m2.frametimeMs < 18);
+    assert.deepEqual(m2.frametimeSamplesMs, [16.6667, 16.6667, 16.6667, 16.6667, 16.6667, 20, 16.6667]);
+
+    const frames = Array.from({ length: 250 }, (_, index) => index === 249 ? 80 : 15 + index / 100);
+    fs.appendFileSync(csvPath, frames.map((ms) => `Cyberpunk2077.exe,4242,${ms}\r\n`).join(''), 'utf8');
+    assert.deepEqual(fps.getLiveMetrics(2200).frametimeSamplesMs, frames.slice(-240));
+    assert.equal(m2.frametimeSamplesMs.length, 7);
+
+    fps['activeCapture'] = null;
+    assert.equal(fps.getLiveMetrics(2800).frametimeSamplesMs, undefined);
 
     // Descriptor must NOT be held open — deleting CSV must succeed with zero EBUSY
     assert.doesNotThrow(() => fs.unlinkSync(csvPath));
@@ -618,7 +627,12 @@ describe('Hardware Sensor Parsers & PowerService 24/7 Loop', () => {
       cpuMonitor: mockCpu,
       monitorManager: mockMon,
       getActiveGame: () => activeCtx,
-      getLiveFps: () => ({ fpsCurrent: 60, fps1PctLow: 55, frametimeMs: 16.7 }),
+      getLiveFps: () => ({
+        fpsCurrent: 60,
+        fps1PctLow: 55,
+        frametimeMs: 16.7,
+        frametimeSamplesMs: [15, 15, 18, 16, 33],
+      }),
       fetchImpl: async () =>
         new Response(
           JSON.stringify({
@@ -647,6 +661,7 @@ describe('Hardware Sensor Parsers & PowerService 24/7 Loop', () => {
     assert.equal(snap.totalWatts, 320); // 200 + 80 + 40
     assert.equal(snap.activeGameId, game.id);
     assert.equal(snap.activeSessionId, session.id);
+    assert.deepEqual(snap.frametimeSamplesMs, [15, 15, 18, 16, 33]);
 
     // 15s clamped @ 320W = 320 * 15 / 3600 = 1.333333 Wh = 0.001333... kWh
     assert.ok(Math.abs(snap.sessionKwh - (320 * 15) / 3600 / 1000) < 1e-6);

@@ -4,8 +4,12 @@ export const MONTHLY_TIMEZONE = "Asia/Ho_Chi_Minh";
 export const RATING_PRIOR_SCORE = 7;
 export const RATING_PRIOR_WEIGHT = 5;
 
+export function currentRankingDay(now = new Date()): string {
+  return new Date(now.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
 export function currentRankingMonth(now = new Date()): string {
-  return new Date(now.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 7);
+  return currentRankingDay(now).slice(0, 7);
 }
 
 export function rankingMonthBounds(month: string) {

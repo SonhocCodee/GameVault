@@ -1,4 +1,5 @@
 import type { CommentStickerPack } from '../../src/shared/comment-stickers.ts';
+import type { AdminReleaseCalendarResponse, ReleaseCalendarPeriod, ReleaseVisibility } from '../../src/shared/release-calendar.ts';
 import {
   COMMUNITY_LIVE_PATH,
   COMMUNITY_NOW_PLAYING_PATH,
@@ -246,6 +247,27 @@ async function apiRequest<T>(path: string, init: RequestInit = {}, auth = true):
 
 export async function getAdminConfig(): Promise<{ webGoogleClientId: string; hasSeparateWebClientId: boolean }> {
   return apiRequest('/api/admin/config', { method: 'GET' }, false);
+}
+
+function releaseCalendarQuery(period: ReleaseCalendarPeriod): URLSearchParams {
+  return new URLSearchParams('year' in period ? { year: period.year } : { month: period.month });
+}
+
+export function fetchReleaseCandidates(period: ReleaseCalendarPeriod, signal?: AbortSignal) {
+  return apiRequest<AdminReleaseCalendarResponse>(`/api/admin/release-calendar?${releaseCalendarQuery(period)}`, { signal });
+}
+
+export function refreshReleaseCandidates(period: ReleaseCalendarPeriod, options: { ifStale?: boolean; signal?: AbortSignal } = {}) {
+  const query = releaseCalendarQuery(period);
+  if (options.ifStale) query.set('ifStale', '1');
+  return apiRequest<AdminReleaseCalendarResponse>(`/api/admin/release-calendar/refresh?${query}`, { method: 'POST', signal: options.signal });
+}
+
+export function updateReleaseVisibility(id: number, visibility: Exclude<ReleaseVisibility, 'pending'>) {
+  return apiRequest<{ visibility: ReleaseVisibility }>(`/api/admin/release-calendar/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify({ visibility }),
+  });
 }
 
 export async function exchangeGoogleIdToken(idToken: string): Promise<{ token: string; expiresAt: number; user: AdminUserInfo }> {

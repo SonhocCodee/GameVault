@@ -21,6 +21,7 @@ import {
   ShieldAlert,
   Radio,
   Zap,
+  CalendarDays,
 } from 'lucide-react';
 import {
   type AdminCoverItem,
@@ -59,33 +60,28 @@ import { CommentStickerPacksPanel } from './components/CommentStickerPacksPanel.
 import { ModerationPanel } from './components/ModerationPanel.tsx';
 import { PowerPricingPanel } from './components/PowerPricingPanel.tsx';
 
-type AdminTab =
-  | 'covers'
-  | 'users'
-  | 'now-playing'
-  | 'bugs'
-  | 'moderation'
-  | 'power'
-  | 'status'
-  | 'stickers';
+const ReleaseCalendarPanel = React.lazy(() => import('./components/ReleaseCalendarPanel.tsx'));
+
+const ADMIN_TABS = [
+  { id: 'covers', label: 'Ảnh bìa', Icon: Layers, active: 'bg-amber-500 text-black' },
+  { id: 'releases', label: 'Lịch phát hành', Icon: CalendarDays, active: 'bg-amber-500 text-black' },
+  { id: 'users', label: 'Người dùng', Icon: Users, active: 'bg-sky-500 text-[#071622]' },
+  { id: 'now-playing', label: 'Đang chơi', Icon: Radio, active: 'bg-emerald-500 text-black' },
+  { id: 'bugs', label: 'Báo lỗi (Bugs)', Icon: Bug, active: 'bg-rose-400 text-black' },
+  { id: 'moderation', label: 'Kiểm duyệt', Icon: ShieldAlert, active: 'bg-rose-400 text-black' },
+  { id: 'stickers', label: 'Icon bình luận', Icon: Smile, active: 'bg-violet-400 text-black' },
+  { id: 'power', label: 'Giá điện & Màn hình', Icon: Zap, active: 'bg-amber-400 text-black' },
+  { id: 'status', label: 'Trạng thái Server', Icon: Server, active: 'bg-emerald-500 text-black' },
+] as const;
+
+type AdminTab = typeof ADMIN_TABS[number]['id'];
 
 function readInitialAdminTab(): AdminTab {
   if (typeof window === 'undefined') return 'covers';
   const searchTab = new URLSearchParams(window.location.search).get('tab');
   const hashTab = new URLSearchParams((window.location.hash || '').replace(/^#/, '')).get('tab');
   const raw = (searchTab || hashTab || '').toLowerCase();
-  const tabs: AdminTab[] = [
-    'users',
-    'now-playing',
-    'bugs',
-    'moderation',
-    'power',
-    'status',
-    'covers',
-    'stickers',
-  ];
-  if (tabs.includes(raw as AdminTab)) return raw as AdminTab;
-  return 'covers';
+  return ADMIN_TABS.find(({ id }) => id === raw)?.id ?? 'covers';
 }
 
 export default function App() {
@@ -443,164 +439,72 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0b0d13] text-[#f1f3f7] flex flex-col">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-30 border-b border-[#262b3d] bg-[#10131d]/90 backdrop-blur-md">
-        <div className="mx-auto max-w-7xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500/20 to-red-500/20 border border-amber-500/30 text-amber-400">
-              <ShieldCheck className="h-5 w-5" />
+      <header className="sticky top-0 z-30 border-b border-[#262b3d] bg-[#10131d]/95 backdrop-blur-md">
+        <div className="mx-auto max-w-7xl px-4 pt-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-[#262b3d] pb-2.5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-amber-500/25 bg-amber-500/10 text-amber-400">
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <h1 className="truncate text-sm font-bold text-white sm:text-base">GameVault Web Admin</h1>
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-sm sm:text-base font-bold text-white">GameVault Web Admin</h1>
-                <span className="rounded-full bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
-                  Server Master
-                </span>
+
+            <div className="flex shrink-0 items-center gap-2">
+              <div className="hidden max-w-52 text-right sm:block">
+                <div className="truncate text-xs font-semibold text-white">{user.displayName || 'Admin'}</div>
+                <div className="truncate text-[11px] text-[#a5adc2]">{user.email}</div>
               </div>
-              <p className="text-[11px] text-[#8e95a5]">
-                Quản lý thumbnail lỗi & đồng bộ toàn server Cloudflare D1
-              </p>
+              <a href="/dashboard?tab=profile" className="hidden h-8 shrink-0 items-center whitespace-nowrap rounded-lg border border-[#363d53] px-2.5 text-xs font-semibold text-[#c6cde0] hover:bg-[#202436] hover:text-white md:inline-flex">
+                Hồ sơ
+              </a>
+              <a href="/" className="hidden h-8 shrink-0 items-center whitespace-nowrap rounded-lg border border-[#363d53] px-2.5 text-xs font-semibold text-[#c6cde0] hover:bg-[#202436] hover:text-white md:inline-flex">
+                Trang chủ
+              </a>
+              {adminTab === 'covers' && (
+                <button type="button" onClick={() => loadCovers(query, filter)} disabled={loading} aria-label="Làm mới danh sách ảnh bìa" title="Làm mới danh sách ảnh bìa" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[#363d53] text-[#c6cde0] hover:bg-[#202436] hover:text-white disabled:opacity-60">
+                  <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+                </button>
+              )}
+              <button type="button" aria-label="Đăng xuất" title="Đăng xuất" onClick={() => { setStoredToken(null); setUser(null); }} className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#363d53] px-2.5 text-xs font-semibold text-[#c6cde0] hover:border-red-500/40 hover:text-red-300">
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Đăng xuất</span>
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <div className="flex items-center rounded-lg border border-[#262b3d] bg-[#161a26] p-0.5">
-              <button
-                onClick={() => setAdminTab('covers')}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
-                  adminTab === 'covers' ? 'bg-amber-500 text-black' : 'text-[#8e95a5] hover:text-white'
-                }`}
-              >
-                <Layers className="h-3.5 w-3.5" />
-                <span>Ảnh bìa</span>
-              </button>
-              <button
-                onClick={() => setAdminTab('users')}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
-                  adminTab === 'users' ? 'bg-sky-500 text-white' : 'text-[#8e95a5] hover:text-white'
-                }`}
-              >
-                <Users className="h-3.5 w-3.5" />
-                <span>Người dùng{stats ? ` (${stats.usersCount})` : ''}</span>
-              </button>
-              <button
-                onClick={() => setAdminTab('now-playing')}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
-                  adminTab === 'now-playing'
-                    ? 'bg-emerald-500 text-black'
-                    : 'text-[#8e95a5] hover:text-white'
-                }`}
-              >
-                <Radio className="h-3.5 w-3.5" />
-                <span>Đang chơi</span>
-                {nowPlaying.totalPlayers > 0 && (
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-full px-1.5 py-px text-[10px] font-bold ${
-                      adminTab === 'now-playing'
-                        ? 'bg-black/20 text-black'
-                        : 'bg-emerald-500/20 text-emerald-300'
-                    }`}
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full animate-pulse ${
-                        adminTab === 'now-playing' ? 'bg-black' : 'bg-emerald-400'
-                      }`}
-                    />
-                    {nowPlaying.totalPlayers}
-                  </span>
-                )}
-              </button>
-              <button
-                onClick={() => setAdminTab('bugs')}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
-                  adminTab === 'bugs' ? 'bg-red-500 text-white' : 'text-[#8e95a5] hover:text-white'
-                }`}
-              >
-                <Bug className="h-3.5 w-3.5" />
-                <span>Báo lỗi (Bugs)</span>
-              </button>
-              <button
-                onClick={() => setAdminTab('moderation')}
-                className={
-                  'flex items-center gap-1.5 rounded-md px-2.5 py-1 ' +
-                  'text-xs font-semibold transition-colors ' +
-                  (adminTab === 'moderation'
-                    ? 'bg-rose-500 text-white'
-                    : 'text-[#8e95a5] hover:text-white')
-                }
-              >
-                <ShieldAlert className="h-3.5 w-3.5" />
-                <span>Kiểm duyệt</span>
-              </button>
-              <button
-                onClick={() => setAdminTab('stickers')}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
-                  adminTab === 'stickers' ? 'bg-violet-500 text-white' : 'text-[#8e95a5] hover:text-white'
-                }`}
-              >
-                <Smile className="h-3.5 w-3.5" />
-                <span>Icon bình luận</span>
-              </button>
-              <button
-                onClick={() => setAdminTab('power')}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
-                  adminTab === 'power' ? 'bg-amber-400 text-black' : 'text-[#8e95a5] hover:text-white'
-                }`}
-              >
-                <Zap className="h-3.5 w-3.5" />
-                <span>Giá điện & Màn hình</span>
-              </button>
-              <button
-                onClick={() => setAdminTab('status')}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
-                  adminTab === 'status' ? 'bg-emerald-500 text-black' : 'text-[#8e95a5] hover:text-white'
-                }`}
-              >
-                <Server className="h-3.5 w-3.5" />
-                <span>Trạng thái Server</span>
-              </button>
+          <nav aria-label="Điều hướng quản trị" className="overflow-x-auto py-2 [scrollbar-width:thin]">
+            <div className="flex w-max items-center gap-1 px-0.5">
+              {ADMIN_TABS.map(({ id, label, Icon, active }) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={adminTab === id}
+                  onClick={() => setAdminTab(id)}
+                  className={`flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-amber-300 ${
+                    adminTab === id ? active : 'text-[#adb4c6] hover:bg-[#202436] hover:text-white'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  {label}{id === 'users' && stats ? ` (${stats.usersCount})` : ''}
+                  {id === 'now-playing' && nowPlaying.totalPlayers > 0 && (
+                    <span className={`rounded-full px-1.5 tabular-nums ${adminTab === id ? 'bg-black/15' : 'bg-emerald-500/15 text-emerald-300'}`}>
+                      {nowPlaying.totalPlayers}
+                    </span>
+                  )}
+                </button>
+              ))}
             </div>
-            <div className="hidden sm:flex flex-col items-end text-right">
-              <span className="text-xs font-semibold text-white">{user.displayName || 'Admin'}</span>
-              <span className="text-[10px] text-[#8e95a5]">{user.email}</span>
-            </div>
-            <a
-              href="/dashboard?tab=profile"
-              className="hidden md:inline-flex items-center rounded-lg border border-[#262b3d] bg-[#161a26] px-2.5 py-1.5 text-xs font-semibold text-[#c6cde0] hover:text-white"
-            >
-              Hồ sơ
-            </a>
-            <a
-              href="/"
-              className="hidden md:inline-flex items-center rounded-lg border border-[#262b3d] bg-[#161a26] px-2.5 py-1.5 text-xs font-semibold text-[#c6cde0] hover:text-white"
-            >
-              ← Trang chủ
-            </a>
-            <button
-              onClick={() => loadCovers(query, filter)}
-              disabled={loading}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#262b3d] bg-[#161a26] text-[#8e95a5] hover:text-white"
-              title="Làm mới"
-            >
-              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-            </button>
-            <button
-              onClick={() => {
-                setStoredToken(null);
-                setUser(null);
-              }}
-              className="flex items-center gap-1.5 rounded-lg border border-[#262b3d] bg-[#161a26] px-2.5 py-1.5 text-xs font-semibold text-[#c6cde0] hover:border-red-500/40 hover:text-red-400"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Đăng xuất</span>
-            </button>
-          </div>
+          </nav>
         </div>
       </header>
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 space-y-5">
         {adminTab === 'bugs' ? (
           <BugReportsPanel />
+        ) : adminTab === 'releases' ? (
+          <React.Suspense fallback={<p role="status" className="text-sm text-[#a5adc2]">Đang mở lịch phát hành…</p>}>
+            <ReleaseCalendarPanel />
+          </React.Suspense>
         ) : adminTab === 'moderation' ? (
           <ModerationPanel />
         ) : adminTab === 'now-playing' ? (

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { GraphicsConfigBlock } from "./GraphicsConfigBlock.tsx";
 import {
   ArrowLeft,
+  Bell,
   BookmarkPlus,
   CheckCircle2,
   ChevronLeft,
@@ -40,6 +41,8 @@ import type {
   SharedLibraryGame,
   SteamRequirements,
 } from "../../shared/community.ts";
+import { releaseDateLabel, type ReleaseInterest } from "../../shared/release-calendar.ts";
+import { loadReleaseInterest, saveReleaseInterest } from "./release-calendar-client.ts";
 import type { FpsStatus, HardwareInfo } from "../../shared/types.js";
 import { setupFpsCapture } from "../fps-setup.js";
 import {
@@ -73,7 +76,7 @@ const emptyPage = <T,>(): Page<T> => ({
   nextOffset: 0,
 });
 
-type HubTab = "overview" | "reviews" | "posts" | "players" | "specs";
+type HubTab = "overview" | "reviews" | "posts" | "players" | "specs" | "interest";
 
 export function GameHub({
   api,
@@ -103,9 +106,34 @@ export function GameHub({
   webReadOnly?: boolean;
 }) {
   const [hubTab, setHubTab] = useState<HubTab>("overview");
-  const [requirements, setRequirements] = useState<SteamRequirements | null>(
+  const [steamRequirements, setRequirements] = useState<SteamRequirements | null>(
     null,
   );
+  const [interest, setInterest] = useState<ReleaseInterest | null>(null);
+  const [interestBusy, setInterestBusy] = useState(false);
+  const calendar = game.calendarRelease;
+  const upcoming = Boolean(calendar && !calendar.releasedAt && !interest?.releasedAt && steamRequirements?.comingSoon !== false);
+  const requirements = useMemo<SteamRequirements | null>(() => {
+    if (!calendar) return steamRequirements;
+    const images = calendar.screenshotUrls?.length ? calendar.screenshotUrls : calendar.artworkUrl ? [calendar.artworkUrl] : [];
+    return {
+      gameKey: game.gameKey,
+      title: game.title,
+      minimum: null,
+      recommended: null,
+      fetchedAt: '',
+      available: false,
+      ...steamRequirements,
+      coverUrl: steamRequirements?.coverUrl || calendar.coverUrl,
+      description: steamRequirements?.description || calendar.summary,
+      genres: steamRequirements?.genres?.length ? steamRequirements.genres : calendar.genres,
+      developers: steamRequirements?.developers?.length ? steamRequirements.developers : calendar.developers,
+      releaseDate: steamRequirements?.releaseDate || releaseDateLabel(calendar.release),
+      sourceUrl: steamRequirements?.sourceUrl || calendar.steamUrl || calendar.sourceUrl,
+      screenshots: steamRequirements?.screenshots?.length ? steamRequirements.screenshots : images.map(url => ({ thumbnail: url, full: url })),
+      source: steamRequirements?.source ?? (calendar.steamUrl ? 'steam' : 'igdb'),
+    };
+  }, [calendar, game.gameKey, game.title, steamRequirements]);
   const [steamError, setSteamError] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -201,6 +229,25 @@ export function GameHub({
   };
 
   const base = `/games/${encodeURIComponent(game.gameKey)}`;
+
+  async function toggleInterest() {
+    if (!calendar) return;
+    if (!me) {
+      void api.signIn().catch(error => setError(communityError(error)));
+      return;
+    }
+    setInterestBusy(true);
+    setError('');
+    try {
+      const result = await saveReleaseInterest(api, calendar.igdbId, !interest?.interested);
+      setInterest(result);
+      if (result.releasedAt) await load();
+    } catch (error) {
+      setError(communityError(error));
+    } finally {
+      setInterestBusy(false);
+    }
+  }
 
   const loadLocalPerformance = useCallback(async () => {
     const gameId = localGame?.localGameId;
@@ -364,10 +411,18 @@ export function GameHub({
     setReviewsLoading(true);
     setReviewsError("");
     const reqQuery = game.title ? `?title=${encodeURIComponent(game.title)}` : "";
+    const details = api.request<SteamRequirements>(`${base}/requirements${reqQuery}`);
+    const releaseStatus = calendar ? loadReleaseInterest(api, calendar.igdbId) : Promise.resolve(null);
+    const hasLaunched = !calendar || calendar.releasedAt
+      ? Promise.resolve(true)
+      : Promise.allSettled([details, releaseStatus]).then(([info, status]) =>
+        (info.status === 'fulfilled' && info.value.comingSoon === false) ||
+        (status.status === 'fulfilled' && Boolean(status.value?.releasedAt)),
+      );
     const results = await Promise.allSettled([
-      api.request<SteamRequirements>(`${base}/requirements${reqQuery}`),
-      api.request<Page<PerformanceReport>>(`${base}/performance`),
-      api.request<Page<CommunityReview>>(`${base}/reviews`).then(
+      details,
+      hasLaunched.then(launched => launched ? api.request<Page<PerformanceReport>>(`${base}/performance`) : emptyPage<PerformanceReport>()),
+      hasLaunched.then(launched => launched ? api.request<Page<CommunityReview>>(`${base}/reviews`) : emptyPage<CommunityReview>()).then(
         (value) => {
           if (ticket === loadSequence.current) {
             setReviews(value);
@@ -383,9 +438,10 @@ export function GameHub({
           throw reason;
         },
       ),
-      api.request<Page<CommunityPost>>(
+      hasLaunched.then(launched => launched ? api.request<Page<CommunityPost>>(
         `/posts?gameKey=${encodeURIComponent(game.gameKey)}&excludeKind=review`,
-      ),
+      ) : emptyPage<CommunityPost>()),
+      releaseStatus,
     ]);
     if (ticket !== loadSequence.current) return;
     if (results[0].status === "fulfilled") setRequirements(results[0].value);
@@ -397,9 +453,10 @@ export function GameHub({
     else setError(communityError(results[1].reason));
     if (results[3].status === "fulfilled") setPosts(results[3].value);
     else setError(communityError(results[3].reason));
+    if (results[4].status === 'fulfilled') setInterest(results[4].value);
     setLoading(false);
     setPlayersRevision((value) => value + 1);
-  }, [api, base, game.gameKey, me?.uid]);
+  }, [api, base, calendar, game.gameKey, game.title, me?.uid]);
 
   useEffect(() => {
     setHubTab("overview");
@@ -415,6 +472,23 @@ export function GameHub({
     void load();
     return () => { loadSequence.current++; };
   }, [load]);
+
+  useEffect(() => {
+    if (!upcoming && hubTab === 'interest') setHubTab('overview');
+  }, [upcoming, hubTab]);
+
+  useEffect(() => {
+    if (!upcoming || !calendar) return;
+    let active = true;
+    const timer = setInterval(() => {
+      void loadReleaseInterest(api, calendar.igdbId).then(status => {
+        if (!active || !status.releasedAt) return;
+        setInterest(status);
+        void load();
+      }).catch(() => {});
+    }, 60_000);
+    return () => { active = false; clearInterval(timer); };
+  }, [api, calendar, load, upcoming]);
 
   const myReview = useMemo(
     () => reviews.items.find((r) => r.uid === me?.uid) || null,
@@ -536,7 +610,7 @@ export function GameHub({
             <RefreshCw size={15} />
             Làm mới
           </button>
-          {onAdd && !localGame && (
+          {!upcoming && onAdd && !localGame && (
             <button
               type="button"
               className="gv-primary"
@@ -553,7 +627,7 @@ export function GameHub({
               Thêm vào Chờ chơi
             </button>
           )}
-          {localGame?.localGameId && onLocalGame && (
+          {!upcoming && localGame?.localGameId && onLocalGame && (
             <button
               type="button"
               className="gv-btn-cyan"
@@ -600,7 +674,7 @@ export function GameHub({
             <h1 style={{ margin: 0, fontSize: 28, fontWeight: 800 }}>{activeGame.title}</h1>
 
             {/* Compact Community Rating Showcase */}
-            <div
+            {upcoming ? <span className="gv-pill gv-pill-amber">Sắp ra mắt</span> : <div
               className="gv-meta-rating-card"
               role="button"
               tabIndex={0}
@@ -637,7 +711,7 @@ export function GameHub({
                   </div>
                 </div>
               </div>
-            </div>
+            </div>}
           </div>
 
           {requirements?.description && (
@@ -699,6 +773,7 @@ export function GameHub({
           <Sparkles size={15} />
           Tổng quan
         </button>
+        {!upcoming && <>
         <button
           type="button"
           role="tab"
@@ -726,6 +801,7 @@ export function GameHub({
           <Users size={15} />
           Người chơi
         </button>
+        </>}
         <button
           type="button"
           role="tab"
@@ -733,9 +809,29 @@ export function GameHub({
           onClick={() => setHubTab("specs")}
         >
           <Cpu size={15} />
-          Cấu hình & FPS ({reports.items.length})
+          {upcoming ? 'Cấu hình' : `Cấu hình & FPS (${reports.items.length})`}
         </button>
+        {upcoming && <button type="button" role="tab" aria-pressed={hubTab === "interest"} onClick={() => setHubTab("interest")}>
+          <Bell size={15} />
+          Quan tâm{interest?.interested ? ' · Đang theo dõi' : ''}
+        </button>}
       </div>
+
+      {upcoming && hubTab === "interest" && (
+        <section className="gv-card gv-stack" aria-label="Thông báo phát hành">
+          <div className="gv-top">
+            <div>
+              <h2>Thông báo phát hành</h2>
+              <p className="gv-muted">{interest?.interested ? 'GameVault sẽ gửi thông báo khi game phát hành.' : 'Bấm Quan tâm để nhận thông báo khi game phát hành.'}</p>
+            </div>
+            {!webReadOnly && <button type="button" className={interest?.interested ? undefined : 'gv-primary'} disabled={loading || interestBusy}
+              aria-pressed={Boolean(interest?.interested)} onClick={() => void toggleInterest()}>
+              <Bell size={15} />
+              {interestBusy ? 'Đang lưu…' : !me ? 'Đăng nhập để quan tâm' : interest?.interested ? 'Bỏ quan tâm' : 'Quan tâm'}
+            </button>}
+          </div>
+        </section>
+      )}
 
       {/* TAB 0: TỔNG QUAN (THÔNG TIN + ĐIỂM + ĐÁNH GIÁ ĐẦU, FPS Ở CUỐI) */}
       {hubTab === "overview" && (
@@ -761,7 +857,7 @@ export function GameHub({
                     <h2>Hình ảnh trong game</h2>
                   </div>
                   <span className="gv-muted" style={{ fontSize: 12 }}>
-                    {safeIdx + 1} / {shots.length} · {requirements.source === "igdb" ? "IGDB" : "Steam"}
+                    {safeIdx + 1} / {shots.length} · {calendar && !steamRequirements?.screenshots?.length ? "IGDB" : requirements.source === "igdb" ? "IGDB" : "Steam"}
                   </span>
                 </div>
                 <div className="gv-gallery-showcase">
@@ -836,7 +932,7 @@ export function GameHub({
           })()}
 
           {/* 1. Đánh giá nổi bật từ người chơi */}
-          <div className="gv-card gv-stack">
+          {!upcoming && <div className="gv-card gv-stack">
             <div className="gv-top">
               <div>
                 <h2>Đánh giá từ người chơi</h2>
@@ -920,7 +1016,7 @@ export function GameHub({
                 ))}
               </div>
             )}
-          </div>
+          </div>}
 
           {/* 2. Yêu cầu cấu hình từ Steam */}
           <div className="gv-card gv-stack">
@@ -996,7 +1092,7 @@ export function GameHub({
           </div>
 
           {/* 3. Mục FPS thực tế ở cuối */}
-          <div className="gv-card gv-stack">
+          {!upcoming && <div className="gv-card gv-stack">
             <div className="gv-top">
               <div>
                 <h2>FPS & cấu hình thực tế</h2>
@@ -1158,7 +1254,7 @@ export function GameHub({
                 </div>
               )
             )}
-          </div>
+          </div>}
         </div>
       )}
 
@@ -1237,6 +1333,7 @@ export function GameHub({
             )}
           </div>
 
+          {!upcoming && <>
           {localGame?.localGameId && (
             <section className="gv-stack">
               <div className="gv-top">
@@ -1621,11 +1718,12 @@ export function GameHub({
               </button>
             )}
           </div>
+          </>}
         </div>
       )}
 
       {/* TAB 2: ĐÁNH GIÁ & CHẤM ĐIỂM */}
-      {hubTab === "reviews" && (
+      {!upcoming && hubTab === "reviews" && (
         <div className="gv-card gv-stack">
           <div className="gv-top">
             <div className="gv-stack-sm">
@@ -1868,7 +1966,7 @@ export function GameHub({
       )}
 
       {/* TAB 3: BÀI VIẾT & ẢNH */}
-      {hubTab === "posts" && (
+      {!upcoming && hubTab === "posts" && (
         <div className="gv-stack">
           <div className="gv-top">
             <div>
@@ -1958,7 +2056,7 @@ export function GameHub({
       )}
 
       {/* TAB 4: NGƯỜI CHƠI */}
-      {hubTab === "players" && (
+      {!upcoming && hubTab === "players" && (
         <div className="gv-card">
           <GamePlayers
             key={playersRevision}

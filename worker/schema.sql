@@ -319,3 +319,29 @@ CREATE TABLE IF NOT EXISTS monitor_wattage_cache (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_monitor_cache_updated ON monitor_wattage_cache(updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS release_calendar (
+  igdb_id INTEGER PRIMARY KEY,
+  release_month TEXT,
+  review_month TEXT NOT NULL,
+  game_json TEXT NOT NULL,
+  hypes INTEGER NOT NULL DEFAULT 0,
+  steam_rank INTEGER,
+  suggested_by TEXT CHECK (suggested_by IN ('publisher', 'steam', 'interest')),
+  visibility TEXT NOT NULL DEFAULT 'pending' CHECK (visibility IN ('pending', 'published', 'hidden')),
+  synced_at INTEGER NOT NULL,
+  released_at TEXT,
+  last_launch_check_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_release_calendar_review ON release_calendar (review_month, hypes DESC);
+CREATE INDEX IF NOT EXISTS idx_release_calendar_public ON release_calendar (release_month) WHERE visibility = 'published';
+CREATE INDEX IF NOT EXISTS idx_release_calendar_launch_checks
+  ON release_calendar (last_launch_check_at, release_month) WHERE visibility = 'published' AND released_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS release_calendar_interests (
+  igdb_id INTEGER NOT NULL,
+  uid TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (igdb_id, uid)
+);
+CREATE INDEX IF NOT EXISTS idx_release_calendar_interests_uid ON release_calendar_interests (uid);

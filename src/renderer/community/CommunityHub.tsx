@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Bell,
   Bookmark,
+  CalendarClock,
   CalendarDays,
   CheckCircle2,
   ChevronRight,
@@ -100,6 +101,7 @@ import { ProfileEditor } from "./ProfileEditor.tsx";
 import { CommunitySearch } from "./CommunitySearch.tsx";
 import { FollowButton } from "./FollowButton.tsx";
 import { MonthlyRankings } from "./MonthlyRankings.tsx";
+import { ReleaseCalendar } from "./ReleaseCalendar.tsx";
 import { ShopView } from "./ShopView.tsx";
 import { ShopBanner, ShopName } from "./ShopVisuals.tsx";
 import { shopItem, type ShopItem, type ShopStats } from "../../shared/shop.ts";
@@ -113,6 +115,7 @@ type Tab =
   | "feed"
   | "now-playing"
   | "discover"
+  | "releases"
   | "players"
   | "profile"
   | "notifications"
@@ -130,6 +133,8 @@ function backLabelForTab(t: Tab): string {
   switch (t) {
     case "discover":
       return "Quay lại Top game";
+    case "releases":
+      return "Quay lại Game sắp ra mắt";
     case "monthly":
       return "Quay lại Game tháng này";
     case "now-playing":
@@ -1748,6 +1753,7 @@ export function CommunityHub({
                 ["now-playing", "Đang chơi", Radio],
                 ["discover", "Top game", Compass],
                 ["players", "Top người chơi", Trophy],
+                ["releases", "Sắp ra mắt", CalendarClock],
                 ["profile", "Hồ sơ", UserRound],
                 ["notifications", "Thông báo", Bell],
                 ["monthly", "Game tháng này", CalendarDays],
@@ -2005,6 +2011,8 @@ export function CommunityHub({
       )}
 
       {/* ROUTE: GAME HUB */}
+      {tab === "releases" && <ReleaseCalendar api={api} onGame={onGame} hidden={hasRoute}
+        accountId={me?.uid} webReadOnly={webReadOnly} onInterestError={message => showToast(message, "warning")} />}
       {route.game ? (
         <GameHub
           key={route.game.gameKey}
@@ -4258,7 +4266,9 @@ export function CommunityHub({
                         }
                         return;
                       }
-                      if (n.postId) {
+                      if (n.kind === 'game_release' && n.gameKey) {
+                        onGame({ gameKey: n.gameKey, title: n.gameTitle || n.gameKey, steamId: n.steamId });
+                      } else if (n.postId) {
                         navigate({ post: n.postId });
                       }
                     }}
@@ -4275,9 +4285,11 @@ export function CommunityHub({
                       />
                       <span style={{ textAlign: "left" }}>
                         <ShopName itemId={n.shopLook?.name}>
-                          <strong>{n.nickname}</strong>
+                          <strong>{n.kind === 'game_release' ? n.gameTitle || 'Game bạn quan tâm' : n.nickname}</strong>
                         </ShopName>{" "}
-                        {n.kind === "like"
+                        {n.kind === "game_release"
+                          ? "đã phát hành"
+                          : n.kind === "like"
                           ? "đã thả tim bài viết của bạn"
                           : n.kind === "new_post"
                             ? "vừa đăng bài mới"

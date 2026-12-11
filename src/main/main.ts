@@ -46,6 +46,7 @@ import {
   updateHighlightCaptureConfig,
 } from './highlight-capture.ts';
 import { capturePerformanceContext, getPerformancePreview, prepareMeasuredReport, saveGameGraphics } from './performance-context.js';
+import { getRtssFrameLimit, setRtssFrameLimit } from './rtss-frame-limit.ts';
 import {
   detectGameConfigs,
   discoverGameConfigsAsync,
@@ -525,6 +526,9 @@ if (process.platform === 'win32' && app.isPackaged) {
 // tracker/watcher pair
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
+  if (!app.isPackaged) {
+    console.log('[dev] GameVault [DEV] đã chạy. Chọn Thoát hoàn toàn ở biểu tượng [DEV] dưới khay hệ thống rồi chạy lại npm run dev để nạp mã mới.');
+  }
   app.quit();
 }
 
@@ -817,6 +821,10 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   });
   ipcMain.handle('performance:preview', (_event, gameId) => getPerformancePreview(gameId));
   ipcMain.handle('performance:saveGraphics', (_event, gameId, graphics) => saveGameGraphics(gameId, graphics));
+  ipcMain.handle('rtss:getFrameLimit', (_event, gameId) =>
+    getRtssFrameLimit(Number.isSafeInteger(gameId) && gameId > 0 ? getGameById(gameId) : null));
+  ipcMain.handle('rtss:setFrameLimit', (_event, gameId, request) =>
+    setRtssFrameLimit(Number.isSafeInteger(gameId) && gameId > 0 ? getGameById(gameId) : null, request));
   ipcMain.handle('performance:prepareReport', (_event, gameId, sessionId) => prepareMeasuredReport(gameId, sessionId));
   ipcMain.handle('performance:syncGame', (_event, gameId: number) => syncSingleGamePerformanceToCommunity(gameId));
   ipcMain.handle('performance:syncAll', () => syncLocalPerformanceToCommunity({ maxUploads: 15 }));

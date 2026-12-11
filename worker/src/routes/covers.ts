@@ -13,36 +13,12 @@ import {
 } from './images.ts';
 import { authenticate, isAdminUser } from '../auth.ts';
 import { rateLimit, CommunityError } from '../community-common.ts';
+import { getTwitchAccessToken, IGDB_API_URL } from '../igdb.ts';
 import { canonicalNonSteamGameKey, findNonSteamIdentityByTitle } from '../../../src/shared/game-identity.ts';
 import { isNonGameEntry } from '../../../src/shared/non-game-filter.ts';
 
 const STEAM_STATIC_CDN_BASE = 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps';
-const IGDB_API_URL = 'https://api.igdb.com/v4/games';
 const IGDB_IMAGE_CDN = 'https://images.igdb.com/igdb/image/upload';
-let cachedTwitchToken: { token: string; expiresAt: number } | null = null;
-
-async function getTwitchAccessToken(env: Env): Promise<{ clientId: string; token: string } | null> {
-  if (!env.TWITCH_CLIENT_ID || !env.TWITCH_CLIENT_SECRET) return null;
-  if (cachedTwitchToken && Date.now() < cachedTwitchToken.expiresAt) {
-    return { clientId: env.TWITCH_CLIENT_ID, token: cachedTwitchToken.token };
-  }
-  try {
-    const url =
-      `https://id.twitch.tv/oauth2/token?client_id=${encodeURIComponent(env.TWITCH_CLIENT_ID)}` +
-      `&client_secret=${encodeURIComponent(env.TWITCH_CLIENT_SECRET)}&grant_type=client_credentials`;
-    const res = await fetch(url, { method: 'POST' });
-    if (!res.ok) return null;
-    const data = (await res.json()) as any;
-    if (!data?.access_token) return null;
-    cachedTwitchToken = {
-      token: data.access_token,
-      expiresAt: Date.now() + Math.max(60, Number(data.expires_in || 3600) - 300) * 1000,
-    };
-    return { clientId: env.TWITCH_CLIENT_ID, token: data.access_token };
-  } catch {
-    return null;
-  }
-}
 
 function cleanTitleForIgdbSearch(query: string): string {
   const withoutNoise = String(query || '')

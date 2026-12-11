@@ -14,6 +14,20 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.44',
+    date: '2026-12-11',
+    summary: 'Thêm lịch phát hành game, giới hạn FPS theo từng game qua RTSS và công cụ quản lý ảnh, video trong thư viện.',
+    features: [
+      'Xem lịch phát hành trong Cộng đồng, đánh dấu game quan tâm và nhận thông báo khi game ra mắt.',
+      'Đặt giới hạn FPS theo từng game khi dùng RivaTuner Statistics Server (RTSS).',
+      'Xóa ảnh và video trên máy hoặc Google Drive ngay trong thư viện, và mở thư mục Google Drive for Desktop từ trang chi tiết game.',
+    ],
+    improvements: [
+      'Cải thiện biểu đồ thời gian khung hình trên overlay và mở rộng các khoảng thời gian xem thống kê điện năng.',
+    ],
+    fixes: [],
+  },
+  {
     version: '1.0.43',
     date: '2026-12-09',
     summary:

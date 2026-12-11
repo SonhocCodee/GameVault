@@ -20,6 +20,48 @@ function formatKwh(kwh: number, digits: number = 3): string {
   return `${kwh.toFixed(digits)} kWh`;
 }
 
+function formatFrametime(ms: number): string {
+  return `${ms.toFixed(ms < 1 ? 2 : 1)} ms`;
+}
+
+function FrametimeChart({ samples }: { samples?: readonly number[] }) {
+  if (!samples || samples.length < 2) return null;
+
+  const peakMs = Math.max(...samples);
+  const maxMs = Math.ceil(peakMs / 10) * 10;
+  const lastIndex = samples.length - 1;
+  const points = samples.map((ms, index) => `${index},${(30 - (ms / maxMs) * 28).toFixed(2)}`).join(' ');
+
+  return (
+    <div className="mb-1 grid min-w-40 grid-cols-[8ch_minmax(0,1fr)] gap-x-1.5 font-mono text-[9px] tabular-nums text-slate-300 [contain:inline-size]">
+      <div className="col-span-2 mb-1 flex flex-wrap justify-between gap-x-2 font-sans text-[10px]">
+        <span className="whitespace-nowrap">
+          Mới nhất <strong className="font-mono text-sky-300">{formatFrametime(samples[lastIndex])}</strong>
+        </span>
+        <span className="whitespace-nowrap">
+          Đỉnh <strong className="font-mono text-sky-300">{formatFrametime(peakMs)}</strong>
+        </span>
+      </div>
+      <div className="flex h-8 flex-col justify-between text-right leading-none" aria-hidden="true">
+        <span>{maxMs} ms</span>
+        <span>0</span>
+      </div>
+      <svg
+        role="img"
+        aria-label={`Biểu đồ thời gian từng khung hình, thang đo từ 0 đến ${maxMs} mili giây`}
+        viewBox={`0 0 ${lastIndex} 32`}
+        preserveAspectRatio="none"
+        className="h-8 w-full overflow-visible text-sky-300"
+      >
+        <line x1="0" x2={lastIndex} y1="2" y2="2" stroke="currentColor" opacity="0.2" vectorEffect="non-scaling-stroke" />
+        <line x1="0" x2={lastIndex} y1="30" y2="30" stroke="currentColor" opacity="0.3" vectorEffect="non-scaling-stroke" />
+        <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.25" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <span className="col-start-2 text-right">{samples.length} khung gần nhất</span>
+    </div>
+  );
+}
+
 export const OverlayView: React.FC = () => {
   const [config, setConfig] = useState<OverlayConfig>(DEFAULT_OVERLAY_CONFIG);
   const [snapshot, setSnapshot] = useState<LivePowerSnapshot | null>(null);
@@ -89,7 +131,8 @@ export const OverlayView: React.FC = () => {
   const snap = snapshot;
   const fpsVal = snap?.fpsCurrent != null ? `${Math.round(snap.fpsCurrent)}` : '--';
   const fpsLowVal = snap?.fps1PctLow != null ? `${Math.round(snap.fps1PctLow)}` : '--';
-  const frametimeVal = snap?.frametimeMs != null ? `${snap.frametimeMs.toFixed(1)}ms` : '--';
+  const frametimeVal = snap?.frametimeMs != null ? formatFrametime(snap.frametimeMs) : '--';
+  const frametimeChart = m.showFrametime && <FrametimeChart samples={snap?.frametimeSamplesMs} />;
 
   const gpuParts: string[] = [];
   if (m.showGpuWatts) gpuParts.push(snap ? formatWatts(snap.gpuWatts) : '--');
@@ -142,7 +185,7 @@ export const OverlayView: React.FC = () => {
     }
     if (m.showFps) items.push({ label: 'FPS', value: fpsVal, accent: 'text-emerald-400' });
     if (m.showFps1PctLow) items.push({ label: '1%L', value: fpsLowVal, accent: 'text-amber-300' });
-    if (m.showFrametime) items.push({ label: 'FT', value: frametimeVal, accent: 'text-sky-300' });
+    if (m.showFrametime) items.push({ label: 'FT TB', value: frametimeVal, accent: 'text-sky-300' });
     if (gpuParts.length > 0) items.push({ label: 'VGA', value: gpuParts.join(' · '), accent: 'text-rose-400' });
     if (cpuParts.length > 0) items.push({ label: 'CPU', value: cpuParts.join(' · '), accent: 'text-cyan-300' });
     if (monParts.length > 0) items.push({ label: 'MON', value: monParts.join(' · '), accent: 'text-indigo-300' });
@@ -170,33 +213,36 @@ export const OverlayView: React.FC = () => {
         <div
           ref={pillRef}
           style={containerStyle}
-          className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-lg border text-slate-100 whitespace-nowrap"
+          className="inline-flex flex-col gap-1 px-3 py-1.5 rounded-lg border text-slate-100 whitespace-nowrap"
         >
-          {items.length === 0 ? (
-            <span className="text-[11px] font-medium text-slate-400">GameVault Overlay</span>
-          ) : (
-            items.map((item, idx) => (
-              <React.Fragment key={item.label}>
-                {idx > 0 && <span className={`h-3 w-px ${showChrome ? 'bg-white/15' : 'bg-white/25'}`} />}
-                <div className="flex items-baseline gap-1">
-                  <span className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                    {item.label}
-                  </span>
-                  <span className={`text-xs font-mono font-bold tabular-nums ${item.accent || 'text-white'}`}>
-                    {item.value}
-                  </span>
-                </div>
-              </React.Fragment>
-            ))
-          )}
-          {m.showPowerSourceBadge && snap && (
-            <>
-              <span className={`h-3 w-px ${showChrome ? 'bg-white/15' : 'bg-white/25'}`} />
-              <span className="text-[10px] font-mono text-slate-400">
-                {snap.gpuSource}/{snap.cpuSource}/{snap.monitorSource}
-              </span>
-            </>
-          )}
+          <div className="flex items-center gap-2.5">
+            {items.length === 0 ? (
+              <span className="text-[11px] font-medium text-slate-400">GameVault Overlay</span>
+            ) : (
+              items.map((item, idx) => (
+                <React.Fragment key={item.label}>
+                  {idx > 0 && <span className={`h-3 w-px ${showChrome ? 'bg-white/15' : 'bg-white/25'}`} />}
+                  <div className="flex items-baseline gap-1">
+                    <span className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                      {item.label}
+                    </span>
+                    <span className={`text-xs font-mono font-bold tabular-nums ${item.accent || 'text-white'}`}>
+                      {item.value}
+                    </span>
+                  </div>
+                </React.Fragment>
+              ))
+            )}
+            {m.showPowerSourceBadge && snap && (
+              <>
+                <span className={`h-3 w-px ${showChrome ? 'bg-white/15' : 'bg-white/25'}`} />
+                <span className="text-[10px] font-mono text-slate-400">
+                  {snap.gpuSource}/{snap.cpuSource}/{snap.monitorSource}
+                </span>
+              </>
+            )}
+          </div>
+          {frametimeChart}
         </div>
       </div>
     );
@@ -242,12 +288,14 @@ export const OverlayView: React.FC = () => {
             )}
             {m.showFrametime && (
               <div className="flex items-baseline gap-1">
-                <span className="text-[10px] font-semibold text-slate-400 uppercase">FT</span>
+                <span className="text-[10px] font-semibold text-slate-400 uppercase">FT TB</span>
                 <span className="text-xs font-mono font-semibold tabular-nums text-sky-300">{frametimeVal}</span>
               </div>
             )}
           </div>
         )}
+
+        {frametimeChart}
 
         {hasPowerSection && (
           <div className="space-y-0.5 text-xs">

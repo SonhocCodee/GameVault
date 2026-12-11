@@ -84,6 +84,33 @@ describe('M5 Power UI & Overlay Settings Suite', () => {
       assert.equal(powerStatsMod.formatSessionDuration(95), '1g 35p');
     });
 
+    it('lists the latest calendar days with their tracked PC hours and keeps gaps visible', () => {
+      const today = new Date(2026, 0, 2, 0, 5);
+      const series = [
+        { periodKey: '2025-12-31', trackedHours: 0 },
+        { periodKey: '2025-12-15', trackedHours: 4 },
+        { periodKey: '2025-10-05', trackedHours: 7.25 },
+        { periodKey: '2026-01-02', trackedHours: 8.5 },
+      ];
+
+      const week = powerStatsMod.getDailyPcUsage(series, 7, today);
+      assert.equal(week.length, 7);
+      assert.deepEqual(week.slice(0, 3), [
+        { day: '2026-01-02', hours: 8.5 },
+        { day: '2026-01-01', hours: null },
+        { day: '2025-12-31', hours: 0 },
+      ]);
+      assert.equal(week.at(-1).day, '2025-12-27');
+
+      const month = powerStatsMod.getDailyPcUsage(series, 30, today);
+      assert.equal(month.length, 30);
+      assert.ok(month.some(({ day, hours }) => day === '2025-12-15' && hours === 4));
+
+      const extended = powerStatsMod.getDailyPcUsage(series, 90, today);
+      assert.equal(extended.length, 90);
+      assert.deepEqual(extended.at(-1), { day: '2025-10-05', hours: 7.25 });
+    });
+
     it('computeComponentBreakdown reconciles percentages cleanly to 100.0% with and without PSU loss', () => {
       const withoutPsu = powerStatsMod.computeComponentBreakdown({
         totalKwh: 3.0,

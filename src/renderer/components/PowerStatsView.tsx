@@ -158,6 +158,184 @@ export function formatTrackedHours(hours: number | null | undefined): string {
   return m === 0 ? `${h} giờ` : `${h}g ${m}p`;
 }
 
+const PC_USAGE_PERIODS = [7, 30, 90] as const;
+const POWER_DASHBOARD_OPTIONS = { days: PC_USAGE_PERIODS[2], months: 12 };
+const DAILY_ENERGY_CHART_DAYS = 30;
+const PC_USAGE_DAY_KEY = new Intl.DateTimeFormat('sv-SE', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+export function getDailyPcUsage(
+  series: readonly Pick<PowerTimeBucketPoint, 'periodKey' | 'trackedHours'>[],
+  days: number,
+  today = new Date(),
+) {
+  const hoursByDay = new Map(series.map(({ periodKey, trackedHours }) => [periodKey, trackedHours]));
+  const date = new Date(today);
+  date.setHours(12, 0, 0, 0);
+
+  return Array.from({ length: days }, () => {
+    const day = PC_USAGE_DAY_KEY.format(date);
+    const hours = hoursByDay.get(day) ?? null;
+    date.setDate(date.getDate() - 1);
+    return { day, hours };
+  });
+}
+
+function formatPcUsageHours(hours: number | null): string {
+  if (hours === null) return 'Chưa có dữ liệu';
+  if (hours > 0 && hours < 1 / 60) return 'Dưới 1 phút';
+  return formatTrackedHours(hours);
+}
+
+function DailyPcUsage({ series }: { series: readonly PowerTimeBucketPoint[] }) {
+  const [days, setDays] = useState<(typeof PC_USAGE_PERIODS)[number]>(30);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const usage = useMemo(() => getDailyPcUsage(series, days).reverse(), [series, days]);
+  const hasUsage = usage.some(({ hours }) => hours !== null);
+  const latestIndex = usage.length - 1;
+  const selectedDayIndex = usage.findIndex(({ day }) => day === selectedDay);
+  const selectedIndex = selectedDayIndex < 0 ? latestIndex : selectedDayIndex;
+  const activeIndex = hoveredIndex ?? selectedIndex;
+  const active = usage[activeIndex];
+  const axisHours = usage.some(({ hours }) => hours !== null && hours > 24) ? 30 : 24;
+
+  function handleChartKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    const targets: Record<string, number> = {
+      ArrowLeft: selectedIndex - 1,
+      ArrowRight: selectedIndex + 1,
+      Home: 0,
+      End: latestIndex,
+    };
+    const target = targets[event.key];
+    if (!Number.isInteger(target)) return;
+
+    event.preventDefault();
+    const index = Math.min(latestIndex, Math.max(0, target));
+    setHoveredIndex(null);
+    setSelectedDay(usage[index].day);
+    const column = event.currentTarget.children[index] as HTMLButtonElement;
+    column.focus();
+  }
+
+  return (
+    <section aria-labelledby="daily-pc-usage" className="rounded-2xl border border-amd-border bg-amd-card p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 id="daily-pc-usage" className="flex items-center gap-2 text-sm font-bold text-amd-text">
+            <Clock aria-hidden="true" className="h-4 w-4 text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700" />
+            Thời gian dùng PC theo ngày
+          </h2>
+          <p className="mt-1 text-xs text-amd-muted">
+            Thời gian GameVault ghi nhận máy đang bật, kể cả khi để máy rảnh.
+          </p>
+        </div>
+        <div role="group" aria-label="Khoảng thời gian" className="inline-flex rounded-lg border border-amd-border bg-amd-dark p-0.5 text-[11px]">
+          {PC_USAGE_PERIODS.map((period) => (
+            <button
+              key={period}
+              type="button"
+              aria-pressed={days === period}
+              onClick={() => {
+                setDays(period);
+                setHoveredIndex(null);
+              }}
+              className={`rounded-md px-3 py-1.5 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                days === period ? 'bg-emerald-700 text-white' : 'text-amd-muted hover:text-amd-text'
+              }`}
+            >
+              {period} ngày
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-3 flex h-8 items-center gap-2 border-t border-amd-border/60 text-xs">
+        {hasUsage && (
+          <>
+            <time dateTime={active.day} className="tabular-nums text-amd-muted">
+              {activeIndex === latestIndex ? 'Hôm nay' : formatChartPeriodLabel(active.day, 'daily')}
+            </time>
+            <span className="font-semibold tabular-nums text-amd-text">{formatPcUsageHours(active.hours)}</span>
+          </>
+        )}
+      </div>
+
+      <div className="grid grid-cols-[2.25rem_minmax(0,1fr)] items-start gap-y-2">
+        <div aria-hidden="true" className="flex h-32 flex-col justify-between pr-2 text-right text-[10px] leading-none tabular-nums text-amd-muted">
+          <span>{axisHours}h</span>
+          <span>{axisHours / 2}h</span>
+          <span>0h</span>
+        </div>
+        <div className="relative h-32 min-w-0">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex flex-col justify-between">
+            <div className="border-t border-amd-border/70" />
+            <div className="border-t border-dashed border-amd-border/70" />
+            <div className="border-t border-amd-border" />
+          </div>
+          {hasUsage ? (
+            <div
+              role="group"
+              aria-label="Biểu đồ giờ dùng PC. Dùng phím mũi tên trái và phải để chọn ngày."
+              className="absolute inset-0 flex"
+              onPointerLeave={() => setHoveredIndex(null)}
+              onKeyDown={handleChartKeyDown}
+            >
+              {usage.map(({ day, hours }, index) => (
+                <button
+                  key={day}
+                  type="button"
+                  tabIndex={index === selectedIndex ? 0 : -1}
+                  aria-label={`${day}, ${formatPcUsageHours(hours)}`}
+                  aria-pressed={index === selectedIndex}
+                  onPointerEnter={(event) => {
+                    if (event.pointerType === 'mouse') setHoveredIndex(index);
+                  }}
+                  onClick={() => setSelectedDay(day)}
+                  className={`flex h-full min-w-0 flex-1 cursor-pointer items-end justify-center focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-emerald-400 ${index === activeIndex ? 'bg-amd-text/8' : ''}`}
+                >
+                  {hours !== null && (
+                    <span
+                      aria-hidden="true"
+                      className={`w-[75%] min-w-px max-w-8 rounded-t-sm ${index === activeIndex
+                        ? "bg-emerald-400 [[data-gamevault-theme='theme-retro']_&]:bg-emerald-700"
+                        : "bg-emerald-500/70 [[data-gamevault-theme='theme-retro']_&]:bg-emerald-700/70"
+                      }`}
+                      style={{ height: `max(2px, ${(nonNegFinite(hours) / axisHours) * 100}%)` }}
+                    />
+                  )}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="absolute inset-0 grid place-items-center px-2 text-center text-xs text-amd-muted">
+              Chưa có dữ liệu trong {days} ngày gần đây.
+            </p>
+          )}
+        </div>
+        <div aria-hidden="true" className="col-start-2 relative h-4 text-[10px] tabular-nums text-amd-muted">
+          {pickXAxisLabelIndices(usage.length, 5).map((index) => (
+            <span
+              key={usage[index].day}
+              className="absolute whitespace-nowrap"
+              style={
+                index === 0 ? { left: 0 }
+                  : index === latestIndex ? { right: 0 }
+                    : { left: `${((index + 0.5) / usage.length) * 100}%`, transform: 'translateX(-50%)' }
+              }
+            >
+              {formatChartPeriodLabel(usage[index].day, 'daily')}
+            </span>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function formatSessionDuration(minutes: number | null | undefined): string {
   if (minutes == null || !Number.isFinite(minutes) || minutes <= 0) return '< 1 phút';
   const rounded = Math.round(minutes);
@@ -509,7 +687,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
     try {
       const [snap, stats] = await Promise.all([
         window.electronAPI?.getLivePowerSnapshot?.().catch(() => null),
-        window.electronAPI?.getPowerStats?.({ days: 30, months: 12 }).catch(() => null),
+        window.electronAPI?.getPowerStats?.(POWER_DASHBOARD_OPTIONS).catch(() => null),
       ]);
       if (snap) {
         setLive(snap);
@@ -530,7 +708,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
     });
     const statsTimer = window.setInterval(() => {
       void window.electronAPI
-        ?.getPowerStats?.({ days: 30, months: 12 })
+        ?.getPowerStats?.(POWER_DASHBOARD_OPTIONS)
         .then((stats) => {
           if (stats) setDashboard(stats);
         })
@@ -705,7 +883,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
     const series =
       chartGranularity === 'monthly'
         ? dashboard?.monthlySeries ?? []
-        : dashboard?.dailySeries ?? [];
+        : dashboard?.dailySeries?.slice(-DAILY_ENERGY_CHART_DAYS) ?? [];
     return computeChartBars(series, chartGranularity);
   }, [dashboard, chartGranularity]);
 
@@ -1152,6 +1330,8 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
           </div>
         </div>
       </section>
+
+      <DailyPcUsage series={dashboard?.dailySeries ?? []} />
 
       {/* BAND 3: Primary Interactive Charts */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">

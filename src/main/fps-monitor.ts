@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { getDb, getDbDir, getSetting, updateSessionFps } from './db.ts';
 import { findPresentMon, downloadPresentMon, isManagedPresentMonPath } from './presentmon.ts';
 import type { FpsStatus } from '../shared/types.js';
+import type { LiveFpsMetrics } from '../shared/power.ts';
 
 const TASK_NAME = 'GameVaultFPS';
 
@@ -160,12 +161,6 @@ export interface FpsSetupResult {
   error?: string;
 }
 
-export interface LiveFpsMetrics {
-  fpsCurrent: number | null;
-  fps1PctLow: number | null;
-  frametimeMs: number | null;
-}
-
 interface LiveCsvTailState {
   sessionId: number;
   csvPath: string;
@@ -184,6 +179,7 @@ interface LiveCsvTailState {
 const LIVE_TAIL_THROTTLE_MS = 500;
 const LIVE_TAIL_MAX_BYTES = 2 * 1024 * 1024;
 const LIVE_TAIL_MAX_FRAMES = 600;
+const LIVE_CHART_MAX_FRAMES = 240;
 const LIVE_TAIL_MIN_SAMPLES = 5;
 const EMPTY_LIVE_FPS: LiveFpsMetrics = {
   fpsCurrent: null,
@@ -870,6 +866,7 @@ export class FpsMonitor {
       fpsCurrent,
       fps1PctLow,
       frametimeMs,
+      frametimeSamplesMs: state.frameTimes.slice(-LIVE_CHART_MAX_FRAMES),
     };
     return { ...state.lastMetrics };
   }

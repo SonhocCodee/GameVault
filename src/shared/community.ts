@@ -1,4 +1,5 @@
 import type { ShopLook } from './shop.ts';
+import type { CalendarGame } from './release-calendar.ts';
 
 export interface CommunitySearchRequest {
   scope: "posts" | "players";
@@ -10,6 +11,7 @@ export interface PublicGame {
   title: string;
   steamId?: number | null;
   coverUrl?: string | null;
+  calendarRelease?: CalendarGame;
 }
 export interface CommunityConfigResponse {
   googleClientId: string | null;
@@ -290,6 +292,7 @@ export interface SteamRequirements extends PublicGame {
   genres?: string[];
   developers?: string[];
   releaseDate?: string | null;
+  comingSoon?: boolean;
   screenshots?: Array<{ thumbnail: string; full: string }>;
   fallbackCoverUrl?: string | null;
   source?: "steam" | "igdb" | null;
@@ -344,7 +347,8 @@ export type CommunityNotificationKind =
   | "comment"
   | "new_post"
   | "game_invite"
-  | "stream_request";
+  | "stream_request"
+  | "game_release";
 export interface CommunityNotification {
   id: string;
   postId: string;

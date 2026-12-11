@@ -3508,7 +3508,7 @@ async function handleNowPlayingActivityAction(
       LEFT JOIN community_profiles cp ON cp.uid=n.actor_uid
       LEFT JOIN users u ON u.uid=n.actor_uid
       WHERE n.uid=?
-        AND (n.kind IN ('game_invite','stream_request') OR (p.id IS NOT NULL AND p.hidden=0))
+        AND (n.kind IN ('game_invite','stream_request','game_release') OR (p.id IS NOT NULL AND p.hidden=0))
         AND COALESCE(cp.suspended,0)=0
         AND NOT EXISTS(SELECT 1 FROM community_blocks b WHERE (b.uid=? AND b.blocked_uid=n.actor_uid) OR (b.blocked_uid=? AND b.uid=n.actor_uid))
       ORDER BY n.created_at DESC,n.id DESC LIMIT ? OFFSET ?`,
@@ -3526,7 +3526,7 @@ async function handleNowPlayingActivityAction(
         rows.map((n) => {
           const avatar = communityAvatar(request, n.avatar_url, env);
           const isActivity =
-            n.kind === "game_invite" || n.kind === "stream_request";
+            n.kind === "game_invite" || n.kind === "stream_request" || n.kind === "game_release";
           let parsedPayload: { steamId?: unknown; note?: unknown } = {};
           if (n.payload_json) {
             try {

@@ -6,6 +6,23 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-11 15:55] — Machine: CNTT-PM6 — Branch: main
+
+### Summary
+
+- Prepared GameVault `v1.0.44` with a curated release calendar, release notifications for followed games, per-game RTSS frame limits, overlay frametime samples, and additional power statistics ranges.
+- Included the media management changes from `8827f30` for local files and Google Drive.
+- Updated the app version in `package.json` and `package-lock.json` and added the in-app release notes in `src/shared/changelog.ts`.
+
+### Verification
+
+- Desktop and Worker type checks passed. Desktop, Admin, and Community builds passed. The test suite reported 985 passed, 4 skipped, and 0 failures.
+- Production D1 had already applied migrations `0031` and `0032`. Deployed `game-vault-worker` version `a653626c-103c-4e96-b771-d11a728c3b10` and verified the health endpoint, public release timeline, Admin bundle, and anonymous session rejection.
+
+### Release
+
+- Tag `v1.0.44` triggers the Windows installer and auto-update publication workflow.
+
 ## [2026-12-09 22:18] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc

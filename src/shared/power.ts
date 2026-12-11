@@ -161,12 +161,17 @@ export interface PowerConfig {
   };
 }
 
-export interface LivePowerSnapshot {
-  timestamp: string;
+export interface LiveFpsMetrics {
   // FPS (from live PresentMon CSV tail, null if unavailable/idle)
   fpsCurrent: number | null;
   fps1PctLow: number | null;
   frametimeMs: number | null;
+  // Individual frames in capture order, oldest first.
+  frametimeSamplesMs?: readonly number[];
+}
+
+export interface LivePowerSnapshot extends LiveFpsMetrics {
+  timestamp: string;
   // Component wattage (VGA + CPU + System Base + Fan LED + Monitor)
   gpuWatts: number;
   gpuSource: PowerSensorSource;
@@ -287,7 +292,7 @@ export interface PowerStatsDashboardData {
   today: PowerPeriodSummary;
   thisMonth: PowerPeriodSummary;
   allTime: PowerPeriodSummary;
-  dailySeries: PowerTimeBucketPoint[]; // up to 30 days
+  dailySeries: PowerTimeBucketPoint[]; // up to the requested number of days
   monthlySeries: PowerTimeBucketPoint[]; // up to 12 months
   topGames: GamePowerRankingEntry[]; // LIMIT 50
   recentSessions: SessionPowerEntry[]; // LIMIT 50

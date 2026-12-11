@@ -338,6 +338,7 @@ function describe(item: CommunityNotificationItem): string {
   if (item.kind === 'like') return `${who} đã thả tim bài viết của bạn`;
   if (item.kind === 'comment') return `${who} đã bình luận bài viết của bạn`;
   if (item.kind === 'new_post') return `${who} vừa đăng bài mới`;
+  if (item.kind === 'game_release') return `${item.gameTitle || 'Game bạn quan tâm'} đã phát hành`;
   if (item.kind === 'game_invite') {
     return `${who} mời bạn chơi ${item.gameTitle || 'game online'}`;
   }
@@ -478,9 +479,8 @@ export async function pollOnce(options?: { urgent?: boolean }): Promise<void> {
     if (!seen || seen.uid !== uid) {
       seen = { uid, seenIds: items.map((n) => n.id).slice(-MAX_SEEN_IDS) };
       persistSeenState();
-      if (!urgent && !pendingUrgentPoll) return;
       fresh = items.filter(
-        (n) => !n.read && (n.kind === 'game_invite' || n.kind === 'stream_request'),
+        (n) => !n.read && (n.kind === 'game_release' || ((urgent || pendingUrgentPoll) && (n.kind === 'game_invite' || n.kind === 'stream_request'))),
       );
       if (fresh.length === 0) return;
     } else {

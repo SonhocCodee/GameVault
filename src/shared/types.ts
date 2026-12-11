@@ -6,6 +6,7 @@ import type {
   MonitorProfile,
   ElectricityPricingConfig,
 } from './power.ts';
+import type { FrameLimitRequest, FrameLimitResult, FrameLimitStatus } from './frame-limit.ts';
 
 export type * from './power.ts';
 
@@ -796,6 +797,8 @@ export interface ElectronAPI {
   getCommunityBaseUrl?(): Promise<string>;
   getPerformancePreview?(gameId: number): Promise<import('./community.ts').PerformancePreview>;
   saveGameGraphics?(gameId: number, graphics: Partial<import('./community.ts').GraphicsContext>): Promise<import('./community.ts').GraphicsContext>;
+  getFrameLimit?(gameId: number): Promise<FrameLimitStatus>;
+  setFrameLimit?(gameId: number, request: FrameLimitRequest): Promise<FrameLimitResult>;
   prepareMeasuredReport?(gameId: number, sessionId: number): Promise<import('./community.ts').PerformanceReport>;
   syncGamePerformance?(gameId: number): Promise<{ synced: number; skipped?: boolean }>;
   syncAllPerformance?(): Promise<{ synced: number }>;

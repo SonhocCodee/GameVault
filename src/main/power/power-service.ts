@@ -11,6 +11,7 @@ import {
   sanitizeMonitorKey,
   sanitizePowerConfig,
   type ElectricityPricingConfig,
+  type LiveFpsMetrics,
   type LivePowerSnapshot,
   type MonitorProfile,
   type PowerConfig,
@@ -58,7 +59,7 @@ export interface PowerServiceOptions {
   coolingDetector?: DeviceCoolingDetector;
   systemBaseDetector?: SystemBaseDetector;
   getActiveGame?: () => ActiveGameContext;
-  getLiveFps?: () => { fpsCurrent: number | null; fps1PctLow: number | null; frametimeMs: number | null };
+  getLiveFps?: () => LiveFpsMetrics;
   fetchImpl?: typeof fetch;
   getWorkerBaseUrl?: () => string;
   skipHardwareHint?: boolean;
@@ -94,7 +95,7 @@ export class PowerService {
   private systemBaseDetector: SystemBaseDetector;
   private hasCustomSystemBaseDetector: boolean;
   private getActiveGameFn: () => ActiveGameContext;
-  private getLiveFpsFn: () => { fpsCurrent: number | null; fps1PctLow: number | null; frametimeMs: number | null };
+  private getLiveFpsFn: () => LiveFpsMetrics;
   private fetchImpl: typeof fetch;
   private workerBaseUrlFn: () => string;
   private skipHardwareHint: boolean;
@@ -733,6 +734,7 @@ export class PowerService {
         fpsCurrent: fps.fpsCurrent,
         fps1PctLow: fps.fps1PctLow,
         frametimeMs: fps.frametimeMs,
+        frametimeSamplesMs: fps.frametimeSamplesMs,
         gpuWatts: Math.round(agg.gpuWatts * 10) / 10,
         gpuSource: gpu.source,
         gpuLoadPct: gpu.loadPct,

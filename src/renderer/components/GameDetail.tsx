@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { PerformancePanel } from '../community/PerformancePanel.tsx';
+import { FrameLimitPanel } from './FrameLimitPanel.tsx';
 import { ScreenshotShare } from '../community/ScreenshotShare.tsx';
 import { gameToPublic } from '../community/desktop-adapter.ts';
 import { ConfirmModal } from './ConfirmModal.js';
@@ -1625,6 +1626,7 @@ const filteredMedia = useMemo(() => {
 
         {/* Share & Performance */}
         <ScreenshotShare game={game} media={mediaItems} />
+        <FrameLimitPanel key={game.id} gameId={game.id} />
         <PerformancePanel gameId={game.id} status={game.status} />
 
         {/* Performance & Historic Sessions Section */}

@@ -869,7 +869,7 @@ export function registerDiscoveryRoutes(router: Router) {
       try {
         return await cached<SteamRequirements>(
           env,
-          cacheKeyOverride || `details-v4:${id}`,
+          cacheKeyOverride || `details-v5:${id}`,
           async () => {
             const urls = [
               `https://store.steampowered.com/api/appdetails?appids=${id}&l=vietnamese&cc=us`,
@@ -916,6 +916,7 @@ export function registerDiscoveryRoutes(router: Router) {
               genres: Array.isArray(d.genres) ? d.genres.slice(0, 12).map((g: any) => text(g.description, 100)) : [],
               developers: Array.isArray(d.developers) ? d.developers.slice(0, 8).map((s: any) => text(s, 160)) : [],
               releaseDate: typeof d.release_date?.date === "string" ? text(d.release_date.date, 80) : null,
+              comingSoon: typeof d.release_date?.coming_soon === "boolean" ? d.release_date.coming_soon : undefined,
               screenshots: mapSteamScreenshots(d.screenshots),
               source: "steam",
               minimum: stripSteamHtml(d.pc_requirements?.minimum),
@@ -968,7 +969,7 @@ export function registerDiscoveryRoutes(router: Router) {
       const knownNonSteam = findNonSteamIdentityByTitle(titleHint || row?.title || "");
       const linkedSteamId = knownNonSteam ? 0 : Number(row?.steam_id || 0);
       if (Number.isInteger(linkedSteamId) && linkedSteamId > 0 && linkedSteamId < 2147483647) {
-        return jsonResponse(await loadSteamDetails(linkedSteamId, `details-v4:${gameKey}`));
+        return jsonResponse(await loadSteamDetails(linkedSteamId, `details-v5:${gameKey}`));
       }
 
       const lookupTitle = titleHint || row?.title || gameKey;

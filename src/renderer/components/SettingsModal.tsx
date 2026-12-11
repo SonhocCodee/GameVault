@@ -123,7 +123,7 @@ export const OVERLAY_METRIC_ITEMS: ReadonlyArray<{
 }> = [
   { key: 'showFps', label: 'FPS hiện tại', description: 'Khung hình/giây trực tiếp (PresentMon ETW)' },
   { key: 'showFps1PctLow', label: '1% Low FPS', description: 'Độ mượt 1% khung hình thấp nhất' },
-  { key: 'showFrametime', label: 'Frametime (ms)', description: 'Thời gian dựng 1 khung hình' },
+  { key: 'showFrametime', label: 'Frametime (ms)', description: 'Thời gian giữa các khung hình và biểu đồ trực tiếp' },
   { key: 'showGpuWatts', label: 'Công suất VGA (W)', description: 'Điện năng tiêu thụ thực tế của card đồ họa' },
   { key: 'showGpuLoad', label: 'Tải VGA (%)', description: 'Phần trăm sử dụng GPU' },
   { key: 'showGpuTemp', label: 'Nhiệt độ VGA (°C)', description: 'Nhiệt độ lõi GPU hiện tại' },

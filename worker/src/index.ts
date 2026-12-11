@@ -17,6 +17,7 @@ import { registerCommunityRoutes } from './routes/community.ts';
 import { registerShopRoutes } from './routes/shop.ts';
 import { registerCommentStickerRoutes } from './routes/comment-stickers.ts';
 import { registerDiscoveryRoutes } from './routes/discovery.ts';
+import { reconcileCalendarReleases, registerReleaseCalendarRoutes } from './routes/release-calendar.ts';
 import { registerPowerRoutes, maybeAutoRefreshPricing } from './routes/power.ts';
 
 // Routes
@@ -62,6 +63,7 @@ registerCommunityRoutes(router);
 registerShopRoutes(router);
 registerCommentStickerRoutes(router);
 registerDiscoveryRoutes(router);
+registerReleaseCalendarRoutes(router);
 registerPowerRoutes(router);
 
 // Health checks
@@ -307,10 +309,10 @@ export default {
   },
 
   async scheduled(_event: any, env: Env, executionCtx: any): Promise<void> {
-    const task = Promise.allSettled([
-      maybeAutoRefreshPricing(env),
-      refreshCatalogMetadata(env, 15),
-    ]).then((results) => {
+    const work = _event?.cron === '15 * * * *'
+      ? [reconcileCalendarReleases(env)]
+      : [maybeAutoRefreshPricing(env), refreshCatalogMetadata(env, 15)];
+    const task = Promise.allSettled(work).then((results) => {
       for (const result of results) {
         if (result.status === 'rejected') {
           console.error('[Worker Scheduled Error]', result.reason);

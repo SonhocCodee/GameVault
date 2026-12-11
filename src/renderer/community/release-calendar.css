@@ -1,0 +1,212 @@
+.gv-release {
+  max-width: 1180px;
+  margin-inline: auto;
+  scroll-margin-top: 96px;
+}
+
+.gv-community .gv-release-heading {
+  margin: 26px 0 20px;
+  font-size: 2rem;
+  letter-spacing: -0.035em;
+  line-height: 1.13;
+}
+
+.gv-release-sources, .gv-release-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gv-release-tree {
+  --release-branch-indent: 16px;
+  --release-poster-width: 104px;
+  display: grid;
+  gap: 8px;
+  padding-bottom: 24px;
+}
+
+.gv-release-tree summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding-inline: 8px;
+  border-radius: 8px;
+  color: var(--gv-text);
+  cursor: pointer;
+  list-style: none;
+}
+
+.gv-release-tree summary::-webkit-details-marker { display: none; }
+.gv-release-tree summary > svg { flex: none; color: var(--gv-muted); }
+.gv-release-tree details[open] > summary > svg { transform: rotate(90deg); }
+
+.gv-release-year > summary {
+  border: 1px solid var(--gv-border);
+  padding-inline: 12px;
+  background: var(--gv-surface);
+  font-size: 1.05rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.gv-release-month > summary { font-weight: 650; }
+.gv-release-tree summary:hover { background: var(--gv-surface-2); }
+
+.gv-release-branches,
+.gv-release-days,
+.gv-release-games {
+  margin: 0;
+  margin-inline-start: var(--release-branch-indent);
+  padding: 0;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--gv-border-strong);
+  list-style: none;
+}
+
+.gv-release-branches { margin-block: 4px 8px; }
+.gv-release-days { padding-block-end: 6px; }
+.gv-release-games { margin-inline-start: 0; }
+.gv-release-month, .gv-release-day, .gv-release-games > li { position: relative; }
+
+.gv-release-month::before,
+.gv-release-day::before,
+.gv-release-games > li::before {
+  position: absolute;
+  inset-block-start: 22px;
+  inset-inline-start: -12px;
+  width: 12px;
+  border-block-start: 1px solid var(--gv-border-strong);
+  content: '';
+}
+
+.gv-release-day + .gv-release-day { margin-block-start: 10px; }
+.gv-release-day::before { inset-block-start: 14px; }
+.gv-release-games > li::before { inset-block-start: 50%; }
+.gv-release-games > li + li { margin-block-start: 4px; }
+
+.gv-release-day-label {
+  display: grid;
+  align-items: center;
+  min-height: 28px;
+  margin: 0;
+  color: var(--gv-muted);
+  font-size: 0.82rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.gv-release-game {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 10px 12px;
+  overflow: hidden;
+  border: 1px solid var(--gv-border);
+  border-radius: 12px;
+  background: var(--gv-surface);
+}
+
+.gv-community .gv-release-game-link {
+  display: grid;
+  grid-template-columns: var(--release-poster-width) minmax(0, 1fr) auto;
+  justify-items: start;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: start;
+}
+
+.gv-release-game:hover, .gv-release-game:focus-within { border-color: var(--gv-border-strong); }
+.gv-community .gv-release-game-link:hover:not(:disabled) { background: transparent; }
+
+.gv-community .gv-release-interest {
+  justify-self: end;
+  min-height: 40px;
+  background: var(--gv-surface);
+  white-space: nowrap;
+}
+
+.gv-community .gv-release-interest[aria-pressed='true'] {
+  background: var(--gv-surface);
+  color: var(--gv-cyan);
+  border-color: var(--gv-cyan);
+}
+
+.gv-release-game > .gv-row-backdrop {
+  z-index: -2;
+  inset-inline-start: auto;
+  width: 82%;
+  opacity: 0.8;
+  object-position: center 42%;
+}
+
+.gv-release-game > .gv-release-cover-backdrop {
+  width: min(60%, 540px);
+  opacity: 0.65;
+  mask-image: linear-gradient(90deg, transparent, #000 40%);
+}
+
+.gv-release-game > .gv-row-backdrop-fade {
+  z-index: -1;
+  background: linear-gradient(90deg,
+    var(--gv-surface) 14%,
+    color-mix(in srgb, var(--gv-surface) 90%, transparent) 34%,
+    color-mix(in srgb, var(--gv-surface) 64%, transparent) 52%,
+    color-mix(in srgb, var(--gv-surface) 22%, transparent) 81%,
+    color-mix(in srgb, var(--gv-surface) 52%, transparent));
+}
+
+.gv-release-tree summary:focus-visible,
+.gv-community .gv-release-game-link:focus-visible,
+.gv-community .gv-release-interest:focus-visible {
+  outline: 2px solid var(--gv-cyan);
+  outline-offset: -2px;
+}
+
+.gv-release-game-copy { display: grid; gap: 4px; max-width: 42ch; overflow-wrap: anywhere; }
+.gv-release-row-title { color: var(--gv-text); font-size: 1rem; font-weight: 700; }
+.gv-release-game-platforms, .gv-release-game-open { color: var(--gv-muted); }
+.gv-release-game-platforms { font-size: 0.78rem; font-weight: 400; }
+
+.gv-release-poster {
+  display: grid;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  place-items: center;
+  overflow: hidden;
+  color: var(--gv-muted);
+  background: var(--gv-surface-2);
+}
+
+.gv-release-poster img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.gv-release-game .gv-release-poster { border-radius: 6px; }
+.gv-release-game .gv-release-poster svg { width: 26px; height: 26px; }
+
+.gv-release-state { min-height: 80px; margin: 0; padding: 12px; color: var(--gv-muted); flex-wrap: wrap; }
+
+@media (max-width: 600px) {
+  .gv-release-game { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}
+
+@media (max-width: 460px) {
+  .gv-community .gv-release-heading { font-size: 1.65rem; }
+  .gv-release-tree { --release-branch-indent: 10px; --release-poster-width: 72px; }
+  .gv-release-game { padding: 8px; }
+  .gv-community .gv-release-game-link { gap: 10px; }
+  .gv-release-game > .gv-row-backdrop { width: 90%; }
+  .gv-release-game > .gv-release-cover-backdrop { width: 80%; }
+  .gv-release-game > .gv-row-backdrop-fade {
+    background: linear-gradient(90deg, var(--gv-surface) 8%,
+      color-mix(in srgb, var(--gv-surface) 92%, transparent) 32%,
+      color-mix(in srgb, var(--gv-surface) 72%, transparent) 72%,
+      color-mix(in srgb, var(--gv-surface) 52%, transparent));
+  }
+}
