@@ -505,7 +505,7 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
                   <p className="mt-1 text-[11px] text-amd-muted">
                     {hasCloudGames
                       ? 'Tài khoản này đã có sẵn thư viện trên Cloud nên mặc định TẮT để tránh trộn game của máy khác. Bật nếu muốn quét và chọn thêm game từ máy này.'
-                      : 'Quét nhanh game từ Steam, Epic, GOG, Riot, Xbox & Windows/GPU rồi hiện danh sách để bạn chọn giữ hoặc bỏ qua (giờ tính top vẫn chỉ tính khi app theo dõi).'}
+                      : 'Quét nhanh game từ Steam, Epic, GOG, Riot, Xbox, Windows/GPU & thư mục file save rồi hiện danh sách để bạn chọn giữ hoặc bỏ qua (giờ tính top vẫn chỉ tính khi app theo dõi).'}
                   </p>
                 </div>
               </div>

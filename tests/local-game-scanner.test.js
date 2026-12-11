@@ -8,6 +8,7 @@ import { closeDb, createGame, deleteGame, getDb, getGames, initDb } from '../src
 import { openAccountLibrary } from '../src/main/account-library.ts';
 import {
   importScannedCandidates,
+  mergeScannedCandidates,
   parseVdfText,
   previewLocalGames,
   scanAmdInstalledGames,
@@ -15,10 +16,19 @@ import {
   scanEpicGames,
   scanGogGames,
   scanRiotGames,
+  scanSaveFolderGames,
   scanSteamGames,
   scanWindowsGameConfigStore,
   scanXboxGames,
 } from '../src/main/local-game-scanner.ts';
+import {
+  clearDiscordDetectableIndex,
+  setDiscordDetectableEntries,
+} from '../src/main/discord-detectable.ts';
+import {
+  capturePostUpdateScanPrompt,
+  shouldPromptScanPostUpdate,
+} from '../src/renderer/scan-prompt.ts';
 
 describe('Local PC Game & Playtime Scanner', () => {
   let rootDir;
@@ -28,6 +38,7 @@ describe('Local PC Game & Playtime Scanner', () => {
   });
 
   afterEach(() => {
+    clearDiscordDetectableIndex();
     closeDb();
     fs.rmSync(rootDir, { recursive: true, force: true });
   });
@@ -282,6 +293,7 @@ describe('Local PC Game & Playtime Scanner', () => {
       xboxDirs: [],
       amdDbPath,
       includeWindowsGameConfigStore: false,
+      includeSaveFolders: false,
       enrichCovers: false,
     };
 
@@ -346,6 +358,7 @@ describe('Local PC Game & Playtime Scanner', () => {
       xboxDirs: [],
       amdDbPath,
       includeWindowsGameConfigStore: false,
+      includeSaveFolders: false,
       enrichCovers: false,
     };
 
@@ -371,5 +384,259 @@ describe('Local PC Game & Playtime Scanner', () => {
     const preview2 = await previewLocalGames(scanOpts);
     assert.deepEqual(preview2.candidates, []);
     assert.equal(preview2.skippedDeletedCount, 1);
+  });
+
+  test('scanSaveFolderGames recovers uninstalled games from saves and ignores junk/vendor folders', async () => {
+    setDiscordDetectableEntries([
+      { id: 'd-elden', name: 'ELDEN RING', steamId: 1245620, exes: ['eldenring.exe'] },
+      { id: 'd-sekiro', name: 'Sekiro: Shadows Die Twice', steamId: 814380, exes: ['sekiro.exe'] },
+      { id: 'd-ninesols', name: 'Nine Sols', steamId: 1809540, exes: ['ninesols.exe'] },
+      { id: 'd-subnautica', name: 'Subnautica', steamId: 264710, exes: ['subnautica.exe'] },
+    ]);
+
+    const roamingDir = path.join(rootDir, 'AppData', 'Roaming');
+    const localDir = path.join(rootDir, 'AppData', 'Local');
+    const localLowDir = path.join(rootDir, 'AppData', 'LocalLow');
+    const documentsDir = path.join(rootDir, 'Documents');
+    const savedGamesDir = path.join(rootDir, 'Saved Games');
+    const steamUserdataDir = path.join(rootDir, 'Steam', 'userdata');
+
+    // Valid save folders for deleted games
+    fs.mkdirSync(path.join(roamingDir, 'EldenRing', '76561198000000000'), { recursive: true });
+    fs.writeFileSync(path.join(roamingDir, 'EldenRing', '76561198000000000', 'ER0000.sl2'), 'save');
+
+    fs.mkdirSync(path.join(localDir, 'b1', 'Saved', 'SaveGames'), { recursive: true });
+    fs.writeFileSync(path.join(localDir, 'b1', 'Saved', 'SaveGames', 'ArchiveSaveFile.1.sav'), 'save');
+
+    fs.mkdirSync(path.join(savedGamesDir, 'CD Projekt Red', 'Cyberpunk 2077', 'ManualSave-0'), { recursive: true });
+    fs.writeFileSync(path.join(savedGamesDir, 'CD Projekt Red', 'Cyberpunk 2077', 'ManualSave-0', 'sav.dat'), 'save');
+
+    fs.mkdirSync(path.join(roamingDir, 'shadPS4', 'user', 'savedata', 'CUSA00900'), { recursive: true });
+    fs.writeFileSync(path.join(roamingDir, 'shadPS4', 'user', 'savedata', 'CUSA00900', 'userdata0000'), 'save');
+
+    fs.mkdirSync(path.join(steamUserdataDir, '12345', '264710', 'remote'), { recursive: true });
+    fs.writeFileSync(path.join(steamUserdataDir, '12345', '264710', 'remote', 'slot0000.bin'), 'save');
+
+    fs.mkdirSync(path.join(localLowDir, 'RedCandleGames', 'NineSols'), { recursive: true });
+    fs.writeFileSync(path.join(localLowDir, 'RedCandleGames', 'NineSols', 'save0.dat'), 'save');
+
+    // Non-game / junk / ambiguous folders that MUST be ignored
+    fs.mkdirSync(path.join(roamingDir, 'Google', 'Chrome'), { recursive: true });
+    fs.writeFileSync(path.join(roamingDir, 'Google', 'Chrome', 'Preferences.json'), '{}');
+    fs.mkdirSync(path.join(localDir, 'b1_other'), { recursive: true });
+    fs.writeFileSync(path.join(localDir, 'b1_other', 'debug.log'), 'log');
+    fs.mkdirSync(path.join(roamingDir, 'Subnautica'), { recursive: true });
+    fs.writeFileSync(path.join(roamingDir, 'Subnautica', 'only_crash.log'), 'crash');
+    fs.mkdirSync(path.join(steamUserdataDir, '12345', '760', 'remote'), { recursive: true });
+    fs.writeFileSync(path.join(steamUserdataDir, '12345', '760', 'remote', 'shot.png'), 'img');
+    fs.mkdirSync(path.join(roamingDir, 'SomeDesktopApp', 'Local Storage'), { recursive: true });
+    fs.mkdirSync(path.join(roamingDir, 'SomeDesktopApp', 'sentry'), { recursive: true });
+    fs.writeFileSync(path.join(roamingDir, 'SomeDesktopApp', 'sentry', 'queue.dat'), 'crash');
+
+    const detected = await scanSaveFolderGames({
+      steamRoot: path.join(rootDir, 'no-steam'),
+      steamUserdataDir,
+      saveScanRoots: {
+        roamingDir,
+        localDir,
+        localLowDir,
+        documentsDir,
+        savedGamesDir,
+      },
+    });
+
+    const titles = detected.map((d) => d.title).sort();
+    assert.deepEqual(titles, [
+      'Black Myth: Wukong',
+      'Bloodborne',
+      'Cyberpunk 2077',
+      'ELDEN RING',
+      'Nine Sols',
+      'Subnautica',
+    ]);
+    for (const item of detected) {
+      assert.ok(item.sources.includes('saves'));
+      assert.equal(item.uninstalled, true);
+      assert.ok(item.savePath && fs.existsSync(item.savePath));
+    }
+  });
+
+  test('scanWindowsGameConfigStore recovers deleted Discord-verified games without accepting missing utilities', async () => {
+    setDiscordDetectableEntries([
+      { id: 'd-elden', name: 'ELDEN RING', steamId: 1245620, exes: ['game/eldenring.exe', 'eldenring.exe'] },
+    ]);
+
+    const detected = await scanWindowsGameConfigStore({
+      windowsExeCandidates: [
+        'D:\\DeletedGames\\ELDEN RING\\Game\\eldenring.exe',
+        'C:\\Users\\Test\\AppData\\Local\\Programs\\SomeTool\\unknown_missing_tool.exe',
+      ],
+    });
+
+    assert.equal(detected.length, 1);
+    assert.equal(detected[0].title, 'ELDEN RING');
+    assert.equal(detected[0].steamId, 1245620);
+    assert.equal(detected[0].exeName, 'eldenring.exe');
+    assert.equal(detected[0].exePath, null);
+    assert.equal(detected[0].uninstalled, true);
+  });
+
+  test('hardened deduplication prevents x2 Sekiro, x2 Lien Minh, and Roman-Arabic duplicates while keeping sequels distinct', async () => {
+    const dbDir = path.join(rootDir, 'UserDataHardDedup');
+    const db = openAccountLibrary('user-hard-dedup', dbDir);
+
+    // Existing titles in varied forms (short name, Vietnamese without accents, Arabic numeral, base game)
+    createGame({ title: 'Sekiro', steam_id: -1, playtime_minutes: 300, status: 'playing' });
+    createGame({ title: 'Lien Minh Huyen Thoai', steam_id: -1, playtime_minutes: 500, status: 'playing' });
+    createGame({ title: 'Dark Souls 3', steam_id: -1, playtime_minutes: 200, status: 'completed' });
+    createGame({ title: 'Outlast', steam_id: 238320, playtime_minutes: 90, status: 'completed' });
+    createGame({ title: 'Fallout', steam_id: 38400, playtime_minutes: 40, status: 'backlog' });
+    createGame({ title: 'Portal', steam_id: 400, playtime_minutes: 120, status: 'completed' });
+
+    const roamingDir = path.join(rootDir, 'HardDedupSaves', 'Roaming');
+    const savedGamesDir = path.join(rootDir, 'HardDedupSaves', 'SavedGames');
+    fs.mkdirSync(path.join(roamingDir, 'Sekiro', '76561198'), { recursive: true });
+    fs.writeFileSync(path.join(roamingDir, 'Sekiro', '76561198', 'S0000.sl2'), 'save');
+    fs.mkdirSync(path.join(roamingDir, 'DarkSoulsIII', '76561198'), { recursive: true });
+    fs.writeFileSync(path.join(roamingDir, 'DarkSoulsIII', '76561198', 'DS30000.sl2'), 'save');
+    fs.mkdirSync(path.join(roamingDir, 'EldenRing', '76561198'), { recursive: true });
+    fs.writeFileSync(path.join(roamingDir, 'EldenRing', '76561198', 'ER0000.sl2'), 'save');
+
+    setDiscordDetectableEntries([
+      { id: 'd-outlast2', name: 'Outlast 2', steamId: 414700, exes: ['outlast2.exe'] },
+      { id: 'd-ds2', name: 'Dark Souls II: Scholar of the First Sin', steamId: 335300, exes: ['darksoulsii.exe'] },
+      { id: 'd-fnv', name: 'Fallout: New Vegas', steamId: 22380, exes: ['falloutnv.exe'] },
+      { id: 'd-pk', name: 'Portal Knights', steamId: 374040, exes: ['portal_knights.exe'] },
+    ]);
+
+    const preview = await previewLocalGames({
+      targetDb: db,
+      steamRoot: path.join(rootDir, 'no-steam'),
+      epicManifestsDir: path.join(rootDir, 'no-epic'),
+      gogDbPath: path.join(rootDir, 'no-gog.db'),
+      riotInstallsPath: path.join(rootDir, 'no-riot.json'),
+      xboxDirs: [],
+      amdDbPath: path.join(rootDir, 'no-amd.db'),
+      windowsExeCandidates: [
+        'C:\\Riot Games\\League of Legends\\League of Legends.exe',
+        'D:\\Games\\Outlast 2\\Outlast2.exe',
+        'D:\\Games\\Fallout New Vegas\\FalloutNV.exe',
+        'D:\\Games\\Portal Knights\\portal_knights.exe',
+      ],
+      saveScanRoots: { roamingDir, savedGamesDir },
+      enrichCovers: false,
+    });
+
+    // Sekiro, League of Legends, and DARK SOULS III must all match existing games (not shown as new)
+    // Outlast 2, Fallout: New Vegas, and Portal Knights must NOT be conflated with Outlast / Fallout / Portal
+    assert.equal(preview.existingMatchedCount, 3);
+    assert.deepEqual(
+      preview.candidates.map((c) => c.title).sort(),
+      ['ELDEN RING', 'Fallout: New Vegas', 'Outlast 2', 'Portal Knights']
+    );
+
+    // mergeScannedCandidates merges multi-source detections for the same game
+    const merged = mergeScannedCandidates([
+      { title: 'Sekiro', playtimeMinutes: 0, exeName: 'sekiro.exe', sources: ['saves'] },
+      { title: 'Sekiro: Shadows Die Twice', steamId: 814380, playtimeMinutes: 120, sources: ['steam'] },
+    ]);
+    assert.equal(merged.length, 1);
+    assert.deepEqual(merged[0].sources.sort(), ['saves', 'steam']);
+  });
+
+  test('post-update scan prompt waits for modals and runs at most once per version', () => {
+    assert.equal(capturePostUpdateScanPrompt(null), null);
+    assert.equal(capturePostUpdateScanPrompt({ justUpdated: false, currentVersion: '1.0.46' }), null);
+    const pending = capturePostUpdateScanPrompt({ justUpdated: true, currentVersion: '1.0.46' });
+    assert.deepEqual(pending, { version: '1.0.46' });
+
+    const base = {
+      loggedIn: true,
+      uid: 'u1',
+      onboardingChecked: true,
+      loading: false,
+      firstRunOpen: false,
+      bugModalOpen: false,
+      featureTourOpen: false,
+      discordModalOpen: false,
+      scanPreviewOpen: false,
+      pendingPostUpdateScan: pending,
+      completedVersionForUid: null,
+    };
+    assert.equal(shouldPromptScanPostUpdate(base), true);
+    assert.equal(shouldPromptScanPostUpdate({ ...base, firstRunOpen: true }), false);
+    assert.equal(shouldPromptScanPostUpdate({ ...base, bugModalOpen: true }), false);
+    assert.equal(shouldPromptScanPostUpdate({ ...base, featureTourOpen: true }), false);
+    assert.equal(shouldPromptScanPostUpdate({ ...base, discordModalOpen: true }), false);
+    assert.equal(shouldPromptScanPostUpdate({ ...base, scanPreviewOpen: true }), false);
+    assert.equal(shouldPromptScanPostUpdate({ ...base, completedVersionForUid: '1.0.46' }), false);
+  });
+
+  test('enriches cracked game save candidates with JSON playtime & SteamEmu achievements and keeps Riot/exe alias dedup airtight', async () => {
+    const dbDir = path.join(rootDir, 'UserDataCrackScan');
+    const db = openAccountLibrary('user-crack-scan', dbDir);
+
+    // Existing game added manually with short name & LeagueClient.exe (no exe_name column)
+    createGame({
+      title: 'LMHT',
+      exe_path: 'C:\\Riot Games\\League of Legends\\LeagueClient.exe',
+      steam_id: -1,
+      playtime_minutes: 120,
+      status: 'playing',
+    });
+
+    const roamingDir = path.join(rootDir, 'CrackRoots', 'Roaming');
+    const publicDocsDir = path.join(rootDir, 'CrackRoots', 'PublicDocs');
+    const savedGamesDir = path.join(rootDir, 'CrackRoots', 'SavedGames');
+
+    // Cracked Cyberpunk save with JSON playtime + RUNE achievements.ini
+    const cpSaveDir = path.join(savedGamesDir, 'CD Projekt Red', 'Cyberpunk 2077');
+    const runeDir = path.join(publicDocsDir, 'Steam', 'RUNE', '1091500');
+    fs.mkdirSync(cpSaveDir, { recursive: true });
+    fs.mkdirSync(runeDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(cpSaveDir, 'metadata.9.json'),
+      JSON.stringify({ Data: { metadata: { playTime: 36000 } } }) // 10 hours
+    );
+    fs.writeFileSync(
+      path.join(runeDir, 'achievements.ini'),
+      '[ACH_INTRO]\nAchieved=1\nUnlockTime=1760000000\n[ACH_GAME_COMPLETE]\nAchieved=1\nUnlockTime=1760090000\n'
+    );
+
+    const preview = await previewLocalGames({
+      targetDb: db,
+      steamRoot: path.join(rootDir, 'no-steam'),
+      epicManifestsDir: path.join(rootDir, 'no-epic'),
+      gogDbPath: path.join(rootDir, 'no-gog.db'),
+      riotInstallsPath: path.join(rootDir, 'no-riot.json'),
+      xboxDirs: [],
+      amdDbPath: path.join(rootDir, 'no-amd.db'),
+      windowsExeCandidates: ['C:\\Riot Games\\League of Legends\\Game\\League of Legends.exe'],
+      saveScanRoots: { roamingDir, publicDocsDir, savedGamesDir },
+      enrichCovers: false,
+    });
+
+    // LMHT must match League of Legends (no duplicate!)
+    assert.equal(preview.existingMatchedCount, 1);
+    assert.equal(preview.candidates.length, 1);
+    const cp = preview.candidates[0];
+    assert.equal(cp.title, 'Cyberpunk 2077');
+    assert.equal(cp.playtimeMinutes, 600);
+    assert.equal(cp.playtimeSource, 'save');
+    assert.equal(cp.achievementsUnlocked, 2);
+    assert.equal(cp.completionHint, true);
+    assert.equal(cp.suggestedStatus, 'completed');
+
+    const summary = await importScannedCandidates([cp], {
+      targetDb: db,
+      enrichCovers: false,
+    });
+    assert.equal(summary.importedGames, 1);
+    const importedCp = getGames().find((g) => g.title === 'Cyberpunk 2077');
+    assert.ok(importedCp);
+    assert.equal(importedCp.status, 'completed');
+    assert.equal(importedCp.playtime_minutes, 600);
+    assert.equal(importedCp.recorded_playtime_minutes, 0);
+    assert.equal(importedCp.manual_playtime_minutes, 600);
   });
 });

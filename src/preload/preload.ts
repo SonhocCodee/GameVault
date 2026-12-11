@@ -221,6 +221,9 @@ const electronAPI: ElectronAPI = {
   detectSaveLocations: (gameId: number): Promise<SaveLocationCandidate[]> => {
     return ipcRenderer.invoke('saves:detect', gameId);
   },
+  inspectSaveProgress: (gameId: number): Promise<any> => {
+    return ipcRenderer.invoke('saves:inspectProgress', gameId);
+  },
   searchSaveLocationsWeb: (gameId: number, forceRefresh?: boolean): Promise<WebSearchSummary> => {
     return ipcRenderer.invoke('saves:searchWeb', gameId, forceRefresh);
   },

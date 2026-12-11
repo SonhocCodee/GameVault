@@ -192,6 +192,8 @@ let cacheUpdatedAt = 0;
 let syncPromise: Promise<boolean> | null = null;
 
 let byBasename = new Map<string, IndexedRule[]>();
+let byTitleNorm = new Map<string, CompactDiscordApp>();
+let bySteamId = new Map<number, CompactDiscordApp>();
 
 /**
  * Curated fallback list for popular non-Steam / regional PC games that are
@@ -276,6 +278,48 @@ function buildBasenameIndex(entries: CompactDiscordApp[]): Map<string, IndexedRu
 }
 
 const builtinByBasename = buildBasenameIndex(BUILTIN_DETECTABLE_APPS);
+
+const GENERIC_FOLDER_TITLE_TOKENS = new Set([
+  'game', 'games', 'save', 'saves', 'saved', 'savedgames', 'mygames', 'data',
+  'userdata', 'user', 'users', 'config', 'configs', 'settings', 'local', 'roaming',
+  'locallow', 'steam', 'windows', 'system', 'client', 'launcher', 'default', 'public',
+  'shared', 'common', 'backup', 'backups', 'cache', 'temp', 'logs', 'crash',
+  'crashes', 'update', 'updates', 'test', 'demo', 'beta', 'code', 'notes', 'media',
+  'video', 'videos', 'music', 'images', 'photos', 'documents', 'downloads',
+]);
+
+function buildTitleAndSteamIndexes(entries: CompactDiscordApp[]): {
+  titleMap: Map<string, CompactDiscordApp>;
+  steamMap: Map<number, CompactDiscordApp>;
+} {
+  const titleMap = new Map<string, CompactDiscordApp>();
+  const steamMap = new Map<number, CompactDiscordApp>();
+
+  const registerTitle = (raw: string, app: CompactDiscordApp) => {
+    const norm = normalizeAlphaNum(raw);
+    if (norm.length < 4 || GENERIC_FOLDER_TITLE_TOKENS.has(norm)) return;
+    const prev = titleMap.get(norm);
+    // Prefer entry with a Steam ID, or exact primary name match
+    if (!prev || (!prev.steamId && app.steamId)) {
+      titleMap.set(norm, app);
+    }
+  };
+
+  for (const app of entries) {
+    if (DISCORD_NON_GAME_TITLE_REGEX.test(app.name)) continue;
+    if (app.steamId && app.steamId > 0 && !steamMap.has(app.steamId)) {
+      steamMap.set(app.steamId, app);
+    }
+    registerTitle(app.name, app);
+    for (const alias of app.aliases || []) {
+      registerTitle(alias, app);
+    }
+  }
+
+  return { titleMap, steamMap };
+}
+
+const builtinIndexes = buildTitleAndSteamIndexes(BUILTIN_DETECTABLE_APPS);
 
 export function configureDiscordDetectable(options: {
   cachePath?: string | null;
@@ -379,15 +423,20 @@ export function compactDiscordApplications(rawList: unknown): CompactDiscordApp[
   return result;
 }
 
-/** Rebuilds the in-memory basename index from a compacted list. */
+/** Rebuilds the in-memory lookup indexes from a compacted list. */
 export function setDiscordDetectableEntries(entries: CompactDiscordApp[], updatedAt = Date.now()): void {
   byBasename = buildBasenameIndex(entries);
+  const indexes = buildTitleAndSteamIndexes(entries);
+  byTitleNorm = indexes.titleMap;
+  bySteamId = indexes.steamMap;
   cacheUpdatedAt = updatedAt;
   loadedFromDisk = true;
 }
 
 export function clearDiscordDetectableIndex(): void {
   byBasename = new Map();
+  byTitleNorm = new Map();
+  bySteamId = new Map();
   cacheUpdatedAt = 0;
   loadedFromDisk = false;
 }
@@ -635,4 +684,44 @@ export function matchDiscordDetectableGame(
   }
 
   return matchRulesForExe(builtinByBasename.get(base), base, exePath, cleanTitle);
+}
+
+/**
+ * Resolves a game title or save-folder name against cached Discord Detectable
+ * applications (plus built-in regional games). Uses exact normalized alphanumeric
+ * matching with minimum length and generic-token guards to avoid false positives.
+ */
+export function findDiscordDetectableByTitle(
+  titleOrFolder: string
+): { id: string; title: string; steamId: number | null } | null {
+  const raw = String(titleOrFolder || '').trim();
+  if (!raw || DISCORD_NON_GAME_TITLE_REGEX.test(raw)) return null;
+  const norm = normalizeAlphaNum(raw);
+  if (norm.length < 4 || GENERIC_FOLDER_TITLE_TOKENS.has(norm)) return null;
+
+  loadDiscordDetectableCacheFromDisk();
+  const app = byTitleNorm.get(norm) || builtinIndexes.titleMap.get(norm);
+  if (!app || DISCORD_NON_GAME_TITLE_REGEX.test(app.name)) return null;
+  return {
+    id: app.id,
+    title: app.name,
+    steamId: app.steamId ?? null,
+  };
+}
+
+/**
+ * Resolves a Steam AppID against cached Discord Detectable metadata.
+ */
+export function findDiscordDetectableBySteamId(
+  steamId: number
+): { id: string; title: string; steamId: number } | null {
+  if (!Number.isInteger(steamId) || steamId <= 0) return null;
+  loadDiscordDetectableCacheFromDisk();
+  const app = bySteamId.get(steamId) || builtinIndexes.steamMap.get(steamId);
+  if (!app || DISCORD_NON_GAME_TITLE_REGEX.test(app.name)) return null;
+  return {
+    id: app.id,
+    title: app.name,
+    steamId,
+  };
 }

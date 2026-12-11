@@ -1012,12 +1012,12 @@ export function registerDiscoveryRoutes(router: Router) {
         SELECT l.uid,l.status,l.playtime_minutes,l.recorded_playtime_minutes FROM community_library l
         JOIN community_profiles p ON p.uid=l.uid
         WHERE l.game_key=? AND p.share_library=1 AND p.suspended=0
-          AND (l.playtime_minutes>0 OR l.status IN ('completed','playing'))
+          AND (l.playtime_minutes>0 OR l.status IN ('completed','playing','paused','dropped'))
         UNION ALL
         SELECT f.uid,'completed',NULL,NULL FROM community_performance f
         JOIN community_profiles p ON p.uid=f.uid
         WHERE f.game_key=? AND f.hidden=0 AND p.suspended=0
-        AND NOT EXISTS(SELECT 1 FROM community_library l WHERE l.uid=f.uid AND l.game_key=f.game_key AND p.share_library=1 AND (l.playtime_minutes>0 OR l.status IN ('completed','playing')))
+        AND NOT EXISTS(SELECT 1 FROM community_library l WHERE l.uid=f.uid AND l.game_key=f.game_key AND p.share_library=1 AND (l.playtime_minutes>0 OR l.status IN ('completed','playing','paused','dropped')))
       )
       SELECT x.uid,p.nickname,COALESCE('/community/profile-presets/avatars/'||p.avatar_preset||'.svg',u.photo_url) AS avatar_url,x.status,x.playtime_minutes,x.recorded_playtime_minutes,f.data_json,f.id AS report_id
       FROM participants x JOIN community_profiles p ON p.uid=x.uid

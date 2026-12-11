@@ -16,7 +16,7 @@ export type GameClassification = 'online' | 'hybrid' | 'offline' | 'unknown';
 
 export type SessionSource = 'amd_import' | 'tracker' | 'manual';
 
-export type LocalGameScanSource = 'steam' | 'epic' | 'gog' | 'riot' | 'xbox' | 'amd' | 'windows';
+export type LocalGameScanSource = 'steam' | 'epic' | 'gog' | 'riot' | 'xbox' | 'amd' | 'windows' | 'saves';
 
 export interface LocalGameScanSummary {
   scannedSources: LocalGameScanSource[];
@@ -33,11 +33,31 @@ export interface ScannedGameCandidate {
   title: string;
   exeName?: string | null;
   exePath?: string | null;
+  savePath?: string | null;
+  savePaths?: string[];
+  uninstalled?: boolean;
   steamId?: number | null;
   playtimeMinutes: number;
+  playtimeSource?: 'steam' | 'gog' | 'amd' | 'save' | null;
+  saveDetected?: boolean;
+  achievementsUnlocked?: number;
+  achievementsTotal?: number | null;
+  completionHint?: boolean;
+  suggestedStatus?: 'playing' | 'paused' | 'completed';
   lastPlayedAt?: string | null;
   lastPlayedPriority?: number;
   sources: LocalGameScanSource[];
+}
+
+export interface SaveProgressInspection {
+  saveDetected: boolean;
+  saveFolders: string[];
+  playtimeMinutes: number;
+  playtimeSource: 'save_json' | 'save_xml' | 'save_gvas' | 'save_ini' | null;
+  achievementsUnlocked: number;
+  achievementsTotal: number | null;
+  latestActivityAt: string | null;
+  completionHint: boolean;
 }
 
 export interface LocalGameScanPreview {
@@ -878,6 +898,7 @@ export interface ElectronAPI {
   // Save Vault (backup / restore save game)
   getSavesList(gameId: number): Promise<SavesListResult>;
   detectSaveLocations(gameId: number): Promise<SaveLocationCandidate[]>;
+  inspectSaveProgress?(gameId: number): Promise<SaveProgressInspection>;
   searchSaveLocationsWeb?(gameId: number, forceRefresh?: boolean): Promise<WebSearchSummary>;
   addSavePath(gameId: number, sourcePath: string, label?: string): Promise<SavePathConfig>;
   removeSavePath(pathId: number): Promise<boolean>;

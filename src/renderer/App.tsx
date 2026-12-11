@@ -37,6 +37,12 @@ import { AddGameModal } from './components/AddGameModal.js';
 import { GameRowSection } from './components/GameRowSection.js';
 import { ConfirmModal } from './components/ConfirmModal.js';
 import { ScanReviewModal } from './components/ScanReviewModal.js';
+import {
+  capturePostUpdateScanPrompt,
+  getPostUpdateScanStorageKey,
+  shouldPromptScanPostUpdate,
+  type PostUpdateScanPrompt,
+} from './scan-prompt.js';
 import { BugAndUpdateModal } from './components/BugAndUpdateModal.js';
 import { FeatureTourOverlay, FEATURE_TOUR_STORAGE_KEY } from './components/FeatureTourOverlay.js';
 import { CompletionReminderBanner } from './components/CompletionReminderBanner.js';
@@ -348,6 +354,7 @@ export default function App() {
   const [bugModalOpen, setBugModalOpen] = useState<boolean>(false);
   const [bugModalTab, setBugModalTab] = useState<'bugs' | 'updates'>('bugs');
   const [postUpdateInfo, setPostUpdateInfo] = useState<PostUpdateInfo | null>(null);
+  const [pendingPostUpdateScan, setPendingPostUpdateScan] = useState<PostUpdateScanPrompt | null>(null);
   const [pendingPostUpdateDiscordPrompt, setPendingPostUpdateDiscordPrompt] =
     useState<PostUpdateDiscordPrompt | null>(null);
   const [dismissedPostUpdateDiscordVersions, setDismissedPostUpdateDiscordVersions] =
@@ -398,6 +405,10 @@ export default function App() {
     window.electronAPI?.getPostUpdateInfo?.().then((info) => {
       if (info) {
         setPostUpdateInfo(info);
+        const capturedScan = capturePostUpdateScanPrompt(info);
+        if (capturedScan) {
+          setPendingPostUpdateScan(capturedScan);
+        }
         const captured = capturePostUpdateDiscordPrompt(info);
         if (captured) {
           setPendingPostUpdateDiscordPrompt(captured);
@@ -833,6 +844,15 @@ export default function App() {
         if (preview.candidates.length > 0) {
           pendingScanPreview = preview;
         }
+        if (authStatus?.profile?.uid && postUpdateInfo?.currentVersion) {
+          try {
+            localStorage.setItem(
+              getPostUpdateScanStorageKey(authStatus.profile.uid),
+              postUpdateInfo.currentVersion,
+            );
+          } catch {}
+        }
+        setPendingPostUpdateScan(null);
       } catch (error) {
         console.warn('[scanner] First-run local game preview failed:', error);
       }
@@ -852,6 +872,72 @@ export default function App() {
       );
     }
   };
+
+  // Post-update local game scan (runs once per updated version after update/tour/discord modals close)
+  const postUpdateScanInFlightRef = useRef<boolean>(false);
+  useEffect(() => {
+    const uid = authStatus?.profile?.uid;
+    let completedVersionForUid: string | null = null;
+    if (uid) {
+      try {
+        completedVersionForUid = localStorage.getItem(getPostUpdateScanStorageKey(uid));
+      } catch {}
+    }
+    if (
+      postUpdateScanInFlightRef.current ||
+      !shouldPromptScanPostUpdate({
+        loggedIn: Boolean(authStatus?.loggedIn),
+        uid,
+        onboardingChecked,
+        loading,
+        firstRunOpen,
+        bugModalOpen,
+        featureTourOpen,
+        discordModalOpen: discordLinkModal.open,
+        scanPreviewOpen: Boolean(scanPreview),
+        pendingPostUpdateScan,
+        completedVersionForUid,
+      })
+    ) {
+      return;
+    }
+
+    const version = pendingPostUpdateScan!.version;
+    postUpdateScanInFlightRef.current = true;
+    try {
+      localStorage.setItem(getPostUpdateScanStorageKey(uid!), version);
+    } catch {}
+    setPendingPostUpdateScan(null);
+
+    if (!window.electronAPI?.previewLocalGames) {
+      postUpdateScanInFlightRef.current = false;
+      return;
+    }
+    void window.electronAPI
+      .previewLocalGames()
+      .then((preview) => {
+        if (preview && preview.candidates.length > 0) {
+          setScanPreview(preview);
+        }
+      })
+      .catch((error) => {
+        console.warn('[scanner] Post-update local game preview failed:', error);
+      })
+      .finally(() => {
+        postUpdateScanInFlightRef.current = false;
+      });
+  }, [
+    authStatus?.loggedIn,
+    authStatus?.profile?.uid,
+    onboardingChecked,
+    loading,
+    firstRunOpen,
+    bugModalOpen,
+    featureTourOpen,
+    discordLinkModal.open,
+    scanPreview,
+    pendingPostUpdateScan,
+  ]);
 
   // Debounced external Steam search under the library grid while typing.
   // Games already in the library (by normalized title or Steam AppID) are excluded.

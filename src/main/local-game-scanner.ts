@@ -11,8 +11,22 @@ import {
 } from './db.ts';
 import { canImportDeviceHistory } from './account-library.ts';
 import { autoEnrichAllGameCovers, detectSteamAppIdCached } from './covers.ts';
-import { matchDiscordDetectableGame } from './discord-detectable.ts';
+import {
+  findDiscordDetectableBySteamId,
+  findDiscordDetectableByTitle,
+  matchDiscordDetectableGame,
+} from './discord-detectable.ts';
 import { DEFAULT_AMD_DB_PATH, extractTitleFromExe } from './importer.ts';
+import { FOLDER_ALIASES } from './media.ts';
+import {
+  getDocumentsDir,
+  inspectFolderEvidence,
+  IGNORED_VENDOR_DIRS,
+  isIgnoredCacheSubdir,
+  listDirectories,
+  resolveUnrealSaveSubdirIfCleaner,
+} from './save-manager.ts';
+import { inspectSaveProgressForTarget } from './save-playtime-reader.ts';
 import { canonicalNonSteamGameKey, findNonSteamIdentityByTitle } from '../shared/game-identity.ts';
 import {
   INSTALLER_OR_TOOL_EXE_REGEX,
@@ -30,8 +44,17 @@ export interface ScannedGameCandidate {
   title: string;
   exeName?: string | null;
   exePath?: string | null;
+  savePath?: string | null;
+  savePaths?: string[];
+  uninstalled?: boolean;
   steamId?: number | null;
   playtimeMinutes: number;
+  playtimeSource?: 'steam' | 'gog' | 'amd' | 'save' | null;
+  saveDetected?: boolean;
+  achievementsUnlocked?: number;
+  achievementsTotal?: number | null;
+  completionHint?: boolean;
+  suggestedStatus?: 'playing' | 'paused' | 'completed';
   lastPlayedAt?: string | null;
   lastPlayedPriority?: number;
   sources: LocalGameScanSource[];
@@ -77,6 +100,17 @@ function getPathMtimeIso(targetPath?: string | null, fallbackDir?: string | null
   return null;
 }
 
+export interface SaveScanRootsOptions {
+  roamingDir?: string;
+  localDir?: string;
+  localLowDir?: string;
+  documentsDir?: string;
+  savedGamesDir?: string;
+  programDataDir?: string;
+  publicDocsDir?: string;
+  oneDriveDocsDir?: string;
+}
+
 export interface LocalGameScanOptions {
   targetDb?: DatabaseSync;
   steamRoot?: string | null;
@@ -88,6 +122,9 @@ export interface LocalGameScanOptions {
   amdDbPath?: string | null;
   includeWindowsGameConfigStore?: boolean;
   windowsExeCandidates?: string[];
+  includeSaveFolders?: boolean;
+  saveScanRoots?: SaveScanRootsOptions;
+  inspectSaveProgress?: boolean;
   enrichCovers?: boolean;
 }
 
@@ -108,20 +145,109 @@ export function normalizeTitleKey(title: string): string {
   return String(title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
-const EDITION_SUFFIX_REGEX =
-  /(?:\s*[-–—:]\s*|\s+)(?:tarnished\s+edition|retail|demo|open\s+beta|closed\s+beta|beta|playtest|shortcut|goty|game\s+of\s+the\s+year(?:\s+edition)?|deluxe(?:\s+edition)?|ultimate(?:\s+edition)?|definitive(?:\s+edition)?|complete(?:\s+edition)?|enhanced(?:\s+edition)?|collector'?s?(?:\s+edition)?|director'?s?\s+cut|remastered|hd)\s*$/i;
+export function normalizeUnicodeTitleKey(title: string): string {
+  return String(title || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
 
-export function normalizeBaseTitleKey(title: string): string {
+function normalizeRomanNumerals(title: string): string {
+  return String(title || '')
+    .replace(/\bVIII\b/gi, '8')
+    .replace(/\bVII\b/gi, '7')
+    .replace(/\bVI\b/gi, '6')
+    .replace(/\bIV\b/gi, '4')
+    .replace(/\bIII\b/gi, '3')
+    .replace(/\bII\b/gi, '2')
+    .replace(/\bIX\b/gi, '9')
+    .replace(/\bPart\s+I\b/gi, 'Part 1');
+}
+
+const EDITION_SUFFIX_REGEX =
+  /(?:\s*[-–—:]\s*|\s+)(?:tarnished\s+edition|retail|demo|open\s+beta|closed\s+beta|beta|playtest|shortcut|goty|game\s+of\s+the\s+year(?:\s+edition)?|digital\s+deluxe(?:\s+edition)?|deluxe(?:\s+edition)?|ultimate(?:\s+edition)?|definitive(?:\s+edition)?|complete(?:\s+edition)?|enhanced(?:\s+edition)?|anniversary(?:\s+edition)?|special(?:\s+edition)?|gold(?:\s+edition)?|legendary(?:\s+edition)?|royal(?:\s+edition)?|standard(?:\s+edition)?|launch(?:\s+edition)?|pc(?:\s+edition)?|collector'?s?(?:\s+edition)?|director'?s?\s+cut|remastered|hd|vi[eệ]t\s*h[oó]a|full\s*crack|crack|repack|portable)\s*$/i;
+
+function extractCleanBaseTitle(title: string): string {
   let clean = String(title || '')
     .replace(/\([^)]*\)/g, ' ')
     .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/[™®©]/g, '')
     .trim();
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     const next = clean.replace(EDITION_SUFFIX_REGEX, '').trim();
     if (next === clean) break;
     clean = next;
   }
-  return normalizeTitleKey(clean);
+  return clean;
+}
+
+export function normalizeBaseTitleKey(title: string): string {
+  return normalizeTitleKey(extractCleanBaseTitle(title));
+}
+
+function collectTitleMatchKeys(title: string): string[] {
+  const keys = new Set<string>();
+  const add = (val: string) => {
+    const k1 = normalizeTitleKey(val);
+    const k2 = normalizeUnicodeTitleKey(val);
+    const k3 = normalizeTitleKey(normalizeRomanNumerals(val));
+    const k4 = normalizeUnicodeTitleKey(normalizeRomanNumerals(val));
+    for (const k of [k1, k2, k3, k4]) {
+      if (k) keys.add(k);
+    }
+  };
+  const raw = String(title || '').trim();
+  if (!raw) return [];
+  add(raw);
+  const base = extractCleanBaseTitle(raw);
+  if (base) add(base);
+  const alias = FOLDER_ALIASES[raw.toLowerCase()];
+  if (alias) {
+    add(alias);
+    add(extractCleanBaseTitle(alias));
+  }
+  return Array.from(keys);
+}
+
+const SEQUEL_TOKEN_START_REGEX = /^(?:\d+|ii|iii|iv|v|vi|vii|viii|ix|x|part|chapter|episode|ep)\b/i;
+
+function isNonSequelPrefixMatch(shorterTitle: string, longerTitle: string): boolean {
+  const shortClean = extractCleanBaseTitle(shorterTitle);
+  const longClean = extractCleanBaseTitle(longerTitle);
+  const shortNorm = normalizeUnicodeTitleKey(normalizeRomanNumerals(shortClean));
+  const longNorm = normalizeUnicodeTitleKey(normalizeRomanNumerals(longClean));
+  if (shortNorm.length < 5 || longNorm.length <= shortNorm.length) return false;
+  if (!longNorm.startsWith(shortNorm)) return false;
+
+  // Locate where the prefix ends in the token-separated title to inspect the first trailing word
+  const shortWords = shortClean
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  const longNormalizedRaw = longClean
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase();
+
+  let cursor = 0;
+  for (const w of shortWords) {
+    const idx = longNormalizedRaw.indexOf(w, cursor);
+    if (idx === -1) {
+      // Fallback on stripped suffix check if word boundaries differed
+      const suffix = longNorm.slice(shortNorm.length);
+      return !SEQUEL_TOKEN_START_REGEX.test(suffix);
+    }
+    cursor = idx + w.length;
+  }
+  const remainder = longNormalizedRaw.slice(cursor).replace(/^[\s:–—\-.,/]+/, '').trim();
+  if (!remainder) return true;
+  return !SEQUEL_TOKEN_START_REGEX.test(remainder);
 }
 
 const SYSTEM_MEDIA_APP_REGEX =
@@ -488,12 +614,14 @@ export async function scanSteamGames(options: LocalGameScanOptions = {}): Promis
           : null;
         const lastPlayedAt = localInfo?.lastPlayedAt || acfUpdatedAt || getPathMtimeIso(exePath, installPath);
 
+        const mins = localInfo?.minutes || 0;
         results.push({
           title,
           exeName,
           exePath,
           steamId,
-          playtimeMinutes: localInfo?.minutes || 0,
+          playtimeMinutes: mins,
+          playtimeSource: mins > 0 ? 'steam' : null,
           lastPlayedAt,
           lastPlayedPriority: localInfo?.lastPlayedAt ? 2 : 1,
           sources: ['steam'],
@@ -642,12 +770,14 @@ export function scanGogGames(options: LocalGameScanOptions = {}): ScannedGameCan
       if (!title || isUtilityExeOrTitle(title, exePath)) continue;
 
       const gt = minutesByProductId.get(productId);
+      const mins = gt?.minutes || 0;
       results.push({
         title,
         exeName: exePath ? path.basename(exePath) : null,
         exePath,
         steamId: null,
-        playtimeMinutes: gt?.minutes || 0,
+        playtimeMinutes: mins,
+        playtimeSource: mins > 0 ? 'gog' : null,
         lastPlayedAt: gt?.lastPlayedAt || getPathMtimeIso(exePath, installPath),
         lastPlayedPriority: gt?.lastPlayedAt ? 2 : 1,
         sources: ['gog'],
@@ -860,6 +990,7 @@ export function scanAmdInstalledGames(options: LocalGameScanOptions = {}): Scann
       exePath: exePath || null,
       steamId,
       playtimeMinutes,
+      playtimeSource: playtimeMinutes > 0 ? 'amd' : null,
       lastPlayedAt: sessionLp || (existsOnDisk ? getPathMtimeIso(exePath) : null),
       lastPlayedPriority: sessionLp ? 2 : 1,
       sources: ['amd'],
@@ -869,10 +1000,449 @@ export function scanAmdInstalledGames(options: LocalGameScanOptions = {}): Scann
   return results;
 }
 
+const SKIP_SAVE_STEAM_APP_IDS = new Set<number>([
+  ...SKIP_STEAM_APP_IDS,
+  480,    // Spacewar
+  760,    // Steam Screenshots / Cloud storage container
+  241100, // Steam Controller Configs
+]);
+
+interface KnownSaveGameSpec {
+  title: string;
+  steamId?: number | null;
+  exeName?: string | null;
+  requireUnrealSaveGames?: boolean;
+}
+
+const KNOWN_SAVE_FOLDER_MAP: Record<string, KnownSaveGameSpec> = {
+  eldenring: { title: 'ELDEN RING', steamId: 1245620, exeName: 'eldenring.exe' },
+  darksoulsiii: { title: 'DARK SOULS III', steamId: 374320, exeName: 'DarkSoulsIII.exe' },
+  darksouls3: { title: 'DARK SOULS III', steamId: 374320, exeName: 'DarkSoulsIII.exe' },
+  darksoulsii: { title: 'DARK SOULS II', steamId: 236430, exeName: 'DarkSoulsII.exe' },
+  darksouls2: { title: 'DARK SOULS II', steamId: 236430, exeName: 'DarkSoulsII.exe' },
+  darksoulsremastered: { title: 'DARK SOULS: REMASTERED', steamId: 570940, exeName: 'DarkSoulsRemastered.exe' },
+  sekiro: { title: 'Sekiro: Shadows Die Twice', steamId: 814380, exeName: 'sekiro.exe' },
+  armoredcore6: { title: 'ARMORED CORE VI FIRES OF RUBICON', steamId: 1888160, exeName: 'armoredcore6.exe' },
+  bloodborne: { title: 'Bloodborne', steamId: null },
+  liesofp: { title: 'Lies of P', steamId: 1627720, exeName: 'LiesOfP.exe' },
+  blackmythwukong: { title: 'Black Myth: Wukong', steamId: 2358720, exeName: 'b1-Win64-Shipping.exe' },
+  b1: { title: 'Black Myth: Wukong', steamId: 2358720, exeName: 'b1-Win64-Shipping.exe', requireUnrealSaveGames: true },
+  hollowknight: { title: 'Hollow Knight', steamId: 367520 },
+  hollowknightsilksong: { title: 'Hollow Knight: Silksong', steamId: 1030300 },
+  silksong: { title: 'Hollow Knight: Silksong', steamId: 1030300 },
+  cyberpunk2077: { title: 'Cyberpunk 2077', steamId: 1091500 },
+  thewitcher3: { title: 'The Witcher 3: Wild Hunt', steamId: 292030 },
+  witcher3: { title: 'The Witcher 3: Wild Hunt', steamId: 292030 },
+  baldursgate3: { title: "Baldur's Gate 3", steamId: 1086940 },
+  reddeadredemption2: { title: 'Red Dead Redemption 2', steamId: 1174180 },
+  rdr2: { title: 'Red Dead Redemption 2', steamId: 1174180 },
+  gtav: { title: 'Grand Theft Auto V', steamId: 271590 },
+  grandtheftautov: { title: 'Grand Theft Auto V', steamId: 271590 },
+  godofwar: { title: 'God of War', steamId: 1593500 },
+  godofwarragnarok: { title: 'God of War Ragnarök', steamId: 2322010 },
+  ghostoftsushima: { title: "Ghost of Tsushima DIRECTOR'S CUT", steamId: 2215430 },
+  ghostoftsushimadirectorscut: { title: "Ghost of Tsushima DIRECTOR'S CUT", steamId: 2215430 },
+  marvelsspidermanremastered: { title: "Marvel's Spider-Man Remastered", steamId: 1817070 },
+  marvelsspiderman2: { title: "Marvel's Spider-Man 2", steamId: 2651280 },
+  horizonzerodawn: { title: 'Horizon Zero Dawn', steamId: 1151640 },
+  horizonforbiddenwest: { title: 'Horizon Forbidden West', steamId: 2420110 },
+  thelastofusparti: { title: 'The Last of Us Part I', steamId: 1888930 },
+  thelastofuspart1: { title: 'The Last of Us Part I', steamId: 1888930 },
+  thelastofuspartii: { title: 'The Last of Us Part II Remastered', steamId: 2531310 },
+  thelastofuspart2: { title: 'The Last of Us Part II Remastered', steamId: 2531310 },
+  hades: { title: 'Hades', steamId: 1145360 },
+  hadesii: { title: 'Hades II', steamId: 1145350 },
+  hades2: { title: 'Hades II', steamId: 1145350 },
+  clairobscurexpedition33: { title: 'Clair Obscur: Expedition 33', steamId: 1903340 },
+  expedition33: { title: 'Clair Obscur: Expedition 33', steamId: 1903340 },
+  silenthill2: { title: 'SILENT HILL 2', steamId: 2124490 },
+  residentevil4: { title: 'Resident Evil 4', steamId: 2050650 },
+  monsterhunterwilds: { title: 'Monster Hunter Wilds', steamId: 2246340 },
+  monsterhunterworld: { title: 'Monster Hunter: World', steamId: 582010 },
+  nioh: { title: 'Nioh: Complete Edition', steamId: 485510 },
+  nioh2: { title: 'Nioh 2 – The Complete Edition', steamId: 1325200 },
+  palworld: { title: 'Palworld', steamId: 1623730 },
+  pal: { title: 'Palworld', steamId: 1623730, requireUnrealSaveGames: true },
+  stardewvalley: { title: 'Stardew Valley', steamId: 413150 },
+  terraria: { title: 'Terraria', steamId: 105600 },
+  kingdomcomedeliverance2: { title: 'Kingdom Come: Deliverance II', steamId: 1771300 },
+  splitfiction: { title: 'Split Fiction', steamId: 2001120 },
+  stellarblade: { title: 'Stellar Blade', steamId: 3489700 },
+  alanwake2: { title: 'Alan Wake 2', steamId: null },
+  subnautica: { title: 'Subnautica', steamId: 264710 },
+  valheim: { title: 'Valheim', steamId: 892970 },
+  cuphead: { title: 'Cuphead', steamId: 268910 },
+  ninesols: { title: 'Nine Sols', steamId: 1809540 },
+};
+
+const KNOWN_SAVE_BY_STEAM_ID = new Map<number, string>();
+for (const spec of Object.values(KNOWN_SAVE_FOLDER_MAP)) {
+  if (spec.steamId && spec.steamId > 0 && !KNOWN_SAVE_BY_STEAM_ID.has(spec.steamId)) {
+    KNOWN_SAVE_BY_STEAM_ID.set(spec.steamId, spec.title);
+  }
+}
+
+const KNOWN_SHADPS4_SAVEDATA_MAP: Record<string, KnownSaveGameSpec> = {
+  cusa00900: { title: 'Bloodborne', steamId: null },
+  cusa00207: { title: 'Bloodborne', steamId: null },
+  cusa00208: { title: 'Bloodborne', steamId: null },
+  cusa03173: { title: 'Bloodborne', steamId: null },
+  cusa01363: { title: 'Bloodborne', steamId: null },
+};
+
+const EXTRA_IGNORED_SAVE_VENDOR_DIRS = new Set([
+  'mozilla', 'firefox', 'edge', 'chrome', 'chromium', 'opera', 'coccoc', 'brave', 'vivaldi',
+  'telegram', 'telegram desktop', 'zalo', 'vlc', 'obs-studio', 'obs', 'streamlabs', 'slobs-client',
+  'jetbrains', 'visual studio', 'vscode', 'code', 'cursor', 'windsurf', 'antigravity', 'claude',
+  'docker', 'postman', 'git', 'github', 'github desktop', 'yarn', 'pnpm', 'rust', 'cargo',
+  'golang', 'java', 'oracle', 'vmware', 'virtualbox', 'razer', 'logitech', 'lghub', 'corsair',
+  'steelseries', 'asus', 'msi', 'gigabyte', 'realtek', 'cloudflare', 'wrangler', 'electron',
+  'squirrel', 'directx', 'opengl', 'vulkan', 'crashreport', 'cef', 'cefsharp', 'webview',
+  'ebwebview', 'speech', 'crashlytics', 'local', 'roaming', 'locallow', 'temp', 'tmp',
+  'downloads', 'desktop', 'pictures', 'videos', 'music', 'contacts', 'links', 'searches',
+  'favorites', '3d objects', 'onedrive', 'my games', 'saved games',
+  'sentry', 'crashpad', 'breakpad', 'blob_storage', 'session storage', 'local storage',
+  'indexeddb', 'dictionaries', 'locales', 'extensions', 'plugins', 'themes', 'profiles',
+  'updater', 'autoupdate', 'network', 'service worker', 'shared', 'cookies',
+  'gitkraken', 'slack', 'notion', 'figma', 'zoom', 'teams', 'skype', 'whatsapp',
+  'messenger', 'obsidian', 'bitwarden', '1password',
+]);
+
+function isDesktopElectronAppDataDir(dirPath: string): boolean {
+  const markers = ['Local Storage', 'Session Storage', 'IndexedDB', 'GPUCache', 'Code Cache', 'Cookies', 'Preferences'];
+  for (const m of markers) {
+    try {
+      if (fs.existsSync(path.join(dirPath, m))) return true;
+    } catch {}
+  }
+  return false;
+}
+
+// Publisher/company folders that should not be treated as standalone games at level 1,
+// but still descended into at level 2 (<Publisher>/<Game>).
+const SAVE_PUBLISHER_CONTAINER_DIRS = new Set([
+  'fromsoftware', 'bandainamco', 'bandai namco', 'cd projekt red', 'larian studios',
+  'rockstar games', 'koeitecmo', 'koei tecmo', 'nbgi', 'team cherry', 'capcom',
+  'square enix', 'sandfall', 'ubisoft', 'electronic arts', 'ea', 'bethesda',
+  'remedy', 'focus entertainment', 'paradox interactive', 'devolver digital',
+  'supergiant games', 'playstation pc', 'sony', 'activision', 'blizzard', '2k',
+  'sega', 'konami', 'kojima productions', 'neowiz', 'game science', 'pocketpair',
+  'riot games', 'valve', 'epic games', 'gog.com', 'shadps4',
+]);
+
+function getLatestSaveMtimeIso(dir: string, depth = 0, state = { visited: 0, latestMs: 0 }): string | null {
+  if (depth > 4 || state.visited >= 300) return state.latestMs > 0 ? toLocalIsoTimestamp(state.latestMs) : null;
+  let entries: fs.Dirent[] = [];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return state.latestMs > 0 ? toLocalIsoTimestamp(state.latestMs) : null;
+  }
+  for (const entry of entries) {
+    if (state.visited >= 300) break;
+    if (entry.isSymbolicLink()) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (isIgnoredCacheSubdir(entry.name)) continue;
+      getLatestSaveMtimeIso(full, depth + 1, state);
+    } else if (entry.isFile()) {
+      state.visited++;
+      try {
+        const mtime = fs.statSync(full).mtimeMs;
+        if (mtime > state.latestMs) state.latestMs = mtime;
+      } catch {}
+    }
+  }
+  return state.latestMs > 0 ? toLocalIsoTimestamp(state.latestMs) : null;
+}
+
+function resolveSaveFolderCandidateTitle(
+  folderName: string,
+  hasUnrealSaveGames: boolean
+): { title: string; steamId: number | null; exeName: string | null; highConfidence: boolean } | null {
+  const clean = String(folderName || '').trim();
+  if (!clean) return null;
+  const lower = clean.toLowerCase();
+  if (IGNORED_VENDOR_DIRS.has(lower) || EXTRA_IGNORED_SAVE_VENDOR_DIRS.has(lower)) return null;
+  if (SAVE_PUBLISHER_CONTAINER_DIRS.has(lower)) return null;
+
+  const normKey = normalizeTitleKey(clean);
+  if (!normKey) return null;
+
+  const curated = KNOWN_SAVE_FOLDER_MAP[normKey];
+  if (curated) {
+    if (curated.requireUnrealSaveGames && !hasUnrealSaveGames) return null;
+    return {
+      title: curated.title,
+      steamId: curated.steamId ?? null,
+      exeName: curated.exeName ?? null,
+      highConfidence: true,
+    };
+  }
+
+  const aliasTitle = FOLDER_ALIASES[lower];
+  if (aliasTitle) {
+    const aliasCurated = KNOWN_SAVE_FOLDER_MAP[normalizeTitleKey(aliasTitle)];
+    const discordAlias = findDiscordDetectableByTitle(aliasTitle);
+    const resolvedTitle = discordAlias?.title || aliasCurated?.title || aliasTitle;
+    if (!isUtilityExeOrTitle(resolvedTitle, null)) {
+      return {
+        title: resolvedTitle,
+        steamId: discordAlias?.steamId ?? aliasCurated?.steamId ?? null,
+        exeName: aliasCurated?.exeName ?? null,
+        highConfidence: true,
+      };
+    }
+  }
+
+  const discordMatch = findDiscordDetectableByTitle(clean);
+  if (discordMatch && !isUtilityExeOrTitle(discordMatch.title, null)) {
+    return {
+      title: discordMatch.title,
+      steamId: discordMatch.steamId ?? null,
+      exeName: null,
+      highConfidence: false,
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Scans standard Windows save directories, Steam userdata, Steam emulator save
+ * folders, and shadPS4 savedata to recover previously played / uninstalled games
+ * (including on NVIDIA machines where no AMD stats DB exists).
+ */
+export async function scanSaveFolderGames(
+  options: LocalGameScanOptions = {}
+): Promise<ScannedGameCandidate[]> {
+  if (options.includeSaveFolders === false) return [];
+
+  const isIsolatedRoots = Boolean(options.saveScanRoots);
+  const sr = options.saveScanRoots || {};
+  const profile = process.env.USERPROFILE || process.env.HOME || '';
+  const documents = sr.documentsDir ?? (isIsolatedRoots ? undefined : getDocumentsDir());
+  const roaming = sr.roamingDir ?? (isIsolatedRoots ? undefined : process.env.APPDATA || (profile ? path.join(profile, 'AppData', 'Roaming') : undefined));
+  const local = sr.localDir ?? (isIsolatedRoots ? undefined : process.env.LOCALAPPDATA || (profile ? path.join(profile, 'AppData', 'Local') : undefined));
+  const localLow = sr.localLowDir ?? (isIsolatedRoots ? undefined : (profile ? path.join(profile, 'AppData', 'LocalLow') : undefined));
+  const savedGames = sr.savedGamesDir ?? (isIsolatedRoots ? undefined : (profile ? path.join(profile, 'Saved Games') : undefined));
+  const programData = sr.programDataDir ?? (isIsolatedRoots ? undefined : process.env.PROGRAMDATA || 'C:\\ProgramData');
+  const publicDocs = sr.publicDocsDir ?? (isIsolatedRoots ? undefined : 'C:\\Users\\Public\\Documents');
+
+  let oneDriveDocs: string | undefined = sr.oneDriveDocsDir;
+  if (!oneDriveDocs && !isIsolatedRoots) {
+    const od = process.env.OneDrive || process.env.OneDriveConsumer;
+    if (od) {
+      const candidateOd = path.join(od, 'Documents');
+      if (!documents || path.resolve(candidateOd).toLowerCase() !== path.resolve(documents).toLowerCase()) {
+        oneDriveDocs = candidateOd;
+      }
+    }
+  }
+
+  const results: ScannedGameCandidate[] = [];
+  const seenSaveDirs = new Set<string>();
+
+  const pushSaveCandidate = (info: {
+    title: string;
+    steamId: number | null;
+    exeName?: string | null;
+    savePath: string;
+    requireSaveLikeFiles: boolean;
+    playtimeMinutes?: number;
+    lastPlayedAt?: string | null;
+    lastPlayedPriority?: number;
+  }) => {
+    const resolvedDir = path.resolve(info.savePath);
+    const key = resolvedDir.toLowerCase();
+    if (seenSaveDirs.has(key)) return;
+    if (!info.title || isUtilityExeOrTitle(info.title, null)) return;
+
+    const evidence = inspectFolderEvidence(resolvedDir);
+    if (evidence.files === 0) return;
+    if (evidence.saveLikeFiles === 0 && evidence.junkOnlyFiles === evidence.files) return;
+    if (info.requireSaveLikeFiles && evidence.saveLikeFiles === 0) return;
+
+    seenSaveDirs.add(key);
+    const folderMtime = getLatestSaveMtimeIso(resolvedDir);
+    results.push({
+      title: info.title,
+      exeName: info.exeName ?? null,
+      exePath: null,
+      savePath: resolvedDir,
+      uninstalled: true,
+      steamId: info.steamId && info.steamId > 0 ? info.steamId : null,
+      playtimeMinutes: info.playtimeMinutes ?? 0,
+      lastPlayedAt: info.lastPlayedAt || folderMtime,
+      lastPlayedPriority: info.lastPlayedPriority ?? 1,
+      sources: ['saves'],
+    });
+  };
+
+  // 1. Steam userdata/<uid>/<appid> (persists even after game is uninstalled)
+  let steamRoot: string | null = null;
+  if (options.steamRoot !== undefined) {
+    steamRoot = options.steamRoot && fs.existsSync(options.steamRoot) ? options.steamRoot : null;
+  } else if (!isIsolatedRoots) {
+    steamRoot = await resolveSteamRoot();
+  }
+
+  const steamPlaytimeMap = steamRoot || options.steamUserdataDir
+    ? readSteamLocalPlaytimeMap(steamRoot || '', options.steamUserdataDir)
+    : new Map<number, { minutes: number; lastPlayedAt: string | null }>();
+
+  const userdataDir = options.steamUserdataDir !== undefined
+    ? options.steamUserdataDir
+    : (steamRoot ? path.join(steamRoot, 'userdata') : null);
+
+  if (userdataDir && fs.existsSync(userdataDir)) {
+    for (const uid of listDirectories(userdataDir)) {
+      if (!/^\d+$/.test(uid)) continue;
+      const userRoot = path.join(userdataDir, uid);
+      for (const appIdStr of listDirectories(userRoot)) {
+        if (!/^\d+$/.test(appIdStr)) continue;
+        const appId = parseInt(appIdStr, 10);
+        if (!Number.isFinite(appId) || appId < 10 || SKIP_SAVE_STEAM_APP_IDS.has(appId)) continue;
+
+        const appDir = path.join(userRoot, appIdStr);
+        const remoteDir = path.join(appDir, 'remote');
+        const targetSaveDir = fs.existsSync(remoteDir) ? remoteDir : appDir;
+        const discordById = findDiscordDetectableBySteamId(appId);
+        const resolvedTitle = KNOWN_SAVE_BY_STEAM_ID.get(appId) || discordById?.title || null;
+        if (!resolvedTitle) continue;
+
+        const pt = steamPlaytimeMap.get(appId);
+        pushSaveCandidate({
+          title: resolvedTitle,
+          steamId: appId,
+          savePath: targetSaveDir,
+          requireSaveLikeFiles: false,
+          playtimeMinutes: pt?.minutes ?? 0,
+          lastPlayedAt: pt?.lastPlayedAt ?? null,
+          lastPlayedPriority: pt?.lastPlayedAt ? 2 : 1,
+        });
+      }
+    }
+  }
+
+  // 2. Steam Emulator AppID save folders (Goldberg, GSE, SmartSteamEmu, CODEX, RUNE, EMPRESS, OnlineFix, SKIDROW, RLD!)
+  const emuRoots = [
+    roaming ? path.join(roaming, 'Goldberg SteamEmu Saves') : null,
+    roaming ? path.join(roaming, 'GSE Saves') : null,
+    roaming ? path.join(roaming, 'SmartSteamEmu') : null,
+    roaming ? path.join(roaming, 'Steam', 'CODEX') : null,
+    roaming ? path.join(roaming, 'EMPRESS') : null,
+    roaming ? path.join(roaming, 'FLT') : null,
+    roaming ? path.join(roaming, 'TENOKE') : null,
+    local ? path.join(local, 'SKIDROW') : null,
+    documents ? path.join(documents, 'SKIDROW') : null,
+    publicDocs ? path.join(publicDocs, 'Steam', 'CODEX') : null,
+    publicDocs ? path.join(publicDocs, 'Steam', 'RUNE') : null,
+    publicDocs ? path.join(publicDocs, 'OnlineFix') : null,
+    publicDocs ? path.join(publicDocs, 'EMPRESS') : null,
+    programData ? path.join(programData, 'Steam', 'RLD!') : null,
+    programData ? path.join(programData, 'EMPRESS') : null,
+  ].filter(Boolean) as string[];
+
+  for (const emuRoot of emuRoots) {
+    for (const appIdStr of listDirectories(emuRoot)) {
+      if (!/^\d+$/.test(appIdStr)) continue;
+      const appId = parseInt(appIdStr, 10);
+      if (!Number.isFinite(appId) || appId < 10 || SKIP_SAVE_STEAM_APP_IDS.has(appId)) continue;
+      const discordById = findDiscordDetectableBySteamId(appId);
+      const resolvedTitle = KNOWN_SAVE_BY_STEAM_ID.get(appId) || discordById?.title || null;
+      if (!resolvedTitle) continue;
+      pushSaveCandidate({
+        title: resolvedTitle,
+        steamId: appId,
+        savePath: path.join(emuRoot, appIdStr),
+        requireSaveLikeFiles: false,
+      });
+    }
+  }
+
+  // 3. shadPS4 emulator savedata (e.g. Bloodborne CUSA00900/CUSA00207...)
+  for (const emuBase of [roaming, local].filter(Boolean) as string[]) {
+    const shadSaveRoot = path.join(emuBase, 'shadPS4', 'user', 'savedata');
+    for (const titleIdDir of listDirectories(shadSaveRoot)) {
+      const spec = KNOWN_SHADPS4_SAVEDATA_MAP[titleIdDir.toLowerCase()];
+      if (!spec) continue;
+      pushSaveCandidate({
+        title: spec.title,
+        steamId: spec.steamId ?? null,
+        savePath: path.join(shadSaveRoot, titleIdDir),
+        requireSaveLikeFiles: false,
+      });
+    }
+  }
+
+  // 4. Standard 1-level & 2-level (<Publisher>/<Game>) save roots
+  const rootConfigs: Array<{ dir?: string; noisy: boolean }> = [
+    { dir: documents ? path.join(documents, 'My Games') : undefined, noisy: false },
+    { dir: savedGames, noisy: false },
+    { dir: oneDriveDocs ? path.join(oneDriveDocs, 'My Games') : undefined, noisy: false },
+    { dir: localLow, noisy: false },
+    { dir: roaming, noisy: true },
+    { dir: local, noisy: true },
+    { dir: documents, noisy: true },
+    { dir: oneDriveDocs, noisy: true },
+    { dir: publicDocs, noisy: true },
+  ];
+
+  const scannedRoots = new Set<string>();
+  for (const cfg of rootConfigs) {
+    if (!cfg.dir) continue;
+    const resolvedRoot = path.resolve(cfg.dir);
+    if (scannedRoots.has(resolvedRoot.toLowerCase()) || !fs.existsSync(resolvedRoot)) continue;
+    scannedRoots.add(resolvedRoot.toLowerCase());
+
+    for (const name of listDirectories(resolvedRoot)) {
+      const lowerName = name.toLowerCase();
+      if (IGNORED_VENDOR_DIRS.has(lowerName) || EXTRA_IGNORED_SAVE_VENDOR_DIRS.has(lowerName)) continue;
+
+      const fullDir = path.join(resolvedRoot, name);
+      const ueSub = resolveUnrealSaveSubdirIfCleaner(fullDir);
+      const resolved = resolveSaveFolderCandidateTitle(name, Boolean(ueSub));
+      if (resolved) {
+        pushSaveCandidate({
+          title: resolved.title,
+          steamId: resolved.steamId,
+          exeName: resolved.exeName,
+          savePath: ueSub || fullDir,
+          requireSaveLikeFiles: cfg.noisy && !resolved.highConfidence && !ueSub,
+        });
+        continue;
+      }
+
+      // 2-level check: <Root>/<Publisher or Studio>/<Game>
+      // Skip Electron/desktop app data containers (e.g. AppData/Roaming/GitKraken/sentry)
+      if (cfg.noisy && isDesktopElectronAppDataDir(fullDir)) continue;
+      for (const child of listDirectories(fullDir)) {
+        const lowerChild = child.toLowerCase();
+        if (IGNORED_VENDOR_DIRS.has(lowerChild) || EXTRA_IGNORED_SAVE_VENDOR_DIRS.has(lowerChild)) continue;
+        const childDir = path.join(fullDir, child);
+        const childUeSub = resolveUnrealSaveSubdirIfCleaner(childDir);
+        const childResolved = resolveSaveFolderCandidateTitle(child, Boolean(childUeSub));
+        if (!childResolved) continue;
+        pushSaveCandidate({
+          title: childResolved.title,
+          steamId: childResolved.steamId,
+          exeName: childResolved.exeName,
+          savePath: childUeSub || childDir,
+          requireSaveLikeFiles: cfg.noisy && !childResolved.highConfidence && !childUeSub,
+        });
+      }
+    }
+  }
+
+  return results;
+}
+
 /**
  * Queries Windows GameConfigStore (HKCU\System\GameConfigStore\Children)
  * for previously launched games across NVIDIA, AMD, and Intel GPUs, accepting
- * only executables verified as real games (Discord detectable / Steam AppID / game SDK).
+ * installed games (Discord detectable / Steam AppID / game SDK) as well as
+ * uninstalled games strictly verified against Discord Detectable.
  */
 export async function scanWindowsGameConfigStore(
   options: LocalGameScanOptions = {},
@@ -903,12 +1473,33 @@ export async function scanWindowsGameConfigStore(
     if (seen.has(key)) continue;
     seen.add(key);
 
-    if (!fs.existsSync(normalized)) continue;
+    const existsOnDisk = fs.existsSync(normalized);
     const exeName = path.basename(normalized);
     const rawTitle = extractTitleFromExe(normalized);
     if (isUtilityExeOrTitle(rawTitle, normalized)) continue;
 
     const discordMatch = matchDiscordDetectableGame(exeName, normalized);
+    if (!existsOnDisk) {
+      // Uninstalled games from Windows history require an explicit Discord Detectable match
+      // so missing non-game utilities never leak into the review list.
+      if (!discordMatch) continue;
+      if (!discordMatch.title || discordMatch.title === 'Unknown Game' || isUtilityExeOrTitle(discordMatch.title, normalized)) {
+        continue;
+      }
+      results.push({
+        title: discordMatch.title,
+        exeName,
+        exePath: null,
+        uninstalled: true,
+        steamId: discordMatch.steamId && discordMatch.steamId > 0 ? discordMatch.steamId : null,
+        playtimeMinutes: 0,
+        lastPlayedAt: null,
+        lastPlayedPriority: 1,
+        sources: ['windows'],
+      });
+      continue;
+    }
+
     let steamId = discordMatch?.steamId && discordMatch.steamId > 0 ? discordMatch.steamId : null;
     if (!steamId) {
       try {
@@ -927,6 +1518,7 @@ export async function scanWindowsGameConfigStore(
       title,
       exeName,
       exePath: normalized,
+      uninstalled: false,
       steamId,
       playtimeMinutes: 0,
       lastPlayedAt: getPathMtimeIso(normalized),
@@ -938,6 +1530,56 @@ export async function scanWindowsGameConfigStore(
   return results;
 }
 
+const GENERIC_EXE_NAMES = new Set([
+  'game.exe',
+  'shipping.exe',
+  'launcher.exe',
+  'start.exe',
+  'client.exe',
+  'bootstrap.exe',
+  'win64-shipping.exe',
+  'win32-shipping.exe',
+]);
+
+function isGenericExeForMatch(exeName?: string | null): boolean {
+  if (!exeName) return true;
+  const lower = exeName.toLowerCase().trim();
+  if (!lower || GENERIC_EXE_NAMES.has(lower)) return true;
+  if (lower.endsWith('-win64-shipping.exe') || lower.endsWith('-win32-shipping.exe')) {
+    return lower === 'client-win64-shipping.exe' || lower === 'game-win64-shipping.exe';
+  }
+  return false;
+}
+
+const KNOWN_EXE_ALIAS_GROUPS: ReadonlyArray<readonly string[]> = [
+  ['league of legends.exe', 'leagueclient.exe', 'leagueclientux.exe', 'leagueclientuxrender.exe'],
+  ['valorant.exe', 'valorant-win64-shipping.exe'],
+];
+
+const EXE_ALIAS_LOOKUP = new Map<string, readonly string[]>();
+for (const group of KNOWN_EXE_ALIAS_GROUPS) {
+  for (const exe of group) {
+    EXE_ALIAS_LOOKUP.set(exe, group);
+  }
+}
+
+function getExeMatchAliases(exeName?: string | null, exePath?: string | null): string[] {
+  const names = new Set<string>();
+  const add = (raw?: string | null) => {
+    if (!raw) return;
+    const base = path.basename(raw).toLowerCase().trim();
+    if (!base || isGenericExeForMatch(base)) return;
+    names.add(base);
+    const group = EXE_ALIAS_LOOKUP.get(base);
+    if (group) {
+      for (const alias of group) names.add(alias);
+    }
+  };
+  add(exeName);
+  add(exePath);
+  return Array.from(names);
+}
+
 /**
  * Deduplicates and merges game candidates across all local sources.
  */
@@ -945,36 +1587,94 @@ export function mergeScannedCandidates(candidates: ScannedGameCandidate[]): Scan
   const merged: ScannedGameCandidate[] = [];
   const bySteamId = new Map<number, ScannedGameCandidate>();
   const byExePath = new Map<string, ScannedGameCandidate>();
+  const byExeName = new Map<string, ScannedGameCandidate>();
   const byTitleKey = new Map<string, ScannedGameCandidate>();
   const byCanonicalKey = new Map<string, ScannedGameCandidate>();
 
+  const registerCandidateKeys = (target: ScannedGameCandidate) => {
+    if (target.steamId && target.steamId > 0) bySteamId.set(target.steamId, target);
+    if (target.exePath) byExePath.set(path.normalize(target.exePath).toLowerCase(), target);
+    for (const exeAlias of getExeMatchAliases(target.exeName, target.exePath)) {
+      if (!byExeName.has(exeAlias)) byExeName.set(exeAlias, target);
+    }
+    for (const k of collectTitleMatchKeys(target.title)) {
+      if (!byTitleKey.has(k)) byTitleKey.set(k, target);
+    }
+    const ck = findNonSteamIdentityByTitle(target.title)?.gameKey || '';
+    if (ck && !byCanonicalKey.has(ck)) byCanonicalKey.set(ck, target);
+  };
+
   for (const item of candidates) {
-    const titleKey = normalizeTitleKey(item.title);
+    const titleKeys = collectTitleMatchKeys(item.title);
     const canonicalKey = findNonSteamIdentityByTitle(item.title)?.gameKey || '';
     const exeKey = item.exePath ? path.normalize(item.exePath).toLowerCase() : '';
+    const exeNameKey = item.exeName && !isGenericExeForMatch(item.exeName) ? item.exeName.toLowerCase() : '';
+    const exeAliases = getExeMatchAliases(item.exeName, item.exePath);
     const steamId = item.steamId && item.steamId > 0 ? item.steamId : null;
 
-    const existing =
+    let existing =
       (steamId ? bySteamId.get(steamId) : undefined) ||
       (exeKey ? byExePath.get(exeKey) : undefined) ||
-      (titleKey ? byTitleKey.get(titleKey) : undefined) ||
       (canonicalKey ? byCanonicalKey.get(canonicalKey) : undefined);
+
+    if (!existing) {
+      for (const alias of exeAliases) {
+        const hit = byExeName.get(alias);
+        if (hit) {
+          existing = hit;
+          break;
+        }
+      }
+    }
+
+    if (!existing) {
+      for (const k of titleKeys) {
+        const hit = byTitleKey.get(k);
+        if (hit) {
+          existing = hit;
+          break;
+        }
+      }
+    }
+
+    if (!existing) {
+      // Only allow one-way prefix merge when a shorter candidate (e.g. "sekiro - Shortcut")
+      // matches an existing fuller title, or when non-generic exe stem matches title.
+      const exeStems = exeAliases
+        .map((a) => normalizeTitleKey(a.replace(/\.exe$/i, '')))
+        .filter((s) => s.length >= 5);
+      const prefixHits = merged.filter((m) => {
+        if (isNonSequelPrefixMatch(item.title, m.title)) return true;
+        const mKeys = collectTitleMatchKeys(m.title);
+        if (exeStems.some((s) => mKeys.includes(s) || isNonSequelPrefixMatch(s, m.title))) return true;
+        const mStems = getExeMatchAliases(m.exeName, m.exePath)
+          .map((a) => normalizeTitleKey(a.replace(/\.exe$/i, '')))
+          .filter((s) => s.length >= 5);
+        return mStems.some((s) => titleKeys.includes(s) || (exeStems.length === 0 && isNonSequelPrefixMatch(s, item.title)));
+      });
+      if (prefixHits.length === 1) {
+        existing = prefixHits[0];
+      }
+    }
 
     if (!existing) {
       const clone: ScannedGameCandidate = {
         ...item,
         steamId,
+        uninstalled: item.uninstalled ?? (!item.exePath || !fs.existsSync(item.exePath)),
         sources: [...new Set(item.sources)],
       };
       merged.push(clone);
-      if (steamId) bySteamId.set(steamId, clone);
-      if (exeKey) byExePath.set(exeKey, clone);
-      if (titleKey) byTitleKey.set(titleKey, clone);
-      if (canonicalKey) byCanonicalKey.set(canonicalKey, clone);
+      registerCandidateKeys(clone);
       continue;
     }
 
-    existing.playtimeMinutes = Math.max(existing.playtimeMinutes, item.playtimeMinutes || 0);
+    if ((item.playtimeMinutes || 0) > existing.playtimeMinutes) {
+      existing.playtimeMinutes = item.playtimeMinutes;
+      if (item.playtimeSource) existing.playtimeSource = item.playtimeSource;
+    } else if (!existing.playtimeSource && item.playtimeSource && existing.playtimeMinutes > 0) {
+      existing.playtimeSource = item.playtimeSource;
+    }
     if (item.lastPlayedAt) {
       const prevPriority = existing.lastPlayedPriority || 0;
       const nextPriority = item.lastPlayedPriority || 0;
@@ -989,33 +1689,38 @@ export function mergeScannedCandidates(candidates: ScannedGameCandidate[]): Scan
     }
     if (!existing.steamId && steamId) {
       existing.steamId = steamId;
-      bySteamId.set(steamId, existing);
     }
     if (!existing.exePath && item.exePath) {
       existing.exePath = item.exePath;
       existing.exeName = item.exeName || path.basename(item.exePath);
-      byExePath.set(path.normalize(item.exePath).toLowerCase(), existing);
     }
     if (!existing.exeName && item.exeName) {
       existing.exeName = item.exeName;
     }
+    if (!existing.savePath && item.savePath) {
+      existing.savePath = item.savePath;
+    }
+    const mergedSavePaths = new Set<string>([
+      ...(existing.savePaths || []),
+      ...(existing.savePath ? [existing.savePath] : []),
+      ...(item.savePaths || []),
+      ...(item.savePath ? [item.savePath] : []),
+    ]);
+    if (mergedSavePaths.size > 0) {
+      existing.savePaths = Array.from(mergedSavePaths);
+    }
+    const itemInstalled = item.uninstalled === false || Boolean(item.exePath && fs.existsSync(item.exePath));
+    if (itemInstalled) {
+      existing.uninstalled = false;
+    }
     for (const s of item.sources) {
       if (!existing.sources.includes(s)) existing.sources.push(s);
     }
+    registerCandidateKeys(existing);
   }
 
   return merged;
 }
-
-const GENERIC_EXE_NAMES = new Set([
-  'game.exe',
-  'shipping.exe',
-  'launcher.exe',
-  'start.exe',
-  'client.exe',
-  'bootstrap.exe',
-]);
-const SEQUEL_SUFFIX_REGEX = /^(?:\d+|ii|iii|iv|v|vi|vii|viii|ix|x)$/;
 
 function buildLibraryMatchContext(db: DatabaseSync) {
   const deletedTitles = new Set<string>();
@@ -1027,10 +1732,13 @@ function buildLibraryMatchContext(db: DatabaseSync) {
     const deletedRows = db.prepare('SELECT title, exe_name, steam_id, game_key FROM deleted_games').all() as any[];
     for (const row of deletedRows) {
       if (row.title) {
-        deletedTitles.add(normalizeTitleKey(String(row.title)));
-        const base = normalizeBaseTitleKey(String(row.title));
+        const raw = String(row.title);
+        for (const k of collectTitleMatchKeys(raw)) {
+          deletedTitles.add(k);
+        }
+        const base = normalizeBaseTitleKey(raw);
         if (base) deletedBaseTitles.add(base);
-        const identity = findNonSteamIdentityByTitle(String(row.title));
+        const identity = findNonSteamIdentityByTitle(raw);
         if (identity) deletedCanonicalKeys.add(identity.gameKey);
       }
       if (row.exe_name) deletedExes.add(String(row.exe_name).toLowerCase());
@@ -1048,21 +1756,22 @@ function buildLibraryMatchContext(db: DatabaseSync) {
   const byTitle = new Map<string, Game>();
   const byBaseTitle = new Map<string, Game>();
   const byCanonicalKey = new Map<string, Game>();
-  const baseTitleEntries: Array<{ baseKey: string; game: Game }> = [];
+  const indexedGames: Game[] = [];
 
   const indexGame = (g: Game) => {
+    indexedGames.push(g);
     if (g.steam_id && g.steam_id > 0) bySteam.set(Number(g.steam_id), g);
     if (g.exe_path) byExePath.set(path.normalize(g.exe_path).toLowerCase(), g);
-    if (g.exe_name) {
-      const exeLower = g.exe_name.toLowerCase();
-      if (!GENERIC_EXE_NAMES.has(exeLower)) byExeName.set(exeLower, g);
+    for (const exeAlias of getExeMatchAliases(g.exe_name, g.exe_path)) {
+      if (!byExeName.has(exeAlias)) byExeName.set(exeAlias, g);
     }
     if (g.title) {
-      byTitle.set(normalizeTitleKey(g.title), g);
+      for (const k of collectTitleMatchKeys(g.title)) {
+        if (!byTitle.has(k)) byTitle.set(k, g);
+      }
       const baseKey = normalizeBaseTitleKey(g.title);
-      if (baseKey) {
-        if (!byBaseTitle.has(baseKey)) byBaseTitle.set(baseKey, g);
-        baseTitleEntries.push({ baseKey, game: g });
+      if (baseKey && !byBaseTitle.has(baseKey)) {
+        byBaseTitle.set(baseKey, g);
       }
       const identity = findNonSteamIdentityByTitle(g.title);
       if (identity && !byCanonicalKey.has(identity.gameKey)) {
@@ -1072,47 +1781,72 @@ function buildLibraryMatchContext(db: DatabaseSync) {
   };
   for (const g of existingGames) indexGame(g);
 
-  const isDeleted = (candidate: Pick<ScannedGameCandidate, 'title' | 'exeName' | 'steamId'>) => {
-    const titleKey = normalizeTitleKey(candidate.title);
+  const isDeleted = (candidate: Pick<ScannedGameCandidate, 'title' | 'exeName' | 'exePath' | 'steamId'>) => {
+    const titleKeys = collectTitleMatchKeys(candidate.title);
     const baseTitleKey = normalizeBaseTitleKey(candidate.title);
-    const exeNameLower = candidate.exeName ? candidate.exeName.toLowerCase() : '';
+    const exeAliases = getExeMatchAliases(candidate.exeName, candidate.exePath);
+    const exeNameRaw = candidate.exeName ? candidate.exeName.toLowerCase() : '';
     const steamId = candidate.steamId && candidate.steamId > 0 ? candidate.steamId : null;
     const identity = findNonSteamIdentityByTitle(candidate.title);
     return (
-      (Boolean(titleKey) && deletedTitles.has(titleKey)) ||
+      titleKeys.some((k) => deletedTitles.has(k)) ||
       (Boolean(baseTitleKey) && deletedBaseTitles.has(baseTitleKey)) ||
-      (Boolean(exeNameLower) && deletedExes.has(exeNameLower)) ||
+      (Boolean(exeNameRaw) && deletedExes.has(exeNameRaw)) ||
+      exeAliases.some((alias) => deletedExes.has(alias)) ||
       (steamId !== null && deletedSteamIds.has(steamId)) ||
       (Boolean(identity) && deletedCanonicalKeys.has(identity!.gameKey))
     );
   };
 
   const findExisting = (candidate: Pick<ScannedGameCandidate, 'title' | 'exeName' | 'exePath' | 'steamId'>): Game | undefined => {
-    const titleKey = normalizeTitleKey(candidate.title);
+    const titleKeys = collectTitleMatchKeys(candidate.title);
     const baseTitleKey = normalizeBaseTitleKey(candidate.title);
-    const exeNameLower = candidate.exeName ? candidate.exeName.toLowerCase() : '';
+    const exeAliases = getExeMatchAliases(candidate.exeName, candidate.exePath);
+    const exeNameLower = candidate.exeName
+      ? candidate.exeName.toLowerCase()
+      : candidate.exePath
+        ? path.basename(candidate.exePath).toLowerCase()
+        : '';
     const exePathKey = candidate.exePath ? path.normalize(candidate.exePath).toLowerCase() : '';
     const steamId = candidate.steamId && candidate.steamId > 0 ? candidate.steamId : null;
     const identity = findNonSteamIdentityByTitle(candidate.title);
 
-    const direct =
+    let directExeMatch: Game | undefined;
+    for (const alias of exeAliases) {
+      directExeMatch = byExeName.get(alias);
+      if (directExeMatch) break;
+    }
+
+    const directByIdOrPath =
       (steamId ? bySteam.get(steamId) : undefined) ||
       (exePathKey ? byExePath.get(exePathKey) : undefined) ||
-      (exeNameLower && !GENERIC_EXE_NAMES.has(exeNameLower) ? byExeName.get(exeNameLower) : undefined) ||
-      (titleKey ? byTitle.get(titleKey) : undefined) ||
-      (identity ? byCanonicalKey.get(identity.gameKey) : undefined) ||
-      (baseTitleKey ? byBaseTitle.get(baseTitleKey) : undefined);
-    if (direct) return direct;
+      directExeMatch ||
+      (identity ? byCanonicalKey.get(identity.gameKey) : undefined);
+    if (directByIdOrPath) return directByIdOrPath;
 
-    // Unambiguous base-title prefix match (e.g. "sekiro - Shortcut" -> "Sekiro: Shadows Die Twice")
-    if (baseTitleKey.length >= 5) {
-      const prefixMatches = baseTitleEntries.filter(({ baseKey }) => {
-        if (!baseKey.startsWith(baseTitleKey) || baseKey.length <= baseTitleKey.length) return false;
-        const suffix = baseKey.slice(baseTitleKey.length);
-        return !SEQUEL_SUFFIX_REGEX.test(suffix);
-      });
-      if (prefixMatches.length === 1) return prefixMatches[0].game;
+    for (const k of titleKeys) {
+      const hit = byTitle.get(k);
+      if (hit) return hit;
     }
+    if (baseTitleKey) {
+      const baseHit = byBaseTitle.get(baseTitleKey);
+      if (baseHit) return baseHit;
+    }
+
+    // Match non-generic exe stem against existing game title (e.g. "Sekiro" in DB vs "sekiro.exe")
+    for (const alias of exeAliases) {
+      const exeStemKey = normalizeTitleKey(alias.replace(/\.exe$/i, ''));
+      if (exeStemKey.length >= 5) {
+        const stemHit = byTitle.get(exeStemKey);
+        if (stemHit) return stemHit;
+      }
+    }
+
+    // One-way unambiguous prefix match only when candidate is a shorter alias/shortcut
+    // of an existing fuller title (e.g. "sekiro - Shortcut" -> "Sekiro: Shadows Die Twice"),
+    // avoiding false merges like "Fallout" <-> "Fallout: New Vegas" or "Portal" <-> "Portal Knights".
+    const prefixMatches = indexedGames.filter((g) => isNonSequelPrefixMatch(candidate.title, g.title));
+    if (prefixMatches.length === 1) return prefixMatches[0];
     return undefined;
   };
 
@@ -1123,9 +1857,10 @@ async function collectMergedCandidates(
   options: LocalGameScanOptions,
   db: DatabaseSync
 ): Promise<{ allCandidates: ScannedGameCandidate[]; scannedSources: LocalGameScanSource[] }> {
-  const [steamGames, windowsGames] = await Promise.all([
+  const [steamGames, windowsGames, saveGames] = await Promise.all([
     scanSteamGames(options),
     scanWindowsGameConfigStore(options, db),
+    scanSaveFolderGames(options),
   ]);
   const epicGames = scanEpicGames(options);
   const gogGames = scanGogGames(options);
@@ -1141,6 +1876,7 @@ async function collectMergedCandidates(
     ...xboxGames,
     ...amdGames,
     ...windowsGames,
+    ...saveGames,
   ]);
   const scannedSources = Array.from(
     new Set(allCandidates.flatMap((c) => c.sources))
@@ -1161,6 +1897,72 @@ export interface LocalGameScanPreview {
  * Scans the PC for games WITHOUT inserting anything into SQLite.
  * Filters out deleted games and games already matched in the active account's library.
  */
+function enrichCandidatesWithSaveProgress(
+  candidates: ScannedGameCandidate[],
+  options: LocalGameScanOptions
+): void {
+  if (options.inspectSaveProgress === false) return;
+  const allowHostHeuristic = options.includeSaveFolders !== false || Boolean(options.saveScanRoots);
+
+  for (const candidate of candidates) {
+    if (!allowHostHeuristic && !candidate.savePath && !candidate.exePath) continue;
+    try {
+      const inspection = inspectSaveProgressForTarget({
+        title: candidate.title,
+        exePath: candidate.exePath,
+        steamId: candidate.steamId,
+        savePath: candidate.savePath,
+        savePaths: candidate.savePaths,
+        allowHeuristicSearch: allowHostHeuristic,
+        configuredSavePaths: !allowHostHeuristic && candidate.savePath ? [candidate.savePath] : undefined,
+        detectOptions: options.saveScanRoots
+          ? {
+              documentsDir: options.saveScanRoots.documentsDir,
+              roamingDir: options.saveScanRoots.roamingDir,
+              localDir: options.saveScanRoots.localDir,
+              localLowDir: options.saveScanRoots.localLowDir,
+              savedGamesDir: options.saveScanRoots.savedGamesDir,
+              programDataDir: options.saveScanRoots.programDataDir,
+              publicDocsDir: options.saveScanRoots.publicDocsDir,
+              oneDriveDocsDir: options.saveScanRoots.oneDriveDocsDir,
+              steamRoots: options.steamRoot ? [options.steamRoot] : undefined,
+            }
+          : options.steamRoot
+            ? { steamRoots: [options.steamRoot] }
+            : undefined,
+      });
+
+      if (inspection.saveDetected) {
+        candidate.saveDetected = true;
+        if (!candidate.savePath && inspection.saveFolders.length > 0) {
+          candidate.savePath = inspection.saveFolders[0];
+        }
+      }
+      if (inspection.playtimeMinutes > 0 && (candidate.playtimeMinutes || 0) === 0) {
+        candidate.playtimeMinutes = inspection.playtimeMinutes;
+        candidate.playtimeSource = 'save';
+      }
+      if (inspection.achievementsUnlocked > 0) {
+        candidate.achievementsUnlocked = inspection.achievementsUnlocked;
+        candidate.achievementsTotal = inspection.achievementsTotal;
+      }
+      if (inspection.completionHint) {
+        candidate.completionHint = true;
+        if (!candidate.suggestedStatus) {
+          candidate.suggestedStatus = 'completed';
+        }
+      }
+      if (
+        inspection.latestActivityAt &&
+        (!candidate.lastPlayedAt ||
+          ((candidate.lastPlayedPriority || 0) <= 1 && inspection.latestActivityAt > candidate.lastPlayedAt))
+      ) {
+        candidate.lastPlayedAt = inspection.latestActivityAt;
+      }
+    } catch {}
+  }
+}
+
 export async function previewLocalGames(
   options: LocalGameScanOptions = {}
 ): Promise<LocalGameScanPreview> {
@@ -1192,6 +1994,8 @@ export async function previewLocalGames(
     }
     candidates.push(candidate);
   }
+
+  enrichCandidatesWithSaveProgress(candidates, options);
 
   return {
     scannedSources,
@@ -1273,7 +2077,7 @@ export async function importScannedCandidates(
     if (existing) {
       let didUpdate = false;
       const patch: Partial<Game> = {};
-      if (!existing.exe_path && candidate.exePath) patch.exe_path = candidate.exePath;
+      if (!existing.exe_path && candidate.exePath && fs.existsSync(candidate.exePath)) patch.exe_path = candidate.exePath;
       if (!existing.exe_name && candidate.exeName) patch.exe_name = candidate.exeName;
       if ((!existing.steam_id || existing.steam_id <= 0) && steamId) patch.steam_id = steamId;
       if (!existing.last_played_at && candidate.lastPlayedAt) patch.last_played_at = candidate.lastPlayedAt;
@@ -1299,12 +2103,20 @@ export async function importScannedCandidates(
       continue;
     }
 
+    const chosenStatus =
+      candidate.suggestedStatus === 'completed' || candidate.suggestedStatus === 'paused'
+        ? candidate.suggestedStatus
+        : 'playing';
     const created = createGame({
       title: candidate.title,
       exe_name: candidate.exeName ?? undefined,
       exe_path: candidate.exePath ?? undefined,
       steam_id: steamId ?? -1,
-      status: 'playing',
+      status: chosenStatus,
+      completed_at:
+        chosenStatus === 'completed'
+          ? candidate.lastPlayedAt || toLocalIsoTimestamp(Date.now())
+          : null,
       playtime_minutes: candidate.playtimeMinutes,
       last_played_at: candidate.lastPlayedAt ?? null,
       // Baseline local hours belong to personal total only — never credit
@@ -1362,6 +2174,7 @@ export async function scanAndImportLocalGames(
   }
 
   const { allCandidates, scannedSources } = await collectMergedCandidates(options, db);
+  enrichCandidatesWithSaveProgress(allCandidates, options);
   return importScannedCandidates(allCandidates, {
     ...options,
     scannedSources,

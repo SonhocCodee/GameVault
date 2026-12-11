@@ -6,6 +6,35 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-11 17:28] — Máy: CNTT-PM6 — Branch: dev
+
+### Tóm tắt công việc
+- Đẩy nhánh `dev` (chưa merge `main` / chưa tag phát hành) để test thực tế trên máy khác & máy NVIDIA:
+  - Bổ sung quét game theo thư mục file save (`scanSaveFolderGames` trong `src/main/local-game-scanner.ts`): hỗ trợ Steam `userdata`, Steam Emu (`Goldberg`, `GSE`, `SmartSteamEmu`, `CODEX`, `RUNE`, `EMPRESS`, `OnlineFix`, `SKIDROW`, `RLD!`, `FLT`, `TENOKE`), `shadPS4` (`Bloodborne`), và các thư mục save Windows (`My Games`, `Saved Games`, `LocalLow`, `Roaming`, `Local`, `Documents`, `OneDrive\Documents`), kèm kiểm tra evidence save (`inspectFolderEvidence`) và lọc thư mục Electron/desktop (`Local Storage`, `Session Storage`, `sentry`, `crashpad`...).
+  - Cập nhật `scanWindowsGameConfigStore` khôi phục game đã gỡ trên ổ đĩa khi khớp chuẩn qua `matchDiscordDetectableGame` (kèm `findDiscordDetectableByTitle` & `findDiscordDetectableBySteamId` trong `src/main/discord-detectable.ts`).
+  - Gia cố chống trùng game đang có (chuẩn hóa Unicode không dấu, số La Mã ↔ Ả Rập, alias `.exe`/Riot, và chặn gộp nhầm phần tiếp theo như `Outlast` / `Outlast 2`, `Fallout` / `Fallout: New Vegas`, `Portal` / `Portal Knights`).
+  - Bổ sung luồng tự động mở `ScanReviewModal` 1 lần sau khi cập nhật phiên bản mới (`src/renderer/scan-prompt.ts`, `src/renderer/App.tsx`, `src/renderer/components/ScanReviewModal.tsx`).
+  - Thêm tài liệu hướng dẫn + prompt kiểm thử `TEST_SCAN_GUIDE.md` và script dry-run read-only `scripts/dry-run-scan.mjs`.
+  - Bao gồm các thay đổi sẵn có trong working tree (đọc playtime/achievement từ file save `save-playtime-reader.ts`, HTTP retry/cloud-db/auth, và fix lọc `paused`/`dropped` trong `worker/src/routes/community.ts` & `discovery.ts` đã deploy lên `game-vault-worker` v`e39212b0-44e7-49c5-ad0c-df5520b1319c`).
+
+### File chính đã thay đổi
+- `src/main/local-game-scanner.ts`, `src/main/discord-detectable.ts`, `src/main/save-manager.ts`, `src/main/main.ts`, `src/main/save-playtime-reader.ts`
+- `src/renderer/App.tsx`, `src/renderer/scan-prompt.ts`, `src/renderer/components/ScanReviewModal.tsx`, `src/renderer/components/FirstRunSetupModal.tsx`, `src/renderer/components/GameDetail.tsx`
+- `src/shared/types.ts`, `src/shared/game-identity.ts`, `src/shared/http-retry.ts`
+- `worker/src/routes/community.ts`, `worker/src/routes/discovery.ts`
+- `TEST_SCAN_GUIDE.md`, `scripts/dry-run-scan.mjs`, `tests/local-game-scanner.test.js`, `PENDING_PUSH.md`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit` & `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `npm run build`: PASS (exit 0)
+- `electron scripts/dry-run-scan.mjs`: PASS (`TBH: Task Bar Hero`, `Vampire Survivors` `[windows,saves]`, `Half-Life`, `Bongo Cat`; không lẫn `GitKraken\sentry`)
+- `npm test`: 997 passed, 4 skipped, 1 pre-existing `tests/security.test.js:35` (`esbuild: The service was stopped` dưới `ELECTRON_RUN_AS_NODE=1` trên Windows)
+- `npm run deploy:worker`: PASS (Version ID `e39212b0-44e7-49c5-ad0c-df5520b1319c`)
+
+### Bàn giao cho máy kia (Notes / Next)
+- Kéo nhánh `dev` về máy thật / máy NVIDIA và chạy theo `TEST_SCAN_GUIDE.md` (`scripts/dry-run-scan.mjs` + `npm run dev`).
+- Chỉ merge `dev` → `main`, tăng `version` trong `package.json`, cập nhật `src/shared/changelog.ts`, và tag `v*` khi đã xác nhận không trùng game cũ và không nhận nhầm app rác trên máy thật.
+
 ## [2026-12-11 16:53] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc

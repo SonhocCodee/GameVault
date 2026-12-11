@@ -12,9 +12,12 @@ test("non-Steam titles keep stable keys across case and punctuation changes", ()
   assert.equal(canonicalNonSteamGameKeyFromTitle("A Game: Definitive Edition"), "t_agamedefinitiveedition");
 });
 
-test("League of Legends aliases converge, including the legacy Vietnamese key", () => {
+test("League of Legends aliases converge, including short Vietnamese and Riot client variants", () => {
   assert.equal(canonicalNonSteamGameKeyFromTitle("League of Legends"), "t_leagueoflegends");
   assert.equal(canonicalNonSteamGameKeyFromTitle("Liên Minh Huyền Thoại"), "t_leagueoflegends");
+  assert.equal(canonicalNonSteamGameKeyFromTitle("Liên Minh"), "t_leagueoflegends");
+  assert.equal(canonicalNonSteamGameKeyFromTitle("LMHT"), "t_leagueoflegends");
+  assert.equal(canonicalNonSteamGameKeyFromTitle("League of Legends (TM) Client"), "t_leagueoflegends");
   assert.equal(canonicalNonSteamGameKey("t_linminhhuynthoi"), "t_leagueoflegends");
   assert.equal(canonicalNonSteamGameTitle("t_linminhhuynthoi", "Liên Minh Huyền Thoại"), "League of Legends");
 });

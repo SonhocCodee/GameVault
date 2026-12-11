@@ -33,7 +33,7 @@ export function createDesktopAdapter(publicBase: string): CommunityAdapter {
         const now = Date.now();
         if (now - lastCommunityProfileSyncAt >= COMMUNITY_PROFILE_SYNC_COOLDOWN_MS) {
           lastCommunityProfileSyncAt = now;
-          await window.electronAPI.syncLibrary?.();
+          void window.electronAPI.syncLibrary?.().catch(() => {});
         }
       }
       return window.electronAPI.communityRequest!<T>(

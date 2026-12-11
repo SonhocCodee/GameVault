@@ -350,6 +350,54 @@ describe('Cloud DB (Cloudflare Worker REST + D1 SQL leaderboard & picks)', () =>
     assert.equal((await getGameReviews('778'))[0].review, 'Keep this');
   });
 
+  test('community reads retry a temporary HTTP or network error, but writes and 404s do not', async () => {
+    const responses = [
+      new Response('Service unavailable', { status: 503 }),
+      new TypeError('fetch failed'),
+      Response.json({ items: ['post'] }),
+      Response.json({ error: 'Not found' }, { status: 404 }),
+      Response.json({ error: 'Service unavailable' }, { status: 503 }),
+    ];
+    const methods = [];
+    configureCloudDb({
+      fetchImpl: async (_url, init) => {
+        methods.push(init.method);
+        const response = responses.shift();
+        if (response instanceof Error) throw response;
+        return response;
+      },
+    });
+
+    assert.deepEqual(await communityRequest('/api/community/posts'), { items: ['post'] });
+    await assert.rejects(communityRequest('/api/community/posts/missing'), /Not found/);
+    await assert.rejects(communityRequest('/api/community/posts', 'POST', {}), /Service unavailable/);
+    assert.deepEqual(methods, ['GET', 'GET', 'GET', 'GET', 'POST']);
+  });
+
+  test('community identity retries temporary auth refresh failures with the same account', async () => {
+    const session = {
+      sessionToken,
+      expiresAt: Date.now() + 30_000,
+      user: { uid: 'me-uid', email: 'me@test.vn', displayName: 'Toi', photoUrl: '' },
+      google: { accessToken: 'g', refreshToken: '', expiresAt: 0, scope: '' },
+      updatedAt: new Date().toISOString(),
+    };
+    persistSession(session, { userDataDir });
+    let refreshCalls = 0;
+    configureAuth({
+      fetchImpl: async (url, init) => {
+        assert.match(url, /\/api\/auth\/refresh$/);
+        if (++refreshCalls === 1) return new Response('Service unavailable', { status: 503 });
+        return worker.fetch(new Request(url, init), env);
+      },
+    });
+
+    const profile = await communityRequest('/api/community/me');
+    assert.equal(profile.uid, 'me-uid');
+    assert.equal(refreshCalls, 2);
+    assert.equal(calls.filter(call => call.url.endsWith('/api/community/me')).length, 1);
+  });
+
   test('bulk review sync handles more than the individual review rate limit', async () => {
     for (let i = 0; i < 60; i++) createGame({ title: `Rated ${i}`, steam_id: 1000 + i, user_rating: 8 });
     const result = await syncLocalReviews();

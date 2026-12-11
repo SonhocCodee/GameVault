@@ -102,7 +102,7 @@ export interface SaveManagerOptions {
 // Vault root resolution
 // ==========================================
 
-function getDocumentsDir(options?: SaveManagerOptions): string {
+export function getDocumentsDir(options?: SaveManagerOptions): string {
   if (options?.documentsDir) return options.documentsDir;
   const envDir = process.env.GAMEVAULT_DOCUMENTS_DIR;
   if (envDir) return envDir;
@@ -298,7 +298,7 @@ interface WalkStats {
 
 const DETECT_WALK_CAP = 2000; // detection only needs "non-trivial folder" hints
 
-function isIgnoredCacheSubdir(name: string): boolean {
+export function isIgnoredCacheSubdir(name: string): boolean {
   return IGNORED_CACHE_SUBDIRS.has(name.toLowerCase());
 }
 
@@ -332,7 +332,7 @@ function walkStats(dir: string, depth: number = 0, maxFiles: number = Infinity):
   return stats;
 }
 
-interface FolderEvidence {
+export interface FolderEvidence {
   files: number;
   bytes: number;
   saveLikeFiles: number;
@@ -348,7 +348,7 @@ const SAVE_LIKE_EXTS = new Set([
 const JUNK_ONLY_EXTS = new Set(['.log', '.dmp', '.tmp', '.etl', '.exe', '.dll', '.pdb', '.pak', '.lnk', '.lock']);
 const SAVE_NAME_RE = /(save|slot|profile|user|auto|quick|world|char|campaign|progress|remote|cloud|gameinfo|settings)/i;
 
-function inspectFolderEvidence(dir: string, depth: number = 0, state: FolderEvidence = { files: 0, bytes: 0, saveLikeFiles: 0, junkOnlyFiles: 0 }): FolderEvidence {
+export function inspectFolderEvidence(dir: string, depth: number = 0, state: FolderEvidence = { files: 0, bytes: 0, saveLikeFiles: 0, junkOnlyFiles: 0 }): FolderEvidence {
   if (depth > 10 || state.files >= DETECT_WALK_CAP) return state;
   let entries: fs.Dirent[];
   try {
@@ -517,7 +517,7 @@ const CONTAINER_DIR_NAMES = new Set([
   'xboxgames', 'epic games', 'gog games', 'ubisoft game launcher',
 ]);
 
-const IGNORED_VENDOR_DIRS = new Set([
+export const IGNORED_VENDOR_DIRS = new Set([
   'microsoft', 'windows', 'nvidia', 'amd', 'intel', 'google', 'mozilla', 'adobe', 'apple',
   'discord', 'spotify', 'temp', 'tmp', 'd3dscache', 'crashdumps', 'packages', 'programs',
   'gamevault', 'savevault', 'onedrive', 'steam', 'epicgameslauncher', 'crashreportclient',
@@ -838,7 +838,7 @@ function scoreCandidate(folderName: string, slugs: SlugHit[]): { reason: string;
   return null;
 }
 
-function listDirectories(root: string | undefined): string[] {
+export function listDirectories(root: string | undefined): string[] {
   if (!root) return [];
   try {
     if (!fs.existsSync(root)) return [];
@@ -883,7 +883,7 @@ function pushCandidate(
   });
 }
 
-function resolveUnrealSaveSubdirIfCleaner(dirPath: string): string | null {
+export function resolveUnrealSaveSubdirIfCleaner(dirPath: string): string | null {
   const ueSaveGames = path.join(dirPath, 'Saved', 'SaveGames');
   if (fs.existsSync(ueSaveGames)) {
     const st = walkStats(ueSaveGames, 0, DETECT_WALK_CAP);
@@ -989,6 +989,9 @@ export function detectSaveLocations(game: Game, options: DetectOptions = {}): Sa
       path.join(roaming, 'SmartSteamEmu', appIdStr),
       path.join(roaming, 'Steam', 'CODEX', appIdStr),
       path.join(roaming, 'EMPRESS', appIdStr),
+      path.join(roaming, 'FLT', appIdStr),
+      path.join(roaming, 'TENOKE', appIdStr),
+      path.join(local, 'SKIDROW', appIdStr),
       path.join(documents, 'SKIDROW', appIdStr),
       ...(publicDocs
         ? [

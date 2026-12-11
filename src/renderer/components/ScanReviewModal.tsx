@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Clock, Gamepad2, Loader2, Search, X } from 'lucide-react';
+import { Check, Clock, Gamepad2, Loader2, Search, Trophy, X } from 'lucide-react';
 import type { LocalGameScanPreview, LocalGameScanSource, ScannedGameCandidate } from '../../shared/types.js';
 
 interface ScanReviewModalProps {
@@ -18,7 +18,16 @@ const SOURCE_LABELS: Record<LocalGameScanSource, string> = {
   xbox: 'Xbox',
   amd: 'AMD',
   windows: 'Windows',
+  saves: 'File save',
 };
+
+function formatLastPlayedShort(iso?: string | null): string | null {
+  if (!iso) return null;
+  const parsed = Date.parse(iso);
+  if (!Number.isFinite(parsed)) return null;
+  const d = new Date(parsed);
+  return `${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+}
 
 function formatPlaytime(minutes: number): string {
   const m = Math.max(0, Math.round(minutes || 0));
@@ -39,11 +48,17 @@ export const ScanReviewModal: React.FC<ScanReviewModalProps> = ({
 }) => {
   const [selectedIndexes, setSelectedIndexes] = useState<Set<number>>(new Set());
   const [rememberDismissed, setRememberDismissed] = useState<boolean>(true);
+  const [statusOverrides, setStatusOverrides] = useState<Record<number, 'playing' | 'paused' | 'completed'>>({});
 
   useEffect(() => {
     if (isOpen && preview) {
       setSelectedIndexes(new Set(preview.candidates.map((_, i) => i)));
       setRememberDismissed(true);
+      const initialStatuses: Record<number, 'playing' | 'paused' | 'completed'> = {};
+      preview.candidates.forEach((c, i) => {
+        initialStatuses[i] = c.suggestedStatus || 'playing';
+      });
+      setStatusOverrides(initialStatuses);
     }
   }, [isOpen, preview]);
 
@@ -65,8 +80,12 @@ export const ScanReviewModal: React.FC<ScanReviewModalProps> = ({
     const selected: ScannedGameCandidate[] = [];
     const dismissed: ScannedGameCandidate[] = [];
     candidates.forEach((c, idx) => {
-      if (selectedIndexes.has(idx)) selected.push(c);
-      else if (rememberDismissed) dismissed.push(c);
+      if (selectedIndexes.has(idx)) {
+        const chosenStatus = statusOverrides[idx] ?? c.suggestedStatus ?? 'playing';
+        selected.push({ ...c, suggestedStatus: chosenStatus });
+      } else if (rememberDismissed) {
+        dismissed.push(c);
+      }
     });
     onConfirm(selected, dismissed);
   };
@@ -161,8 +180,32 @@ export const ScanReviewModal: React.FC<ScanReviewModalProps> = ({
                     <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-amd-muted">
                       <span className="inline-flex items-center gap-1">
                         <Clock className="h-3 w-3 text-sky-400" />
-                        {formatPlaytime(item.playtimeMinutes)}
+                        {item.playtimeMinutes > 0
+                          ? `${formatPlaytime(item.playtimeMinutes)}${item.playtimeSource === 'save' ? ' (từ file save)' : ''}`
+                          : formatLastPlayedShort(item.lastPlayedAt)
+                            ? `Chơi gần nhất ${formatLastPlayedShort(item.lastPlayedAt)}`
+                            : 'Chưa có giờ chơi'}
                       </span>
+                      {(item.achievementsUnlocked || 0) > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded bg-purple-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-purple-300 border border-purple-500/30">
+                          <Trophy className="h-2.5 w-2.5" />
+                          {item.achievementsUnlocked}
+                          {item.achievementsTotal ? `/${item.achievementsTotal}` : ''} thành tựu
+                        </span>
+                      )}
+                      {item.completionHint && (
+                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 border border-emerald-500/30">
+                          Gợi ý phá đảo
+                        </span>
+                      )}
+                      {item.uninstalled && (
+                        <span
+                          title={item.savePath || undefined}
+                          className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 border border-amber-500/30"
+                        >
+                          Đã gỡ trên máy
+                        </span>
+                      )}
                       {item.sources.map((src) => (
                         <span
                           key={src}
@@ -174,21 +217,36 @@ export const ScanReviewModal: React.FC<ScanReviewModalProps> = ({
                     </div>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleIndex(idx);
-                  }}
-                  className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                    checked
-                      ? 'border-amd-border bg-amd-card text-amd-muted hover:border-rose-500/50 hover:text-rose-300'
-                      : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
-                  }`}
-                >
-                  {checked ? 'Bỏ qua' : 'Chọn lại'}
-                </button>
+                <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                  {checked && (
+                    <select
+                      aria-label={`Trạng thái cho ${item.title}`}
+                      disabled={busy}
+                      value={statusOverrides[idx] || 'playing'}
+                      onChange={(e) => {
+                        const val = e.target.value as 'playing' | 'paused' | 'completed';
+                        setStatusOverrides((prev) => ({ ...prev, [idx]: val }));
+                      }}
+                      className="rounded-lg border border-amd-border bg-amd-dark px-2 py-1 text-[11px] font-semibold text-amd-text focus:border-emerald-500/60 focus:outline-none"
+                    >
+                      <option value="playing">Đang chơi</option>
+                      <option value="paused">Tạm dừng</option>
+                      <option value="completed">Đã phá đảo</option>
+                    </select>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => toggleIndex(idx)}
+                    className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                      checked
+                        ? 'border-amd-border bg-amd-card text-amd-muted hover:border-rose-500/50 hover:text-rose-300'
+                        : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                    }`}
+                  >
+                    {checked ? 'Bỏ qua' : 'Chọn lại'}
+                  </button>
+                </div>
               </div>
             );
           })}

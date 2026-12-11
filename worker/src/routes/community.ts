@@ -3385,7 +3385,7 @@ async function handleNowPlayingActivityAction(
       GROUP BY l.uid,${libraryKey}
     ), libraries AS (
       SELECT game_key,MAX(title) AS title,MAX(steamId) AS steamId,MAX(coverUrl) AS coverUrl,
-        COUNT(DISTINCT CASE WHEN totalMinutes>0 OR status IN ('completed','playing') THEN uid END) AS players,
+        COUNT(DISTINCT CASE WHEN totalMinutes>0 OR status IN ('completed','playing','paused','dropped') THEN uid END) AS players,
         COUNT(DISTINCT CASE WHEN status='completed' THEN uid END) AS completedPlayers,
         SUM(totalMinutes) AS totalMinutes,SUM(recordedMinutes) AS recordedMinutes
       FROM library_users GROUP BY game_key

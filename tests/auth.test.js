@@ -531,7 +531,10 @@ describe('Cloud Auth (Google OAuth loopback + Cloudflare Worker Session)', () =>
       },
       { userDataDir }
     );
-    assert.equal(await maybeRefreshSessionInBackground(), true);
+    const backgroundRefresh = maybeRefreshSessionInBackground();
+    const foregroundRecovery = getValidSessionToken({ rejectedToken: 'worker-token-5d' });
+    assert.deepEqual(await Promise.all([backgroundRefresh, foregroundRecovery]), [true, 'worker-token-extended']);
+    assert.equal(await getValidSessionToken({ rejectedToken: 'worker-token-5d' }), 'worker-token-extended');
     assert.equal(calls.length, 1);
     assert.ok(calls[0].url.includes('/api/auth/refresh'));
     assert.equal(loadSession({ userDataDir }).sessionToken, 'worker-token-extended');

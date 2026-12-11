@@ -14,15 +14,33 @@ export const NON_STEAM_GAME_IDENTITIES: readonly NonSteamGameIdentity[] = [
   {
     gameKey: "t_leagueoflegends",
     title: "League of Legends",
-    titleAliases: ["League of Legends", "Liên Minh Huyền Thoại", "LoL"],
+    titleAliases: [
+      "League of Legends",
+      "Liên Minh Huyền Thoại",
+      "Liên Minh",
+      "LMHT",
+      "LoL",
+      "League of Legends (TM) Client",
+      "LeagueClient",
+      "LeagueClientUx",
+    ],
     // This is the title key created by older GameVault builds before aliases
     // were canonicalized.
-    keyAliases: ["t_linminhhuynthoi"],
+    keyAliases: [
+      "t_linminhhuynthoi",
+      "t_linminh",
+      "t_lienminh",
+      "t_lmht",
+      "t_leagueoflegendstmclient",
+      "t_leagueclient",
+      "t_leagueclientux",
+    ],
   },
   {
     gameKey: "t_valorant",
     title: "VALORANT",
-    titleAliases: ["VALORANT"],
+    titleAliases: ["VALORANT", "VALORANT-Win64-Shipping"],
+    keyAliases: ["t_valorantwin64shipping"],
   },
   {
     gameKey: "t_roblox",

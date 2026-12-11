@@ -1507,18 +1507,40 @@ export function detectSteamAppIdFromExe(exePath?: string | null): number | null 
   if (!exePath) return null;
   try {
     const dir = path.dirname(exePath);
-    const candidates = [
-      path.join(dir, 'steam_appid.txt'),
-      path.join(dir, 'steam_settings', 'steam_appid.txt'),
-      path.join(path.dirname(dir), 'steam_settings', 'steam_appid.txt'),
-      path.join(path.dirname(dir), 'steam_appid.txt'),
-    ];
-    for (const c of candidates) {
-      if (fs.existsSync(c)) {
-        const content = fs.readFileSync(c, 'utf-8').trim();
-        const id = parseInt(content, 10);
-        if (sanitizeSteamId(id)) {
-          return id;
+    const dirs = [dir, path.dirname(dir)];
+    for (const d of dirs) {
+      for (const rel of ['steam_appid.txt', path.join('steam_settings', 'steam_appid.txt')]) {
+        const c = path.join(d, rel);
+        if (fs.existsSync(c)) {
+          const content = fs.readFileSync(c, 'utf-8').trim();
+          const id = parseInt(content, 10);
+          if (sanitizeSteamId(id)) {
+            return id;
+          }
+        }
+      }
+      const iniFiles = [
+        'steam_emu.ini',
+        'codex.ini',
+        'rune.ini',
+        'tenoke.ini',
+        'flt.ini',
+        'ali213.ini',
+        '3dmgame.ini',
+        'skidrow.ini',
+        'SmartSteamEmu.ini',
+        path.join('steam_settings', 'configs.user.ini'),
+      ];
+      for (const rel of iniFiles) {
+        const p = path.join(d, rel);
+        if (!fs.existsSync(p)) continue;
+        const content = fs.readFileSync(p, 'utf-8');
+        const match = content.match(/^\s*(?:AppId|RealAppId|SteamAppId)\s*=\s*(\d+)/im);
+        if (match) {
+          const id = parseInt(match[1], 10);
+          if (sanitizeSteamId(id)) {
+            return id;
+          }
         }
       }
     }

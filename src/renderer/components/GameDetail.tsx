@@ -41,7 +41,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { formatScore } from '../community/CommunityWidgets.tsx';
-import type { Game, GameStatus, MediaItem, Session, DriveGameMediaPreviewResult, DeleteMediaFileTarget } from '../../shared/types.js';
+import type { Game, GameStatus, MediaItem, Session, DriveGameMediaPreviewResult, DeleteMediaFileTarget, SaveProgressInspection } from '../../shared/types.js';
 import {
   MAX_PLAYTIME_HOURS,
   MAX_PLAYTIME_MINUTES,
@@ -100,12 +100,17 @@ export const GameDetail: React.FC<GameDetailProps> = ({
 
   // Active detail tab
   const [activeTab, setActiveTab] = useState<'overview' | 'saves'>('overview');
+  const [saveProgress, setSaveProgress] = useState<SaveProgressInspection | null>(null);
+  const [saveProgressDismissed, setSaveProgressDismissed] = useState<boolean>(false);
+  const [applyingSaveProgress, setApplyingSaveProgress] = useState<boolean>(false);
 
   useEffect(() => {
     setActiveTab('overview');
     setSelectMode(false);
     setSelectedMediaPaths(new Set());
     setDeleteModalItems(null);
+    setSaveProgress(null);
+    setSaveProgressDismissed(false);
   }, [gameId]);
 
   // Media Gallery state
@@ -238,6 +243,19 @@ export const GameDetail: React.FC<GameDetailProps> = ({
           if (window.electronAPI.getSessions) {
             const sess = await window.electronAPI.getSessions(fetched.id);
             setSessions(sess);
+          }
+
+          // Inspect local save / SteamEmu progress for games missing hours or completion status
+          if (
+            window.electronAPI?.inspectSaveProgress &&
+            ((fetched.playtime_minutes || 0) === 0 || fetched.status !== 'completed')
+          ) {
+            window.electronAPI
+              .inspectSaveProgress(fetched.id)
+              .then((info) => {
+                if (info) setSaveProgress(info);
+              })
+              .catch(() => {});
           }
         }
       }
@@ -622,6 +640,56 @@ const latestMediaDate = useMemo(() => {
       setSavingNotes(false);
     }
   };
+  const handleApplySavePlaytime = async () => {
+    if (!game || !saveProgress || saveProgress.playtimeMinutes <= (game.playtime_minutes || 0) || applyingSaveProgress) {
+      return;
+    }
+    setApplyingSaveProgress(true);
+    try {
+      if (window.electronAPI?.updatePlaytimeManual) {
+        await window.electronAPI.updatePlaytimeManual(game.id, saveProgress.playtimeMinutes);
+      } else if (window.electronAPI?.updateGame) {
+        await window.electronAPI.updateGame(game.id, { playtime_minutes: saveProgress.playtimeMinutes });
+      }
+      if (window.electronAPI?.getGameById) {
+        const updated = await window.electronAPI.getGameById(game.id);
+        if (updated) {
+          setGame(updated);
+          onGameUpdated(updated);
+        }
+      }
+      onShowToast?.(`⏱️ Đã cập nhật ${formatPlaytime(saveProgress.playtimeMinutes)} từ file save!`);
+    } catch (err: any) {
+      onShowToast?.(`❌ Không cập nhật được giờ từ save: ${err?.message || 'Lỗi'}`);
+    } finally {
+      setApplyingSaveProgress(false);
+    }
+  };
+
+  const handleMarkCompletedFromSave = async () => {
+    if (!game || game.status === 'completed' || applyingSaveProgress) return;
+    setApplyingSaveProgress(true);
+    try {
+      const now = new Date();
+      const completedAtIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}T00:00:00`;
+      if (window.electronAPI?.updateGame) {
+        const updated = await window.electronAPI.updateGame(game.id, {
+          status: 'completed',
+          completed_at: game.completed_at || completedAtIso,
+        });
+        setGame(updated);
+        setStatus('completed');
+        setCompletedDate((updated.completed_at || completedAtIso).slice(0, 10));
+        onGameUpdated(updated);
+        onShowToast?.(`🏆 Đã đánh dấu "${game.title}" là Đã phá đảo!`);
+      }
+    } catch (err: any) {
+      onShowToast?.(`❌ Không cập nhật được trạng thái: ${err?.message || 'Lỗi'}`);
+    } finally {
+      setApplyingSaveProgress(false);
+    }
+  };
+
 // Manual Playtime Save
   const handleSaveManualPlaytime = async () => {
     if (!game) return;
@@ -996,6 +1064,75 @@ const filteredMedia = useMemo(() => {
             </div>
           </div>
         </div>
+
+        {/* Save / Crack Progress Suggestion Banner */}
+        {!saveProgressDismissed &&
+          saveProgress &&
+          (saveProgress.playtimeMinutes > (game.playtime_minutes || 0) ||
+            (saveProgress.achievementsUnlocked > 0 && game.status !== 'completed') ||
+            (saveProgress.saveDetected && (game.playtime_minutes || 0) === 0 && game.status !== 'completed')) && (
+            <div className="mt-6 flex flex-col gap-3 rounded-2xl border border-amber-500/35 bg-gradient-to-r from-amber-950/35 via-[#181523]/90 to-purple-950/25 px-4 py-3 text-xs text-white shadow-lg sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                    <HardDrive className="h-3 w-3" />
+                    Phát hiện dữ liệu save trên máy
+                  </span>
+                  {saveProgress.achievementsUnlocked > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-purple-400/35 bg-purple-500/15 px-2 py-0.5 text-[10px] font-bold text-purple-200">
+                      <Trophy className="h-3 w-3" />
+                      {saveProgress.achievementsUnlocked}
+                      {saveProgress.achievementsTotal ? `/${saveProgress.achievementsTotal}` : ''} thành tựu
+                    </span>
+                  )}
+                </div>
+                <p className="text-zinc-200">
+                  {saveProgress.playtimeMinutes > (game.playtime_minutes || 0) ? (
+                    <>
+                      Tìm thấy <strong className="text-emerald-300">{formatPlaytime(saveProgress.playtimeMinutes)}</strong> trong file save
+                      {saveProgress.completionHint ? ' kèm dấu hiệu đã hoàn thành game' : ''}. Bạn có muốn cập nhật không?
+                    </>
+                  ) : saveProgress.completionHint ? (
+                    <>Thành tựu mở khóa cho thấy bạn có thể đã hoàn thành game này.</>
+                  ) : (
+                    <>Đã có file save trên máy nhưng giờ chơi hiện tại là 0 phút. Bạn đã phá đảo game này chưa?</>
+                  )}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {saveProgress.playtimeMinutes > (game.playtime_minutes || 0) && (
+                  <button
+                    type="button"
+                    disabled={applyingSaveProgress}
+                    onClick={handleApplySavePlaytime}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-black hover:bg-emerald-400 disabled:opacity-50 transition-all"
+                  >
+                    <Clock className="h-3.5 w-3.5" />
+                    <span>Áp dụng {formatPlaytime(saveProgress.playtimeMinutes)}</span>
+                  </button>
+                )}
+                {game.status !== 'completed' && (
+                  <button
+                    type="button"
+                    disabled={applyingSaveProgress}
+                    onClick={handleMarkCompletedFromSave}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-black hover:bg-amber-400 disabled:opacity-50 transition-all"
+                  >
+                    <Trophy className="h-3.5 w-3.5" />
+                    <span>Đánh dấu Đã phá đảo</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={applyingSaveProgress}
+                  onClick={() => setSaveProgressDismissed(true)}
+                  className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-semibold text-zinc-300 hover:bg-white/10"
+                >
+                  Ẩn
+                </button>
+              </div>
+            </div>
+          )}
 
         {/* Detail View Tab Bar */}
         <div className="mt-8 flex items-center gap-2 border-b border-amd-border pb-3">

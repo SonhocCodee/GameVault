@@ -16,6 +16,7 @@ import {
 } from './db.ts';
 import { normalizeForMatch } from './media.ts';
 import { canonicalNonSteamGameKeyFromTitle, findNonSteamIdentityByTitle } from '../shared/game-identity.ts';
+import { isTransientRequestError, retryTransientRead } from '../shared/http-retry.ts';
 import { autoEnrichAllGameCovers } from './covers.ts';
 import { NON_GAME_TITLE_REGEX } from './tracker.ts';
 import { getValidSessionToken, getAuthStatus, getCurrentSession, getCloudConfig, type FetchLike } from './auth.ts';
@@ -91,7 +92,12 @@ async function fetchImpl(): Promise<FetchLike> {
   return cloudOverrides.fetchImpl || defaultFetch();
 }
 
-async function apiFetch(path: string, init: RequestInit = {}, requiresAuth = false): Promise<Response> {
+async function apiFetch(
+  path: string,
+  init: RequestInit = {},
+  requiresAuth = false,
+  retryRead = false,
+): Promise<Response> {
   const uid = getCurrentSession()?.user.uid || '';
   const db = requiresAuth ? getDb() : null;
   if (requiresAuth) assertLibraryAccount(uid, db!);
@@ -106,7 +112,7 @@ async function apiFetch(path: string, init: RequestInit = {}, requiresAuth = fal
   try {
     token = await getValidSessionToken();
   } catch (err) {
-    if (requiresAuth) throw err;
+    if (requiresAuth || (retryRead && uid && isTransientRequestError(err))) throw err;
   }
 
   if (token) {
@@ -127,8 +133,10 @@ async function apiFetch(path: string, init: RequestInit = {}, requiresAuth = fal
     if ((getCurrentSession()?.user.uid || '') !== uid) throw new Error('Account changed during request');
     let refreshedToken: string | null = null;
     try {
-      refreshedToken = await getValidSessionToken({ forceRefresh: true });
-    } catch {}
+      refreshedToken = await getValidSessionToken({ rejectedToken: token });
+    } catch (err) {
+      if (retryRead && isTransientRequestError(err)) throw err;
+    }
     if (refreshedToken && refreshedToken !== token) {
       if ((getCurrentSession()?.user.uid || '') !== uid) throw new Error('Account changed during request');
       if (requiresAuth) assertLibraryAccount(uid, db!);
@@ -152,7 +160,13 @@ export async function communityRequest<T>(path: string, method = 'GET', body?: u
   if (/^\/api\/community\/shop\/play(?:[/?#]|$)/i.test(decodeURIComponent(path))) {
     throw new Error('Playtime rewards are synchronized by the tracker');
   }
-  const response = await apiFetch(path, { method, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) }, method !== 'GET');
+  const init = { method, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) };
+  const response = method === 'GET'
+    ? await retryTransientRead(() => {
+        if ((getCurrentSession()?.user.uid || '') !== uid) throw new Error('Account changed during community request');
+        return apiFetch(path, init, false, true);
+      })
+    : await apiFetch(path, init, true);
   const result = await response.json();
   if (method !== 'GET') {
     assertLibraryAccount(uid, db);

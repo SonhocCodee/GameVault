@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
 import electronModule from 'electron';
+import { HttpStatusError, isTransientRequestError } from '../shared/http-retry.ts';
 import type { AuthStatus, CloudConfig, UserProfile } from '../shared/types.js';
 import {
   isSecureEncryptionAvailable,
@@ -329,9 +330,9 @@ export async function refreshGoogleTokens(
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(params).toString(),
   });
-  const data = await resp.json();
+  const data = await resp.json().catch(() => ({}));
   if (!resp.ok || !data?.access_token) {
-    throw new Error(`Google refresh failed: ${data?.error_description || data?.error || resp.status}`);
+    throw new HttpStatusError(`Google refresh failed: ${data?.error_description || data?.error || resp.status}`, resp.status);
   }
   return {
     accessToken: data.access_token,
@@ -359,9 +360,9 @@ export async function exchangeGoogleIdTokenForSession(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ idToken }),
   });
-  const data = await resp.json();
+  const data = await resp.json().catch(() => ({}));
   if (!resp.ok || !data?.token) {
-    throw new Error(`Worker auth exchange failed: ${data?.error || resp.status}`);
+    throw new HttpStatusError(`Worker auth exchange failed: ${data?.error || resp.status}`, resp.status);
   }
   return {
     token: data.token,
@@ -384,7 +385,7 @@ export async function refreshWorkerSession(
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok || !data?.token) {
-    throw new Error(`Worker session refresh failed: ${data?.error || resp.status}`);
+    throw new HttpStatusError(`Worker session refresh failed: ${data?.error || resp.status}`, resp.status);
   }
   return {
     token: data.token,
@@ -789,18 +790,25 @@ function persistWorkerSessionRefresh(
  * Returns a Worker session token that is guaranteed valid for the next minute,
  * refreshing via Worker sliding refresh or Google's refresh endpoint when needed.
  */
-export async function getValidSessionToken(options?: { forceRefresh?: boolean }): Promise<string> {
-  const forceRefresh = Boolean(options?.forceRefresh);
+export async function getValidSessionToken(options?: {
+  forceRefresh?: boolean;
+  rejectedToken?: string;
+  refreshBeforeMs?: number;
+}): Promise<string> {
   const config = requireConfig();
   const session = loadSession(authOptions);
   if (!session) {
     throw new Error('Chưa đăng nhập');
   }
-  if (!forceRefresh && session.expiresAt - TOKEN_EXPIRY_SLACK_MS > Date.now()) {
+  const forceRefresh = options?.rejectedToken === undefined
+    ? Boolean(options?.forceRefresh)
+    : options.rejectedToken === session.sessionToken;
+  const refreshBeforeMs = options?.refreshBeforeMs ?? TOKEN_EXPIRY_SLACK_MS;
+  if (!forceRefresh && session.expiresAt - Date.now() >= refreshBeforeMs) {
     return session.sessionToken;
   }
 
-  const refreshKey = `${session.user.uid}:${session.sessionToken}:${forceRefresh ? 'force' : 'normal'}`;
+  const refreshKey = `${session.user.uid}:${session.sessionToken}`;
   if (inFlightSessionRefresh && inFlightSessionRefresh.key === refreshKey) {
     return inFlightSessionRefresh.promise;
   }
@@ -808,13 +816,14 @@ export async function getValidSessionToken(options?: { forceRefresh?: boolean })
   const fetchImpl = getFetch();
   const refreshPromise = (async (): Promise<string> => {
     if (!forceRefresh && session.expiresAt > Date.now()) {
+      let workerAuth;
       try {
-        const workerAuth = await refreshWorkerSession(config, session.sessionToken, fetchImpl);
-        const updated = persistWorkerSessionRefresh(session, workerAuth);
-        return updated.sessionToken;
+        workerAuth = await refreshWorkerSession(config, session.sessionToken, fetchImpl);
       } catch (err) {
+        if (isTransientRequestError(err)) throw err;
         console.warn('[auth] Worker session refresh failed, falling back to Google refresh:', err);
       }
+      if (workerAuth) return persistWorkerSessionRefresh(session, workerAuth).sessionToken;
     }
 
     let idToken = session.google.idToken;
@@ -827,6 +836,7 @@ export async function getValidSessionToken(options?: { forceRefresh?: boolean })
           idToken = refreshedGoogle.idToken;
         }
       } catch (err) {
+        if (isTransientRequestError(err)) throw err;
         console.warn('[auth] Google token refresh failed during session refresh:', err);
       }
     }
@@ -897,39 +907,16 @@ export async function maybeRefreshSessionInBackground(): Promise<boolean> {
   if (!session) return false;
 
   const remainingMs = session.expiresAt - Date.now();
-  if (remainingMs <= TOKEN_EXPIRY_SLACK_MS || remainingMs >= SLIDING_REFRESH_THRESHOLD_MS) {
+  if (remainingMs <= 0 || remainingMs >= SLIDING_REFRESH_THRESHOLD_MS) {
     return false;
   }
 
-  const refreshKey = `${session.user.uid}:${session.sessionToken}:sliding`;
-  if (inFlightSessionRefresh && inFlightSessionRefresh.key === refreshKey) {
-    try {
-      await inFlightSessionRefresh.promise;
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  const fetchImpl = getFetch();
-  const refreshPromise = (async (): Promise<string> => {
-    const workerAuth = await refreshWorkerSession(config, session.sessionToken, fetchImpl);
-    const updated = persistWorkerSessionRefresh(session, workerAuth);
-    return updated.sessionToken;
-  })();
-
-  const entry = { key: refreshKey, promise: refreshPromise };
-  inFlightSessionRefresh = entry;
   try {
-    await refreshPromise;
+    await getValidSessionToken({ refreshBeforeMs: SLIDING_REFRESH_THRESHOLD_MS });
     return true;
   } catch (err) {
     console.warn('[auth] Background session refresh skipped:', err);
     return false;
-  } finally {
-    if (inFlightSessionRefresh === entry) {
-      inFlightSessionRefresh = null;
-    }
   }
 }
 

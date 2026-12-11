@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CheckCircle2, Download, Monitor, Sparkles, X } from "lucide-react";
 import type { CommunityAdapter } from "../../src/shared/community.ts";
+import { retryTransientRead } from "../../src/shared/http-retry.ts";
 import { CommunityHub } from "../../src/renderer/community/CommunityHub.tsx";
 import { CommunityHeader } from "./CommunityHeader.tsx";
 import { translations, type Lang } from "./i18n.ts";
@@ -16,7 +17,7 @@ async function publicRequest<T>(
   method = "GET",
   body?: unknown,
 ): Promise<T> {
-  const response = await fetch(`/api/community${path}`, {
+  const send = () => fetch(`/api/community${path}`, {
     method,
     ...(body !== undefined
       ? {
@@ -25,6 +26,7 @@ async function publicRequest<T>(
         }
       : {}),
   });
+  const response = method === "GET" ? await retryTransientRead(send) : await send();
   const result = await response.json();
   if (!response.ok) {
     throw new Error(result.error || `Request failed (${response.status})`);

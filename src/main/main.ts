@@ -25,7 +25,7 @@ import {
 } from './db.js';
 import { syncScreenshots } from './sync-screenshots.js';
 import { getTracker, manualEditPlaytime, cleanupNonGameEntries } from './tracker.js';
-import { initDiscordDetectable } from './discord-detectable.js';
+import { initDiscordDetectable, getDiscordDetectableStats, syncDiscordDetectableCache } from './discord-detectable.js';
 import { communityRequest, communityUploadImage } from './cloud-db.js';
 import {
   consumePendingCommunityNotifyContext,
@@ -171,6 +171,7 @@ import {
   scanAndBackupAllGames,
 } from './save-manager.js';
 import { searchSaveLocationsWeb } from './save-lookup-web.js';
+import { inspectSavedGameProgress } from './save-playtime-reader.js';
 import {
   loadAppSettings,
   saveAppSettings,
@@ -1084,6 +1085,9 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   };
 
   ipcMain.handle('games:scanLocal', async () => {
+    if (getDiscordDetectableStats().ruleCount === 0) {
+      await syncDiscordDetectableCache({ timeoutMs: 3500 }).catch(() => false);
+    }
     const summary = await scanAndImportLocalGames({ enrichCovers: false });
     if (summary.importedGames > 0 || summary.updatedGames > 0) {
       enrichUpdatedCoversInBackground();
@@ -1092,6 +1096,9 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   });
 
   ipcMain.handle('games:previewLocalScan', async () => {
+    if (getDiscordDetectableStats().ruleCount === 0) {
+      await syncDiscordDetectableCache({ timeoutMs: 3500 }).catch(() => false);
+    }
     return previewLocalGames();
   });
 
@@ -1138,6 +1145,10 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
       throw new Error(`Game with id ${gameId} not found`);
     }
     return detectSaveLocations(game);
+  });
+
+  ipcMain.handle('saves:inspectProgress', async (_event, gameId: number) => {
+    return inspectSavedGameProgress(gameId);
   });
 
   ipcMain.handle('saves:searchWeb', async (_event, gameId: number, forceRefresh?: boolean) => {
