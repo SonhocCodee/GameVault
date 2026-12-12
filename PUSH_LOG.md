@@ -6,6 +6,25 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-12 16:32] — Máy: CNTT-PM6 — Branch: main (v1.0.46)
+
+### Tóm tắt công việc
+- Phát hành **GameVault v1.0.46** (merge `dev` → `main` & push tag `v1.0.46`):
+  - Chỉnh giá `0 xu` (tặng miễn phí) toàn bộ 2 bộ **Final Fantasy VII Rebirth** và **Ghost of Tsushima** trong `src/shared/shop-game-sets.json` và đã deploy Worker (`32341a54-e0d3-4c5d-a628-494260d62fd3`).
+  - Tăng version lên `1.0.46` trong `package.json` & `package-lock.json`, cập nhật release notes trong `src/shared/changelog.ts`, và làm sạch `PENDING_PUSH.md`.
+  - Cập nhật `tests/shop.test.js` phù hợp với giá `0 xu` của 2 bộ theme tặng miễn phí.
+
+### File chính đã thay đổi
+- `package.json`, `package-lock.json`, `src/shared/changelog.ts`, `src/shared/shop-game-sets.json`, `tests/shop.test.js`, `PENDING_PUSH.md`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit` & `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `npx cross-env ELECTRON_RUN_AS_NODE=1 npx electron --test tests/shop.test.js tests/theme-backdrop-freeze.test.js`: 14/14 PASS
+- `npm run build` & `npm run deploy:worker` (Version ID `32341a54-e0d3-4c5d-a628-494260d62fd3`): PASS
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã kích hoạt workflow release trên GitHub cho `v1.0.46`; `PENDING_PUSH.md` đã được làm sạch.
+
 ## [2026-12-12 16:28] — Máy: CNTT-PM6 — Branch: dev
 
 ### Tóm tắt công việc

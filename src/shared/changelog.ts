@@ -14,6 +14,24 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.46',
+    date: '2026-12-12',
+    summary: 'Ra mắt hệ thống Theme Game động (Final Fantasy VII Rebirth & Ghost of Tsushima tặng miễn phí 0 xu), nâng cấp giao diện Hồ sơ 2 cột và theo dõi Điện năng phần cứng.',
+    features: [
+      'Ra mắt 7 theme phong cách game trong Cửa hàng & Cá nhân hóa hồ sơ: tặng miễn phí 0 xu trọn bộ Final Fantasy VII Rebirth và Ghost of Tsushima (kèm video nền 1080p, avatar, khung và banner), cùng 5 theme Elden Ring, Cyberpunk 2077, Black Myth: Wukong, Persona 5 Royal, Hollow Knight.',
+      'Thiết kế nút & animation riêng theo menu Settings từng game: System Settings Bar (FF7 Rebirth) và viền cọ sờn (Ghost of Tsushima), áp dụng đồng bộ từ màn hình chính đến Hồ sơ & Cài đặt.',
+      'Chế độ Ngắm nền (Zen mode, nhấn Esc để thoát) và kính mờ cục bộ giúp nền video nổi bật mà vẫn đọc rõ nội dung.',
+      'Thiết kế lại cửa sổ Cá nhân hóa hồ sơ theo bố cục Studio 2 cột với xem trước trực tiếp, lọc Đã có và hoàn tác nhanh.',
+    ],
+    improvements: [
+      'Tối ưu dung lượng bộ cài bằng cách stream/cache video theme từ máy chủ cộng đồng thay vì đóng gói sẵn vào file cài đặt.',
+      'Nâng cấp tab Điện năng với giới thiệu chi tiết và ước tính công suất linh kiện phần cứng.',
+    ],
+    fixes: [
+      'Cải thiện độ tương phản chữ và bảng xếp hạng Cộng đồng khi dùng nền theme sáng/động.',
+    ],
+  },
+  {
     version: '1.0.45',
     date: '2026-12-11',
     summary: 'Sửa lỗi nhận nhầm trình duyệt Cốc Cốc và tiến trình nền thành game khi theo dõi thời gian chơi.',

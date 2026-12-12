@@ -140,16 +140,18 @@ test('purchases debit once, equipment requires ownership, and theme selection st
   await f.enable();
   const purchase = (itemId) => f.call('/shop/purchase', 'alice', 'POST', { itemId });
   assert.equal((await purchase('avatar-orbit')).status, 404);
-  assert.equal((await purchase('avatar-ff7-rebirth')).status, 409);
-  f.db.prepare("INSERT INTO shop_ledger(event_id,uid,day,reason,amount) VALUES ('test','alice',date('now'),'test',380)").run();
-  const results = await Promise.all([purchase('avatar-ff7-rebirth'), purchase('avatar-ff7-rebirth')]);
+  assert.equal((await purchase('theme-elden-ring')).status, 409);
+  f.db.prepare("INSERT INTO shop_ledger(event_id,uid,day,reason,amount) VALUES ('test','alice',date('now'),'test',490)").run();
+  const results = await Promise.all([purchase('theme-elden-ring'), purchase('theme-elden-ring')]);
   assert.ok(results.every((response) => response.status === 200));
-  assert.equal((await f.state('alice')).balance, 290);
+  assert.equal((await f.state('alice')).balance, 90);
+  assert.equal((await purchase('avatar-ff7-rebirth')).status, 200);
+  assert.equal((await f.state('alice')).balance, 90);
   assert.equal((await purchase('theme-neon')).status, 404);
   const equip = (slot, itemId) => f.call('/shop/equip', 'alice', 'PUT', { slot, itemId });
   assert.equal((await equip('theme', 'theme-neon')).status, 400);
   assert.equal((await equip('avatar', 'avatar-ember')).status, 400);
-  assert.equal((await equip('avatar', 'avatar-ghost-of-tsushima')).status, 403);
+  assert.equal((await equip('avatar', 'avatar-ghost-of-tsushima')).status, 200);
   assert.equal((await equip('avatar', 'avatar-ff7-rebirth')).status, 200);
   const id = await f.addPost('alice');
   const post = await (await f.call(`/posts/${id}`)).json();
@@ -172,7 +174,7 @@ test('purchases debit once, equipment requires ownership, and theme selection st
   assert.equal(newbieProfile.shopLook, undefined);
   assert.equal((await f.call('/shop/equip', 'new-player', 'PUT', { slot: 'avatar', itemId: 'avatar-arcade' })).status, 400);
   const stats = await (await f.call('/shop/admin/stats', 'admin')).json();
-  assert.deepEqual(stats, { daysToFirstPurchase: 0, weeklyContributors: 1, publicPurchases: 1, publicEquipped: 1 });
+  assert.deepEqual(stats, { daysToFirstPurchase: 0, weeklyContributors: 1, publicPurchases: 0, publicEquipped: 0 });
   assert.equal((await f.call('/shop/admin/stats', 'bob')).status, 403);
 });
 
@@ -180,7 +182,6 @@ test('game set items can be bought independently and retired equipped items fall
   const f = await fixture();
   await f.enable();
   f.db.prepare("INSERT INTO shop_equipped(uid,slot,item_id) VALUES ('alice','avatar','avatar-orbit')").run();
-  f.db.prepare("INSERT INTO shop_ledger(event_id,uid,day,reason,amount) VALUES ('test','alice',date('now'),'test',730)").run();
   for (const itemId of ['frame-ff7-rebirth', 'banner-ff7-rebirth', 'theme-ff7-rebirth']) {
     assert.equal((await f.call('/shop/purchase', 'alice', 'POST', { itemId })).status, 200);
   }
