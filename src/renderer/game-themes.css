@@ -175,10 +175,9 @@
 /* ---------- Shared finish (desktop app) ---------- */
 :root[data-gamevault-theme][data-gv-finish='game'] {
   .gv-app-shell > header {
-    background: color-mix(in srgb, var(--gv-app-base) 74%, transparent);
+    background: color-mix(in srgb, var(--gv-app-base) 90%, transparent);
     border-color: var(--finish-line);
     box-shadow: 0 1px color-mix(in srgb, var(--finish-line-strong) 18%, transparent), 0 10px 28px #00000052;
-    backdrop-filter: blur(12px) saturate(118%);
   }
 
   .gv-app-shell > header nav {
@@ -211,7 +210,6 @@
     border-color: var(--finish-line);
     border-radius: var(--finish-panel-radius);
     box-shadow: var(--finish-panel-edge);
-    backdrop-filter: blur(14px) saturate(118%);
   }
   .gv-app-shell :is(.gv-monthly > .gv-top, .gv-monthly-history, .gv-monthly-board, .gv-monthly-period) {
     padding: 14px 16px;
@@ -580,17 +578,11 @@
 /* ---------- Backdrop & Mode 4 showcase ---------- */
 :root[data-gamevault-theme] .gv-theme-backdrop[data-video='true'] .gv-theme-backdrop-art,
 :root[data-gamevault-theme] .gv-theme-backdrop .gv-theme-motion-video {
-  filter: blur(3px) brightness(0.82) saturate(0.95);
-  transform: scale(1.015);
-  transition: filter .28s ease, transform .28s ease;
-}
-:root[data-gamevault-theme] .gv-app-shell[data-gv-zen='true'] .gv-theme-backdrop[data-video='true'] .gv-theme-backdrop-art,
-:root[data-gamevault-theme] .gv-app-shell[data-gv-zen='true'] .gv-theme-backdrop .gv-theme-motion-video {
   filter: none;
   transform: none;
 }
 :root[data-gamevault-theme] .gv-theme-backdrop[data-video='true'] .gv-theme-backdrop-scrim {
-  background: linear-gradient(180deg, #080a1045 0%, #080a1033 26%, #080a1075 60%, #080a109c 100%);
+  background: linear-gradient(180deg, #080a1066 0%, #080a1052 26%, #080a1088 60%, #080a10b3 100%);
   transition: opacity .28s ease;
 }
 :root[data-gamevault-theme] .gv-app-shell[data-gv-zen='true'] .gv-theme-backdrop[data-video='true'] .gv-theme-backdrop-scrim {
@@ -598,10 +590,6 @@
 }
 .gv-theme-backdrop[data-video='true'] .gv-theme-backdrop-vignette {
   background: radial-gradient(ellipse at 50% 34%, transparent 38%, #080a1066 100%);
-}
-:root[data-gv-video='true'] .gv-app-shell[data-view='library'] > main {
-  padding-top: clamp(88px, 15vh, 168px);
-  transition: padding-top .25s ease, opacity .28s ease;
 }
 .gv-app-shell > :is(header, main) {
   transition: opacity .28s ease;

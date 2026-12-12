@@ -819,6 +819,7 @@ export interface CommunityLiveNotifyEvent {
 
 export interface ElectronAPI {
   shopPlayPending?: () => Promise<boolean>;
+  shopResolveVideo?: (videoPath: string) => Promise<string | null>;
   communityRequest?<T>(path: string, method?: string, body?: unknown): Promise<T>;
   communityUploadImage?(bytes: ArrayBuffer, mime: string): Promise<{ key: string }>;
   getCommunityBaseUrl?(): Promise<string>;

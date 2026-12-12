@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, shell, dialog, Tray, Menu, powerMonitor, nativeImage, screen } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { getRendererEntryUrl, isRendererDocument, trustedRendererIpc, trustedOverlayIpc } from './renderer-security.ts';
 import {
   closeDb,
@@ -793,10 +794,61 @@ function resolvePostImagesDefaultDir(gameTitle?: string): string | undefined {
   return fs.existsSync(mediaRoot) ? mediaRoot : undefined;
 }
 
+const SHOP_VIDEO_PATH_RE = /^shop\/sets\/([a-z0-9-]+)\/wallpaper\.webm$/;
+const SHOP_REMOTE_ASSET_BASE = 'https://gametracking.id.vn/community/';
+const shopVideoDownloads = new Map<string, Promise<string | null>>();
+
+async function resolveShopThemeVideo(videoPath: string): Promise<string | null> {
+  if (typeof videoPath !== 'string') return null;
+  const match = SHOP_VIDEO_PATH_RE.exec(videoPath.trim());
+  if (!match) return null;
+
+  const setId = match[1];
+  const cacheDir = path.join(app.getPath('userData'), 'shop-cache', 'sets', setId);
+  const targetFile = path.join(cacheDir, 'wallpaper.webm');
+
+  try {
+    const stat = await fs.promises.stat(targetFile);
+    if (stat.isFile() && stat.size > 0) {
+      return pathToFileURL(targetFile).href;
+    }
+  } catch {
+    // Not cached yet; fall through to download.
+  }
+
+  const existing = shopVideoDownloads.get(setId);
+  if (existing) return existing;
+
+  const task = (async (): Promise<string | null> => {
+    const tmpFile = `${targetFile}.${process.pid}.tmp`;
+    try {
+      await fs.promises.mkdir(cacheDir, { recursive: true });
+      const response = await fetch(`${SHOP_REMOTE_ASSET_BASE}shop/sets/${setId}/wallpaper.webm`, {
+        signal: AbortSignal.timeout(45_000),
+      });
+      if (!response.ok) return null;
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (bytes.byteLength === 0) return null;
+      await fs.promises.writeFile(tmpFile, bytes);
+      await fs.promises.rename(tmpFile, targetFile);
+      return pathToFileURL(targetFile).href;
+    } catch {
+      await fs.promises.rm(tmpFile, { force: true }).catch(() => {});
+      return null;
+    } finally {
+      shopVideoDownloads.delete(setId);
+    }
+  })();
+
+  shopVideoDownloads.set(setId, task);
+  return task;
+}
+
 // Register all IPC handlers
 function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   ipcMain.handle('community:request', (_event, path, method, body) => communityRequest(path, method, body));
   ipcMain.handle('shop:pending-play', () => shopPlayPending());
+  ipcMain.handle('shop:resolveVideo', (_event, videoPath: string) => resolveShopThemeVideo(videoPath));
   ipcMain.handle('community:uploadImage', (_event, bytes, mime) => communityUploadImage(bytes, mime));
   ipcMain.handle('community:baseUrl', () => getWorkerBaseUrl(getCloudConfig()));
   ipcMain.handle('community:consumeNotifyOpen', () => consumePendingCommunityNotifyOpen());

@@ -4,19 +4,44 @@ import type { ShopItem } from '../../shared/shop.ts';
 const REMOTE_SHOP_ASSET_BASE = 'https://gametracking.id.vn/community/';
 
 export function ThemeMotionVideo({ item, paused = false }: { item: ShopItem; paused?: boolean }) {
+  const isProdFile = typeof window !== 'undefined' && import.meta.env.PROD && window.location.protocol === 'file:';
   const [blocked, setBlocked] = useState(true);
   const [failed, setFailed] = useState(false);
-  const [useRemote, setUseRemote] = useState(
-    () => typeof window !== 'undefined' && import.meta.env.PROD && window.location.protocol === 'file:',
-  );
+  const [useRemote, setUseRemote] = useState(() => isProdFile);
+  const [cachedSrc, setCachedSrc] = useState<string | null>(null);
+  const [resolvingCache, setResolvingCache] = useState(() => Boolean(isProdFile && item.video && window.electronAPI?.shopResolveVideo));
   const [started, setStarted] = useState(false);
   const [playing, setPlaying] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
     setFailed(false);
-    setUseRemote(typeof window !== 'undefined' && import.meta.env.PROD && window.location.protocol === 'file:');
-  }, [item.video]);
+    setPlaying(false);
+    setCachedSrc(null);
+    setUseRemote(isProdFile);
+
+    if (!item.video || !isProdFile || !window.electronAPI?.shopResolveVideo) {
+      setResolvingCache(false);
+      return;
+    }
+
+    let cancelled = false;
+    setResolvingCache(true);
+    void window.electronAPI
+      .shopResolveVideo(item.video)
+      .then((localUrl) => {
+        if (cancelled) return;
+        if (localUrl) setCachedSrc(localUrl);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setResolvingCache(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [item.video, isProdFile]);
 
   useEffect(() => {
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -34,33 +59,38 @@ export function ThemeMotionVideo({ item, paused = false }: { item: ShopItem; pau
     };
   }, []);
 
-  const canPlay = Boolean(item.video) && !paused && !blocked && !failed;
+  const base = import.meta.env.BASE_URL;
+  const src = cachedSrc ?? (useRemote ? `${REMOTE_SHOP_ASSET_BASE}${item.video}` : `${base}${item.video}`);
+  const canPlay = Boolean(item.video) && !paused && !blocked && !failed && !resolvingCache;
   useEffect(() => {
     if (canPlay && !started) setStarted(true);
     const video = videoRef.current;
     if (!video) return;
     if (canPlay) void video.play().catch(() => {});
     else video.pause();
-  }, [canPlay, started, item.video]);
+  }, [canPlay, started, src]);
 
-  if (!item.video || !started || failed) return null;
-  const base = import.meta.env.BASE_URL;
-  const src = useRemote ? `${REMOTE_SHOP_ASSET_BASE}${item.video}` : `${base}${item.video}`;
+  if (!item.video || !started || failed || resolvingCache) return null;
   return <video
     className="gv-theme-motion-video"
     ref={videoRef}
     aria-hidden="true"
-    hidden={!canPlay || !playing}
+    style={{ opacity: canPlay && playing ? 1 : 0, pointerEvents: 'none' }}
     tabIndex={-1}
     src={src}
     poster={item.image ? `${base}${item.image}` : undefined}
+    preload="auto"
     muted
     loop
     playsInline
+    disablePictureInPicture
+    disableRemotePlayback
     onPlaying={() => setPlaying(true)}
     onPause={() => setPlaying(false)}
     onError={() => {
-      if (!useRemote) {
+      if (cachedSrc) {
+        setCachedSrc(null);
+      } else if (!useRemote) {
         setPlaying(false);
         setUseRemote(true);
       } else {

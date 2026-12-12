@@ -861,7 +861,7 @@ const filteredMedia = useMemo(() => {
   const playtimeExplanation = `Tổng giờ chơi: ${formatPlaytime(totalMinutes)}. App ghi nhận / dữ liệu cũ được giữ lại: ${formatPlaytime(recordedMinutes)}. Nhập thủ công: ${formatPlaytime(manualMinutes)}. Giờ nhập thủ công không tính vào bảng xếp hạng.`;
 
   return (
-    <div className="min-h-screen pb-20 select-none animate-in fade-in duration-200">
+    <div className="gv-game-detail min-h-screen bg-amd-dark pb-20 select-none animate-in fade-in duration-200">
       {/* 16:9 Cinematic Hero Banner */}
       <div className="relative aspect-[16/9] max-h-[460px] w-full overflow-hidden bg-amd-dark">
         {formatDisplayUrl(game.banner_url) && !bannerError ? (
@@ -2099,7 +2099,7 @@ const filteredMedia = useMemo(() => {
       {/* Floating Sticky Corner Back Button - Always visible when scrolling down */}
       <button
         onClick={attemptBack}
-        className="fixed bottom-8 left-8 z-40 flex items-center gap-2.5 rounded-full border border-amd-border bg-amd-card/95 px-4 py-2.5 text-xs font-bold text-white shadow-2xl backdrop-blur-md transition-all hover:scale-105 hover:border-amd-red hover:bg-amd-red hover:shadow-amd-red/30 active:scale-95 group"
+        className="fixed bottom-6 right-6 z-40 flex items-center gap-2 rounded-full border border-amd-border bg-amd-card/95 px-3.5 py-2 text-xs font-bold text-white shadow-2xl backdrop-blur-md transition-all hover:scale-105 hover:border-amd-red hover:bg-amd-red hover:shadow-amd-red/30 active:scale-95 group"
         title="Quay lại Thư viện (ESC)"
       >
         <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-1" />

@@ -14,6 +14,20 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.47',
+    date: '2026-12-12',
+    summary: 'Tối ưu RAM/CPU cho Theme video, cache video offline trên máy, bỏ khoảng trống đầu Thư viện và sửa giao diện trang Chi tiết game.',
+    improvements: [
+      'Cache video theme (.webm) xuống ổ đĩa cục bộ sau lần tải đầu tiên để các lần mở sau phát tức thì (0ms) thay vì tải lại qua mạng.',
+      'Loại bỏ bộ lọc blur(3px) theo từng khung hình trên video nền và gỡ backdrop-filter trên hàng loạt thẻ/panel để giảm mạnh mức dùng RAM/GPU/CPU.',
+      'Tự động tạm dừng giải mã video nền khi đang ở trang Chi tiết game hoặc khi cửa sổ bị ẩn.',
+    ],
+    fixes: [
+      'Xóa khoảng trống thừa phía trên danh sách game ở Thư viện khi bật theme video.',
+      'Thêm nền đồng bộ cho trang Chi tiết game để không bị lọt nền video theme khác phía sau hero và nút bấm; chuyển nút Quay lại Thư viện nổi sang góc dưới phải để không che tab Ảnh & Video.',
+    ],
+  },
+  {
     version: '1.0.46',
     date: '2026-12-12',
     summary: 'Ra mắt hệ thống Theme Game động (Final Fantasy VII Rebirth & Ghost of Tsushima tặng miễn phí 0 xu), nâng cấp giao diện Hồ sơ 2 cột và theo dõi Điện năng phần cứng.',

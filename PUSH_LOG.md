@@ -6,6 +6,26 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-12 20:30] — Máy: ADMIN — Branch: dev → main (v1.0.47)
+
+### Tóm tắt công việc
+- Phát hành **GameVault v1.0.47** tối ưu hiệu năng Theme video, sửa cache video & giao diện:
+  - **Cache video theme offline** (`src/main/main.ts`, `src/preload/preload.ts`, `src/shared/types.ts`, `src/renderer/components/ThemeMotionVideo.tsx`): bổ sung IPC `shop:resolveVideo` tải 1 lần và lưu `.webm` vào `userData/shop-cache/sets/<id>/wallpaper.webm`, các lần sau nạp thẳng từ ổ đĩa (`file://`), bỏ `hidden` (`display: none`) khi buffer.
+  - **Tối ưu RAM/CPU/GPU** (`src/renderer/game-themes.css`, `src/renderer/index.css`, `src/renderer/App.tsx`): gỡ `filter: blur(3px)` per-frame trên `<video>` và gỡ `backdrop-filter` trên các thẻ/header; tạm dừng `ThemeBackdrop` khi ở trang Chi tiết game (`view === 'detail'`).
+  - **Sửa bố cục Thư viện & Chi tiết game** (`src/renderer/game-themes.css`, `src/renderer/components/GameDetail.tsx`): xóa `padding-top` thừa đầu trang Thư viện khi bật video theme; thêm nền đồng bộ `.gv-game-detail` để video nền không lọt qua trang Chi tiết game; chuyển nút nổi `Quay lại Thư viện` sang góc dưới phải (`bottom-6 right-6`).
+  - **Worker routing** (`wrangler.toml`): thêm `!/community/shop/*` vào `run_worker_first` và đã deploy Worker (`2bb29e54-0f67-46f9-82a9-0100bde19c05`).
+
+### File chính đã thay đổi
+- `package.json`, `package-lock.json`, `src/shared/changelog.ts`, `src/shared/types.ts`
+- `src/main/main.ts`, `src/preload/preload.ts`, `src/renderer/App.tsx`, `src/renderer/components/ThemeMotionVideo.tsx`, `src/renderer/components/GameDetail.tsx`
+- `src/renderer/game-themes.css`, `src/renderer/index.css`, `wrangler.toml`, `PENDING_PUSH.md`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`, `npx tsc --noEmit -p worker/tsconfig.json`, `npm test`, `npm run build` (xem kết quả chạy trước khi push).
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã kích hoạt workflow release GitHub cho `v1.0.47`; `PENDING_PUSH.md` đã được làm sạch.
+
 ## [2026-12-12 16:32] — Máy: CNTT-PM6 — Branch: main (v1.0.46)
 
 ### Tóm tắt công việc

@@ -1687,7 +1687,7 @@ export default function App() {
       data-view={view}
       data-gv-zen={zenPeek ? 'true' : undefined}
     >
-      <ThemeBackdrop paused={isGamingActive} />
+      <ThemeBackdrop paused={isGamingActive || view === 'detail'} />
       {zenPeek && (
         <button
           type="button"

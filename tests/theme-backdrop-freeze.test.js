@@ -628,7 +628,7 @@ describe('R2: Freeze UI Animations While Gaming Suite', () => {
 
       assert.ok(appSrc.includes('hasActiveRunningGame(trackerStatus)'));
       assert.ok(appSrc.includes("document.documentElement.dataset.gvGaming = isGamingActive ? 'true' : 'false'"));
-      assert.ok(appSrc.includes('<ThemeBackdrop paused={isGamingActive} />'));
+      assert.ok(appSrc.includes('<ThemeBackdrop paused={isGamingActive || view === \'detail\'} />'));
       assert.ok(appSrc.includes('onTrackerStatusChanged'));
       assert.ok(appSrc.includes('if (!document.hidden)'));
       assert.ok(appSrc.includes('consumeCommunityNotifyOpen'));
