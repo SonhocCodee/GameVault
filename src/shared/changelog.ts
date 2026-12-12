@@ -14,6 +14,21 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.48',
+    date: '2026-12-12',
+    summary: 'Sửa bố cục & padding theo từng theme ở Thư viện, tối ưu nạp ảnh/media và hoàn thiện bộ quét game cục bộ.',
+    improvements: [
+      'Nạp ảnh thư viện & chi tiết game theo vùng nhìn (ProgressiveImage) kèm cơ chế tự thử lại trên ổ HDD chậm, kết hợp quét media bất đồng bộ và hàng đợi thumbnail nhanh.',
+      'Giữ trạng thái tab Cộng đồng và Chi tiết game đã mở để chuyển tab tức thì.',
+      'Tinh chỉnh khung viền cọ sờn Ghost of Tsushima và các panel vát góc FF7 Rebirth đồng nhất trên toàn giao diện.',
+    ],
+    fixes: [
+      'Gộp nút "Chọn nhiều để xóa" lên cùng hàng điều khiển của "Game chơi gần đây" và giảm khoảng trống đầu trang Thư viện để không bị rớt 2 dòng và đẩy danh sách game xuống quá xa.',
+      'Sửa lỗi theme FF7 Rebirth & Ghost of Tsushima áp dư padding-inline / letter-spacing làm bóp nút điều hướng carousel (< >) và phình nút lọc.',
+      'Lọc bỏ Steam AppID placeholder/Spacewar (480), thư mục save nhiễu và bổ sung quy tắc chống trùng tên game viết tắt/shortcut khi quét cục bộ.',
+    ],
+  },
+  {
     version: '1.0.47',
     date: '2026-12-12',
     summary: 'Tối ưu RAM/CPU cho Theme video, cache video offline trên máy, bỏ khoảng trống đầu Thư viện và sửa giao diện trang Chi tiết game.',

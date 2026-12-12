@@ -6,6 +6,33 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-12 22:05] — Máy: DESKTOP-BU4IIOC — Branch: dev → main (v1.0.48)
+
+### Tóm tắt công việc
+- Phát hành **GameVault v1.0.48** sửa lỗi bố cục & padding theo theme, tối ưu nạp ảnh/media và hoàn thiện bộ quét game cục bộ:
+  - **Sửa bố cục & padding Thư viện** (`src/renderer/App.tsx`, `src/renderer/components/GameRowSection.tsx`, `src/renderer/game-themes.css`):
+    - Gộp nút `Chọn nhiều để xóa` (và cụm nút chọn/xóa) vào `headerActions` cùng hàng điều khiển với `Xem bộ lọc`, `Mở rộng 3 hàng`, `<`, `>` khi có danh sách `Game chơi gần đây`, bỏ hàng toolbar tách riêng phía trên và giảm padding đầu trang Thư viện (`pt-4 pb-8`) để không bị tách 2 dòng và đẩy danh sách game xuống xa.
+    - Sửa padding theo theme trong `game-themes.css`: gỡ `padding-inline: 12px` áp đại trà lên các nút trong theme **FF7 Rebirth** (tránh bóp icon nút vuông `<` `>` `h-7 w-7` và phình nút nhỏ), thu gọn padding tab `.gv-library-status-tabs button`, tách `.gv-game-detail .bg-amd-dark.rounded-lg` khỏi thanh hình thang `padding-inline: 22px`; tinh chỉnh `letter-spacing` nút trên theme **Ghost of Tsushima** để hạn chế rớt dòng, kèm bộ lọc viền `#gv-got-fray-panel` trong `index.html`.
+  - **Tối ưu hiệu năng UI, nạp ảnh HDD chậm & media** (`src/renderer/components/ProgressiveImage.tsx`, `src/renderer/components/GameCard.tsx`, `src/renderer/components/GameDetail.tsx`, `src/renderer/components/Navbar.tsx`, `src/renderer/community/CommunityHub.tsx`, `src/main/media.ts`, `src/main/protocol.ts`, `src/main/thumbnails.ts`):
+    - Bổ sung `ProgressiveImage` (`IntersectionObserver` lazy viewport + tự retry khi HDD spin-up), `React.memo` cho `GameCard`, giữ mount tab Cộng đồng / Chi tiết game, quét media bất đồng bộ (`scanMediaFilesAsync`), cache realpath trong `protocol.ts` và chỉ mục thumbnail nhanh (`getCachedThumbnailFast`).
+  - **Bộ quét game cục bộ** (`src/main/local-game-scanner.ts`, `scripts/dry-run-scan.mjs`, `tests/local-game-scanner.test.js`, `tests/dry-run-scan.test.js`):
+    - Chặn Steam AppID placeholder / `Spacewar` (`480`), lọc thư mục save nhiễu và bổ sung quy tắc chống trùng tên viết tắt/shortcut.
+
+### File chính đã thay đổi
+- `package.json`, `package-lock.json`, `src/shared/changelog.ts`, `index.html`, `PUSH_LOG.md`
+- `src/renderer/App.tsx`, `src/renderer/game-themes.css`, `src/renderer/components/GameRowSection.tsx`, `src/renderer/components/GameCard.tsx`, `src/renderer/components/GameDetail.tsx`, `src/renderer/components/Navbar.tsx`, `src/renderer/components/ProgressiveImage.tsx`, `src/renderer/community/CommunityHub.tsx`
+- `src/main/local-game-scanner.ts`, `src/main/media.ts`, `src/main/protocol.ts`, `src/main/thumbnails.ts`
+- `scripts/dry-run-scan.mjs`, `tests/local-game-scanner.test.js`, `tests/dry-run-scan.test.js`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS (exit 0)
+- `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `npm run build`: PASS (exit 0)
+- `npm test`: 1016/1016 PASS (175 suites, 0 failed, 0 skipped)
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã đẩy `dev`, `main` và tag `v1.0.48` kích hoạt workflow `Release Windows Installer (Prod)` trên GitHub.
+
 ## [2026-12-12 20:30] — Máy: ADMIN — Branch: dev → main (v1.0.47)
 
 ### Tóm tắt công việc

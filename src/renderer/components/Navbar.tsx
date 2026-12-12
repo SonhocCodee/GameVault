@@ -18,7 +18,6 @@ import {
   Bug,
   MessageSquareText,
   HelpCircle,
-  Eye,
 } from 'lucide-react';
 import { proxyIgdbImageUrl } from '../community/client.ts';
 import type { AuthStatus, Game, GameStatus, TrackerStatus, WishlistSearchResult } from '../../shared/types.js';
@@ -88,8 +87,6 @@ export interface NavbarProps {
   scanningLocalGames?: boolean;
   libraryLayout?: 'grid' | 'timeline';
   onLibraryLayoutChange?: (layout: 'grid' | 'timeline') => void;
-  zenPeek?: boolean;
-  onToggleZenPeek?: () => void;
 }
 
 const STATUS_TABS: Array<{ id: string; label: string }> = [
@@ -144,8 +141,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   scanningLocalGames = false,
   libraryLayout = 'grid',
   onLibraryLayoutChange,
-  zenPeek = false,
-  onToggleZenPeek,
 }) => {
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const [libraryMatches, setLibraryMatches] = useState<Game[]>([]);
@@ -344,7 +339,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <header className="sticky top-0 z-30 border-b border-amd-border bg-amd-dark/95 backdrop-blur-md">
       {/* Top Main Navigation Row */}
-        <div className="mx-auto flex max-w-7xl flex-nowrap items-center justify-between gap-3 px-6 py-3">
+      <div className="mx-auto flex max-w-7xl flex-nowrap items-center justify-between gap-2.5 px-4 sm:px-6 py-3">
         {/* Left: Brand Logo + Primary View Switcher (Thư viện vs Cộng đồng) */}
           <div className="flex shrink-0 items-center gap-3 xl:gap-4">
           <button
@@ -439,7 +434,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <CommunitySearch onSearch={(request) => onCommunitySearch?.(request)} />
           </div>
         ) : (
-          <div className="relative min-w-[160px] flex-1 max-w-xl" ref={searchContainerRef} data-tour="navbar-search">
+          <div className="relative min-w-[110px] flex-1 max-w-xl" ref={searchContainerRef} data-tour="navbar-search">
             <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-amd-muted">
               <Search className="h-4 w-4" />
             </div>
@@ -746,19 +741,6 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           )}
 
-          {onToggleZenPeek && (
-            <button
-              type="button"
-              onClick={onToggleZenPeek}
-              aria-pressed={zenPeek}
-              className="flex shrink-0 items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-2.5 py-2 text-xs font-semibold text-amd-text transition-all hover:border-amd-muted/50 hover:bg-[#1e2230]"
-              title="Ẩn giao diện để ngắm hình nền (Esc để thoát)"
-            >
-              <Eye className="h-3.5 w-3.5 text-amd-muted" />
-              <span className="hidden 2xl:inline">Ngắm nền</span>
-            </button>
-          )}
-
           {/* Google login / avatar */}
           <div className="shrink-0">
               <AuthBadge
@@ -782,12 +764,13 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="border-t border-amd-border/60 bg-amd-dark/40 backdrop-blur-sm">
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-2 overflow-x-auto no-scrollbar animate-in fade-in duration-150 min-w-0">
             {/* Status Filter Tabs */}
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="gv-library-status-tabs flex items-center gap-1 shrink-0">
               {STATUS_TABS.map((tab) => {
                 const isActive = statusFilter === tab.id;
                 return (
                   <button
                     key={tab.id}
+                    aria-pressed={isActive}
                     onClick={() => onStatusFilterChange(tab.id)}
                     className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-semibold transition-all ${
                       isActive
