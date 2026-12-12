@@ -6,6 +6,28 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-12 16:28] — Máy: CNTT-PM6 — Branch: dev
+
+### Tóm tắt công việc
+- Đẩy toàn bộ thay đổi trên nhánh `dev` lên `origin/dev`:
+  - Cập nhật thiết kế nút & animation kiểu **System Settings Bar** (Mẫu 2) cho theme **Final Fantasy VII Rebirth** (`game-themes.css`), đồng thời mở rộng selector cho cả 2 theme **FF7 Rebirth** và **Ghost of Tsushima** để áp dụng đầy đủ cho các nút/tab trong `ProfileEditor` (`.gv-profile-mode-tab`, `.gv-profile-slot-tabs`, `.gv-profile-segmented`, `.gv-profile-reset-btn`, `.gv-modal-actions`) và `SettingsModal` (`nav button`, `[aria-current='page']`).
+  - Bao gồm các thay đổi sẵn có trên nhánh `dev`: chế độ Video Theme Cách 4 (kết hợp), video 1080p FF7 Rebirth & Ghost of Tsushima, tối ưu dung lượng `.exe` (stream video từ CDN), bộ khung `ThemeUpdateIntroDialog`, tối ưu UI/UX `ProfileEditor` 2 cột, `ElectricityIntroDialog` / PowerStatsView, và khóa cửa hàng giữ nguyên tích xu (`0033_shop_keep_earning_when_closed.sql` đã deploy Worker).
+
+### File chính đã thay đổi
+- `src/renderer/game-themes.css`, `src/renderer/shop-theme.ts`, `src/renderer/index.css`, `index.html`
+- `src/renderer/community/ProfileEditor.tsx`, `src/renderer/community/CommunityHub.tsx`, `src/renderer/community/ShopView.tsx`, `src/renderer/community/ThemePreview.tsx`, `src/renderer/community/community.css`
+- `src/renderer/components/Navbar.tsx`, `src/renderer/components/ThemeBackdrop.tsx`, `src/renderer/components/ThemeMotionVideo.tsx`, `src/renderer/components/ThemeUpdateIntroDialog.tsx`, `src/renderer/components/ElectricityIntroDialog.tsx`, `src/renderer/components/PowerStatsView.tsx`, `src/renderer/App.tsx`
+- `src/shared/shop.ts`, `src/shared/shop-game-sets.json`, `worker/src/routes/shop.ts`, `worker/migrations/0033_shop_keep_earning_when_closed.sql`
+- `tests/shop.test.js`, `tests/theme-backdrop-freeze.test.js`, `tests/power-ui.test.js`, `tests/hardware-power-specs.test.js`, `PENDING_PUSH.md`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit` & `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `npx cross-env ELECTRON_RUN_AS_NODE=1 npx electron --test tests/shop.test.js tests/theme-backdrop-freeze.test.js`: 14/14 PASS
+- `npm run build` & `npm run build:community`: PASS
+
+### Bàn giao cho máy kia (Notes / Next)
+- Khi sẵn sàng phát hành bản `1.0.46+`: kiểm tra `PENDING_PUSH.md` (chỉnh `price: 0` cho 2 bộ theme tặng free + deploy worker, cập nhật `version` & `changelog.ts`), merge `dev` → `main` và push tag.
+
 ## [2026-12-11 17:28] — Máy: CNTT-PM6 — Branch: dev
 
 ### Tóm tắt công việc

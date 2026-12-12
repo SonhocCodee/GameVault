@@ -54,6 +54,7 @@
       "dist/**/*",
       "!dist/downloads/**",
       "!dist/screenshots/**",
+      "!dist/shop/sets/**/*.webm",
       "dist-electron/**/*",
       "!dist-electron/*.map",
       "!dist-electron/cloud-config.json",

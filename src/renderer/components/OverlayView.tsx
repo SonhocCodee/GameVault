@@ -126,7 +126,6 @@ export const OverlayView: React.FC = () => {
   const opacity = Math.min(1, Math.max(0, config.opacity ?? 0.85));
   const scale = Math.min(1.5, Math.max(0.75, config.scale ?? 1.0));
   const layout = config.layout || 'compact';
-  const showChrome = opacity > 0.05;
 
   const snap = snapshot;
   const fpsVal = snap?.fpsCurrent != null ? `${Math.round(snap.fpsCurrent)}` : '--';
@@ -167,13 +166,10 @@ export const OverlayView: React.FC = () => {
     m.showActiveGameTitle || hasFpsSection || hasPowerSection || hasTotalsSection || m.showPowerSourceBadge;
 
   const containerStyle: React.CSSProperties = {
-    backgroundColor: opacity <= 0.01 ? 'transparent' : `rgba(14, 16, 21, ${opacity})`,
-    borderColor: opacity <= 0.02 ? 'transparent' : `rgba(255, 255, 255, ${(0.16 * opacity).toFixed(3)})`,
-    boxShadow: opacity <= 0.05 ? 'none' : `0 10px 25px rgba(0, 0, 0, ${(0.45 * opacity).toFixed(3)})`,
-    textShadow:
-      opacity < 0.45
-        ? '0 1px 3px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.9)'
-        : undefined,
+    opacity,
+    backgroundColor: '#0e1015',
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+    boxShadow: '0 10px 25px rgba(0, 0, 0, 0.45)',
     transform: `scale(${scale})`,
     transformOrigin: 'top left',
   };
@@ -221,7 +217,7 @@ export const OverlayView: React.FC = () => {
             ) : (
               items.map((item, idx) => (
                 <React.Fragment key={item.label}>
-                  {idx > 0 && <span className={`h-3 w-px ${showChrome ? 'bg-white/15' : 'bg-white/25'}`} />}
+                  {idx > 0 && <span className="h-3 w-px bg-white/15" />}
                   <div className="flex items-baseline gap-1">
                     <span className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
                       {item.label}
@@ -235,7 +231,7 @@ export const OverlayView: React.FC = () => {
             )}
             {m.showPowerSourceBadge && snap && (
               <>
-                <span className={`h-3 w-px ${showChrome ? 'bg-white/15' : 'bg-white/25'}`} />
+                <span className="h-3 w-px bg-white/15" />
                 <span className="text-[10px] font-mono text-slate-400">
                   {snap.gpuSource}/{snap.cpuSource}/{snap.monitorSource}
                 </span>
@@ -262,7 +258,7 @@ export const OverlayView: React.FC = () => {
         )}
 
         {m.showActiveGameTitle && (
-          <div className={`flex items-center justify-between gap-2 pb-1 mb-1 ${showChrome ? 'border-b border-white/10' : ''}`}>
+          <div className="flex items-center justify-between gap-2 pb-1 mb-1 border-b border-white/10">
             <span className="text-[11px] font-semibold text-white truncate max-w-[220px]">
               {snap?.activeGameTitle || 'Desktop / Idle'}
             </span>
@@ -273,7 +269,7 @@ export const OverlayView: React.FC = () => {
         )}
 
         {hasFpsSection && (
-          <div className={`flex items-center justify-between gap-3 pb-1 mb-1 ${showChrome ? 'border-b border-white/10' : ''}`}>
+          <div className="flex items-center justify-between gap-3 pb-1 mb-1 border-b border-white/10">
             {m.showFps && (
               <div className="flex items-baseline gap-1">
                 <span className="text-[10px] font-semibold text-slate-400 uppercase">FPS</span>
@@ -320,7 +316,7 @@ export const OverlayView: React.FC = () => {
               </div>
             )}
             {(m.showTotalWatts || m.showHourlyCost) && (
-              <div className={`flex items-center justify-between gap-4 pt-0.5 mt-0.5 ${showChrome ? 'border-t border-white/10' : ''}`}>
+              <div className="flex items-center justify-between gap-4 pt-0.5 mt-0.5 border-t border-white/10">
                 <span className="text-[10px] font-semibold text-yellow-300 uppercase tracking-wide">
                   {m.showTotalWatts ? 'Total PC' : 'Chi phí/giờ'}
                 </span>
@@ -338,7 +334,7 @@ export const OverlayView: React.FC = () => {
         )}
 
         {hasTotalsSection && (
-          <div className={`mt-1 pt-1 space-y-0.5 text-[11px] ${showChrome ? 'border-t border-white/10' : ''}`}>
+          <div className="mt-1 pt-1 space-y-0.5 text-[11px] border-t border-white/10">
             {(m.showSessionKwh || m.showSessionCost) && (
               <div className="flex items-center justify-between gap-4">
                 <span className="text-[10px] text-slate-400 uppercase">Phiên</span>
@@ -369,7 +365,7 @@ export const OverlayView: React.FC = () => {
         )}
 
         {m.showPowerSourceBadge && snap && (
-          <div className={`mt-1 pt-1 flex items-center justify-between gap-2 text-[9px] font-mono text-slate-400 ${showChrome ? 'border-t border-white/10' : ''}`}>
+          <div className="mt-1 pt-1 flex items-center justify-between gap-2 text-[9px] font-mono text-slate-400 border-t border-white/10">
             <span>VGA:{snap.gpuSource}</span>
             <span>CPU:{snap.cpuSource}</span>
             <span>MON:{snap.monitorSource}</span>

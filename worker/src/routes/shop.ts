@@ -1,5 +1,5 @@
 import {
-  SHOP_DAY_OFFSET, SHOP_DAY_SECONDS, SHOP_ITEMS, SHOP_PLAY_WINDOW, SHOP_PUBLIC_SLOTS, SHOP_REWARDS,
+  SHOP_DAY_OFFSET, SHOP_DAY_SECONDS, SHOP_GAME_ITEMS, SHOP_ITEMS, SHOP_PLAY_WINDOW, SHOP_PUBLIC_SLOTS, SHOP_REWARDS,
   shopDayKey, shopDayNumber, shopItem, type ShopLook, type ShopSlot, type ShopState, type ShopStats, type ShopWindow,
 } from '../../../src/shared/shop.ts';
 import { CommunityError, communityFailure, jsonBody, rateLimit, requireAdmin, requireUser, text } from '../community-common.ts';
@@ -38,7 +38,7 @@ export async function insertShopComment(env: Env, insert: D1PreparedStatement, c
   const fingerprint = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
   const credit = env.DB.prepare(`INSERT OR IGNORE INTO shop_ledger(event_id,uid,day,reason,amount,source_id,subject_id,subject_hash)
     SELECT ?,?,date('now','+7 hours'),'comment',?,?,?,?
-    WHERE EXISTS(SELECT 1 FROM shop_config WHERE enabled=1)
+    WHERE EXISTS(SELECT 1 FROM shop_config WHERE launched_at IS NOT NULL)
       AND (SELECT count(*) FROM shop_ledger WHERE uid=? AND day=date('now','+7 hours') AND reason='comment')<?
       AND NOT EXISTS(SELECT 1 FROM shop_ledger WHERE uid=? AND day=date('now','+7 hours') AND reason='comment'
         AND (subject_id=? OR subject_hash=?))`)
@@ -140,7 +140,7 @@ export function registerShopRoutes(router: Router) {
 
   add('GET', '/catalog', async (_request, env) => {
     const enabled = !!(await config(env))?.enabled;
-    return jsonResponse({ enabled, items: enabled ? SHOP_ITEMS : [] });
+    return jsonResponse({ enabled, items: enabled ? SHOP_GAME_ITEMS : [] });
   });
 
   add('GET', '/me', async (request, env) => {
@@ -155,7 +155,7 @@ export function registerShopRoutes(router: Router) {
     await rateLimit(env, user.uid, 'shop_purchase', 30);
     const body = await jsonBody(request);
     const item = shopItem(text(body?.itemId, 64, true));
-    if (!item) throw new CommunityError('Món đồ này không có trong cửa hàng.', 404);
+    if (!item?.gameSetId) throw new CommunityError('Món đồ này không có trong cửa hàng.', 404);
     if (item.price === 0) {
       await env.DB.prepare('INSERT OR IGNORE INTO shop_owned(uid,item_id) VALUES (?,?)')
         .bind(user.uid, item.id).run();
@@ -196,24 +196,25 @@ export function registerShopRoutes(router: Router) {
 
   add('POST', '/play', async (request, env) => {
     const user = await requireUser(request, env);
-    const settings = await active(env);
+    const settings = await config(env);
+    if (!settings?.launched_at) throw new CommunityError('Cửa hàng đang đóng.', 403);
     await rateLimit(env, user.uid, 'shop_play', 24);
     const body = await jsonBody(request);
     if (!Array.isArray(body?.windows) || body.windows.length > MAX_WINDOWS) throw new CommunityError('Lô giờ chơi không hợp lệ.');
-    const launchSecond = Math.floor(Date.parse(settings.launched_at!) / 1000);
+    const launchSecond = Math.floor(Date.parse(settings.launched_at) / 1000);
     const now = NOW();
     const days = splitWindows(body.windows, now, launchSecond);
     const statements = [...days].flatMap(([day, intervals]) => [
       env.DB.prepare(`INSERT OR IGNORE INTO shop_play_windows(uid,day,starts,ends)
         SELECT ?,?,json_extract(value,'$.start'),json_extract(value,'$.end') FROM json_each(?)
-        WHERE EXISTS (SELECT 1 FROM shop_config WHERE enabled=1)
+        WHERE EXISTS (SELECT 1 FROM shop_config WHERE launched_at IS NOT NULL)
           AND (SELECT count(*) FROM shop_ledger WHERE uid=? AND day=? AND reason='play')<?`)
         .bind(user.uid, day, JSON.stringify(intervals), user.uid, day, PLAY_STEPS),
       env.DB.prepare(`INSERT OR IGNORE INTO shop_ledger(event_id,uid,day,reason,amount)
         SELECT 'play:'||?||':'||?||':'||steps.n,?,?,'play',?
         FROM (SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4) steps
         CROSS JOIN (${unionSql}) elapsed
-        WHERE elapsed.seconds>=steps.n*? AND EXISTS (SELECT 1 FROM shop_config WHERE enabled=1)`)
+        WHERE elapsed.seconds>=steps.n*? AND EXISTS (SELECT 1 FROM shop_config WHERE launched_at IS NOT NULL)`)
         .bind(user.uid, day, user.uid, day, SHOP_REWARDS.playCoins, user.uid, day, SHOP_REWARDS.playMinutes * 60),
     ]);
     if (statements.length) await env.DB.batch(statements);

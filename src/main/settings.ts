@@ -14,7 +14,7 @@ import {
   sanitizeOverlayConfig,
   sanitizePowerConfig,
 } from '../shared/power.ts';
-import type { AppSettings, OverlayConfig, PlaytimeWatchStatus, PowerConfig } from '../shared/types.js';
+import type { AppSettings, AppSettingsPatch, OverlayConfig, PlaytimeWatchStatus } from '../shared/types.js';
 
 const execAsync = promisify(exec);
 
@@ -289,7 +289,7 @@ export async function testStorageConnection(
 /**
  * Saves updated settings to SQLite app_settings.
  */
-export function saveAppSettings(patch: Partial<AppSettings>, customDb?: DatabaseSync): AppSettings {
+export function saveAppSettings(patch: AppSettingsPatch, customDb?: DatabaseSync): AppSettings {
   if (patch.screenshotEnabled !== undefined) {
     setSetting('screenshot_enabled', patch.screenshotEnabled ? 'true' : 'false', customDb);
   }
@@ -454,7 +454,7 @@ export function saveAppSettings(patch: Partial<AppSettings>, customDb?: Database
 
   if (patch.powerConfig !== undefined) {
     const currentPower = loadAppSettings(customDb).powerConfig || DEFAULT_POWER_CONFIG;
-    const incomingPower = patch.powerConfig as Partial<PowerConfig>;
+    const incomingPower = patch.powerConfig;
     const mergedPower = {
       ...currentPower,
       ...incomingPower,

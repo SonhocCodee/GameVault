@@ -6,6 +6,22 @@
     <title>GameVault - Quản lý & Lưu trữ Lịch sử Game</title>
   </head>
   <body class="bg-[#0e1015] text-[#e0e2ec] select-none overflow-x-hidden antialiased">
+    <svg width="0" height="0" style="position:absolute;pointer-events:none;" aria-hidden="true">
+      <defs>
+        <filter id="gv-got-fray-soft" x="-8%" y="-15%" width="116%" height="130%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.06 0.25" numOctaves="3" seed="4" result="noise" />
+          <feDisplacementMap in="SourceGraphic" in2="noise" scale="3.5" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+        <filter id="gv-got-fray-edge" x="-8%" y="-20%" width="116%" height="140%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.08 0.35" numOctaves="3" seed="9" result="noise" />
+          <feDisplacementMap in="SourceGraphic" in2="noise" scale="5" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+        <filter id="gv-got-fray-strong" x="-10%" y="-25%" width="120%" height="150%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.075 0.38" numOctaves="4" seed="17" result="noise" />
+          <feDisplacementMap in="SourceGraphic" in2="noise" scale="7" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+      </defs>
+    </svg>
     <div id="root"></div>
     <script type="module" src="/src/renderer/main.tsx"></script>
   </body>

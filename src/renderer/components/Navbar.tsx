@@ -18,6 +18,7 @@ import {
   Bug,
   MessageSquareText,
   HelpCircle,
+  Eye,
 } from 'lucide-react';
 import { proxyIgdbImageUrl } from '../community/client.ts';
 import type { AuthStatus, Game, GameStatus, TrackerStatus, WishlistSearchResult } from '../../shared/types.js';
@@ -87,6 +88,8 @@ export interface NavbarProps {
   scanningLocalGames?: boolean;
   libraryLayout?: 'grid' | 'timeline';
   onLibraryLayoutChange?: (layout: 'grid' | 'timeline') => void;
+  zenPeek?: boolean;
+  onToggleZenPeek?: () => void;
 }
 
 const STATUS_TABS: Array<{ id: string; label: string }> = [
@@ -141,6 +144,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   scanningLocalGames = false,
   libraryLayout = 'grid',
   onLibraryLayoutChange,
+  zenPeek = false,
+  onToggleZenPeek,
 }) => {
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const [libraryMatches, setLibraryMatches] = useState<Game[]>([]);
@@ -367,6 +372,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <nav className="flex items-center whitespace-nowrap rounded-lg border border-amd-border bg-amd-card p-1">
             <button
               onClick={onBackToLibrary}
+              aria-pressed={isLibrary}
               className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all ${
                 isLibrary
                   ? 'bg-amd-red text-white shadow-sm shadow-amd-red/30'
@@ -380,6 +386,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {onOpenCommunity && (
               <button
                 onClick={onOpenCommunity}
+                aria-pressed={isCommunity}
                 className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all ${
                   isCommunity
                     ? 'gv-community-tab-active bg-sky-500 text-white shadow-sm shadow-sky-500/30'
@@ -394,6 +401,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {onOpenPower && (
               <button
                 onClick={onOpenPower}
+                aria-pressed={isPower}
                 className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all ${
                   isPower
                     ? 'bg-emerald-500 text-white shadow-sm shadow-emerald-500/30'
@@ -735,6 +743,19 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               <HelpCircle className="h-3.5 w-3.5 text-amber-400" />
               <span className="hidden 2xl:inline">Hướng dẫn</span>
+            </button>
+          )}
+
+          {onToggleZenPeek && (
+            <button
+              type="button"
+              onClick={onToggleZenPeek}
+              aria-pressed={zenPeek}
+              className="flex shrink-0 items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-2.5 py-2 text-xs font-semibold text-amd-text transition-all hover:border-amd-muted/50 hover:bg-[#1e2230]"
+              title="Ẩn giao diện để ngắm hình nền (Esc để thoát)"
+            >
+              <Eye className="h-3.5 w-3.5 text-amd-muted" />
+              <span className="hidden 2xl:inline">Ngắm nền</span>
             </button>
           )}
 

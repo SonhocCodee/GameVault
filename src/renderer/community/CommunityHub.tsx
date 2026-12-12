@@ -103,6 +103,7 @@ import { FollowButton } from "./FollowButton.tsx";
 import { MonthlyRankings } from "./MonthlyRankings.tsx";
 import { ReleaseCalendar } from "./ReleaseCalendar.tsx";
 import { ShopView } from "./ShopView.tsx";
+import { createDevShopAdapter, DEV_SHOP_PLAYER, readDevShopLook } from "./dev-shop.ts";
 import { ShopBanner, ShopName } from "./ShopVisuals.tsx";
 import { shopItem, type ShopItem, type ShopStats } from "../../shared/shop.ts";
 import { currentRankingMonth } from "../../shared/monthly.ts";
@@ -194,6 +195,7 @@ export function CommunityHub({
   profileRequest = 0,
   notificationRequest = 0,
   discoverRequest = 0,
+  shopRequest = 0,
   highlightPrompt,
   onLocalGame,
   webReadOnly = false,
@@ -209,6 +211,7 @@ export function CommunityHub({
   profileRequest?: number;
   notificationRequest?: number;
   discoverRequest?: number;
+  shopRequest?: number;
   highlightPrompt?: { key: number; payload: import("../../shared/types.js").HighlightPromptPayload } | null;
   onLocalGame?: (id: number) => void;
   webReadOnly?: boolean;
@@ -220,7 +223,9 @@ export function CommunityHub({
         ? "notifications"
         : discoverRequest
           ? "discover"
-          : "feed",
+          : shopRequest
+            ? "shop"
+            : "feed",
   );
   const [route, setRoute] = useState<Route>(() =>
     initialGame ? { game: initialGame } : embedded ? {} : initialRoute(),
@@ -393,7 +398,10 @@ export function CommunityHub({
       embedded ? shellAuth : undefined,
     );
     if (ticket !== identitySequence.current) return;
-    setMe(identity.profile);
+    const nextProfile = import.meta.env.DEV && identity.profile
+      ? { ...identity.profile, shopLook: readDevShopLook(identity.profile.uid, window.localStorage) }
+      : identity.profile;
+    setMe(nextProfile);
     if (identity.profile?.discordInviteUrl !== undefined) {
       setDiscordInviteUrl(identity.profile.discordInviteUrl ?? null);
     }
@@ -401,7 +409,7 @@ export function CommunityHub({
       setDiscordOAuthEnabled(Boolean(identity.profile.discordOAuthEnabled));
     }
     if (embedded) {
-      window.dispatchEvent(new CustomEvent("community-profile-changed", { detail: identity.profile }));
+      window.dispatchEvent(new CustomEvent("community-profile-changed", { detail: nextProfile }));
     }
     setIdentityUnavailable(identity.state === "unavailable");
     setIdentityExpired(!!identity.expired);
@@ -449,17 +457,22 @@ export function CommunityHub({
     };
   }, []);
 
+  const shopUid = me?.uid ?? (import.meta.env.DEV ? DEV_SHOP_PLAYER.uid : undefined);
+  const shopApi = useMemo(() => import.meta.env.DEV && shopUid
+    ? createDevShopAdapter(api, shopUid, window.localStorage)
+    : api, [api, shopUid]);
+
   const loadShopCatalog = useCallback(async (force = false) => {
     const catalog = await tabCache.read(
       "shop:catalog",
-      () => api.request<{ enabled: boolean; items: ShopItem[] }>("/shop/catalog"),
+      () => shopApi.request<{ enabled: boolean; items: ShopItem[] }>("/shop/catalog"),
       { ttlMs: 180_000, refresh: force },
     );
     setShopCatalog(catalog.enabled && Array.isArray(catalog.items) ? catalog.items : []);
-  }, [api, tabCache]);
+  }, [shopApi, tabCache]);
 
   useEffect(() => {
-    if (!webReadOnly) void loadShopCatalog(false).catch(() => {});
+    if (import.meta.env.DEV || !webReadOnly) void loadShopCatalog(false).catch(() => {});
   }, [loadShopCatalog, webReadOnly]);
 
   const bannerFor = (person: PublicProfile) => {
@@ -1495,9 +1508,9 @@ export function CommunityHub({
       setGameReturnTab("discover");
       navigate({ game: initialGame }, { resetScroll: true });
     } else {
-      switchTab(profileRequest ? "profile" : notificationRequest ? "notifications" : discoverRequest ? "discover" : "feed");
+      switchTab(profileRequest ? "profile" : notificationRequest ? "notifications" : discoverRequest ? "discover" : shopRequest ? "shop" : "feed");
     }
-  }, [embedded, initialGame, profileRequest, notificationRequest, discoverRequest]);
+  }, [embedded, initialGame, profileRequest, notificationRequest, discoverRequest, shopRequest]);
 
   useEffect(() => {
     const onTourSwitch = (e: Event) => {
@@ -1747,6 +1760,7 @@ export function CommunityHub({
                 ["discover", "Top game", Compass],
                 ["monthly", "Game tháng này", CalendarDays],
                 ["players", "Top người chơi", Trophy],
+                ...(import.meta.env.DEV && shopCatalog.length ? [["shop", "Cửa hàng", ShoppingBag] as const] : []),
               ] as const)
             : ([
                 ["feed", "Bảng tin", MessageCircle],
@@ -3832,15 +3846,11 @@ export function CommunityHub({
           )}
         </section>
       ) : tab === "shop" && shopCatalog.length ? (
-        <ShopView key={me?.uid ?? 'guest'} api={api} user={me} desktop={embedded} items={shopCatalog} cache={tabCache} onEquip={(look) => {
-          setMe((previous) => {
-            if (!previous) return previous;
-            const next = { ...previous, shopLook: look };
-            if (embedded) {
-              window.dispatchEvent(new CustomEvent("community-profile-changed", { detail: next }));
-            }
-            return next;
-          });
+        <ShopView key={shopUid ?? 'guest'} api={shopApi} user={me ?? (import.meta.env.DEV ? DEV_SHOP_PLAYER : null)} desktop={embedded} items={shopCatalog} cache={import.meta.env.DEV ? undefined : tabCache} onEquip={(look) => {
+          setMe((previous) => previous?.uid === me?.uid && previous ? { ...previous, shopLook: look } : previous);
+          if (embedded && me) {
+            window.dispatchEvent(new CustomEvent("community-profile-changed", { detail: { ...me, shopLook: look } }));
+          }
           setFeed((previous) => ({ ...previous, items: previous.items.map((post) => post.uid === me?.uid ? { ...post, shopLook: look } : post) }));
         }} />
       ) : tab === "profile" ? (
@@ -4031,13 +4041,13 @@ export function CommunityHub({
                 onClick={() => { if (!profileSaving) setEditProfileOpen(false); }}
               >
                 <div
-                  className="gv-modal"
+                  className="gv-modal gv-modal-profile"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="gv-modal-head">
                     <div className="gv-modal-title">
                       <Settings size={18} className="gv-text-cyan" />
-                      <h3 id="gv-edit-profile-title">Chỉnh sửa hồ sơ</h3>
+                      <h3 id="gv-edit-profile-title">Cá nhân hóa hồ sơ</h3>
                     </div>
                     <button
                       type="button"
@@ -4051,12 +4061,95 @@ export function CommunityHub({
                   </div>
 
                   <ProfileEditor
-                    api={api}
+                    api={shopApi}
                     me={me}
                     items={shopCatalog}
                     games={games}
                     desktop={embedded}
                     discordInviteUrl={me?.discordInviteUrl ?? discordInviteUrl}
+                    blockedSection={
+                      <>
+                        <div
+                          className="gv-stack-sm"
+                          style={{
+                            paddingTop: 14,
+                            borderTop: "1px solid var(--gv-border)",
+                          }}
+                        >
+                          <h3>Tài khoản đã chặn ({blocked.length})</h3>
+                          {blocked.length ? (
+                            blocked.map((b) => (
+                              <div className="gv-top" key={b.uid}>
+                                <span>{b.nickname || "Người chơi"}</span>
+                                <button
+                                  type="button"
+                                  className="gv-link"
+                                  onClick={() =>
+                                    void api
+                                      .request(
+                                        `/blocks/${encodeURIComponent(b.uid)}`,
+                                        "DELETE",
+                                      )
+                                      .then(() => {
+                                        rankingCache.clear();
+                                        tabCache.clear();
+                                        rankingsLoadedRef.current = null;
+                                        feedLoadedRef.current = null;
+                                        peopleLoadedRef.current = null;
+                                        setBlocked(
+                                          blocked.filter((x) => x.uid !== b.uid),
+                                        );
+                                        showToast("Đã bỏ chặn.");
+                                      })
+                                      .catch((e) => setError(communityError(e)))
+                                  }
+                                >
+                                  Bỏ chặn
+                                </button>
+                              </div>
+                            ))
+                          ) : (
+                            <p className="gv-muted">Chưa chặn tài khoản nào.</p>
+                          )}
+                        </div>
+
+                        <div
+                          className="gv-stack-sm"
+                          style={{
+                            paddingTop: 14,
+                            borderTop: "1px solid var(--gv-border)",
+                          }}
+                        >
+                          <h3>Dọn dẹp dữ liệu cộng đồng</h3>
+                          <div className="gv-actions">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void api
+                                  .request("/uploads", "DELETE")
+                                  .then(() =>
+                                    showToast("Đã dọn các ảnh nháp chưa đăng."),
+                                  )
+                                  .catch((e) => setError(communityError(e)))
+                              }
+                            >
+                              Dọn ảnh nháp
+                            </button>
+                            <button
+                              type="button"
+                              className="gv-btn-danger"
+                              onClick={() => {
+                                setEditProfileOpen(false);
+                                setConfirmWipe(true);
+                              }}
+                            >
+                              <Trash2 size={14} />
+                              Xóa toàn bộ dữ liệu cộng đồng
+                            </button>
+                          </div>
+                        </div>
+                      </>
+                    }
                     onOpenExternal={openExternalUrl}
                     onOpenShop={() => {
                       setEditProfileOpen(false);
@@ -4078,86 +4171,6 @@ export function CommunityHub({
                       showToast("Đã cập nhật hồ sơ.");
                     }}
                   />
-
-                  <div
-                    className="gv-stack-sm"
-                    style={{
-                      paddingTop: 14,
-                      borderTop: "1px solid var(--gv-border)",
-                    }}
-                  >
-                    <h3>Tài khoản đã chặn ({blocked.length})</h3>
-                    {blocked.length ? (
-                      blocked.map((b) => (
-                        <div className="gv-top" key={b.uid}>
-                          <span>{b.nickname || "Người chơi"}</span>
-                          <button
-                            type="button"
-                            className="gv-link"
-                            onClick={() =>
-                              void api
-                                .request(
-                                  `/blocks/${encodeURIComponent(b.uid)}`,
-                                  "DELETE",
-                                )
-                                .then(() => {
-                                  rankingCache.clear();
-                                  tabCache.clear();
-                                  rankingsLoadedRef.current = null;
-                                  feedLoadedRef.current = null;
-                                  peopleLoadedRef.current = null;
-                                  setBlocked(
-                                    blocked.filter((x) => x.uid !== b.uid),
-                                  );
-                                  showToast("Đã bỏ chặn.");
-                                })
-                                .catch((e) => setError(communityError(e)))
-                            }
-                          >
-                            Bỏ chặn
-                          </button>
-                        </div>
-                      ))
-                    ) : (
-                      <p className="gv-muted">Chưa chặn tài khoản nào.</p>
-                    )}
-                  </div>
-
-                  <div
-                    className="gv-stack-sm"
-                    style={{
-                      paddingTop: 14,
-                      borderTop: "1px solid var(--gv-border)",
-                    }}
-                  >
-                    <h3>Dọn dẹp dữ liệu cộng đồng</h3>
-                    <div className="gv-actions">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void api
-                            .request("/uploads", "DELETE")
-                            .then(() =>
-                              showToast("Đã dọn các ảnh nháp chưa đăng."),
-                            )
-                            .catch((e) => setError(communityError(e)))
-                        }
-                      >
-                        Dọn ảnh nháp
-                      </button>
-                      <button
-                        type="button"
-                        className="gv-btn-danger"
-                        onClick={() => {
-                          setEditProfileOpen(false);
-                          setConfirmWipe(true);
-                        }}
-                      >
-                        <Trash2 size={14} />
-                        Xóa toàn bộ dữ liệu cộng đồng
-                      </button>
-                    </div>
-                  </div>
                 </div>
               </div>
             )}
@@ -4350,12 +4363,12 @@ export function CommunityHub({
               <h2>Báo cáo cần xử lý</h2>
               <p className="gv-muted">Kiểm duyệt nội dung được cộng đồng báo cáo.</p>
             </div>
-            <button type="button" disabled={shopChanging} onClick={() => {
+            {!import.meta.env.DEV && <button type="button" disabled={shopChanging} onClick={() => {
               setShopChanging(true);
               void api.request('/shop/admin/config', 'PUT', { enabled: !shopCatalog.length })
                 .then(() => loadShopCatalog(true)).catch((e) => setError(communityError(e))).finally(() => setShopChanging(false));
-            }}>{shopCatalog.length ? 'Đóng cửa hàng' : 'Mở cửa hàng'}</button>
-            {shopCatalog.length > 0 && <button type="button" onClick={() => {
+            }}>{shopCatalog.length ? 'Đóng cửa hàng' : 'Mở cửa hàng'}</button>}
+            {!import.meta.env.DEV && shopCatalog.length > 0 && <button type="button" onClick={() => {
               void api.request<ShopStats>('/shop/admin/stats').then(setShopStats).catch((e) => setError(communityError(e)));
             }}>Thống kê cửa hàng</button>}
             <button type="button" onClick={() => void loadReports(false, true)}>

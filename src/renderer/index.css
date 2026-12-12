@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./game-themes.css";
 
 @theme {
   --color-amd-dark: var(--gv-app-base, #0e1015);
@@ -48,6 +49,21 @@
   transform: translate3d(var(--gv-mx, 0px), var(--gv-my, 0px), 0);
   animation: gv-backdrop-drift 24s ease-in-out infinite alternate;
   will-change: transform;
+}
+
+.gv-theme-backdrop[data-video='true'] .gv-theme-backdrop-art,
+.gv-theme-backdrop .gv-theme-motion-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background-size: cover;
+  object-fit: cover;
+  opacity: 1;
+  filter: none;
+  will-change: auto;
+  transform: none;
+  animation: none;
 }
 
 [data-gamevault-theme='theme-retro'] .gv-theme-backdrop-art {

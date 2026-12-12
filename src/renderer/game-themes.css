@@ -1,0 +1,702 @@
+/* Game-set themes (shop theme items that belong to a game set).
+   Token blocks are keyed by theme id and apply to the desktop app and to the shop preview stage.
+   Shared rules key off :root[data-gamevault-theme][data-gv-finish='game'] (set in shop-theme.ts)
+   so they out-rank the generic [data-gamevault-theme] rules in index.css, and off
+   .gv-theme-preview-stage[data-finish='game'] for the shop preview.
+   New theme: add the set to src/shared/shop-game-sets.json, then add a token block here.
+   Never use `none` for --finish-active-bar (it is part of a box-shadow list); use `0 0 #0000`. */
+
+:is(:root[data-gamevault-theme='theme-ff7-rebirth'], .gv-theme-preview-stage[data-theme='theme-ff7-rebirth']) {
+  --finish-control: rgba(12, 23, 36, 0.76);
+  --finish-hover: linear-gradient(90deg, rgba(56, 178, 224, 0.32), rgba(111, 210, 187, 0.14) 70%, rgba(14, 28, 42, 0.4));
+  --finish-primary: #2587aa;
+  --finish-primary-2: #11455c;
+  --finish-primary-ink: #f0fdff;
+  --finish-line: #346278;
+  --finish-line-strong: #80f0ff;
+  --finish-radius: 3px;
+  --finish-panel-radius: 6px;
+  --finish-panel: linear-gradient(180deg, #101e2ee0, #0a1420ea);
+  --finish-panel-edge: inset 0 1px #80f0ff2e, inset 0 0 0 1px #6fe3f514;
+  --finish-cut: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  --finish-shadow: inset 0 1px #b8f9ff73, 0 0 14px #48d1ee59;
+  --finish-glow: 0 0 0 1px #6fe3f599, 0 0 18px #6fe3f566;
+  --finish-font: 'Bahnschrift', 'Segoe UI', sans-serif;
+  --finish-case: uppercase;
+  --finish-tracking: .08em;
+  --finish-active-bar: 0 0 #0000;
+  --finish-launch: gv-rebirth-launch 430ms cubic-bezier(.16, 1, .3, 1) both;
+  --finish-loader: gv-rebirth-load 760ms cubic-bezier(.54, .12, .4, .9) infinite;
+}
+
+:is(:root[data-gamevault-theme='theme-ghost-of-tsushima'], .gv-theme-preview-stage[data-theme='theme-ghost-of-tsushima']) {
+  --finish-control: #141311e0;
+  --finish-hover: #f2efe924;
+  --finish-primary: #f2efe9;
+  --finish-primary-2: #e2ded3;
+  --finish-primary-ink: #111110;
+  --finish-line: #f2efe938;
+  --finish-line-strong: #f2efe9;
+  --finish-radius: 1px;
+  --finish-panel-radius: 2px;
+  --finish-panel: linear-gradient(180deg, #141311e3, #0b0b0aed);
+  --finish-panel-edge: inset 0 1px #f2efe924, inset 0 0 0 1px #f2efe90f;
+  --finish-cut: none;
+  --finish-shadow: inset 0 1px #ffffffb3, 0 4px 14px #00000066;
+  --finish-glow: 0 0 0 1px #f2efe980, 0 0 16px #f2efe92e;
+  --finish-font: 'Segoe UI', 'Bahnschrift', system-ui, sans-serif;
+  --finish-case: uppercase;
+  --finish-tracking: .12em;
+  --finish-active-bar: 0 0 #0000;
+  --finish-launch: gv-tsushima-launch 550ms cubic-bezier(.16, 1, .3, 1) both;
+  --finish-loader: gv-tsushima-load 1100ms ease-in-out infinite;
+}
+
+:is(:root[data-gamevault-theme='theme-elden-ring'], .gv-theme-preview-stage[data-theme='theme-elden-ring']) {
+  --finish-control: linear-gradient(180deg, #1d1912, #15120d);
+  --finish-hover: linear-gradient(180deg, #2b2417, #1e1911);
+  --finish-primary: #e9cf8e;
+  --finish-primary-2: #b8913f;
+  --finish-primary-ink: #1a1408;
+  --finish-line: #4f4129;
+  --finish-line-strong: #d8b56a;
+  --finish-radius: 0px;
+  --finish-panel-radius: 0px;
+  --finish-panel: linear-gradient(180deg, #1a1712de, #110f0be8);
+  --finish-panel-edge: inset 0 0 0 1px #0b0906, inset 0 0 0 2px #d8b56a1f;
+  --finish-cut: none;
+  --finish-shadow: inset 0 1px #fff3cc99, inset 0 -1px #6b521f;
+  --finish-glow: 0 0 0 1px #d8b56a80, 0 0 18px #d8b56a40;
+  --finish-font: 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  --finish-case: uppercase;
+  --finish-tracking: .07em;
+  --finish-active-bar: inset 0 -1px #fff3cc;
+  --finish-launch: gv-tsushima-launch 700ms ease-out both;
+  --finish-loader: gv-rebirth-load 1200ms linear infinite;
+}
+
+:is(:root[data-gamevault-theme='theme-cyberpunk-2077'], .gv-theme-preview-stage[data-theme='theme-cyberpunk-2077']) {
+  --finish-control: #11161e;
+  --finish-hover: #172331;
+  --finish-primary: #fcee0a;
+  --finish-primary-2: #e6d600;
+  --finish-primary-ink: #0a0c10;
+  --finish-line: #23434d;
+  --finish-line-strong: #5ef6ff;
+  --finish-radius: 0px;
+  --finish-panel-radius: 0px;
+  --finish-panel: linear-gradient(180deg, #0f141be0, #0b0f15ea);
+  --finish-panel-edge: inset 2px 0 #5ef6ff55;
+  --finish-cut: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+  --finish-shadow: inset 0 -2px #00000055;
+  --finish-glow: 0 0 0 1px #5ef6ff88, 0 0 14px #5ef6ff3a;
+  --finish-font: 'Bahnschrift', 'Consolas', sans-serif;
+  --finish-case: uppercase;
+  --finish-tracking: .1em;
+  --finish-active-bar: inset 0 -3px #ff003c;
+  --finish-launch: gv-glitch-launch 520ms steps(6, end) both;
+  --finish-loader: gv-rebirth-load 600ms linear infinite;
+}
+
+:is(:root[data-gamevault-theme='theme-black-myth-wukong'], .gv-theme-preview-stage[data-theme='theme-black-myth-wukong']) {
+  --finish-control: linear-gradient(180deg, #221c17, #18130f);
+  --finish-hover: linear-gradient(180deg, #33281e, #241c15);
+  --finish-primary: #f2c766;
+  --finish-primary-2: #c98a2c;
+  --finish-primary-ink: #1c1206;
+  --finish-line: #5a4330;
+  --finish-line-strong: #e0a43c;
+  --finish-radius: 4px;
+  --finish-panel-radius: 6px;
+  --finish-panel: linear-gradient(180deg, #1c1714de, #13100de8);
+  --finish-panel-edge: inset 0 2px #9e2b2580, inset 0 0 0 1px #e0a43c12;
+  --finish-cut: none;
+  --finish-shadow: inset 0 1px #fff0c0a0, inset 0 -3px #8a5418;
+  --finish-glow: 0 0 0 1px #e0a43c80, 0 0 16px #e0a43c3a;
+  --finish-font: 'Segoe UI Semibold', 'Segoe UI', sans-serif;
+  --finish-case: none;
+  --finish-tracking: .03em;
+  --finish-active-bar: inset 0 -3px #9e2b25;
+  --finish-launch: gv-tsushima-launch 600ms cubic-bezier(.16, 1, .3, 1) both;
+  --finish-loader: gv-tsushima-load 1000ms ease-in-out infinite;
+}
+
+:is(:root[data-gamevault-theme='theme-persona-5-royal'], .gv-theme-preview-stage[data-theme='theme-persona-5-royal']) {
+  --gv-app-on-accent: #ffffff;
+  --finish-control: #161112;
+  --finish-hover: #2a1214;
+  --finish-primary: #ff2a2d;
+  --finish-primary-2: #d50f14;
+  --finish-primary-ink: #ffffff;
+  --finish-nav-active: #ffffff;
+  --finish-nav-active-ink: #0d0a0b;
+  --finish-line: #4a2a2c;
+  --finish-line-strong: #ffffff;
+  --finish-radius: 0px;
+  --finish-panel-radius: 0px;
+  --finish-panel: linear-gradient(180deg, #141011e2, #0d0a0bec);
+  --finish-panel-edge: inset 0 0 0 1px #ffffff14, inset 4px 0 #e5191c;
+  --finish-cut: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+  --finish-shadow: inset 0 -3px #00000066;
+  --finish-glow: 0 0 0 2px #ffffff;
+  --finish-font: 'Segoe UI Black', 'Segoe UI', sans-serif;
+  --finish-case: uppercase;
+  --finish-tracking: .02em;
+  --finish-style: italic;
+  --finish-active-bar: inset 0 -3px #e5191c;
+  --finish-launch: gv-rebirth-launch 300ms cubic-bezier(.7, 0, .3, 1) both;
+  --finish-loader: gv-rebirth-load 500ms cubic-bezier(.7, 0, .3, 1) infinite;
+}
+
+:is(:root[data-gamevault-theme='theme-hollow-knight'], .gv-theme-preview-stage[data-theme='theme-hollow-knight']) {
+  --finish-control: #121925;
+  --finish-hover: #1b2636;
+  --finish-primary: #eef3fa;
+  --finish-primary-2: #bccbe0;
+  --finish-primary-ink: #0a0e14;
+  --finish-line: #2f3b4d;
+  --finish-line-strong: #c9d8ec;
+  --finish-radius: 10px;
+  --finish-panel-radius: 12px;
+  --finish-panel: linear-gradient(180deg, #111723de, #0b1019e8);
+  --finish-panel-edge: inset 0 1px #e8f0ff1a;
+  --finish-cut: none;
+  --finish-shadow: inset 0 1px #ffffff, inset 0 -2px #8fa3c0;
+  --finish-glow: 0 0 0 1px #c9d8ec66, 0 0 20px #b9d4ff40;
+  --finish-font: Georgia, 'Palatino Linotype', serif;
+  --finish-case: none;
+  --finish-tracking: .04em;
+  --finish-variant: small-caps;
+  --finish-active-bar: 0 0 14px #b9d4ff55;
+  --finish-launch: gv-tsushima-launch 800ms ease-out both;
+  --finish-loader: gv-tsushima-load 1400ms ease-in-out infinite;
+}
+
+/* ---------- Shared finish (desktop app) ---------- */
+:root[data-gamevault-theme][data-gv-finish='game'] {
+  .gv-app-shell > header {
+    background: color-mix(in srgb, var(--gv-app-base) 74%, transparent);
+    border-color: var(--finish-line);
+    box-shadow: 0 1px color-mix(in srgb, var(--finish-line-strong) 18%, transparent), 0 10px 28px #00000052;
+    backdrop-filter: blur(12px) saturate(118%);
+  }
+
+  .gv-app-shell > header nav {
+    background: color-mix(in srgb, var(--gv-app-base) 72%, transparent);
+    border-color: var(--finish-line);
+  }
+
+  .gv-app-shell > header .bg-gradient-to-br.from-amd-red {
+    background: linear-gradient(135deg, var(--finish-primary), var(--finish-primary-2));
+    border-radius: var(--finish-radius);
+    box-shadow: var(--finish-shadow), var(--finish-glow);
+    clip-path: var(--finish-cut);
+  }
+  .gv-app-shell > header .bg-gradient-to-br.from-amd-red svg { color: var(--finish-primary-ink); }
+
+  .gv-app-shell > header .font-black.tracking-wider,
+  .gv-app-shell :is(main h1, main h2, main h3, .gv-community h2, .gv-community h3, .gv-shop h2, .gv-shop h3) {
+    font-family: var(--finish-font);
+    font-style: var(--finish-style, normal);
+    font-variant: var(--finish-variant, normal);
+    letter-spacing: var(--finish-tracking, normal);
+  }
+
+  .gv-app-shell :is(main h1, main h2, main h3, .gv-community h2, .gv-community h3, .gv-shop h2, .gv-shop h3, .gv-community .gv-muted) {
+    text-shadow: 0 1px 2px #000000b3;
+  }
+
+  .gv-app-shell :is(.gv-nav-bar, .gv-card, .gv-post-card, .gv-profile-body, .community-search, .gv-shop-preview, .gv-shop-set-cover, .gv-monthly > .gv-top, .gv-monthly-history, .gv-monthly-board, .gv-monthly-period, .gv-game-row, .gv-player-card, .gv-release-card, .gv-notice, main .bg-amd-card) {
+    background: var(--finish-panel);
+    border-color: var(--finish-line);
+    border-radius: var(--finish-panel-radius);
+    box-shadow: var(--finish-panel-edge);
+    backdrop-filter: blur(14px) saturate(118%);
+  }
+  .gv-app-shell :is(.gv-monthly > .gv-top, .gv-monthly-history, .gv-monthly-board, .gv-monthly-period) {
+    padding: 14px 16px;
+    border-width: 1px;
+    border-style: solid;
+  }
+  .gv-app-shell :is(.gv-card, .gv-post-card, main .bg-amd-card):hover {
+    border-color: color-mix(in srgb, var(--finish-line-strong) 40%, var(--finish-line));
+  }
+  .gv-app-shell main button.bg-amd-card:hover:not(:disabled) { background: var(--finish-hover); }
+
+  .gv-app-shell :is(.gv-shop-heading, .gv-shop-views, .gv-shop-feedback, .gv-shop > .gv-muted) {
+    background: var(--finish-panel);
+    border-radius: var(--finish-panel-radius);
+    box-shadow: var(--finish-panel-edge);
+  }
+  .gv-app-shell .gv-shop-heading { padding: 10px 14px; }
+  .gv-app-shell .gv-shop-views { padding-inline: 6px; }
+  .gv-app-shell :is(.gv-shop-feedback, .gv-shop > .gv-muted) { width: fit-content; padding: 5px 9px; }
+
+  .gv-app-shell :is(header nav, button:not([class*='rounded-full']), input:not([type='radio'], [type='checkbox'], [type='range']), textarea, select) {
+    border-radius: var(--finish-radius);
+  }
+
+  /* Secondary controls */
+  .gv-app-shell :is(.gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button, .gv-profile-reset-btn, .gv-modal-actions button:not(.gv-primary, .gv-btn-danger), .gv-community .gv-icon-btn):not([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], .active, .gv-community-tab-active) {
+    background: var(--finish-control);
+    border-color: color-mix(in srgb, var(--finish-line) 70%, transparent);
+    box-shadow: none;
+    transition: background .16s ease, box-shadow .16s ease, color .16s ease;
+  }
+  .gv-app-shell > header nav button:not([aria-pressed='true']) { background: transparent; box-shadow: none; }
+  .gv-app-shell :is(nav button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button, .gv-profile-reset-btn, .gv-modal-actions button:not(.gv-primary, .gv-btn-danger), .gv-community .gv-icon-btn):not([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], .active, .gv-community-tab-active):hover:not(:disabled) {
+    background: var(--finish-hover);
+    color: var(--gv-app-ink);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--finish-line-strong) 32%, transparent);
+  }
+
+  /* Primary actions and active tabs */
+  .gv-app-shell :is(.gv-primary, button.bg-amd-red, button.bg-gv-accent-deep, :is(nav, .gv-nav-bar, .gv-shop-views, .gv-shop-filters, .gv-profile-slot-tabs, .gv-profile-segmented) button:is([aria-pressed='true'], [aria-current='page'], .active), .gv-profile-mode-tab:is(.active, [aria-selected='true']), .gv-community-tab-active) {
+    background: linear-gradient(180deg, var(--finish-primary), var(--finish-primary-2));
+    color: var(--finish-primary-ink);
+    border: 1px solid color-mix(in srgb, var(--finish-line-strong) 65%, transparent);
+    box-shadow: var(--finish-shadow);
+    font-family: var(--finish-font);
+    font-style: var(--finish-style, normal);
+    font-variant: var(--finish-variant, normal);
+    font-weight: 700;
+    transition: filter .16s ease, box-shadow .16s ease, transform .12s ease;
+  }
+  .gv-app-shell :is(.gv-primary, :is(nav, .gv-nav-bar, .gv-shop-views, .gv-profile-slot-tabs, .gv-profile-segmented) button:is([aria-pressed='true'], [aria-current='page'], .active), .gv-profile-mode-tab:is(.active, [aria-selected='true']), .gv-community-tab-active) {
+    text-transform: var(--finish-case, none);
+    letter-spacing: var(--finish-tracking, .02em);
+  }
+  .gv-app-shell :is(:is(nav, .gv-nav-bar, .gv-profile-slot-tabs, .gv-profile-segmented) button:is([aria-pressed='true'], [aria-current='page'], .active), .gv-profile-mode-tab:is(.active, [aria-selected='true']), .gv-community-tab-active) {
+    background: var(--finish-nav-active, linear-gradient(180deg, var(--finish-primary), var(--finish-primary-2)));
+    color: var(--finish-nav-active-ink, var(--finish-primary-ink));
+    box-shadow: var(--finish-shadow), var(--finish-active-bar, 0 0 #0000);
+  }
+  .gv-app-shell :is(.gv-primary, button.bg-amd-red, button.bg-gv-accent-deep, :is(nav, .gv-nav-bar, .gv-shop-views, .gv-shop-filters, .gv-profile-slot-tabs, .gv-profile-segmented) button:is([aria-pressed='true'], [aria-current='page'], .active), .gv-profile-mode-tab:is(.active, [aria-selected='true']), .gv-community-tab-active):not(:focus-visible, [class*='rounded-full']) {
+    clip-path: var(--finish-cut);
+  }
+  .gv-app-shell :is(.gv-primary, button.bg-amd-red, button.bg-gv-accent-deep):hover:not(:disabled) {
+    filter: brightness(1.07) saturate(1.06);
+    box-shadow: var(--finish-shadow), var(--finish-glow);
+  }
+  .gv-app-shell :is(.gv-primary, button.bg-amd-red, button.bg-gv-accent-deep):active:not(:disabled) { transform: translateY(1px); }
+
+  /* Fields */
+  .gv-app-shell :is(input:not([type='radio'], [type='checkbox'], [type='range']), textarea, select) { border-color: var(--finish-line); }
+  .gv-app-shell :is(input:not([type='radio'], [type='checkbox'], [type='range']), textarea, select):focus {
+    border-color: var(--finish-line-strong);
+    box-shadow: var(--finish-glow);
+    outline: none;
+  }
+  .gv-app-shell :is(progress, input[type='range'], input[type='checkbox'], input[type='radio']) { accent-color: var(--finish-line-strong); }
+  .gv-app-shell button:focus-visible { outline: 2px solid var(--finish-line-strong); outline-offset: 2px; }
+
+  ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--finish-line-strong) 30%, var(--finish-line)); border-radius: var(--finish-radius); }
+  ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--finish-line-strong) 60%, var(--finish-line)); }
+  ::selection { background: color-mix(in srgb, var(--finish-line-strong) 32%, transparent); color: var(--gv-app-ink); }
+}
+
+/* ---------- FF7 Rebirth: System Settings Bar (in-game Settings / Command Menu) ---------- */
+:root[data-gamevault-theme='theme-ff7-rebirth'][data-gv-finish='game'] {
+  /* Primary CTA buttons: deep Mako cyan with chamfered corners + horizontal light sweep */
+  .gv-app-shell :is(.gv-primary, button.bg-amd-red, button.bg-gv-accent-deep):not([class*='rounded-full']) {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(180deg, #1b6b88 0%, #11455c 100%);
+    border: 1px solid #6fe3f5;
+    color: #f0fdff;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+    box-shadow: inset 0 1px rgba(184, 249, 255, 0.45), 0 0 14px rgba(72, 209, 238, 0.35);
+    transition: background .18s ease, box-shadow .2s ease, transform .12s ease;
+  }
+  .gv-app-shell :is(.gv-primary, button.bg-amd-red, button.bg-gv-accent-deep):not([class*='rounded-full'])::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(168, 247, 255, 0.44), transparent);
+    transform: translateX(-110%);
+    pointer-events: none;
+  }
+  .gv-app-shell :is(.gv-primary, button.bg-amd-red, button.bg-gv-accent-deep):not([class*='rounded-full']):hover:not(:disabled) {
+    background: linear-gradient(180deg, #2587aa 0%, #165975 100%);
+    filter: none;
+    box-shadow: inset 0 1px rgba(210, 252, 255, 0.7), 0 0 20px rgba(111, 227, 245, 0.6);
+  }
+  .gv-app-shell :is(.gv-primary, button.bg-amd-red, button.bg-gv-accent-deep):not([class*='rounded-full']):hover:not(:disabled)::after {
+    transform: translateX(110%);
+    transition: transform 460ms cubic-bezier(.16, 1, .3, 1);
+  }
+  .gv-app-shell :is(.gv-primary, button.bg-amd-red, button.bg-gv-accent-deep):not([class*='rounded-full']):active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  /* Nav, filter, view, ProfileEditor & SettingsModal tabs & secondary buttons: System Settings Bar */
+  .gv-app-shell :is(nav button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button, .gv-profile-reset-btn, .gv-modal-actions button:not(.gv-primary, .gv-btn-danger), .gv-community .gv-icon-btn):not([class*='rounded-full']) {
+    position: relative;
+    background: rgba(12, 23, 36, 0.72);
+    border-top: 1px solid rgba(92, 178, 214, 0.24);
+    border-bottom: 1px solid rgba(92, 178, 214, 0.24);
+    border-left: 1px solid transparent;
+    border-right: 1px solid transparent;
+    border-radius: 2px;
+    clip-path: none;
+    box-shadow: none;
+    color: #8ab4c9;
+    text-transform: uppercase;
+    letter-spacing: .09em;
+    transition: color .18s ease, background .2s ease, border-color .2s ease, transform .12s ease;
+  }
+  .gv-app-shell :is(nav button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button):not([class*='rounded-full']) {
+    padding-left: 22px;
+  }
+  .gv-app-shell :is(nav button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button):not([class*='rounded-full'])::before {
+    content: '◆';
+    position: absolute;
+    left: 7px;
+    top: 50%;
+    transform: translateY(-50%) scale(0.6);
+    font-size: 9px;
+    line-height: 1;
+    color: #7ee8fa;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .16s ease, transform .18s cubic-bezier(.16, 1, .3, 1);
+  }
+  .gv-app-shell :is(nav button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button, .gv-profile-reset-btn, .gv-modal-actions button:not(.gv-primary, .gv-btn-danger), .gv-community .gv-icon-btn):not([class*='rounded-full'])::after {
+    content: '';
+    position: absolute;
+    inset: -1px 0;
+    border-top: 1.5px solid #80f0ff;
+    border-bottom: 1.5px solid #80f0ff;
+    box-shadow: 0 0 10px rgba(128, 240, 255, 0.35);
+    transform: scaleX(0);
+    pointer-events: none;
+    transition: transform 240ms cubic-bezier(.16, 1, .3, 1);
+  }
+  .gv-app-shell :is(nav button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button, .gv-profile-reset-btn, .gv-modal-actions button:not(.gv-primary, .gv-btn-danger), .gv-community .gv-icon-btn):not([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], .active, .gv-community-tab-active, [class*='rounded-full']):hover:not(:disabled) {
+    color: #f0fbff;
+    background: linear-gradient(90deg, rgba(56, 178, 224, 0.32) 0%, rgba(111, 210, 187, 0.14) 70%, rgba(14, 28, 42, 0.4) 100%);
+    box-shadow: none;
+  }
+  .gv-app-shell :is(nav button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button):not([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], .active, .gv-community-tab-active, [class*='rounded-full']):hover:not(:disabled)::before {
+    opacity: 0.9;
+    transform: translateY(-50%) scale(1);
+  }
+  .gv-app-shell :is(nav button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button, .gv-profile-reset-btn, .gv-modal-actions button:not(.gv-primary, .gv-btn-danger), .gv-community .gv-icon-btn):not([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], .active, .gv-community-tab-active, [class*='rounded-full']):hover:not(:disabled)::after {
+    transform: scaleX(1);
+  }
+  .gv-app-shell :is(:is(nav, .gv-nav-bar, .gv-shop-views, .gv-shop-filters, .gv-profile-slot-tabs, .gv-profile-segmented) button:is([aria-pressed='true'], [aria-current='page'], .active), .gv-profile-mode-tab:is(.active, [aria-selected='true']), .gv-community-tab-active):not([class*='rounded-full']) {
+    color: #ffffff;
+    text-shadow: 0 0 10px rgba(128, 240, 255, 0.75);
+    background: linear-gradient(90deg, rgba(64, 198, 232, 0.44) 0%, rgba(111, 210, 187, 0.2) 65%, rgba(14, 30, 44, 0.55) 100%);
+    box-shadow: none;
+    animation: gv-ff7-select 280ms cubic-bezier(.16, 1, .3, 1) both;
+  }
+  .gv-app-shell :is(:is(nav, .gv-nav-bar, .gv-shop-views, .gv-shop-filters, .gv-profile-slot-tabs, .gv-profile-segmented) button:is([aria-pressed='true'], [aria-current='page'], .active), .gv-profile-mode-tab:is(.active, [aria-selected='true']), .gv-community-tab-active):not([class*='rounded-full'])::before {
+    opacity: 1;
+    color: #b8f9ff;
+    transform: translateY(-50%) scale(1.05);
+    animation: gv-ff7-diamond 1.6s ease-in-out infinite;
+  }
+  .gv-app-shell :is(:is(nav, .gv-nav-bar, .gv-shop-views, .gv-shop-filters, .gv-profile-slot-tabs, .gv-profile-segmented) button:is([aria-pressed='true'], [aria-current='page'], .active), .gv-profile-mode-tab:is(.active, [aria-selected='true']), .gv-community-tab-active):not([class*='rounded-full'])::after {
+    transform: scaleX(1);
+  }
+  .gv-app-shell :is(nav button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button, .gv-profile-reset-btn, .gv-modal-actions button:not(.gv-primary, .gv-btn-danger), .gv-community .gv-icon-btn):not([class*='rounded-full']):active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  /* List rows & cards: subtle System Settings highlight on hover */
+  .gv-app-shell :is(.gv-card, .gv-post-card, .gv-game-row, .gv-player-card, .gv-release-card, main .bg-amd-card) {
+    transition: border-color .2s ease, box-shadow .2s ease, background .2s ease;
+  }
+  .gv-app-shell :is(.gv-game-row, .gv-player-card, .gv-release-card):hover {
+    background: linear-gradient(90deg, rgba(64, 198, 232, 0.22), rgba(64, 198, 232, 0.06) 75%, rgba(10, 20, 32, 0.85));
+    border-color: #80f0ff77;
+  }
+  .gv-app-shell :is(.gv-card, .gv-post-card, main .bg-amd-card):hover {
+    border-color: color-mix(in srgb, #80f0ff 50%, var(--finish-line));
+    box-shadow: inset 0 1px #80f0ff44, inset 0 0 0 1px #6fe3f524, 0 6px 20px #04101780;
+  }
+}
+
+.gv-theme-preview-stage[data-theme='theme-ff7-rebirth'][data-finish='game'] {
+  .gv-theme-preview-shell nav .is-active {
+    position: relative;
+    background: linear-gradient(90deg, rgba(64, 198, 232, 0.44) 0%, rgba(111, 210, 187, 0.2) 65%, rgba(14, 30, 44, 0.55) 100%);
+    color: #ffffff;
+    text-shadow: 0 0 10px rgba(128, 240, 255, 0.75);
+    clip-path: none;
+    border-top: 1.5px solid #80f0ff;
+    border-bottom: 1.5px solid #80f0ff;
+    box-shadow: 0 0 10px rgba(128, 240, 255, 0.35);
+    padding-left: 18px;
+  }
+  .gv-theme-preview-shell nav .is-active::before {
+    content: '◆';
+    position: absolute;
+    left: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 8px;
+    color: #b8f9ff;
+    animation: gv-ff7-diamond 1.6s ease-in-out infinite;
+  }
+  .gv-theme-preview-shell .gv-theme-preview-cta {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(180deg, #1b6b88 0%, #11455c 100%);
+    border: 1px solid #6fe3f5;
+    color: #f0fdff;
+    box-shadow: inset 0 1px rgba(184, 249, 255, 0.45), 0 0 14px rgba(72, 209, 238, 0.35);
+  }
+  .gv-theme-preview-shell .gv-theme-preview-cta::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(168, 247, 255, 0.44), transparent);
+    transform: translateX(-110%);
+    pointer-events: none;
+    animation: gv-ff7-mako-sheen 3.2s cubic-bezier(.16, 1, .3, 1) 0.4s infinite;
+  }
+}
+
+@keyframes gv-ff7-select {
+  0% { filter: brightness(1.38); }
+  100% { filter: none; }
+}
+
+@keyframes gv-ff7-diamond {
+  0%, 100% { opacity: 1; text-shadow: 0 0 6px #80f0ff; }
+  50% { opacity: 0.55; text-shadow: 0 0 2px #80f0ff; }
+}
+
+@keyframes gv-ff7-mako-sheen {
+  0%, 68% { transform: translateX(-110%); }
+  100% { transform: translateX(110%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-gamevault-theme='theme-ff7-rebirth'][data-gv-finish='game'] .gv-app-shell :is(nav button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button),
+  :root[data-gamevault-theme='theme-ff7-rebirth'][data-gv-finish='game'] .gv-app-shell :is(nav button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button)::before,
+  .gv-theme-preview-stage[data-theme='theme-ff7-rebirth'][data-finish='game'] .gv-theme-preview-shell nav .is-active::before,
+  .gv-theme-preview-stage[data-theme='theme-ff7-rebirth'][data-finish='game'] .gv-theme-preview-shell .gv-theme-preview-cta::after {
+    animation: none;
+  }
+}
+
+:root[data-gamevault-theme='theme-ff7-rebirth'][data-gv-finish='game'][data-gv-gaming='true'] {
+  .gv-app-shell :is(nav button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button),
+  .gv-app-shell :is(nav button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button)::before {
+    animation: none;
+  }
+}
+
+/* ---------- Ghost of Tsushima: in-game Settings frayed dry-brush ("sờn sờn") ---------- */
+:root[data-gamevault-theme='theme-ghost-of-tsushima'][data-gv-finish='game'] {
+  .gv-app-shell :is(.gv-primary, button.bg-amd-red, button.bg-gv-accent-deep, :is(nav, .gv-nav-bar, .gv-shop-views, .gv-shop-filters, .gv-profile-slot-tabs, .gv-profile-segmented) button:is([aria-pressed='true'], [aria-current='page'], .active), .gv-profile-mode-tab:is(.active, [aria-selected='true']), .gv-community-tab-active):not([class*='rounded-full']) {
+    position: relative;
+    z-index: 1;
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    color: #111110;
+    overflow: visible;
+  }
+  .gv-app-shell :is(.gv-primary, button.bg-amd-red, button.bg-gv-accent-deep, :is(nav, .gv-nav-bar, .gv-shop-views, .gv-shop-filters, .gv-profile-slot-tabs, .gv-profile-segmented) button:is([aria-pressed='true'], [aria-current='page'], .active), .gv-profile-mode-tab:is(.active, [aria-selected='true']), .gv-community-tab-active):not([class*='rounded-full'])::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, #f3f0ea, #e3dfd5);
+    filter: url(#gv-got-fray-strong);
+    z-index: -1;
+    pointer-events: none;
+    transition: background .16s ease, transform .18s cubic-bezier(.16, 1, .3, 1), filter .16s ease;
+    animation: gv-got-brush-wipe 260ms cubic-bezier(.16, 1, .3, 1) both;
+  }
+  .gv-app-shell :is(.gv-primary, button.bg-amd-red, button.bg-gv-accent-deep):not([class*='rounded-full']):hover:not(:disabled)::before {
+    background: #ffffff;
+    transform: scale(1.02, 1.04);
+  }
+  .gv-app-shell :is(.gv-primary, button.bg-amd-red, button.bg-gv-accent-deep):not([class*='rounded-full']):active:not(:disabled) {
+    transform: scale(0.96);
+  }
+
+  /* Secondary tabs & controls: frayed hairline border + paper-white sweep on hover */
+  .gv-app-shell :is(nav button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button, .gv-profile-reset-btn, .gv-modal-actions button:not(.gv-primary, .gv-btn-danger), .gv-community .gv-icon-btn):not([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], .active, .gv-community-tab-active, [class*='rounded-full']) {
+    position: relative;
+    z-index: 1;
+    background: transparent;
+    border-color: transparent;
+    text-transform: uppercase;
+    letter-spacing: .11em;
+    color: #a6a29a;
+    transition: color .16s ease;
+  }
+  .gv-app-shell :is(nav:not(header nav) button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button, .gv-profile-reset-btn, .gv-modal-actions button:not(.gv-primary, .gv-btn-danger), .gv-community .gv-icon-btn):not([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], .active, .gv-community-tab-active, [class*='rounded-full'])::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: rgba(242, 239, 233, 0.06);
+    border: 1.5px solid rgba(242, 239, 233, 0.32);
+    filter: url(#gv-got-fray-edge);
+    z-index: -1;
+    pointer-events: none;
+    transition: background .18s ease, border-color .18s ease;
+  }
+  .gv-app-shell > header nav button:not([aria-pressed='true'], [class*='rounded-full'])::before {
+    content: '';
+    position: absolute;
+    inset: 2px 0;
+    background: rgba(242, 239, 233, 0.14);
+    filter: url(#gv-got-fray-soft);
+    clip-path: inset(0 100% 0 0);
+    z-index: -1;
+    pointer-events: none;
+    transition: clip-path .24s cubic-bezier(.16, 1, .3, 1);
+  }
+  .gv-app-shell > header nav button:not([aria-pressed='true'], [class*='rounded-full']):hover:not(:disabled) {
+    background: transparent;
+    box-shadow: none;
+    color: #f4f2ec;
+  }
+  .gv-app-shell > header nav button:not([aria-pressed='true'], [class*='rounded-full']):hover:not(:disabled)::before {
+    clip-path: inset(0 0 0 0);
+  }
+  .gv-app-shell :is(nav:not(header nav) button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button, .gv-profile-reset-btn, .gv-modal-actions button:not(.gv-primary, .gv-btn-danger), .gv-community .gv-icon-btn):not([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], .active, .gv-community-tab-active, [class*='rounded-full']):hover:not(:disabled) {
+    background: transparent;
+    box-shadow: none;
+    color: #111110;
+  }
+  .gv-app-shell :is(nav:not(header nav) button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button, .gv-profile-reset-btn, .gv-modal-actions button:not(.gv-primary, .gv-btn-danger), .gv-community .gv-icon-btn):not([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], .active, .gv-community-tab-active, [class*='rounded-full']):hover:not(:disabled)::before {
+    background: #f0ede6;
+    border-color: #ffffff;
+  }
+}
+
+@keyframes gv-got-brush-wipe {
+  from { clip-path: inset(0 100% 0 0); opacity: .75; }
+  to { clip-path: inset(0 0 0 0); opacity: 1; }
+}
+
+/* ---------- Backdrop & Mode 4 showcase ---------- */
+:root[data-gamevault-theme] .gv-theme-backdrop[data-video='true'] .gv-theme-backdrop-art,
+:root[data-gamevault-theme] .gv-theme-backdrop .gv-theme-motion-video {
+  filter: blur(3px) brightness(0.82) saturate(0.95);
+  transform: scale(1.015);
+  transition: filter .28s ease, transform .28s ease;
+}
+:root[data-gamevault-theme] .gv-app-shell[data-gv-zen='true'] .gv-theme-backdrop[data-video='true'] .gv-theme-backdrop-art,
+:root[data-gamevault-theme] .gv-app-shell[data-gv-zen='true'] .gv-theme-backdrop .gv-theme-motion-video {
+  filter: none;
+  transform: none;
+}
+:root[data-gamevault-theme] .gv-theme-backdrop[data-video='true'] .gv-theme-backdrop-scrim {
+  background: linear-gradient(180deg, #080a1045 0%, #080a1033 26%, #080a1075 60%, #080a109c 100%);
+  transition: opacity .28s ease;
+}
+:root[data-gamevault-theme] .gv-app-shell[data-gv-zen='true'] .gv-theme-backdrop[data-video='true'] .gv-theme-backdrop-scrim {
+  opacity: 0.22;
+}
+.gv-theme-backdrop[data-video='true'] .gv-theme-backdrop-vignette {
+  background: radial-gradient(ellipse at 50% 34%, transparent 38%, #080a1066 100%);
+}
+:root[data-gv-video='true'] .gv-app-shell[data-view='library'] > main {
+  padding-top: clamp(88px, 15vh, 168px);
+  transition: padding-top .25s ease, opacity .28s ease;
+}
+.gv-app-shell > :is(header, main) {
+  transition: opacity .28s ease;
+}
+.gv-app-shell[data-gv-zen='true'] > :is(header, main) {
+  opacity: 0;
+  pointer-events: none;
+}
+.gv-theme-backdrop:is([data-art='image'], [data-art='pattern']) .gv-theme-backdrop-art {
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  opacity: 1;
+  filter: none;
+  transform: none;
+  animation: none;
+  will-change: auto;
+}
+.gv-theme-backdrop[data-art] .gv-theme-backdrop-scrim { background: linear-gradient(180deg, #080a1010, #080a1038); }
+.gv-theme-motion-video[hidden] { display: none; }
+
+/* ---------- Shop preview stage ---------- */
+.gv-theme-preview-stage[data-finish='game'] {
+  .gv-theme-preview-wall { inset: 0; background-size: cover; background-position: center; opacity: 1; filter: none; }
+
+  .gv-theme-preview-shell :is(header, .gv-theme-preview-card, .gv-theme-preview-post) {
+    background: var(--finish-panel, var(--pv-surface));
+    border-color: var(--finish-line, var(--pv-border));
+    border-radius: var(--finish-panel-radius, 10px);
+    box-shadow: var(--finish-panel-edge, none);
+    backdrop-filter: none;
+  }
+
+  .gv-theme-preview-shell :is(nav .is-active, .gv-theme-preview-cta) {
+    background: linear-gradient(180deg, var(--finish-primary), var(--finish-primary-2));
+    color: var(--finish-primary-ink);
+    border-radius: var(--finish-radius, 8px);
+    box-shadow: var(--finish-shadow, none);
+    clip-path: var(--finish-cut, none);
+    font-family: var(--finish-font);
+    font-style: var(--finish-style, normal);
+    font-variant: var(--finish-variant, normal);
+    text-transform: var(--finish-case, none);
+    letter-spacing: var(--finish-tracking, normal);
+  }
+  .gv-theme-preview-shell nav .is-active {
+    background: var(--finish-nav-active, linear-gradient(180deg, var(--finish-primary), var(--finish-primary-2)));
+    color: var(--finish-nav-active-ink, var(--finish-primary-ink));
+  }
+  .gv-theme-preview-shell :is(.gv-theme-preview-brand, .gv-theme-preview-card strong) {
+    font-family: var(--finish-font);
+    font-style: var(--finish-style, normal);
+    font-variant: var(--finish-variant, normal);
+    letter-spacing: var(--finish-tracking, normal);
+  }
+}
+.gv-theme-preview-stage[data-video='true'] .gv-theme-preview-scrim { background: linear-gradient(180deg, #080a101c, #080a1045); }
+
+/* ---------- Motion ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-gamevault-theme][data-gv-finish='game']:not([data-gv-gaming='true']) {
+    .gv-app-shell > header::after {
+      position: absolute;
+      inset: auto 0 0;
+      height: 1px;
+      background: var(--finish-line-strong);
+      pointer-events: none;
+      content: '';
+      animation: var(--finish-launch);
+    }
+    .gv-app-shell .animate-spin { animation: var(--finish-loader); }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-gamevault-theme][data-gv-finish='game'] .gv-app-shell .animate-spin { animation: none; }
+}
+:root[data-gamevault-theme][data-gv-finish='game'][data-gv-gaming='true'] .gv-app-shell .animate-spin { animation-play-state: paused; }
+
+@keyframes gv-rebirth-launch {
+  from { clip-path: inset(0 50%); opacity: .88; }
+  to { clip-path: inset(0); opacity: 0; }
+}
+@keyframes gv-tsushima-launch {
+  from { clip-path: inset(0 100% 0 0); opacity: .75; }
+  to { clip-path: inset(0); opacity: 0; }
+}
+@keyframes gv-glitch-launch {
+  0% { clip-path: inset(0 100% 0 0); opacity: 1; }
+  30% { clip-path: inset(0 40% 0 10%); }
+  60% { clip-path: inset(0 0 0 60%); opacity: .9; }
+  100% { clip-path: inset(0); opacity: 0; }
+}
+@keyframes gv-rebirth-load { to { transform: rotate(1turn); } }
+@keyframes gv-tsushima-load {
+  from { transform: rotate(0) scale(.88); }
+  55% { transform: rotate(.68turn) scale(1); }
+  to { transform: rotate(1turn) scale(.88); }
+}

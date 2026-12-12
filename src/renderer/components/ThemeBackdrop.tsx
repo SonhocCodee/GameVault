@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { shopItem } from '../../shared/shop.ts';
 import type { TrackerStatus } from '../../shared/types.js';
+import { ThemeMotionVideo } from './ThemeMotionVideo.tsx';
 
 type ThemeId = 'theme-neon' | 'theme-rain-library' | 'theme-retro' | 'theme-orbital' | 'theme-forge';
 
@@ -55,8 +57,7 @@ interface ShootingStar {
   maxLife: number;
 }
 
-function readActiveTheme(): ThemeId | null {
-  const id = document.documentElement.dataset.gamevaultTheme;
+function legacyTheme(id?: string): ThemeId | null {
   if (
     id === 'theme-neon' ||
     id === 'theme-rain-library' ||
@@ -74,9 +75,12 @@ function readGamingPaused(): boolean {
 }
 
 export const ThemeBackdrop: React.FC<ThemeBackdropProps> = ({ paused = false }) => {
-  const [theme, setTheme] = useState<ThemeId | null>(() =>
-    typeof document !== 'undefined' ? readActiveTheme() : null,
+  const [themeId, setThemeId] = useState(() =>
+    typeof document !== 'undefined' ? document.documentElement.dataset.gamevaultTheme : undefined,
   );
+  const theme = legacyTheme(themeId);
+  const shopTheme = shopItem(themeId, 'theme');
+  const gameTheme = shopTheme?.gameSetId ? shopTheme : undefined;
   const [docGamingPaused, setDocGamingPaused] = useState<boolean>(() =>
     typeof document !== 'undefined' ? readGamingPaused() : false,
   );
@@ -90,7 +94,7 @@ export const ThemeBackdrop: React.FC<ThemeBackdropProps> = ({ paused = false }) 
 
   useEffect(() => {
     const sync = () => {
-      setTheme(readActiveTheme());
+      setThemeId(document.documentElement.dataset.gamevaultTheme);
       setDocGamingPaused(readGamingPaused());
     };
     sync();
@@ -634,16 +638,19 @@ export const ThemeBackdrop: React.FC<ThemeBackdropProps> = ({ paused = false }) 
     }
   }, [effectivePaused, theme]);
 
-  if (!theme) return null;
+  if (!theme && !gameTheme) return null;
 
   return (
     <div
       className="gv-theme-backdrop"
       data-paused={effectivePaused ? 'true' : 'false'}
+      data-video={gameTheme?.video ? 'true' : undefined}
+      data-art={gameTheme && !gameTheme.video ? (gameTheme.image ? 'image' : 'pattern') : undefined}
       aria-hidden="true"
     >
       <div ref={artRef} className="gv-theme-backdrop-art" />
-      <canvas ref={canvasRef} className="gv-theme-backdrop-canvas" />
+      {theme && <canvas ref={canvasRef} className="gv-theme-backdrop-canvas" />}
+      {gameTheme?.video && <ThemeMotionVideo key={gameTheme.id} item={gameTheme} paused={effectivePaused} />}
       <div className="gv-theme-backdrop-scrim" />
       <div className="gv-theme-backdrop-vignette" />
     </div>

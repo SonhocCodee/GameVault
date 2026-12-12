@@ -21,8 +21,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const projectRoot = path.resolve(__dirname, '..');
 
-function loadTsxModule(relPath) {
-  const fullPath = path.join(projectRoot, relPath);
+function loadTsxModule(filePath) {
+  const fullPath = path.resolve(projectRoot, filePath);
   const source = fs.readFileSync(fullPath, 'utf8');
   const transpiled = ts.transpileModule(source, {
     fileName: fullPath,
@@ -40,6 +40,9 @@ function loadTsxModule(relPath) {
   mod.paths = Module._nodeModulePaths(path.dirname(fullPath));
   const baseRequire = Module.createRequire(fullPath);
   mod.require = (specifier) => {
+    if (specifier.startsWith('.') && specifier.endsWith('.tsx')) {
+      return loadTsxModule(path.resolve(path.dirname(fullPath), specifier));
+    }
     if (specifier.startsWith('.') && specifier.endsWith('.js')) {
       const candidateJs = path.resolve(path.dirname(fullPath), specifier);
       if (!fs.existsSync(candidateJs)) {

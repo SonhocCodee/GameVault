@@ -209,11 +209,12 @@ import {
   DEFAULT_SAMPLE_INTERVAL_MS,
   BACKGROUND_SAMPLE_INTERVAL_MS,
 } from './power/power-service.ts';
+import { getPowerHardwareInventory } from './power/hardware-inventory.ts';
 import { OverlayManager } from './overlay-window.ts';
 import { DEFAULT_OVERLAY_CONFIG, DEFAULT_SERVER_RATE_VND_PER_KWH } from '../shared/power.ts';
 import { createMainWindowLifecycle, shouldStartHidden } from './window-lifecycle.ts';
 import { createGamingQuietModeController, createDefaultPriorityAdapter } from './gaming-quiet-mode.ts';
-import type { GameFilter, Game, Session, AddWishlistPayload, AppSettings, OverlayConfig, LivePowerSnapshot } from '../shared/types.js';
+import type { GameFilter, Game, Session, AddWishlistPayload, AppSettings, AppSettingsPatch, OverlayConfig, LivePowerSnapshot } from '../shared/types.js';
 
 // Register privileged scheme before app ready
 registerMediaProtocolScheme();
@@ -1275,7 +1276,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     return maskSettingsSecrets(loadAppSettings());
   });
 
-  ipcMain.handle('settings:save', async (_event, patch: Partial<AppSettings>) => {
+  ipcMain.handle('settings:save', async (_event, patch: AppSettingsPatch) => {
     const updated = saveAppSettings(patch);
     persistDevicePreferences(app.getPath('userData'));
     const f6 = getF6CaptureManager();
@@ -1347,6 +1348,8 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   ipcMain.handle('power:getStats', async (_event, options?: { days?: number; months?: number }) => {
     return getPowerStatsDashboard(options);
   });
+
+  ipcMain.handle('power:getHardwareInventory', () => getPowerHardwareInventory());
 
   ipcMain.handle('power:getMonitors', async (_event, forceRefresh?: boolean) => {
     return getPowerService().getMonitors(Boolean(forceRefresh));

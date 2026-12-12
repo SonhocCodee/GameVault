@@ -2327,7 +2327,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             />
                           </Field>
                           <Field
-                            label="Độ đậm nền"
+                            label={<span id="overlay-opacity-label">Độ đậm overlay</span>}
                             extra={
                               <span className="font-mono text-[11px] font-bold text-white">
                                 {Math.round(overlayConfig.opacity * 100) === 0
@@ -2339,6 +2339,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <div>
                               <input
                                 type="range"
+                                aria-labelledby="overlay-opacity-label"
                                 min={0}
                                 max={100}
                                 step={5}
@@ -2355,7 +2356,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 className="w-full accent-amd-red"
                               />
                               <div className="mt-0.5 flex justify-between text-[9px] text-amd-muted">
-                                <span>Trong suốt</span>
+                                <span>Ẩn hoàn toàn</span>
                                 <span>Đậm</span>
                               </div>
                             </div>

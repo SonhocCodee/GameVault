@@ -30,6 +30,7 @@ import type {
   VaultInfo,
   WebSearchSummary,
   AppSettings,
+  AppSettingsPatch,
   PlaytimeWatchStatus,
   HardwareInfo,
   FpsStatus,
@@ -388,7 +389,7 @@ const electronAPI: ElectronAPI = {
   getSettings: (): Promise<AppSettings> => {
     return ipcRenderer.invoke('settings:get');
   },
-  saveSettings: (settings: Partial<AppSettings>): Promise<AppSettings> => {
+  saveSettings: (settings: AppSettingsPatch): Promise<AppSettings> => {
     return ipcRenderer.invoke('settings:save', settings);
   },
   testStorageConnection: (settings?: Partial<AppSettings>): Promise<{ ok: boolean; error?: string }> => {
@@ -581,6 +582,7 @@ const electronAPI: ElectronAPI = {
   getPowerStats: (options?: { days?: number; months?: number }): Promise<PowerStatsDashboardData> => {
     return ipcRenderer.invoke('power:getStats', options);
   },
+  getPowerHardwareInventory: () => ipcRenderer.invoke('power:getHardwareInventory'),
   getMonitors: (forceRefresh?: boolean): Promise<MonitorProfile[]> => {
     return ipcRenderer.invoke('power:getMonitors', forceRefresh);
   },

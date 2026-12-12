@@ -44,6 +44,16 @@ import {
   type PostUpdateScanPrompt,
 } from './scan-prompt.js';
 import { BugAndUpdateModal } from './components/BugAndUpdateModal.js';
+import {
+  ElectricityIntroDialog,
+  ELECTRICITY_INTRO_STORAGE_KEY,
+  shouldShowElectricityIntro,
+} from './components/ElectricityIntroDialog.js';
+import {
+  ThemeUpdateIntroDialog,
+  THEME_UPDATE_INTRO_STORAGE_KEY,
+  shouldShowThemeUpdateIntro,
+} from './components/ThemeUpdateIntroDialog.js';
 import { FeatureTourOverlay, FEATURE_TOUR_STORAGE_KEY } from './components/FeatureTourOverlay.js';
 import { CompletionReminderBanner } from './components/CompletionReminderBanner.js';
 import {
@@ -131,7 +141,8 @@ const handleExternalImgError = (
 
 export default function App() {
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
-  useShopTheme(authStatus?.profile?.uid);
+  const { hasTheme } = useShopTheme(authStatus?.profile?.uid);
+  const [zenPeek, setZenPeek] = useState(false);
   const [games, setGames] = useState<Game[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [firstRunOpen, setFirstRunOpen] = useState<boolean>(false);
@@ -145,6 +156,7 @@ export default function App() {
   const [profileRequest, setProfileRequest] = useState(0);
   const [notificationRequest, setNotificationRequest] = useState(0);
   const [discoverRequest, setDiscoverRequest] = useState(0);
+  const [shopRequest, setShopRequest] = useState(0);
   const [highlightPrompt, setHighlightPrompt] = useState<{ key: number; payload: HighlightPromptPayload } | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -354,6 +366,8 @@ export default function App() {
   const [bugModalOpen, setBugModalOpen] = useState<boolean>(false);
   const [bugModalTab, setBugModalTab] = useState<'bugs' | 'updates'>('bugs');
   const [postUpdateInfo, setPostUpdateInfo] = useState<PostUpdateInfo | null>(null);
+  const [electricityIntroPending, setElectricityIntroPending] = useState(false);
+  const [themeIntroPending, setThemeIntroPending] = useState(false);
   const [pendingPostUpdateScan, setPendingPostUpdateScan] = useState<PostUpdateScanPrompt | null>(null);
   const [pendingPostUpdateDiscordPrompt, setPendingPostUpdateDiscordPrompt] =
     useState<PostUpdateDiscordPrompt | null>(null);
@@ -414,6 +428,16 @@ export default function App() {
           setPendingPostUpdateDiscordPrompt(captured);
         }
         if (info.justUpdated) {
+          let electricityIntroCompleted = false;
+          try {
+            electricityIntroCompleted = localStorage.getItem(ELECTRICITY_INTRO_STORAGE_KEY) === '1';
+          } catch {}
+          setElectricityIntroPending(!electricityIntroCompleted && shouldShowElectricityIntro(info));
+          let themeIntroCompleted = false;
+          try {
+            themeIntroCompleted = localStorage.getItem(THEME_UPDATE_INTRO_STORAGE_KEY) === '1';
+          } catch {}
+          setThemeIntroPending(!themeIntroCompleted && shouldShowThemeUpdateIntro(info));
           setBugModalTab('updates');
           setBugModalOpen(true);
         }
@@ -1644,11 +1668,40 @@ export default function App() {
     void fetchGames();
   }, [fetchGames]);
 
+  useEffect(() => {
+    if (!hasTheme && zenPeek) setZenPeek(false);
+  }, [hasTheme, zenPeek]);
+
+  useEffect(() => {
+    if (!zenPeek) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZenPeek(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zenPeek]);
+
   return (
-    <div className="gv-app-shell min-h-screen bg-amd-dark text-amd-text">
+    <div
+      className="gv-app-shell min-h-screen bg-amd-dark text-amd-text"
+      data-view={view}
+      data-gv-zen={zenPeek ? 'true' : undefined}
+    >
       <ThemeBackdrop paused={isGamingActive} />
+      {zenPeek && (
+        <button
+          type="button"
+          onClick={() => setZenPeek(false)}
+          className="fixed right-5 top-4 z-50 flex items-center gap-2 rounded-md border border-white/25 bg-black/65 px-3.5 py-2 text-xs font-semibold text-white shadow-lg backdrop-blur-md transition hover:bg-black/85"
+          title="Nhấn Esc hoặc bấm vào đây để hiện lại giao diện"
+        >
+          <span>Thoát ngắm nền (Esc)</span>
+        </button>
+      )}
       {/* Top Navbar */}
       <Navbar
+        zenPeek={zenPeek}
+        onToggleZenPeek={hasTheme ? () => setZenPeek((v) => !v) : undefined}
         onCommunitySearch={setCommunitySearch}
         onAuthChanged={(st) => {
           setAuthStatus(st);
@@ -1751,7 +1804,7 @@ export default function App() {
       <main className="mx-auto max-w-7xl">
         <React.Suspense fallback={<div role="status" aria-busy="true" className="grid min-h-[50vh] place-items-center"><Loader2 className="h-8 w-8 animate-spin text-amd-red" /></div>}>
         {view === 'community' ? (
-          <CommunityView searchRequest={communitySearch} onBack={() => setView('library')} authStatus={authStatus} initialGame={communityGame} profileRequest={profileRequest} notificationRequest={notificationRequest} discoverRequest={discoverRequest} highlightPrompt={highlightPrompt} onLocalGame={(id) => { setSelectedGameId(id); setView('detail'); window.scrollTo({ top: 0 }); }} />
+          <CommunityView searchRequest={communitySearch} onBack={() => setView('library')} authStatus={authStatus} initialGame={communityGame} profileRequest={profileRequest} notificationRequest={notificationRequest} discoverRequest={discoverRequest} shopRequest={shopRequest} highlightPrompt={highlightPrompt} onLocalGame={(id) => { setSelectedGameId(id); setView('detail'); window.scrollTo({ top: 0 }); }} />
         ) : view === 'power' ? (
           <PowerStatsView
             onSelectGame={handleSelectGame}
@@ -2380,8 +2433,36 @@ export default function App() {
       />
 
       {/* Bug Report & Changelog Modal */}
+      {electricityIntroPending && onboardingChecked && !firstRunOpen && !loading && (
+        <ElectricityIntroDialog
+          onComplete={() => {
+            try {
+              localStorage.setItem(ELECTRICITY_INTRO_STORAGE_KEY, '1');
+            } catch {}
+            setElectricityIntroPending(false);
+          }}
+        />
+      )}
+      {!electricityIntroPending && themeIntroPending && onboardingChecked && !firstRunOpen && !loading && (
+        <ThemeUpdateIntroDialog
+          onComplete={() => {
+            try {
+              localStorage.setItem(THEME_UPDATE_INTRO_STORAGE_KEY, '1');
+            } catch {}
+            setThemeIntroPending(false);
+          }}
+          onOpenShop={() => {
+            setCommunityGame(null);
+            setProfileRequest(0);
+            setNotificationRequest(0);
+            setDiscoverRequest(0);
+            setShopRequest((request) => request + 1);
+            setView('community');
+          }}
+        />
+      )}
       <BugAndUpdateModal
-        isOpen={bugModalOpen}
+        isOpen={bugModalOpen && !electricityIntroPending && !themeIntroPending}
         initialTab={bugModalTab}
         postUpdateInfo={postUpdateInfo}
         onAcknowledgePostUpdate={(version) => {

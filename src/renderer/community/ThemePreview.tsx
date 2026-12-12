@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { Check, X } from 'lucide-react';
 import type { ShopItem } from '../../shared/shop.ts';
+import { ThemeMotionVideo } from '../components/ThemeMotionVideo.tsx';
 import { bannerArtStyle } from './ShopVisuals.tsx';
 import './shop.css';
 
@@ -58,13 +59,16 @@ export function ThemePreview({
         <div
           className="gv-theme-preview-stage"
           data-theme={item.id}
+          data-finish={item.gameSetId ? 'game' : undefined}
+          data-video={item.video ? 'true' : undefined}
           style={themeVars(item)}
         >
           <span
             className="gv-theme-preview-wall"
-            style={bannerArtStyle(item.art)}
+            style={bannerArtStyle(item)}
             aria-hidden="true"
           />
+          {item.video && <ThemeMotionVideo key={item.id} item={item} />}
           <span className="gv-theme-preview-glow" aria-hidden="true" />
           <span className="gv-theme-preview-scrim" aria-hidden="true" />
           <div className="gv-theme-preview-shell">

@@ -22,7 +22,8 @@ import {
 } from 'lucide-react';
 import { type AuthStatus, type HardwareInfo, isAdminEmail } from '../../shared/types.js';
 import { type PublicProfile } from '../../shared/community.js';
-import { SHOP_THEMES, type ShopState } from '../../shared/shop.js';
+import { SHOP_ITEMS, type ShopState } from '../../shared/shop.js';
+import { readDevShopLook } from '../community/dev-shop.ts';
 import { Avatar } from '../community/CommunityWidgets.js';
 import { getShopTheme, setShopTheme } from '../shop-theme.js';
 
@@ -66,7 +67,7 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({
   const [hwSaved, setHwSaved] = useState<boolean>(false);
   const [activeTheme, setActiveTheme] = useState<string | null>(null);
   const [ownedThemes, setOwnedThemes] = useState<string[]>(() =>
-    SHOP_THEMES.filter((t) => t.price === 0).map((t) => `theme-${t.id}`),
+    SHOP_ITEMS.filter((item) => item.category === 'theme' && (import.meta.env.DEV || item.price === 0)).map((item) => item.id),
   );
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -78,7 +79,9 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({
   const loadCommunityProfile = async () => {
     try {
       const me = await window.electronAPI.communityRequest?.<PublicProfile>('/api/community/me', 'GET');
-      if (me) setCommunityProfile(me);
+      if (me) setCommunityProfile(import.meta.env.DEV
+        ? { ...me, shopLook: readDevShopLook(me.uid, window.localStorage) }
+        : me);
     } catch {
       // community profile is optional
     }
@@ -139,7 +142,7 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({
 
   useEffect(() => {
     const uid = status?.profile?.uid;
-    if (!menuOpen || !uid) return;
+    if (import.meta.env.DEV || !menuOpen || !uid) return;
     let alive = true;
     void window.electronAPI.communityRequest?.<ShopState>('/api/community/shop/me', 'GET')
       .then((next) => {
@@ -445,8 +448,8 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({
                   </span>
                   {activeTheme === null && <Check className="h-3.5 w-3.5 shrink-0 text-sky-400" />}
                 </button>
-                {SHOP_THEMES.filter((t) => t.price === 0 || ownedThemes.includes(`theme-${t.id}`)).map((t) => {
-                  const id = `theme-${t.id}`;
+                {SHOP_ITEMS.filter((item) => item.category === 'theme' && ownedThemes.includes(item.id)).map((t) => {
+                  const id = t.id;
                   const selected = activeTheme === id;
                   return (
                     <button

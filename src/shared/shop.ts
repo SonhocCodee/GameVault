@@ -1,3 +1,5 @@
+import gameSets from './shop-game-sets.json' with { type: 'json' };
+
 export const SHOP_REWARDS = {
   playMinutes: 30, playMaxMinutes: 120, playCoins: 6,
   postCoins: 10, postLimit: 1, commentCoins: 3, commentLimit: 2,
@@ -16,19 +18,6 @@ export type ShopSlot = typeof SHOP_PUBLIC_SLOTS[number];
 export type ShopCategory = ShopSlot | 'theme';
 export type ShopLook = Partial<Record<ShopSlot, string>>;
 
-const collections = [
-  ['arcade', 'Arcade', 'Mèo máy pixel', 'Điểm sáng chạy viền', 'Lưới arcade', ['#ff78cb', '#c793ff', '#73bbff']],
-  ['orbit', 'Quỹ Đạo', 'Robot thám hiểm', 'Vệ tinh quay', 'Hành tinh xanh', ['#83c6ff', '#e0e6ff', '#c0a2ff']],
-  ['ember', 'Than Hồng', 'Cáo lửa', 'Tàn lửa bay', 'Dòng dung nham', ['#ff8585', '#ffad61', '#ffe083']],
-  ['abyss', 'Biển Sâu', 'Cá đèn lồng', 'Vòng bong bóng', 'Rạn san hô', ['#a4a6ff', '#7fd1ff', '#70ecc6']],
-  ['rain', 'Rừng Mưa', 'Ếch áo mưa', 'Giọt nước trên lá', 'Mưa qua tán rừng', ['#b5dc7c', '#7de2aa', '#f1dc83']],
-  ['frost', 'Băng Vực', 'Sói tuyết', 'Vòng tinh thể', 'Tuyết vùng cao', ['#a2e0ff', '#e4edff', '#c5acff']],
-  ['dusk', 'Chạng Vạng', 'Cú đêm', 'Vòng trăng sao', 'Mây qua mái phố', ['#ffc392', '#ff9ec8', '#b3a9ff']],
-  ['circuit', 'Mạch Điện', 'Bọ bán dẫn', 'Xung mạch điện', 'Tín hiệu bo mạch', ['#9eea80', '#f5e686', '#86d1ff']],
-  ['void', 'Hư Không', 'Mắt tinh vân', 'Vòng nhật thực', 'Xoáy bụi sao', ['#cf9bff', '#fa8acd', '#a9a2ff']],
-  ['prism', 'Lăng Kính', 'Rồng pha lê', 'Viền khúc xạ', 'Mặt kính chuyển lớp', ['#87e2ff', '#ff9ddb', '#ffe58d']],
-] as const;
-
 export const SHOP_THEMES = [
   { id: 'neon', name: 'Phòng Máy Neon', description: 'Than chì, lưới mờ và điểm sáng hồng điện', price: 0, art: 0, colors: ['#121019', '#201727', '#302039', '#ef67c8', '#62506b', '#cab4d2', '#faf2f8'] },
   { id: 'rain-library', name: 'Thư Viện Mưa', description: 'Xanh rêu, mưa thưa và điểm nhấn ngọc', price: 360, art: 4, colors: ['#101925', '#172831', '#23393b', '#7be5be', '#4a6864', '#a8c7c0', '#f0f9f4'] },
@@ -46,22 +35,59 @@ export interface ShopItem {
   art: number;
   colors: readonly string[];
   description?: string;
+  gameSetId?: string;
+  image?: string;
+  video?: string;
+  pattern?: string;
 }
 
-const tiers = [[60, 100, 120, 80], [90, 150, 180, 120], [120, 200, 240, 160]] as const;
+export const SHOP_LEGACY_ITEMS: readonly ShopItem[] = SHOP_THEMES.map(({ id, ...theme }) => ({
+  ...theme, id: `theme-${id}`, category: 'theme' as const, collection: theme.name,
+}));
 
-export const SHOP_ITEMS: readonly ShopItem[] = [
-  ...collections.flatMap(([id, collection, avatar, frame, banner, colors], art) =>
-    SHOP_PUBLIC_SLOTS.map((category, slot) => ({
-      id: `${category}-${id}`, category, collection, art, colors,
-      name: [avatar, frame, banner, `RGB ${collection}`][slot],
-      price: art === 0 ? 0 : tiers[art < 4 ? 0 : art < 8 ? 1 : 2][slot],
-    }))),
-  ...SHOP_THEMES.map(({ id, ...theme }) => ({
-    ...theme, id: `theme-${id}`, category: 'theme' as const, collection: theme.name,
-  })),
-];
+type GameSetCategory = 'avatar' | 'frame' | 'banner' | 'theme';
+type GameSetMedia = 'avatar' | 'frame' | 'banner' | 'wallpaper' | 'video';
+interface GameSetDef {
+  id: string; title: string; steamAppId?: number; sourceUrl?: string;
+  colors: string[];
+  media?: GameSetMedia[];      // omitted = every media file exists
+  pattern?: string;            // CSS background-image layers, used when the theme has no wallpaper
+  items: Partial<Record<GameSetCategory, { name: string; price: number; description?: string }>>;
+}
+const GAME_SETS = gameSets as GameSetDef[];
+const ALL_GAME_SET_MEDIA: readonly GameSetMedia[] = ['avatar', 'frame', 'banner', 'wallpaper', 'video'];
 
+const gameSetMedia = { avatar: 'avatar.webp', frame: 'frame.png', banner: 'banner.webp', theme: 'wallpaper.webp' } as const;
+const gameSetCategories = ['avatar', 'frame', 'banner', 'theme'] as const;
+
+export const SHOP_GAME_ITEMS: readonly ShopItem[] = GAME_SETS.flatMap((set) => {
+  const folder = `shop/sets/${set.id}`;
+  const media = new Set(set.media ?? ALL_GAME_SET_MEDIA);
+  return gameSetCategories.flatMap((category): ShopItem[] => {
+    const def = set.items[category];
+    if (!def) return [];
+    const imageKey: GameSetMedia = category === 'theme' ? 'wallpaper' : category;
+    return [{
+      ...def, id: `${category}-${set.id}`, category, collection: set.title, gameSetId: set.id, art: 0, colors: set.colors,
+      ...(media.has(imageKey) ? { image: `${folder}/${gameSetMedia[category]}` } : {}),
+      ...(category === 'theme' && media.has('video') ? { video: `${folder}/wallpaper.webm` } : {}),
+      ...(category === 'theme' && set.pattern ? { pattern: set.pattern } : {}),
+    }];
+  });
+});
+
+/** CSS background-image for a game theme that has no wallpaper yet. */
+export function shopThemeWall(item: Pick<ShopItem, 'colors' | 'pattern'>): string {
+  const [base, surface, hover, accent] = item.colors;
+  return [
+    item.pattern,
+    `radial-gradient(ellipse 70% 55% at 85% 0%, ${accent}24, transparent 70%)`,
+    `radial-gradient(ellipse 65% 60% at 0% 100%, ${hover}, transparent 72%)`,
+    `linear-gradient(165deg, ${surface}, ${base} 62%)`,
+  ].filter(Boolean).join(', ');
+}
+
+export const SHOP_ITEMS: readonly ShopItem[] = [...SHOP_LEGACY_ITEMS, ...SHOP_GAME_ITEMS];
 const itemsById = new Map(SHOP_ITEMS.map((item) => [item.id, item]));
 
 export function shopItem(id?: string | null, category?: ShopCategory): ShopItem | undefined {

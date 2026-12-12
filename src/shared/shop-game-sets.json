@@ -1,0 +1,78 @@
+[
+  {
+    "id": "ff7-rebirth",
+    "title": "Final Fantasy VII Rebirth",
+    "steamAppId": 2909400,
+    "sourceUrl": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/2909400/library_hero.jpg",
+    "colors": ["#0e151d", "#16222c", "#1f3240", "#9be0cf", "#3f6b78", "#a9c3c8", "#eef8f6"],
+    "items": {
+      "avatar": { "name": "Kiếm sĩ hoàng hôn", "price": 90, "description": "Chân dung kiếm sĩ dưới trời đỏ và ánh Mako." },
+      "frame": { "name": "Thép Mako", "price": 150, "description": "Viền thép xước nạm hai tinh thể xanh." },
+      "banner": { "name": "Chân trời Rebirth", "price": 180, "description": "Ảnh ngang chính thức của Final Fantasy VII Rebirth." },
+      "theme": { "name": "Final Fantasy VII Rebirth", "price": 400, "description": "Ảnh bìa Rebirth chuyển động nhẹ trên nền ứng dụng." }
+    }
+  },
+  {
+    "id": "ghost-of-tsushima",
+    "title": "Ghost of Tsushima",
+    "steamAppId": 2215430,
+    "sourceUrl": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/2215430/library_hero.jpg",
+    "colors": ["#141312", "#1e1c19", "#2b2722", "#e06a52", "#5e5446", "#c9c0b0", "#f4efe4"],
+    "items": {
+      "avatar": { "name": "Kiếm sĩ Tsushima", "price": 90, "description": "Chân dung kiếm sĩ giữa đồng cỏ lau." },
+      "frame": { "name": "Viền sơn đen", "price": 150, "description": "Khung sơn đen với viền kim loại và điểm nhấn đỏ." },
+      "banner": { "name": "Chân trời Tsushima", "price": 180, "description": "Ảnh ngang chính thức của Ghost of Tsushima." },
+      "theme": { "name": "Ghost of Tsushima", "price": 400, "description": "Cỏ lau và lá đỏ lay động trong gió." }
+    }
+  },
+  {
+    "id": "elden-ring",
+    "title": "Elden Ring",
+    "steamAppId": 1245620,
+    "sourceUrl": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1245620/library_hero.jpg",
+    "colors": ["#0f0d0a", "#1a1712", "#262017", "#d8b56a", "#4f4129", "#b8a98a", "#f3ead6"],
+    "media": [],
+    "pattern": "radial-gradient(ellipse 55% 60% at 50% -12%, #e9c97a38, transparent 70%), repeating-radial-gradient(circle at 50% -12%, transparent 0 118px, #d8b56a12 119px 120px, transparent 121px 160px)",
+    "items": { "theme": { "name": "Elden Ring", "price": 400, "description": "Đá tro, viền vàng mảnh và hào quang Cây Erdtree." } }
+  },
+  {
+    "id": "cyberpunk-2077",
+    "title": "Cyberpunk 2077",
+    "steamAppId": 1091500,
+    "sourceUrl": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1091500/library_hero.jpg",
+    "colors": ["#0a0c11", "#11161e", "#182230", "#f3e600", "#2a4450", "#8fb3bd", "#e8f6f7"],
+    "media": [],
+    "pattern": "repeating-linear-gradient(90deg, #5ef6ff0d 0 1px, transparent 1px 56px), repeating-linear-gradient(0deg, #5ef6ff0d 0 1px, transparent 1px 56px), radial-gradient(ellipse 55% 45% at 100% 100%, #ff003c2e, transparent 70%), radial-gradient(ellipse 45% 35% at 0% 0%, #f3e6001a, transparent 70%)",
+    "items": { "theme": { "name": "Cyberpunk 2077", "price": 400, "description": "Vàng cảnh báo, viền cyan và lưới dữ liệu của Night City." } }
+  },
+  {
+    "id": "black-myth-wukong",
+    "title": "Black Myth: Wukong",
+    "steamAppId": 2358720,
+    "sourceUrl": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/2358720/library_hero.jpg",
+    "colors": ["#100e0c", "#1b1714", "#29211b", "#e0a43c", "#5a4330", "#b9a58c", "#f4ebdd"],
+    "media": [],
+    "pattern": "radial-gradient(ellipse 34% 18% at 18% 22%, #e0a43c1a, transparent 70%), radial-gradient(ellipse 28% 14% at 30% 27%, #e0a43c12, transparent 70%), radial-gradient(ellipse 40% 22% at 82% 78%, #9e2b251f, transparent 72%), radial-gradient(ellipse 30% 16% at 70% 85%, #e0a43c10, transparent 70%)",
+    "items": { "theme": { "name": "Black Myth: Wukong", "price": 400, "description": "Sắc đồng cổ, mực tàu và mây vàng Tây Du." } }
+  },
+  {
+    "id": "persona-5-royal",
+    "title": "Persona 5 Royal",
+    "steamAppId": 1687950,
+    "sourceUrl": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1687950/library_hero.jpg",
+    "colors": ["#0d0a0b", "#171314", "#2a1416", "#ff3b3f", "#4a2a2c", "#c9b8b9", "#ffffff"],
+    "media": [],
+    "pattern": "repeating-linear-gradient(-55deg, #e5191c16 0 22px, transparent 22px 58px), radial-gradient(circle at 10% 90%, #e5191c30 0 200px, transparent 202px)",
+    "items": { "theme": { "name": "Persona 5 Royal", "price": 400, "description": "Đỏ, đen, trắng và những nét chéo táo bạo." } }
+  },
+  {
+    "id": "hollow-knight",
+    "title": "Hollow Knight",
+    "steamAppId": 367520,
+    "sourceUrl": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/367520/library_hero.jpg",
+    "colors": ["#0a0e14", "#121925", "#1b2433", "#c9d8ec", "#2f3b4d", "#8e9bb0", "#eef3fa"],
+    "media": [],
+    "pattern": "radial-gradient(circle at 22% 30%, #cfe2ff2a 0 2px, transparent 3px), radial-gradient(circle at 68% 18%, #cfe2ff22 0 1.5px, transparent 2.5px), radial-gradient(circle at 80% 62%, #cfe2ff1e 0 2px, transparent 3px), radial-gradient(circle at 40% 76%, #cfe2ff1a 0 1.5px, transparent 2.5px), radial-gradient(circle at 12% 64%, #cfe2ff18 0 1.5px, transparent 2.5px), radial-gradient(ellipse 70% 45% at 50% 110%, #9fbfff24, transparent 70%)",
+    "items": { "theme": { "name": "Hollow Knight", "price": 400, "description": "Bóng tối Hallownest, viền bạc và đốm linh hồn xanh nhạt." } }
+  }
+]

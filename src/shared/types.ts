@@ -7,6 +7,7 @@ import type {
   ElectricityPricingConfig,
 } from './power.ts';
 import type { FrameLimitRequest, FrameLimitResult, FrameLimitStatus } from './frame-limit.ts';
+import type { PowerHardwareInventory } from './hardware-power-specs.ts';
 
 export type * from './power.ts';
 
@@ -701,6 +702,12 @@ export interface AppSettings {
   powerConfig?: PowerConfig;
 }
 
+export type AppSettingsPatch = Partial<Omit<AppSettings, 'powerConfig'>> & {
+  powerConfig?: Partial<Omit<PowerConfig, 'pricing'>> & {
+    pricing?: Partial<PowerConfig['pricing']>;
+  };
+};
+
 export interface GoogleDriveDesktopStatus {
   installed: boolean;
   running: boolean;
@@ -888,7 +895,7 @@ export interface ElectronAPI {
 
   // Settings & System Controls
   getSettings?(): Promise<AppSettings>;
-  saveSettings?(settings: Partial<AppSettings>): Promise<AppSettings>;
+  saveSettings?(settings: AppSettingsPatch): Promise<AppSettings>;
   testStorageConnection?(settings?: Partial<AppSettings>): Promise<{ ok: boolean; error?: string }>;
   browseFolder?(defaultPath?: string): Promise<string | null>;
   toggleAppStartup?(enable: boolean): Promise<boolean>;
@@ -1026,6 +1033,7 @@ export interface ElectronAPI {
   // Live Power, Overlay & Electricity Statistics
   getLivePowerSnapshot?: () => Promise<LivePowerSnapshot>;
   getPowerStats?: (options?: { days?: number; months?: number }) => Promise<PowerStatsDashboardData>;
+  getPowerHardwareInventory?: () => Promise<PowerHardwareInventory>;
   getMonitors?: (forceRefresh?: boolean) => Promise<MonitorProfile[]>;
   setMonitorManualWatts?: (monitorKey: string, watts: number | null) => Promise<MonitorProfile[]>;
   getPricingConfig?: () => Promise<ElectricityPricingConfig>;

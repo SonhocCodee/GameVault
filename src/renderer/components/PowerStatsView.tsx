@@ -3,12 +3,14 @@ import {
   Activity,
   Calendar,
   Clock,
+  Component,
   Cpu,
   Fan,
   Flame,
   Gamepad2,
   Gauge,
   HardDrive,
+  LayoutDashboard,
   Loader2,
   Monitor,
   Pin,
@@ -29,6 +31,7 @@ import type {
   SessionPowerEntry,
 } from '../../shared/power.ts';
 import { proxyIgdbImageUrl } from '../community/client.ts';
+import { PowerComponentsView } from './power/PowerComponentsView.tsx';
 import {
   POWER_CHART_COLORS,
   appendLiveWattsSample,
@@ -653,6 +656,8 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
   const [dashboard, setDashboard] = useState<PowerStatsDashboardData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [powerTab, setPowerTab] = useState<'overview' | 'components'>('overview');
+  const [hardwareRefreshVersion, setHardwareRefreshVersion] = useState(0);
 
   const [breakdownPeriod, setBreakdownPeriod] = useState<BreakdownPeriodKey>('today');
   const [chartGranularity, setChartGranularity] = useState<ChartGranularity>('daily');
@@ -760,7 +765,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
     return () => {
       observers.forEach((ro) => ro.disconnect());
     };
-  }, [loading, hasRenderableData, chartGranularity, hasTrendBars]);
+  }, [loading, hasRenderableData, chartGranularity, hasTrendBars, powerTab]);
 
   const markImageFailed = useCallback((url: string) => {
     setFailedImages((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
@@ -1046,33 +1051,6 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
     );
   }
 
-  if (!loading && !live && !dashboard) {
-    return (
-      <div className="mx-auto max-w-7xl px-6 py-8">
-        <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-amd-border bg-amd-card px-6 py-12 text-center">
-          <Zap className="h-8 w-8 text-amd-muted" />
-          <div className="space-y-1">
-            <h2 className="text-sm font-bold text-amd-text">
-              Không thể tải dữ liệu điện năng
-            </h2>
-            <p className="text-xs text-amd-muted">
-              Chưa nhận được phản hồi từ bộ đo công suất. Vui lòng kiểm tra và thử lại.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => void fetchAll(true)}
-            disabled={refreshing}
-            className="mt-1 inline-flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-dark px-3.5 py-2 text-xs font-semibold text-amd-text transition-colors hover:border-emerald-500/60 hover:bg-amd-card-hover/60 disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            <span>Thử lại</span>
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   const canNavigateActiveGame = Boolean(
     live?.activeGameId && live.activeGameId > 0 && onSelectGame,
   );
@@ -1086,9 +1064,21 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
   const barSlotWidth = barCount > 0 ? barPlotWidth / barCount : barPlotWidth;
   const barWidth = Math.max(6, Math.min(34, barSlotWidth * 0.62));
   const reversedNiceTicks = [...niceY.ticks].reverse();
+  const hasComponentHistory = dashboard !== null && selectedSummary.trackedHours > 0;
+  const componentPower = {
+    vga: { watts: live?.gpuWatts, source: live?.gpuSource },
+    cpu: { watts: live?.cpuWatts, source: live?.cpuSource },
+    monitor: { watts: live?.monitorWatts, source: live?.monitorSource },
+    systemBase: { watts: live?.systemBaseWatts, source: live?.systemBaseSource },
+    fanLed: { watts: live?.fanLedWatts, source: live?.fanLedSource },
+    psuLoss: {
+      watts: psuLossActive ? live?.psuLossWatts : undefined,
+      source: psuLossActive ? 'estimated' as const : undefined,
+    },
+  };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5 px-6 py-6">
+    <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
       {/* BAND 1: Compact Header & Unified Controls */}
       <header className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0 space-y-1">
@@ -1169,7 +1159,10 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
 
           <button
             type="button"
-            onClick={() => void fetchAll(true)}
+            onClick={() => {
+              if (powerTab === 'components') setHardwareRefreshVersion((value) => value + 1);
+              void fetchAll(true);
+            }}
             disabled={refreshing}
             className="inline-flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-3 py-2 text-xs font-semibold text-amd-text transition-colors hover:bg-amd-card-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-50"
           >
@@ -1196,6 +1189,62 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
         </div>
       </header>
 
+      <div role="group" aria-label="Chế độ xem điện năng" className="flex items-end gap-4 border-b border-amd-border">
+        {([
+          { id: 'overview', label: 'Tổng quan', Icon: LayoutDashboard },
+          { id: 'components', label: 'Linh kiện', Icon: Component },
+        ] as const).map(({ id, label, Icon }) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={powerTab === id}
+            onClick={() => setPowerTab(id)}
+            className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-1.5 pb-2.5 pt-1 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400 ${
+              powerTab === id
+                ? "border-emerald-400 text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700"
+                : 'border-transparent text-amd-muted hover:text-amd-text'
+            }`}
+          >
+            <Icon className="size-3.5" aria-hidden="true" />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {powerTab === 'components' ? (
+        <PowerComponentsView
+          period={periodLabel}
+          refreshVersion={hardwareRefreshVersion}
+          rows={displayComponentRows.map((item) => {
+            const { watts, source } = componentPower[item.id];
+            const hasReading = watts != null && source != null && source !== 'unavailable';
+            let sourceLabel = null;
+            if (hasReading) {
+              if (item.id === 'psuLoss') sourceLabel = 'Theo hiệu suất PSU';
+              else if (source === 'estimated') sourceLabel = 'Ước tính';
+              else if (source === 'preset') sourceLabel = 'Theo mẫu';
+              else sourceLabel = getPowerSourceLabel(source);
+            }
+            return {
+              id: item.id,
+              label: item.label,
+              dotClass: item.dotClass,
+              liveWatts: hasReading ? formatWatts(watts) : null,
+              sourceLabel,
+              energy: hasComponentHistory ? formatKwh(item.kwh, 4) : null,
+              cost: hasComponentHistory ? formatVnd(item.costVnd) : null,
+              percent: item.percent,
+            };
+          })}
+        />
+      ) : !hasRenderableData ? (
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-amd-border bg-amd-card px-6 py-12 text-center">
+          <Zap className="h-8 w-8 text-amd-muted" aria-hidden="true" />
+          <h2 className="text-sm font-bold text-amd-text">Không thể tải dữ liệu điện năng</h2>
+          <p className="text-xs text-amd-muted">Chưa nhận được phản hồi từ bộ đo công suất. Dùng nút Làm mới để thử lại.</p>
+        </div>
+      ) : (
+      <div className="space-y-5">
       {/* BAND 2: Core KPI Summary Strip (1 Unified Card, 4 Metrics) */}
       <section className="rounded-2xl border border-amd-border bg-amd-card">
         <div className="grid grid-cols-2 lg:grid-cols-4">
@@ -3249,6 +3298,8 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
           </div>
         )}
       </section>
+      </div>
+      )}
     </div>
   );
 };

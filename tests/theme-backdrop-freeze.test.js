@@ -30,6 +30,8 @@ function loadTsxModuleWithMockReact(relPath, reactMock) {
   const baseRequire = Module.createRequire(fullPath);
 
   mod.require = (specifier) => {
+    // The legacy canvas tests mount the backdrop and leave video playback to the renderer.
+    if (specifier === './ThemeMotionVideo.tsx') return { ThemeMotionVideo: () => null };
     if (specifier === 'react' && reactMock) {
       return reactMock;
     }

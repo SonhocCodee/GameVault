@@ -20,6 +20,7 @@ export function DesktopCommunity({
   profileRequest,
   notificationRequest,
   discoverRequest,
+  shopRequest,
   highlightPrompt,
   onLocalGame,
 }: {
@@ -30,6 +31,7 @@ export function DesktopCommunity({
   profileRequest?: number;
   notificationRequest?: number;
   discoverRequest?: number;
+  shopRequest?: number;
   highlightPrompt?: { key: number; payload: import("../../shared/types.js").HighlightPromptPayload } | null;
   onLocalGame?: (id: number) => void;
 }) {
@@ -121,6 +123,7 @@ export function DesktopCommunity({
         profileRequest={profileRequest}
         notificationRequest={notificationRequest}
         discoverRequest={discoverRequest}
+        shopRequest={shopRequest}
         highlightPrompt={highlightPrompt}
         onLocalGame={onLocalGame}
         games={games.map(gameToPublic)}

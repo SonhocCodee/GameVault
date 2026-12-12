@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import worker from '../worker/src/index.ts';
-import { SHOP_ITEMS, SHOP_REWARDS } from '../src/shared/shop.ts';
+import { SHOP_GAME_ITEMS, SHOP_REWARDS } from '../src/shared/shop.ts';
 import { createTestSessionToken, createTestWorkerEnv } from './test-helpers-cloudflare.js';
 
 async function fixture() {
@@ -17,6 +17,7 @@ async function fixture() {
       .run(uid, email, uid, uid);
   }
   d1.sqlite.exec(readFileSync(new URL('../worker/migrations/0021_gamevault_shop.sql', import.meta.url), 'utf8'));
+  d1.sqlite.exec(readFileSync(new URL('../worker/migrations/0033_shop_keep_earning_when_closed.sql', import.meta.url), 'utf8'));
   const call = (path, uid, method = 'GET', body) => worker.fetch(new Request(`https://example.com/api/community${path}`, {
     method, headers: uid ? { Authorization: `Bearer ${tokens[uid]}` } : {},
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -35,7 +36,7 @@ async function fixture() {
   return { call, state, enable, addPost, db: d1.sqlite };
 }
 
-test('the shop is closed by default, with 45 items at launch and gated admin access', async () => {
+test('the shop is closed by default and lists only published game sets', async () => {
   const f = await fixture();
   assert.deepEqual(await (await f.call('/shop/catalog')).json(), { enabled: false, items: [] });
   assert.equal((await f.call('/shop/me', 'alice')).status, 403);
@@ -43,10 +44,23 @@ test('the shop is closed by default, with 45 items at launch and gated admin acc
   assert.equal((await f.enable()).status, 200);
   const { enabled, items } = await (await f.call('/shop/catalog')).json();
   assert.equal(enabled, true);
-  assert.deepEqual(items, SHOP_ITEMS);
-  assert.equal(new Set(items.map(({ id }) => id)).size, 45);
-  for (const category of ['avatar', 'frame', 'banner', 'name']) assert.equal(items.filter((item) => item.category === category).length, 10);
-  assert.deepEqual(items.filter((item) => item.category === 'theme').map(({ price }) => price), [0, 360, 400, 460, 520]);
+  assert.deepEqual(items, SHOP_GAME_ITEMS);
+  assert.equal(new Set(items.map(({ id }) => id)).size, items.length);
+  for (const id of ['ff7-rebirth', 'ghost-of-tsushima']) {
+    assert.deepEqual(items.filter(({ gameSetId }) => gameSetId === id).map(({ category }) => category), ['avatar', 'frame', 'banner', 'theme']);
+  }
+  for (const id of ['elden-ring', 'cyberpunk-2077', 'black-myth-wukong', 'persona-5-royal', 'hollow-knight']) {
+    const setItems = items.filter(({ gameSetId }) => gameSetId === id);
+    assert.deepEqual(setItems.map(({ category }) => category), ['theme']);
+    assert.equal(setItems[0].image, undefined);
+    assert.equal(setItems[0].video, undefined);
+    assert.ok(setItems[0].pattern && setItems[0].pattern.length > 0);
+    assert.equal(setItems[0].price, 400);
+  }
+  for (const item of items) {
+    if (item.image) assert.ok(existsSync(new URL(`../public/${item.image}`, import.meta.url)));
+    if (item.video) assert.ok(existsSync(new URL(`../public/${item.video}`, import.meta.url)));
+  }
   assert.equal((await f.call('/shop/me')).status, 401);
 });
 
@@ -125,54 +139,104 @@ test('purchases debit once, equipment requires ownership, and theme selection st
   const f = await fixture();
   await f.enable();
   const purchase = (itemId) => f.call('/shop/purchase', 'alice', 'POST', { itemId });
-  assert.equal((await purchase('avatar-orbit')).status, 409);
+  assert.equal((await purchase('avatar-orbit')).status, 404);
+  assert.equal((await purchase('avatar-ff7-rebirth')).status, 409);
   f.db.prepare("INSERT INTO shop_ledger(event_id,uid,day,reason,amount) VALUES ('test','alice',date('now'),'test',380)").run();
-  const results = await Promise.all([purchase('avatar-orbit'), purchase('avatar-orbit')]);
+  const results = await Promise.all([purchase('avatar-ff7-rebirth'), purchase('avatar-ff7-rebirth')]);
   assert.ok(results.every((response) => response.status === 200));
-  assert.equal((await f.state('alice')).balance, 320);
-  assert.equal((await purchase('theme-neon')).status, 200);
+  assert.equal((await f.state('alice')).balance, 290);
+  assert.equal((await purchase('theme-neon')).status, 404);
   const equip = (slot, itemId) => f.call('/shop/equip', 'alice', 'PUT', { slot, itemId });
   assert.equal((await equip('theme', 'theme-neon')).status, 400);
-  assert.equal((await equip('avatar', 'avatar-ember')).status, 403);
-  assert.equal((await equip('avatar', 'avatar-orbit')).status, 200);
+  assert.equal((await equip('avatar', 'avatar-ember')).status, 400);
+  assert.equal((await equip('avatar', 'avatar-ghost-of-tsushima')).status, 403);
+  assert.equal((await equip('avatar', 'avatar-ff7-rebirth')).status, 200);
   const id = await f.addPost('alice');
   const post = await (await f.call(`/posts/${id}`)).json();
-  assert.deepEqual(post.shopLook, { avatar: 'avatar-orbit' });
+  assert.deepEqual(post.shopLook, { avatar: 'avatar-ff7-rebirth' });
   const profile = await (await f.call('/profiles/alice')).json();
-  assert.deepEqual(profile.shopLook, { avatar: 'avatar-orbit' });
+  assert.deepEqual(profile.shopLook, { avatar: 'avatar-ff7-rebirth' });
   assert.equal(profile.owned, undefined);
   assert.equal((await equip('avatar', null)).status, 200);
   assert.deepEqual((await f.state('alice')).look, {});
-  // Free starter set (Arcade + Neon theme) is available to newcomers with 0 balance.
+  // Free Neon theme stays available with 0 balance; retired legacy Arcade/icon/frame items are removed and auto-reset to default.
   const newbie = await f.state('new-player');
   assert.equal(newbie.balance, 0);
-  for (const freeId of ['avatar-arcade', 'frame-arcade', 'banner-arcade', 'name-arcade', 'theme-neon']) {
-    assert.ok(newbie.owned.includes(freeId));
+  assert.ok(newbie.owned.includes('theme-neon'));
+  for (const retiredId of ['avatar-arcade', 'frame-arcade', 'banner-arcade', 'name-arcade']) {
+    assert.ok(!newbie.owned.includes(retiredId));
   }
-  assert.equal((await f.call('/shop/equip', 'new-player', 'PUT', { slot: 'avatar', itemId: 'avatar-arcade' })).status, 200);
+  f.db.prepare("INSERT INTO shop_equipped(uid,slot,item_id) VALUES ('new-player','frame','frame-arcade'),('new-player','avatar','avatar-arcade')").run();
+  assert.deepEqual((await f.state('new-player')).look, {});
+  const newbieProfile = await (await f.call('/profiles/new-player')).json();
+  assert.equal(newbieProfile.shopLook, undefined);
+  assert.equal((await f.call('/shop/equip', 'new-player', 'PUT', { slot: 'avatar', itemId: 'avatar-arcade' })).status, 400);
   const stats = await (await f.call('/shop/admin/stats', 'admin')).json();
   assert.deepEqual(stats, { daysToFirstPurchase: 0, weeklyContributors: 1, publicPurchases: 1, publicEquipped: 1 });
   assert.equal((await f.call('/shop/admin/stats', 'bob')).status, 403);
 });
 
+test('game set items can be bought independently and retired equipped items fall back to default', async () => {
+  const f = await fixture();
+  await f.enable();
+  f.db.prepare("INSERT INTO shop_equipped(uid,slot,item_id) VALUES ('alice','avatar','avatar-orbit')").run();
+  f.db.prepare("INSERT INTO shop_ledger(event_id,uid,day,reason,amount) VALUES ('test','alice',date('now'),'test',730)").run();
+  for (const itemId of ['frame-ff7-rebirth', 'banner-ff7-rebirth', 'theme-ff7-rebirth']) {
+    assert.equal((await f.call('/shop/purchase', 'alice', 'POST', { itemId })).status, 200);
+  }
+  for (const [slot, itemId] of [['frame', 'frame-ff7-rebirth'], ['banner', 'banner-ff7-rebirth']]) {
+    assert.equal((await f.call('/shop/equip', 'alice', 'PUT', { slot, itemId })).status, 200);
+  }
+  const state = await f.state('alice');
+  assert.equal(state.balance, 0);
+  assert.ok(state.owned.includes('theme-ff7-rebirth'));
+  assert.deepEqual(state.look, { frame: 'frame-ff7-rebirth', banner: 'banner-ff7-rebirth' });
+});
+
 test('comments and reviews include the public banner for profile previews', async () => {
   const f = await fixture();
   await f.enable();
-  f.db.prepare("INSERT INTO shop_owned(uid,item_id) VALUES ('bob','banner-rain')").run();
-  const equipped = await f.call('/shop/equip', 'bob', 'PUT', { slot: 'banner', itemId: 'banner-rain' });
+  f.db.prepare("INSERT INTO shop_owned(uid,item_id) VALUES ('bob','banner-ff7-rebirth')").run();
+  const equipped = await f.call('/shop/equip', 'bob', 'PUT', { slot: 'banner', itemId: 'banner-ff7-rebirth' });
   assert.equal(equipped.status, 200);
   const id = await f.addPost('alice');
   await f.call(`/posts/${id}/comments`, 'bob', 'POST', { body: 'Good tip' });
   const comments = await (await f.call(`/posts/${id}/comments`)).json();
-  assert.deepEqual(comments.items[0].shopLook, { banner: 'banner-rain' });
+  assert.deepEqual(comments.items[0].shopLook, { banner: 'banner-ff7-rebirth' });
   f.db.prepare(`INSERT INTO ratings(id,uid,game_key,game_title,score,review)
     VALUES ('bob-review','bob','814380','Sekiro',9,'A good game')`).run();
   const reviews = await (await f.call('/games/814380/reviews')).json();
-  assert.deepEqual(reviews.items[0].shopLook, { banner: 'banner-rain' });
+  assert.deepEqual(reviews.items[0].shopLook, { banner: 'banner-ff7-rebirth' });
   const profiles = await (await f.call('/profiles?q=Player', 'alice')).json();
   const bobProfile = profiles.items.find((p) => p.uid === 'bob');
-  assert.deepEqual(bobProfile.shopLook, { banner: 'banner-rain' });
+  assert.deepEqual(bobProfile.shopLook, { banner: 'banner-ff7-rebirth' });
   const notifications = await (await f.call('/notifications', 'alice')).json();
   const actor = notifications.items.find((n) => n.uid === 'bob');
-  assert.deepEqual(actor.shopLook, { banner: 'banner-rain' });
+  assert.deepEqual(actor.shopLook, { banner: 'banner-ff7-rebirth' });
+});
+
+test('closing the shop locks catalog, purchases, and equips while keeping coin earning active', async (t) => {
+  const f = await fixture();
+  await f.enable();
+  const now = Date.parse('2026-12-02T21:00:00Z');
+  t.mock.method(Date, 'now', () => now);
+  f.db.prepare('UPDATE shop_config SET launched_at=?').run('2026-12-01T00:00:00Z');
+  assert.equal((await f.call('/shop/admin/config', 'admin', 'PUT', { enabled: false })).status, 200);
+
+  assert.deepEqual(await (await f.call('/shop/catalog')).json(), { enabled: false, items: [] });
+  assert.equal((await f.call('/shop/me', 'alice')).status, 403);
+  assert.equal((await f.call('/shop/purchase', 'alice', 'POST', { itemId: 'avatar-ff7-rebirth' })).status, 403);
+  assert.equal((await f.call('/shop/equip', 'alice', 'PUT', { slot: 'avatar', itemId: 'avatar-ff7-rebirth' })).status, 403);
+
+  const postId = await f.addPost('alice');
+  assert.equal((await f.call(`/posts/${postId}/comments`, 'bob', 'POST', { body: 'Still earning' })).status, 201);
+  assert.equal((await f.call(`/posts/${postId}/like`, 'bob', 'PUT')).status, 200);
+  const start = Math.floor(now / 1000) - 1800;
+  const windows = Array.from({ length: 30 }, (_, i) => ({ start: start + i * 60, end: start + (i + 1) * 60 }));
+  assert.equal((await f.call('/shop/play', 'alice', 'POST', { windows })).status, 200);
+
+  const aliceBalance = f.db.prepare('SELECT coalesce(sum(amount),0) AS balance FROM shop_ledger WHERE uid=?').get('alice').balance;
+  const bobBalance = f.db.prepare('SELECT coalesce(sum(amount),0) AS balance FROM shop_ledger WHERE uid=?').get('bob').balance;
+  assert.equal(aliceBalance, SHOP_REWARDS.postCoins + SHOP_REWARDS.likeReceived + SHOP_REWARDS.playCoins);
+  assert.equal(bobBalance, SHOP_REWARDS.commentCoins + SHOP_REWARDS.likeGiven);
 });

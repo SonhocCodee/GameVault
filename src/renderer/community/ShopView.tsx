@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronRight, Coins, Gamepad2, Heart, Image, MessageSquareText, Monitor, Package, Pencil, RefreshCw, ShoppingBag, Type } from 'lucide-react';
-import { SHOP_REWARDS, shopItem, type ShopCategory, type ShopItem, type ShopLook, type ShopState } from '../../shared/shop.ts';
+import { SHOP_LEGACY_ITEMS, SHOP_REWARDS, shopItem, type ShopCategory, type ShopItem, type ShopLook, type ShopState } from '../../shared/shop.ts';
 import type { CommunityAdapter, PublicProfile } from '../../shared/community.ts';
 import { getShopTheme, previewShopTheme, setShopTheme } from '../shop-theme.ts';
 import { communityError, qualifyCommunityUrl } from './client.ts';
@@ -14,21 +14,22 @@ const asCoins = (amount: number) => `${currency.format(amount)} xu`;
 const prefix = '/shop';
 const categories = [
   { id: 'avatar', label: 'Avatar', Icon: Gamepad2 },
-  { id: 'frame', label: 'Khung động', Icon: Package },
+  { id: 'frame', label: 'Khung avatar', Icon: Package },
   { id: 'banner', label: 'Nền hồ sơ', Icon: Image },
   { id: 'name', label: 'Tên RGB', Icon: Type },
   { id: 'theme', label: 'Theme app', Icon: Monitor },
 ] as const;
 const views = [['store', 'Cửa hàng', ShoppingBag], ['owned', 'Tủ đồ', Package], ['quests', 'Nhiệm vụ', Gamepad2]] as const;
+const categoryLabels = new Map<ShopCategory, string>(categories.map(({ id, label }) => [id, label]));
 const transactionNames: Record<string, string> = {
   play: 'Chơi game', post: 'Đăng bài', comment: 'Bình luận', like_given: 'Thả tim',
   like_received: 'Nhận tim', reversal: 'Điều chỉnh xu',
 };
 
-function TileArt({ item }: { item: ShopItem }) {
+function TileArt({ item, avatar }: { item: ShopItem; avatar?: string }) {
   if (item.category === 'banner' || item.category === 'theme') return <ShopBanner item={item} theme={item.category === 'theme'} />;
   if (item.category === 'name') return <ShopName itemId={item.id}>GameVault</ShopName>;
-  return <Avatar size={50} look={item.category === 'avatar' ? { avatar: item.id } : { frame: item.id }} />;
+  return <Avatar size={50} look={item.category === 'avatar' ? { avatar: item.id } : { avatar, frame: item.id }} />;
 }
 
 const SHOP_ME_TTL_MS = 120_000;
@@ -46,8 +47,9 @@ export function ShopView({ api, user, desktop, items, onEquip, cache }: {
   const initialShopState = cache && shopCacheKey ? (cache.peek<ShopState>(shopCacheKey) ?? null) : null;
   const [view, setView] = useState<typeof views[number][0]>('store');
   const [category, setCategory] = useState<ShopCategory>('avatar');
+  const [selectedSet, setSelectedSet] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [trial, setTrial] = useState<ShopLook>({});
+  const [previewSelected, setPreviewSelected] = useState(true);
   const [state, setState] = useState<ShopState | null>(initialShopState);
   const [activeTheme, setActiveTheme] = useState<string | null>(() => desktop && uid ? getShopTheme(uid) : null);
   const [testingTheme, setTestingTheme] = useState(false);
@@ -110,9 +112,20 @@ export function ShopView({ api, user, desktop, items, onEquip, cache }: {
 
   const filters = categories.filter(({ id }) => desktop || id !== 'theme');
   const owned = new Set(state?.owned);
-  const catalog = items.filter((item) => item.category === category && (view !== 'owned' || owned.has(item.id)));
+  const visibleSetItems = items.filter((entry) => entry.gameSetId && (desktop || entry.category !== 'theme'));
+  const setIds = [...new Set(visibleSetItems.map((entry) => entry.gameSetId as string))];
+  const activeSetId = selectedSet && setIds.includes(selectedSet) ? selectedSet : setIds[0];
+  const setItems = visibleSetItems.filter((entry) => entry.gameSetId === activeSetId);
+  const setCover = setItems.find((entry) => entry.category === 'banner') ?? setItems.find((entry) => entry.category === 'theme') ?? setItems[0];
+  const setAvatar = setItems.find((entry) => entry.category === 'avatar')?.id;
+  const catalog = view === 'store'
+    ? setItems
+    : [...items, ...SHOP_LEGACY_ITEMS].filter((entry) => entry.category === category && owned.has(entry.id));
   const item = catalog.find((entry) => entry.id === selected) ?? catalog[0];
-  const look = { ...user?.shopLook, ...state?.look, ...trial, ...(item && item.category !== 'theme' ? { [item.category]: item.id } : {}) };
+  const equippedLook = state?.look ?? user?.shopLook;
+  const look = item && item.category !== 'theme' && previewSelected
+    ? { ...equippedLook, [item.category]: item.id }
+    : equippedLook ?? {};
   const banner = shopItem(look.banner, 'banner');
   const baseBanner = qualifyCommunityUrl(api.publicBase, user?.bannerUrl ?? '');
   const isOwned = !!item && owned.has(item.id);
@@ -129,7 +142,7 @@ export function ShopView({ api, user, desktop, items, onEquip, cache }: {
     setPreview(null);
     setSelected(next.id);
     setFeedback('');
-    if (next.category !== 'theme') setTrial((prev) => ({ ...prev, [next.category]: next.id }));
+    setPreviewSelected(true);
   }
 
   async function action(entry: ShopItem) {
@@ -161,11 +174,7 @@ export function ShopView({ api, user, desktop, items, onEquip, cache }: {
         const next = await api.request<ShopState>(`${prefix}/equip`, 'PUT', { slot: entry.category, itemId: equippedNow ? null : entry.id });
         setState(next);
         if (cache && shopCacheKey) cache.set(shopCacheKey, next, SHOP_ME_TTL_MS);
-        setTrial((previous) => {
-          const updated = { ...previous };
-          if (entry.category !== 'theme') delete updated[entry.category];
-          return updated;
-        });
+        setPreviewSelected(false);
         onEquip(next.look);
         setFeedback(equippedNow ? 'Đã tháo trang bị.' : `Đã trang bị ${entry.name}.`);
       }
@@ -191,9 +200,10 @@ export function ShopView({ api, user, desktop, items, onEquip, cache }: {
         {uid && <button type="button" className="gv-shop-refresh" disabled={loading || busy} onClick={() => void loadShopState(true)}><RefreshCw size={15} /> Làm mới</button>}
       </div>
     </header>
+    {import.meta.env.DEV && <p className="gv-muted">Bản dev · Tất cả trang bị đã mở miễn phí để thử.</p>}
     <nav className="gv-shop-views" aria-label="Cửa hàng và nhiệm vụ">
       {views.map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => {
-        resetThemePreview(); setPreview(null); setView(id); setFeedback('');
+        resetThemePreview(); setPreview(null); setView(id); setSelected(null); setPreviewSelected(true); setFeedback('');
       }}><Icon size={17} />{label}</button>)}
     </nav>
     {error && <p className="gv-error" role="alert">{error}</p>}
@@ -217,17 +227,31 @@ export function ShopView({ api, user, desktop, items, onEquip, cache }: {
         {state.history.map((entry) => <div key={entry.id}><span>{transactionNames[entry.reason] ?? shopItem(entry.itemId)?.name ?? 'Mua trang bị'}</span><b>{entry.amount > 0 ? '+' : ''}{asCoins(entry.amount)}</b></div>)}
       </div>}
     </div> : <>
-      <div className="gv-shop-filters" aria-label="Loại trang bị">
+      {view === 'owned' && <div className="gv-shop-filters" aria-label="Loại trang bị">
         {filters.map(({ id, label, Icon }) => <button type="button" key={id} aria-pressed={category === id} onClick={() => {
-          resetThemePreview(); setCategory(id); setSelected(null); setPreview(null); setFeedback('');
+          resetThemePreview(); setCategory(id); setSelected(null); setPreview(null); setPreviewSelected(true); setFeedback('');
         }}><Icon size={15} />{label}</button>)}
-      </div>
+      </div>}
+      {view === 'store' && setIds.length > 1 && <div className="gv-shop-filters" aria-label="Bộ theo trò chơi">
+        {setIds.map((id) => <button type="button" key={id} aria-pressed={activeSetId === id} onClick={() => {
+          resetThemePreview(); setPreview(null); setSelectedSet(id); setSelected(null); setPreviewSelected(true); setFeedback('');
+        }}>{visibleSetItems.find((e) => e.gameSetId === id)?.collection}</button>)}
+      </div>}
       {item ? <div className="gv-shop-layout">
-        <div className="gv-shop-catalog" aria-label="Danh sách trang bị">
+        <div className="gv-shop-products">
+          {view === 'store' && setCover && <header className="gv-shop-set-cover">
+            <ShopBanner item={setCover} theme={setCover.category === 'theme'} />
+            <h3>{setCover.collection}</h3>
+          </header>}
+          <div className="gv-shop-catalog" aria-label="Danh sách trang bị">
           {catalog.map((entry) => <button type="button" key={entry.id} className="gv-shop-tile" aria-pressed={item.id === entry.id} onClick={() => choose(entry)}>
-            <span className="gv-shop-tile-art"><TileArt item={entry} /></span>
-            <span className="gv-shop-tile-caption"><strong>{entry.name}</strong><span>{owned.has(entry.id) ? 'Đã sở hữu' : entry.price === 0 ? 'Miễn phí' : asCoins(entry.price)}</span></span>
+            <span className="gv-shop-tile-art"><TileArt item={entry} avatar={view === 'store' ? setAvatar : undefined} /></span>
+            <span className="gv-shop-tile-caption">
+              {view === 'store' && <small>{categoryLabels.get(entry.category)}</small>}
+              <strong>{entry.name}</strong><span>{import.meta.env.DEV && view === 'store' ? 'Miễn phí' : owned.has(entry.id) ? 'Đã sở hữu' : entry.price === 0 ? 'Miễn phí' : asCoins(entry.price)}</span>
+            </span>
           </button>)}
+          </div>
         </div>
         <aside className="gv-shop-preview" aria-label="Xem thử trang bị">
           <div className="gv-shop-profile-preview">
@@ -254,8 +278,8 @@ export function ShopView({ api, user, desktop, items, onEquip, cache }: {
           </div>
         </aside>
       </div> : <div className="gv-shop-empty">
-        <Package size={25} /><p>{uid ? 'Bạn chưa sở hữu trang bị loại này.' : 'Đăng nhập để xem tủ đồ.'}</p>
-        <button className="gv-primary" type="button" onClick={() => setView('store')}>Xem cửa hàng</button>
+        <Package size={25} /><p>{view === 'store' ? 'Cửa hàng chưa có bộ trang bị.' : uid ? 'Bạn chưa sở hữu trang bị loại này.' : 'Đăng nhập để xem tủ đồ.'}</p>
+        {view === 'owned' && <button className="gv-primary" type="button" onClick={() => setView('store')}>Xem cửa hàng</button>}
       </div>}
     </>}
     {preview && <ThemePreview

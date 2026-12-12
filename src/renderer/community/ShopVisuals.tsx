@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { shopItem, type ShopItem } from '../../shared/shop.ts';
+import { shopItem, shopThemeWall, type ShopItem } from '../../shared/shop.ts';
 import './shop.css';
 
 const assets = `${import.meta.env.BASE_URL}shop/`;
@@ -23,7 +23,10 @@ function useVisibleMotion() {
   return ref;
 }
 
-export function bannerArtStyle(art: number): React.CSSProperties {
+export function bannerArtStyle(item: ShopItem): React.CSSProperties {
+  if (item.image) return { backgroundImage: `url(${import.meta.env.BASE_URL}${item.image})`, backgroundPosition: 'center', backgroundSize: 'cover' };
+  if (item.gameSetId) return { backgroundImage: shopThemeWall(item), backgroundPosition: 'center', backgroundSize: 'cover' };
+  const { art } = item;
   return {
     backgroundImage: `url(${assets}banners.png)`,
     backgroundPosition: `${(art % 2) * 100}% ${Math.floor(art / 2) * 25}%`,
@@ -36,13 +39,20 @@ function colors(item: ShopItem): React.CSSProperties {
 
 export function ShopAvatarArt({ item, size }: { item: ShopItem; size: number }) {
   return <span aria-hidden="true" className="gv-avatar gv-shop-avatar-art" style={{
-    width: size, height: size, backgroundImage: `url(${assets}avatars.png)`,
-    backgroundPosition: `${(item.art % 5) * 25}% ${Math.floor(item.art / 5) * 100}%`,
+    width: size, height: size,
+    ...(item.image ? bannerArtStyle(item) : {
+      backgroundImage: `url(${assets}avatars.png)`,
+      backgroundPosition: `${(item.art % 5) * 25}% ${Math.floor(item.art / 5) * 100}%`,
+    }),
   }} />;
 }
 
 export function ShopAvatarFrame({ item, children }: { item: ShopItem; children: React.ReactNode }) {
   const ref = useVisibleMotion();
+  if (item.image) return <span className="gv-shop-frame">
+    {children}
+    <span className="gv-shop-frame-image" aria-hidden="true" style={bannerArtStyle(item)} />
+  </span>;
   return <span ref={ref} className="gv-shop-frame gv-shop-motion" data-art={item.art} style={colors(item)}>
     <span className="gv-shop-frame-ink" aria-hidden="true" />
     {children}
@@ -51,9 +61,10 @@ export function ShopAvatarFrame({ item, children }: { item: ShopItem; children: 
 
 export function ShopBanner({ item, theme = false }: { item: ShopItem; theme?: boolean }) {
   const ref = useVisibleMotion();
-  return <span ref={ref} className={`gv-shop-banner gv-shop-motion${theme ? ' gv-shop-banner-static' : ''}`} data-art={item.art} aria-hidden="true" style={theme ? undefined : colors(item)}>
-    <span className="gv-shop-banner-art" style={bannerArtStyle(item.art)} />
-    {!theme && <span className="gv-shop-banner-flow" />}
+  const still = theme || Boolean(item.image);
+  return <span ref={ref} className={`gv-shop-banner gv-shop-motion${still ? ' gv-shop-banner-static' : ''}`} data-art={item.art} aria-hidden="true" style={still ? undefined : colors(item)}>
+    <span className="gv-shop-banner-art" style={bannerArtStyle(item)} />
+    {!still && <span className="gv-shop-banner-flow" />}
   </span>;
 }
 
