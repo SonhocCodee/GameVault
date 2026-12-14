@@ -5,6 +5,12 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
+## 2026-12-14 — GameVault v1.0.54 (dev → main)
+
+- Ship private desktop chat with player search, real-time delivery, message history, unread counts, blocking and Windows notifications.
+- The API Worker already runs the chat changes on top of the previous production bundle. Chat uses a dedicated D1 database and a separate Durable Object. Keep pending shop changes separate.
+- Two local Electron clients exchanged messages against the deployed Worker code using isolated D1 and WebSocket sessions.
+
 ## [2026-12-14 16:11] — Máy: CNTT-PM6 — Branch: dev → main (v1.0.53)
 
 ### Tóm tắt công việc

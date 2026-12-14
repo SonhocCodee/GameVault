@@ -1,0 +1,140 @@
+import type { Env, RouteHandler } from '../types.ts';
+import { communityAvatar, CommunityError, jsonBody, rateLimit, requireUser, visibleTo } from '../community-common.ts';
+import { jsonResponse } from '../utils.ts';
+import { invalidate, issueTicket, upgradeChat } from '../chat-live.ts';
+
+const reply = (data: unknown) => jsonResponse(data, 200, { 'Cache-Control': 'private, no-store' });
+const unblocked = `NOT EXISTS(SELECT 1 FROM chat_blocks WHERE
+  (owner=? AND peer=?) OR (owner=? AND peer=?))`;
+
+async function account(request: Request, env: Env) {
+  const { uid } = await requireUser(request, env);
+  if (!env.CHAT_DB) throw new CommunityError('Chat chưa sẵn sàng', 503);
+  if (new URL(request.url).searchParams.get('as') !== uid) throw new CommunityError('Tài khoản đã thay đổi', 403);
+  return { uid, db: env.CHAT_DB };
+}
+
+function pair(uid: string, peer: string | null) {
+  if (typeof peer !== 'string' || !peer || peer.length > 128 || peer === uid) throw new CommunityError('Người nhận không hợp lệ', 400);
+  const [a, b] = [uid, peer].sort();
+  return { peer, a, b };
+}
+
+async function profiles(request: Request, env: Env, ids: string[]) {
+  const people = new Map<string, { uid: string; nickname: string; avatarUrl: string | null }>();
+  for (let start = 0; start < ids.length; start += 90) {
+    const batch = ids.slice(start, start + 90);
+    const rows = await env.DB.prepare(`SELECT u.uid,p.nickname,
+      COALESCE('/community/profile-presets/avatars/'||p.avatar_preset||'.svg',u.photo_url) AS avatar
+      FROM users u LEFT JOIN community_profiles p ON p.uid=u.uid
+      WHERE u.uid IN (${batch.map(() => '?').join(',')}) AND COALESCE(p.suspended,0)=0`)
+      .bind(...batch).all<{ uid: string; nickname: string; avatar: string }>();
+    for (const row of rows.results || []) people.set(row.uid, {
+      uid: row.uid, nickname: row.nickname || 'Người chơi', avatarUrl: communityAvatar(request, row.avatar, env),
+    });
+  }
+  return people;
+}
+
+export function registerChatRoutes(add: (method: string, path: string, handler: RouteHandler) => void) {
+  add('GET', '/chat/live', upgradeChat);
+  add('POST', '/chat/ticket', async (request, env) => {
+    const { uid } = await account(request, env);
+    return reply({ ticket: await issueTicket(env, uid) });
+  });
+
+  add('GET', '/chat/inbox', async (request, env) => {
+    const { uid, db } = await account(request, env);
+    const { results = [] } = await db.prepare(`SELECT CASE WHEN c.a=? THEN c.b ELSE c.a END AS peer,
+      m.id,m.sender,substr(m.body,1,100) AS body,m.sent,
+      EXISTS(SELECT 1 FROM chat_blocks WHERE owner=? AND peer=CASE WHEN c.a=? THEN c.b ELSE c.a END) AS blocked,
+      (SELECT count(*) FROM messages x WHERE x.thread=c.id AND x.id>COALESCE(r.last_read,0) AND x.sender<>?) AS unread
+      FROM conversations c JOIN messages m ON m.id=c.last_id
+      LEFT JOIN conversation_reads r ON r.thread=c.id AND r.uid=?
+      WHERE c.a=? OR c.b=? ORDER BY m.id DESC`).bind(uid,uid,uid,uid,uid,uid,uid).all<{peer:string}>();
+    const people = await profiles(request, env, results.map(row => row.peer));
+    return reply(results.map(row => ({ ...row, person: people.get(row.peer) || { uid: row.peer, nickname: 'Người chơi' } })));
+  });
+
+  add('GET', '/chat/messages', async (request, env, { url }) => {
+    const { uid, db } = await account(request, env);
+    const { peer,a,b } = pair(uid, url.searchParams.get('peer'));
+    const before = Number(url.searchParams.get('before') ?? Number.MAX_SAFE_INTEGER);
+    if (!Number.isSafeInteger(before) || before < 1) throw new CommunityError('Mốc tin nhắn không hợp lệ', 400);
+    const { results = [] } = await db.prepare(`SELECT id,sender,body,sent FROM messages
+      WHERE thread=(SELECT id FROM conversations WHERE a=? AND b=?) AND id<? ORDER BY id DESC LIMIT 31`)
+      .bind(a,b,before).all();
+    const blocked = await db.prepare('SELECT 1 FROM chat_blocks WHERE owner=? AND peer=?').bind(uid,peer).first();
+    return reply({ messages: results.slice(0,30).reverse(), more: results.length > 30, blocked: !!blocked });
+  });
+
+  add('POST', '/chat/messages', async (request, env) => {
+    const { uid, db } = await account(request, env);
+    const data = await jsonBody(request, 32768);
+    const { peer,a,b } = pair(uid, data?.peer);
+    const body = typeof data.body === 'string' ? data.body.trim() : '';
+    const nonce = data.nonce;
+    if (!body || [...body].length > 2000 || typeof nonce !== 'string' || !/^[\w-]{8,64}$/.test(nonce))
+      throw new CommunityError('Tin nhắn không hợp lệ', 400);
+
+    const lookup = () => db.prepare(`SELECT m.id,m.sender,m.body,m.sent,c.a,c.b FROM messages m
+      JOIN conversations c ON c.id=m.thread WHERE m.sender=? AND m.nonce=?`).bind(uid,nonce).first();
+    const validate = (row: {a:string;b:string;body:string}) => {
+      if (row.a !== a || row.b !== b || row.body !== body) throw new CommunityError('Mã tin nhắn đã được dùng', 409);
+      return reply(row);
+    };
+    const previous = await lookup();
+    if (previous) return validate(previous);
+    await rateLimit(env, uid, 'chat-send', 20);
+    const recipient = await env.DB.prepare(`SELECT u.uid FROM users u
+      LEFT JOIN community_profiles p ON p.uid=u.uid
+      WHERE u.uid=? AND COALESCE(p.suspended,0)=0 AND ${visibleTo('u')}`)
+      .bind(peer,uid,uid).first();
+    if (!recipient) throw new CommunityError('Không thể gửi tin tới người này', 403);
+
+    // All three writes run in one D1 transaction. Check blocks inside the transaction.
+    const guard = [uid,peer,peer,uid];
+    const [,insert] = await db.batch([
+      db.prepare(`INSERT OR IGNORE INTO conversations(a,b) SELECT ?,? WHERE ${unblocked}`).bind(a,b,...guard),
+      db.prepare(`INSERT OR IGNORE INTO messages(thread,sender,nonce,body,sent)
+        SELECT id,?,?,?,? FROM conversations WHERE a=? AND b=? AND ${unblocked}`)
+        .bind(uid,nonce,body,Date.now(),a,b,...guard),
+      db.prepare(`UPDATE conversations SET last_id=(SELECT MAX(id) FROM messages WHERE thread=conversations.id)
+        WHERE a=? AND b=? AND EXISTS(SELECT 1 FROM messages WHERE thread=conversations.id AND sender=? AND nonce=? AND id>COALESCE(last_id,0))`).bind(a,b,uid,nonce),
+    ]);
+    if (insert.meta?.size_after >= 400_000_000) {
+      console.warn('Chat database above 80% of Free capacity', insert.meta.size_after);
+    }
+    const saved = await lookup();
+    if (!saved) throw new CommunityError('Không thể gửi tin tới người này', 403);
+    const response = validate(saved);
+    if (insert.meta?.changes) await invalidate(env, uid, peer);
+    return response;
+  });
+
+  add('POST', '/chat/read', async (request, env) => {
+    const { uid, db } = await account(request, env);
+    const data = await jsonBody(request);
+    const { a,b } = pair(uid,data?.peer);
+    if (!Number.isSafeInteger(data.id)) throw new CommunityError('Tin nhắn không hợp lệ', 400);
+    const result = await db.prepare(`INSERT INTO conversation_reads(thread,uid,last_read)
+      SELECT c.id,?,m.id FROM conversations c JOIN messages m ON m.thread=c.id WHERE c.a=? AND c.b=? AND m.id=?
+      ON CONFLICT(thread,uid) DO UPDATE SET last_read=excluded.last_read WHERE last_read<excluded.last_read`)
+      .bind(uid,a,b,data.id).run();
+    if (result.meta?.changes) await invalidate(env,uid);
+    return reply({ ok: true });
+  });
+
+  add('POST', '/chat/block', async (request, env) => {
+    const { uid, db } = await account(request, env);
+    const data = await jsonBody(request);
+    const { peer } = pair(uid,data?.peer);
+    if (typeof data.blocked !== 'boolean') throw new CommunityError('Trạng thái không hợp lệ', 400);
+    await rateLimit(env, uid, 'chat-block', 20);
+    if (data.blocked && !(await profiles(request,env,[peer])).has(peer)) throw new CommunityError('Không tìm thấy người nhận', 404);
+    await db.prepare(data.blocked ? 'INSERT OR IGNORE INTO chat_blocks(owner,peer) VALUES (?,?)'
+      : 'DELETE FROM chat_blocks WHERE owner=? AND peer=?').bind(uid,peer).run();
+    await invalidate(env,uid);
+    return reply({ ok: true });
+  });
+}

@@ -14,6 +14,18 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.54',
+    date: '2026-12-14',
+    summary: 'Nhắn tin riêng ngay trong GameVault để rủ bạn chơi mà không cần liên kết Discord.',
+    features: [
+      'Bấm nút chat tròn ở góc dưới bên phải, tìm biệt danh rồi gửi tin nhắn, emoji, đường dẫn hoặc mã phòng.',
+      'Mở cuộc trò chuyện ngay từ hồ sơ, danh sách người chơi hoặc mục Đang chơi.',
+      'Xem lại lịch sử và số tin chưa đọc. Khi GameVault chạy nền, thông báo Windows chỉ hiện tên người gửi.',
+      'Bạn có thể chặn hoặc bỏ chặn người chơi ngay trong khung chat.',
+    ],
+    fixes: [],
+  },
+  {
     version: '1.0.53',
     date: '2026-12-14',
     summary: 'Tắt tiếng triệt để cho video nền của các theme động.',

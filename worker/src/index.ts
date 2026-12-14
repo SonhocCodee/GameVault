@@ -12,6 +12,7 @@ import {
 } from './utils.ts';
 import type { Env, RouteContext } from './types.ts';
 export { CommunityLive } from './community-live.ts';
+export { ChatLive } from './chat-live.ts';
 import { handleInternalReleaseNotify } from './community-live.ts';
 import { registerCommunityRoutes } from './routes/community.ts';
 import { registerShopRoutes } from './routes/shop.ts';

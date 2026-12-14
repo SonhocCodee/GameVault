@@ -75,6 +75,8 @@ export interface RateLimiter {
 }
 
 export interface Env {
+  CHAT_DB?: D1Database;
+  CHAT_LIVE?: Env['COMMUNITY_LIVE'];
   DB: D1Database;
   IMAGE_DB_1?: D1Database;
   IMAGE_DB_2?: D1Database;

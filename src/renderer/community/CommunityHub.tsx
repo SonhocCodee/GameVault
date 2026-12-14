@@ -100,6 +100,8 @@ import { AuthorChip } from "./ProfileHover.tsx";
 import { ProfileEditor } from "./ProfileEditor.tsx";
 import { CommunitySearch } from "./CommunitySearch.tsx";
 import { FollowButton } from "./FollowButton.tsx";
+import { openChat } from "../chat/chat.ts";
+import { MessageCircle as ChatIcon } from "lucide-react";
 import { MonthlyRankings } from "./MonthlyRankings.tsx";
 import { ReleaseCalendar } from "./ReleaseCalendar.tsx";
 import { ShopView } from "./ShopView.tsx";
@@ -1678,8 +1680,15 @@ export function CommunityHub({
   }, [api, tab, peopleKey, hasRoute]);
 
   const followControl = (person: PublicProfile, update: (next: PublicProfile) => void) => (
-    <FollowButton key={person.uid} api={api} profile={person} myUid={me?.uid} onSignIn={() => void signIn()}
-      onError={setError} onChanged={(next) => { update(next); void loadMe(); }} />
+    <div className="gv-actions">
+      {!webReadOnly && me && person.uid !== me.uid && (
+        <button type="button" className="gv-button" onClick={() => openChat(person)}>
+          <ChatIcon size={15} /> Nhắn tin
+        </button>
+      )}
+      <FollowButton key={person.uid} api={api} profile={person} myUid={me?.uid} onSignIn={() => void signIn()}
+        onError={setError} onChanged={(next) => { update(next); void loadMe(); }} />
+    </div>
   );
 
   const renderRankingCard = (g: GameRanking, rank: number, isPodium: boolean) => {
@@ -3693,6 +3702,10 @@ export function CommunityHub({
                                 />
                               )}
                             </button>
+                            {!webReadOnly && me && p.uid !== me.uid && (
+                              <button type="button" className="gv-now-playing-row-action" title={`Nhắn tin cho ${p.nickname}`}
+                                onClick={() => openChat(p)}><ChatIcon size={16} /></button>
+                            )}
                             {canIndividualAct && liveGroup && (
                               <button
                                 type="button"

@@ -76,6 +76,12 @@ const electronAPI: ElectronAPI = {
     return () => { ipcRenderer.removeListener('shop:invite-ready', notify); };
   },
   communityRequest: (path, method, body) => ipcRenderer.invoke('community:request', path, method, body),
+  notifyChat: (uid, peer, name) => ipcRenderer.invoke('chat:notify', uid, peer, name),
+  onChatOpen: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, uid: string, peer: string) => callback(uid, peer);
+    ipcRenderer.on('chat:open', handler);
+    return () => ipcRenderer.removeListener('chat:open', handler);
+  },
   shopPlayPending: () => ipcRenderer.invoke('shop:pending-play') as Promise<boolean>,
   shopResolveVideo: (videoPath) => ipcRenderer.invoke('shop:resolveVideo', videoPath) as Promise<string | null>,
   communityUploadImage: (bytes, mime) => ipcRenderer.invoke('community:uploadImage', bytes, mime),

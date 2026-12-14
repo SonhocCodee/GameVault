@@ -27,6 +27,7 @@ import {
   type PostUpdateDiscordPrompt,
 } from './community/discord-prompt.js';
 import { Navbar } from './components/Navbar.js';
+import { ChatDock } from './chat/ChatDock.tsx';
 import { GameCard, formatDisplayUrl } from './components/GameCard.js';
 import { SyncModal } from './components/SyncModal.js';
 import { WishlistModal } from './components/WishlistModal.js';
@@ -1814,6 +1815,9 @@ export default function App() {
       aria-busy={pending || undefined}
     >
       <ThemeBackdrop paused={isGamingActive || view === 'detail'} />
+      {authStatus?.loggedIn && authStatus.profile?.uid && (
+        <ChatDock key={authStatus.profile.uid} uid={authStatus.profile.uid} />
+      )}
       {/* Top Navbar */}
       <Navbar
         loggedIn={Boolean(authStatus?.loggedIn)}
@@ -2863,7 +2867,7 @@ export default function App() {
 
       {/* Real-time Floating Toast Notification */}
       {toastMsg && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-xl border border-red-500/40 bg-amd-card/95 px-4 py-3 text-sm text-white shadow-2xl backdrop-blur-md animate-in slide-in-from-bottom-3 duration-200">
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-xl border border-red-500/40 bg-amd-card/95 px-4 py-3 text-sm text-white shadow-2xl backdrop-blur-md animate-in slide-in-from-bottom-3 duration-200" style={{ right: 'var(--chat-toast-right, 24px)' }}>
           <Sparkles className="h-4 w-4 text-red-400 animate-pulse" />
           <span className="font-medium">{toastMsg}</span>
           <button

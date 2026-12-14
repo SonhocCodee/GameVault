@@ -668,6 +668,8 @@ function renderDiscordOAuthHtml(
   });
 }
 
+import { registerChatRoutes } from "./chat.ts";
+
 export function registerCommunityRoutes(router: Router) {
   const add = (method: string, path: string, handler: RouteHandler) =>
     router.add(method as any, `/api/community${path}`, async (r, e, c) => {
@@ -678,6 +680,7 @@ export function registerCommunityRoutes(router: Router) {
       }
     });
   registerFollowRoutes(add);
+  registerChatRoutes(add);
   add("GET", "/config", async (_request, env) =>
     jsonResponse({
       googleClientId: env.WEB_GOOGLE_CLIENT_ID?.split(",")[0]?.trim() || null,

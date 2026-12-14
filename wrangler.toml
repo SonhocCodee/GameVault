@@ -88,6 +88,16 @@ binding = "IMAGE_DB_3"
 database_name = "game-vault-images-3"
 database_id = "68a9e524-2741-4dc3-95b5-47ca642cdaa1"
 
+[[d1_databases]]
+binding = "CHAT_DB"
+database_name = "game-vault-chat"
+database_id = "cd0f5f2c-f930-44e6-a337-2d5b96829a64"
+migrations_dir = "worker/chat-migrations"
+
+[[durable_objects.bindings]]
+name = "CHAT_LIVE"
+class_name = "ChatLive"
+
 [[durable_objects.bindings]]
 name = "COMMUNITY_LIVE"
 class_name = "CommunityLive"
@@ -95,6 +105,10 @@ class_name = "CommunityLive"
 [[migrations]]
 tag = "community-live-v1"
 new_sqlite_classes = ["CommunityLive"]
+
+[[migrations]]
+tag = "chat-live-v1"
+new_sqlite_classes = ["ChatLive"]
 
 [triggers]
 crons = ["0 2 * * *", "15 * * * *"]

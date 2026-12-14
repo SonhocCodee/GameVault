@@ -825,6 +825,8 @@ export interface ElectronAPI {
   communityRequest?<T>(path: string, method?: string, body?: unknown): Promise<T>;
   communityUploadImage?(bytes: ArrayBuffer, mime: string): Promise<{ key: string }>;
   getCommunityBaseUrl?(): Promise<string>;
+  notifyChat?(uid: string, peer: string, name: string): Promise<void>;
+  onChatOpen?(callback: (uid: string, peer: string) => void): () => void;
   getPerformancePreview?(gameId: number): Promise<import('./community.ts').PerformancePreview>;
   saveGameGraphics?(gameId: number, graphics: Partial<import('./community.ts').GraphicsContext>): Promise<import('./community.ts').GraphicsContext>;
   getFrameLimit?(gameId: number): Promise<FrameLimitStatus>;
