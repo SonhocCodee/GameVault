@@ -76,10 +76,11 @@ export function PostCard({
 }) {
   const [revealed, setRevealed] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(expanded);
+  const postLook = import.meta.env.DEV && me?.uid && post.uid === me.uid ? me.shopLook : post.shopLook;
   const authorHover = useProfileHover({
     nickname: post.nickname,
     avatarUrl: post.avatarUrl,
-    shopLook: post.shopLook,
+    shopLook: postLook,
   });
   const stickerPacks = useCommentStickerPacks(api);
   const [comments, setComments] = useState<Page<CommunityComment>>({
@@ -218,7 +219,7 @@ export function PostCard({
       ? setReportTarget({ type: "comment", id: commentId })
       : void api.signIn().catch((e) => setError(communityError(e)));
 
-  const authorBanner = shopItem(post.shopLook?.banner, "banner");
+  const authorBanner = shopItem(postLook?.banner, "banner");
   const cardClass = authorBanner
     ? "gv-post-card gv-post-card-has-banner"
     : "gv-post-card";
@@ -244,7 +245,7 @@ export function PostCard({
             <Avatar
               name={post.nickname}
               url={post.avatarUrl}
-              look={post.shopLook}
+              look={postLook}
               size={38}
             />
           </button>
@@ -260,7 +261,7 @@ export function PostCard({
                   onProfile(post.uid);
                 }}
               >
-                <ShopName itemId={post.shopLook?.name}>{post.nickname}</ShopName>
+                <ShopName itemId={postLook?.name}>{post.nickname}</ShopName>
               </button>
               {post.gameKey && post.title && (
                 <button
@@ -739,12 +740,13 @@ function CommentNode({
   onDelete: (commentId: string) => void;
   onReport: (commentId: string) => void;
 }) {
+  const commentLook = import.meta.env.DEV && me?.uid && comment.uid === me.uid ? me.shopLook : comment.shopLook;
   const hover = useProfileHover({
     nickname: comment.nickname,
     avatarUrl: comment.avatarUrl,
-    shopLook: comment.shopLook,
+    shopLook: commentLook,
   });
-  const banner = shopItem(comment.shopLook?.banner, "banner");
+  const banner = shopItem(commentLook?.banner, "banner");
   const isVip = Boolean(comment.vipTier && comment.vipTier > 0);
   const hasAnimatedFrame = Boolean(banner || isVip);
   const bannerStyle = banner
@@ -771,7 +773,7 @@ function CommentNode({
           <Avatar
             name={comment.nickname}
             url={comment.avatarUrl}
-            look={comment.shopLook}
+            look={commentLook}
             size={isReply ? 26 : 32}
           />
           {isVip && (
@@ -815,7 +817,7 @@ function CommentNode({
                   onProfile(comment.uid);
                 }}
               >
-                <ShopName itemId={comment.shopLook?.name}>
+                <ShopName itemId={commentLook?.name}>
                   {comment.nickname}
                 </ShopName>
               </button>

@@ -200,9 +200,8 @@
       :is(button, .gv-primary)::before { animation: none !important; transition: none !important; }
     }
     /* Keep the single action alongside the recent-games heading. */
-    .gv-library-home { container-type: inline-size; }
-    @container (min-width: 860px) {
-      .gv-bulk-actions:has(> button:only-child):has(+ #section-playing) {
+    @media (min-width: 900px) {
+      .gv-library-home .gv-bulk-actions:has(> button:only-child):has(+ #section-playing) {
         float: right;
         margin: 4px 0 0 10px;
       }

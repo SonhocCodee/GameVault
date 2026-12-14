@@ -5,6 +5,29 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
+## [2026-12-14 15:08] — Máy: CNTT-PM6 — Branch: dev → main (v1.0.50)
+
+### Tóm tắt công việc
+- Phát hành **GameVault v1.0.50** sửa lỗi nhảy UI chuyển tab và đồng bộ hiển thị avatar/khung trên DEV mode:
+  - **Sửa lỗi nhảy UI khi chuyển từ Cộng đồng về Thư viện (`src/renderer/App.tsx`, `src/renderer/phantom-blade-zero.css`)**:
+    - Bỏ `<React.ViewTransition name="gv-page">` bọc `<main>` và đưa `CompletionReminderBanner` vào trong `<main>` để tránh lệch tọa độ dọc (~49px) khi thanh Secondary Bar của `Navbar` bật/tắt giữa các tab.
+    - Đổi `@container (min-width: 860px)` trên `.gv-library-home` sang `@media (min-width: 900px)` để nút `.gv-bulk-actions` không bị reflow trễ 1 frame khi chuyển về Thư viện trên theme Phantom Blade Zero.
+  - **Đồng bộ `shopLook` ở chế độ DEV (`src/renderer/community/PostCard.tsx`)**:
+    - Hiển thị đúng `me.shopLook` từ `localStorage` cho bài đăng và bình luận của tài khoản `DEV`.
+
+### File chính đã thay đổi
+- `package.json`, `package-lock.json`, `src/shared/changelog.ts`
+- `src/renderer/App.tsx`, `src/renderer/phantom-blade-zero.css`, `src/renderer/community/PostCard.tsx`
+- `PENDING_PUSH.md`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit` & `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `npm test`: 1041/1045 PASS (0 fail, 4 skipped)
+- `npm run build`: PASS
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã kích hoạt workflow release GitHub cho `v1.0.50` trên `main`; `PENDING_PUSH.md` đã được làm sạch.
+
 ## [2026-12-14 14:35] — Máy: CNTT-PM6 — Branch: dev → main (v1.0.49)
 
 ### Tóm tắt công việc

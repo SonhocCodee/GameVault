@@ -1897,26 +1897,23 @@ export default function App() {
         }}
       />
 
-      {/* Completion / Drop Reminder Banner (>= 10h played & >= 7 days idle) */}
-      {view === 'library' &&
-        authStatus?.loggedIn &&
-        !firstRunOpen &&
-        !featureTourOpen &&
-        completionReminders.length > 0 && (
-          <CompletionReminderBanner
-            candidates={completionReminders}
-            busyGameId={completionBusyGameId}
-            onMarkCompleted={(game) => void handleQuickCompletionStatus(game, 'completed')}
-            onMarkPaused={(game) => void handleQuickCompletionStatus(game, 'paused')}
-            onMarkDropped={(game) => void handleQuickCompletionStatus(game, 'dropped')}
-            onOpenDetail={(gameId) => handleSelectGame(gameId)}
-            onSnooze={handleSnoozeCompletionReminder}
-          />
-        )}
-
       {/* Main View Router */}
-      <React.ViewTransition name="gv-page">
-        <main className="mx-auto max-w-7xl">
+      <main className="mx-auto max-w-7xl">
+        {view === 'library' &&
+          authStatus?.loggedIn &&
+          !firstRunOpen &&
+          !featureTourOpen &&
+          completionReminders.length > 0 && (
+            <CompletionReminderBanner
+              candidates={completionReminders}
+              busyGameId={completionBusyGameId}
+              onMarkCompleted={(game) => void handleQuickCompletionStatus(game, 'completed')}
+              onMarkPaused={(game) => void handleQuickCompletionStatus(game, 'paused')}
+              onMarkDropped={(game) => void handleQuickCompletionStatus(game, 'dropped')}
+              onOpenDetail={(gameId) => handleSelectGame(gameId)}
+              onSnooze={handleSnoozeCompletionReminder}
+            />
+          )}
         <React.Suspense fallback={<div role="status" aria-busy="true" className="grid min-h-[50vh] place-items-center"><Loader2 className="h-8 w-8 animate-spin text-amd-red" /></div>}>
         {view === 'community' ? (
           <CommunityView
@@ -2494,8 +2491,7 @@ export default function App() {
             )}
           </div>
         </React.Suspense>
-        </main>
-      </React.ViewTransition>
+      </main>
 
       {/* Sync Modal */}
       <SyncModal

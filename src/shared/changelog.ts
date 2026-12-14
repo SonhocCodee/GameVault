@@ -14,6 +14,16 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.50',
+    date: '2026-12-14',
+    summary: 'Khắc phục hiện tượng nhảy/giật UI khi chuyển từ Cộng đồng về Thư viện (đặc biệt trên theme Phantom Blade Zero) và đồng bộ hiển thị avatar/khung trên bài đăng chế độ DEV.',
+    fixes: [
+      'Sửa lỗi nhảy bố cục khi chuyển từ tab Cộng đồng về Thư viện do thanh lọc phụ và ViewTransition lệch tọa độ dọc.',
+      'Thay container query trên màn hình Thư viện của theme Phantom Blade Zero sang media query để nút thao tác không bị nhảy vị trí ở khung hình đầu tiên.',
+      'Đồng bộ hiển thị avatar và khung đang trang bị trên bài viết/bình luận khi chạy ở chế độ DEV.',
+    ],
+  },
+  {
     version: '1.0.49',
     date: '2026-12-14',
     summary: 'Mở lại Cửa hàng GameVault, ra mắt nền Phantom Blade Zero mới (400 xu), xem thử theme 10s trên app thật, cơ chế Mời bạn nhận xu (+400 xu / +200 xu) và thống kê điện năng theo kỳ.',

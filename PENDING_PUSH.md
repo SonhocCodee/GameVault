@@ -4,5 +4,5 @@
 > Sau khi push & deploy xong toàn bộ các mục bên dưới, session thực hiện phải **tự làm sạch** nội dung danh sách này.
 
 <!-- PENDING_ITEMS_START -->
-_(Trống — đã đẩy release `v1.0.48`, chạy migration D1 `0034`–`0036` và deploy Worker hoàn tất.)_
+_(Trống — đã đẩy release `v1.0.50` lên `dev` và `main`.)_
 <!-- PENDING_ITEMS_END -->
