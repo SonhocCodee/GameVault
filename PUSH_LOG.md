@@ -5,6 +5,20 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
+## [2026-12-14 15:15] — Máy: CNTT-PM6 — Branch: dev → main (status-worker invite UI)
+
+### Tóm tắt công việc
+- Nâng cấp giao diện trang lời mời (`status-worker/pages/invite.html` & `status-worker/index.js`) với nền aurora chuyển động, shimmer badge `+200 xu`, animation xuất hiện mượt mà và hiệu ứng sao chép mã, đã deploy `status-worker` (`91251e92-c6de-48a9-a9b6-e701f055a257`).
+
+### File chính đã thay đổi
+- `status-worker/pages/invite.html`, `status-worker/index.js`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `node bundle_worker.cjs` & `npx wrangler deploy` (`status-worker`): PASS (`91251e92-c6de-48a9-a9b6-e701f055a257`).
+
+### Bàn giao cho máy kia (Notes / Next)
+- Theo dõi run GitHub Actions `v1.0.50` hoàn tất publish trên GitHub Releases.
+
 ## [2026-12-14 15:08] — Máy: CNTT-PM6 — Branch: dev → main (v1.0.50)
 
 ### Tóm tắt công việc
