@@ -7,10 +7,11 @@ import { invalidateShopCatalogCache } from '../public-cache.ts';
 import type { Router } from '../router.ts';
 import type { D1PreparedStatement, Env, RouteHandler } from '../types.ts';
 import { jsonResponse } from '../utils.ts';
+import { accountMissions, missionProgress, playMissions } from '../shop-missions.ts';
+import { registerReferralRoutes, settleReferral } from './referrals.ts';
 
 const MAX_WINDOWS = 180;
 const NOW = () => Math.floor(Date.now() / 1000);
-const PLAY_STEPS = SHOP_REWARDS.playMaxMinutes / SHOP_REWARDS.playMinutes;
 
 type EquippedRow = { uid: string; slot: ShopSlot; item_id: string };
 
@@ -33,17 +34,11 @@ export async function insertShopComment(env: Env, insert: D1PreparedStatement, c
   id: string; uid: string; postId: string; postAuthor: string; body: string;
 }): Promise<void> {
   if (comment.uid === comment.postAuthor) { await insert.run(); return; }
-  const normalized = comment.body.normalize('NFKC').trim().toLocaleLowerCase('vi-VN').replace(/\s+/g, ' ');
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalized));
-  const fingerprint = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
-  const credit = env.DB.prepare(`INSERT OR IGNORE INTO shop_ledger(event_id,uid,day,reason,amount,source_id,subject_id,subject_hash)
-    SELECT ?,?,date('now','+7 hours'),'comment',?,?,?,?
+  const credit = env.DB.prepare(`INSERT OR IGNORE INTO shop_ledger(event_id,uid,day,reason,amount,source_id,subject_id)
+    SELECT ?,?,date('now','+7 hours'),'comment',?,?,?
     WHERE EXISTS(SELECT 1 FROM shop_config WHERE launched_at IS NOT NULL)
-      AND (SELECT count(*) FROM shop_ledger WHERE uid=? AND day=date('now','+7 hours') AND reason='comment')<?
-      AND NOT EXISTS(SELECT 1 FROM shop_ledger WHERE uid=? AND day=date('now','+7 hours') AND reason='comment'
-        AND (subject_id=? OR subject_hash=?))`)
-    .bind(`comment:${comment.id}`, comment.uid, SHOP_REWARDS.commentCoins, comment.id, comment.postId, fingerprint,
-      comment.uid, SHOP_REWARDS.commentLimit, comment.uid, comment.postId, fingerprint);
+      AND NOT EXISTS(SELECT 1 FROM shop_ledger WHERE uid=? AND day=date('now','+7 hours') AND reason IN ('post','comment'))`)
+    .bind(`comment:${comment.id}`, comment.uid, SHOP_REWARDS.communityCoins, comment.id, comment.postId, comment.uid);
   try {
     await env.DB.batch([insert, credit]);
   } catch (error) {
@@ -79,7 +74,8 @@ const unionSql = `SELECT coalesce(sum(max(0,ends-max(starts,coalesce(previous_en
 
 async function snapshot(env: Env, uid: string): Promise<ShopState> {
   const day = shopDayKey(shopDayNumber(NOW()));
-  const [balance, owned, equipped, play, progress, history] = await Promise.all([
+  await accountMissions(env, uid, day).run();
+  const [balance, owned, equipped, play, progress, history, missions] = await Promise.all([
     env.DB.prepare('SELECT coalesce(sum(amount),0) AS balance FROM shop_ledger WHERE uid=?').bind(uid).first<number>('balance'),
     env.DB.prepare('SELECT item_id FROM shop_owned WHERE uid=? ORDER BY item_id').bind(uid).all<{ item_id: string }>(),
     env.DB.prepare('SELECT slot,item_id FROM shop_equipped WHERE uid=?').bind(uid).all<EquippedRow>(),
@@ -87,6 +83,7 @@ async function snapshot(env: Env, uid: string): Promise<ShopState> {
     env.DB.prepare('SELECT reason,count(*) AS total FROM shop_ledger WHERE uid=? AND day=? GROUP BY reason').bind(uid, day).all<{ reason: string; total: number }>(),
     env.DB.prepare(`SELECT event_id AS id,reason,amount,created_at AS createdAt,item_id AS itemId
       FROM shop_ledger WHERE uid=? ORDER BY created_at DESC,event_id DESC LIMIT 20`).bind(uid).all<ShopState['history'][number]>(),
+    missionProgress(env, uid, day),
   ]);
   const daily = new Map(progress.results?.map((r) => [r.reason, Number(r.total)]));
   const look: ShopLook = {};
@@ -98,7 +95,7 @@ async function snapshot(env: Env, uid: string): Promise<ShopState> {
   return {
     day, balance: Number(balance ?? 0),
     owned: [...ownedSet].sort(), look,
-    playMinutes: Math.min(SHOP_REWARDS.playMaxMinutes, Math.floor(Number(play ?? 0) / 60)),
+    missions, playMinutes: Math.floor(Number(play ?? 0) / 60),
     posts: daily.get('post') ?? 0, comments: daily.get('comment') ?? 0,
     received: daily.get('like_received') ?? 0, given: daily.get('like_given') ?? 0,
     history: history.results ?? [],
@@ -126,6 +123,7 @@ function splitWindows(input: unknown[], now: number, launchedAt: number) {
 }
 
 export function registerShopRoutes(router: Router) {
+  registerReferralRoutes(router);
   const add = (method: 'GET' | 'POST' | 'PUT', path: string, handler: RouteHandler) =>
     router.add(method, `/api/community/shop${path}`, async (request, env, ctx) => {
       try { return await handler(request, env, ctx); }
@@ -146,6 +144,7 @@ export function registerShopRoutes(router: Router) {
   add('GET', '/me', async (request, env) => {
     const user = await requireUser(request, env);
     await active(env);
+    await settleReferral(env, user.uid);
     return jsonResponse(await snapshot(env, user.uid));
   });
 
@@ -154,6 +153,31 @@ export function registerShopRoutes(router: Router) {
     await active(env);
     await rateLimit(env, user.uid, 'shop_purchase', 30);
     const body = await jsonBody(request);
+    if (body?.setId !== undefined) {
+      const setId = text(body.setId, 64, true);
+      const bundle = SHOP_GAME_ITEMS.filter(item => item.gameSetId === setId &&
+        (body.includeTheme === true || item.category !== 'theme'));
+      if (!bundle.length) throw new CommunityError('Không tìm thấy bộ trang bị.', 404);
+      const paid = bundle.filter(item => item.price > 0);
+      if (paid.length) {
+        // Check the entire outstanding price before the ownership trigger grants any item.
+        await env.DB.prepare(`WITH catalog(id,price) AS (VALUES ${paid.map(() => '(?,?)').join(',')}),
+          missing AS (SELECT * FROM catalog WHERE NOT EXISTS
+            (SELECT 1 FROM shop_owned WHERE uid=? AND item_id=catalog.id))
+          INSERT INTO shop_ledger(event_id,uid,day,reason,amount,item_id)
+          SELECT 'purchase:' || ? || ':' || id, ?, date('now','+7 hours'), 'purchase', -price, id
+          FROM missing WHERE EXISTS (SELECT 1 FROM shop_config WHERE enabled=1)
+          AND (SELECT sum(price) FROM missing) <= (SELECT coalesce(sum(amount),0) FROM shop_ledger WHERE uid=?)
+          AND (SELECT sum(price) FROM missing) <= ?`)
+          .bind(...paid.flatMap(item => [item.id, item.price]), user.uid, user.uid, user.uid, user.uid,
+            typeof body.maxPrice === 'number' ? body.maxPrice : 0).run();
+      }
+      const state = await snapshot(env, user.uid);
+      if (bundle.some(item => !state.owned.includes(item.id))) {
+        throw new CommunityError('Không đủ xu hoặc giá bộ đã thay đổi. Hãy làm mới cửa hàng.', 409);
+      }
+      return jsonResponse(state);
+    }
     const item = shopItem(text(body?.itemId, 64, true));
     if (!item?.gameSetId) throw new CommunityError('Món đồ này không có trong cửa hàng.', 404);
     if (item.price === 0) {
@@ -207,22 +231,22 @@ export function registerShopRoutes(router: Router) {
     const statements = [...days].flatMap(([day, intervals]) => [
       env.DB.prepare(`INSERT OR IGNORE INTO shop_play_windows(uid,day,starts,ends)
         SELECT ?,?,json_extract(value,'$.start'),json_extract(value,'$.end') FROM json_each(?)
-        WHERE EXISTS (SELECT 1 FROM shop_config WHERE launched_at IS NOT NULL)
-          AND (SELECT count(*) FROM shop_ledger WHERE uid=? AND day=? AND reason='play')<?`)
-        .bind(user.uid, day, JSON.stringify(intervals), user.uid, day, PLAY_STEPS),
-      env.DB.prepare(`INSERT OR IGNORE INTO shop_ledger(event_id,uid,day,reason,amount)
-        SELECT 'play:'||?||':'||?||':'||steps.n,?,?,'play',?
-        FROM (SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4) steps
-        CROSS JOIN (${unionSql}) elapsed
-        WHERE elapsed.seconds>=steps.n*? AND EXISTS (SELECT 1 FROM shop_config WHERE launched_at IS NOT NULL)`)
-        .bind(user.uid, day, user.uid, day, SHOP_REWARDS.playCoins, user.uid, day, SHOP_REWARDS.playMinutes * 60),
+        WHERE EXISTS (SELECT 1 FROM shop_config WHERE launched_at IS NOT NULL)`)
+        .bind(user.uid, day, JSON.stringify(intervals)),
+      env.DB.prepare(`INSERT INTO shop_activity(uid,day,seconds)
+        SELECT ?,?,seconds FROM (${unionSql}) WHERE seconds>0
+        ON CONFLICT(uid,day) DO UPDATE SET seconds=excluded.seconds WHERE excluded.seconds>shop_activity.seconds`)
+        .bind(user.uid, day, user.uid, day),
+      ...playMissions(env, user.uid, day),
     ]);
-    if (statements.length) await env.DB.batch(statements);
+    if (statements.length) {
+      await env.DB.batch(statements);
+      await settleReferral(env, user.uid);
+    }
     const oldest = shopDayKey(shopDayNumber(now - SHOP_PLAY_WINDOW));
     await env.DB.prepare('DELETE FROM shop_play_windows WHERE day<?').bind(oldest).run();
-    const fullDays = (await env.DB.prepare(`SELECT day FROM shop_ledger WHERE uid=? AND day>=? AND reason='play'
-      GROUP BY day HAVING count(*)>=?`).bind(user.uid, oldest, PLAY_STEPS).all<{ day: string }>()).results ?? [];
-    return jsonResponse({ ok: true, fullDays: fullDays.map(({ day }) => day) });
+    // Keep syncing beyond the daily coin cap for lifetime play achievements.
+    return jsonResponse({ ok: true, fullDays: [] });
   });
 
   add('PUT', '/admin/config', async (request, env, ctx) => {
@@ -239,7 +263,7 @@ export function registerShopRoutes(router: Router) {
     await requireAdmin(request, env);
     const settings = await config(env);
     if (!settings?.launched_at) throw new CommunityError('Cửa hàng chưa mở.', 404);
-    const [days, contributors, equipment] = await Promise.all([
+    const [days, contributors, equipment, economy] = await Promise.all([
       env.DB.prepare(`WITH milestones AS (
         SELECT uid, min(CASE WHEN amount>0 THEN created_at END) AS earned,
           min(CASE WHEN reason='purchase' THEN created_at END) AS purchased FROM shop_ledger GROUP BY uid
@@ -253,8 +277,18 @@ export function registerShopRoutes(router: Router) {
         FROM shop_ledger l JOIN shop_owned o ON o.uid=l.uid AND o.item_id=l.item_id
         WHERE l.reason='purchase' AND l.item_id NOT LIKE 'theme-%' AND datetime(l.created_at)>=datetime('now','-14 days')`)
         .first<{ purchases: number; equipped: number }>(),
+      env.DB.prepare(`SELECT coalesce(sum(max(amount,0)),0) AS coinsIssued,
+          coalesce(sum(CASE WHEN reason='purchase' THEN -amount ELSE 0 END),0) AS coinsSpent,
+          (SELECT count(*) FROM shop_referrals WHERE paid>=unixepoch('now','-14 days')) AS referralsPaid,
+          (SELECT count(*) FROM shop_referrals r WHERE paid>=unixepoch('now','-14 days')
+            AND EXISTS(SELECT 1 FROM shop_activity a WHERE a.uid=r.invitee
+              AND a.day>date(r.paid,'unixepoch','+7 hours') AND a.seconds>=900)) AS referralsReturning
+        FROM shop_ledger WHERE datetime(created_at)>=datetime('now','-14 days')`)
+        .first<Pick<ShopStats, 'coinsIssued'|'coinsSpent'|'referralsPaid'|'referralsReturning'>>(),
     ]);
     const stats: ShopStats = { daysToFirstPurchase: days, weeklyContributors: contributors ?? 0,
+      coinsIssued: economy?.coinsIssued ?? 0, coinsSpent: economy?.coinsSpent ?? 0,
+      referralsPaid: economy?.referralsPaid ?? 0, referralsReturning: economy?.referralsReturning ?? 0,
       publicPurchases: equipment?.purchases ?? 0, publicEquipped: equipment?.equipped ?? 0 };
     return jsonResponse(stats);
   });

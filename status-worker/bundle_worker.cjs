@@ -10,6 +10,7 @@ const HOME_HTML = fs
   .replace(/\r?\n?<!-- GV_REBUILD_START -->[\s\S]*?<!-- GV_REBUILD_END -->\r?\n?/g, '\n');
 const PRIVACY_HTML = fs.readFileSync(path.join(pagesDir, 'privacy.html'), 'utf8');
 const TERMS_HTML = fs.readFileSync(path.join(pagesDir, 'terms.html'), 'utf8');
+const INVITE_HTML = fs.readFileSync(path.join(pagesDir, 'invite.html'), 'utf8');
 const LANDING_REBUILD = fs.readFileSync(path.join(statusDir, 'landing-rebuild.html'), 'utf8');
 
 if (fs.existsSync(publicWebDir)) {
@@ -23,6 +24,7 @@ if (fs.existsSync(publicWebDir)) {
 }
 
 const workerScript = `const HOME_HTML = ${JSON.stringify(HOME_HTML)};
+const INVITE_HTML = ${JSON.stringify(INVITE_HTML)};
 const PRIVACY_HTML = ${JSON.stringify(PRIVACY_HTML)};
 const TERMS_HTML = ${JSON.stringify(TERMS_HTML)};
 const LANDING_REBUILD = ${JSON.stringify(LANDING_REBUILD)};
@@ -1365,6 +1367,15 @@ export default {
       url.pathname.startsWith('/api/')
     ) {
       return proxyToGameVault(request, env, apiUrl, url);
+    }
+
+    if (url.pathname.startsWith('/invite/')) {
+      const invite = /^[/]invite[/](GV-[A-Z0-9]{8})[/]?$/i.exec(url.pathname);
+      if (!invite) return new Response('Mã giới thiệu không hợp lệ.', { status: 404 });
+      return htmlResponse(INVITE_HTML.replaceAll('__CODE__', invite[1].toUpperCase()), {
+        'Referrer-Policy': 'no-referrer',
+        'Cache-Control': 'no-store',
+      });
     }
 
     if (url.pathname.startsWith('/downloads/')) {

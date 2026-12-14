@@ -61,6 +61,10 @@ a {
 }
 
 /* Header unified with gametracking.id.vn */
+.gv-community .gv-feed-sidebar {
+  top: 81px;
+}
+
 .gv-web-nav {
   position: sticky;
   top: 0;

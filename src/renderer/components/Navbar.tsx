@@ -18,8 +18,12 @@ import {
   Bug,
   MessageSquareText,
   HelpCircle,
-  Eye,
+  ShoppingBag,
+  Coins,
 } from 'lucide-react';
+import type { ShopState } from '../../shared/shop.js';
+import type { ReferralState } from '../../shared/referrals.js';
+import { CoinQuestsPopover, type ShopSubTab } from './CoinQuestsPopover.js';
 import { proxyIgdbImageUrl } from '../community/client.ts';
 import type { AuthStatus, Game, GameStatus, TrackerStatus, WishlistSearchResult } from '../../shared/types.js';
 import {
@@ -83,13 +87,15 @@ export interface NavbarProps {
   onOpenCommunity?: () => void;
   onOpenPower?: () => void;
   onOpenProfile?: () => void;
+  onOpenShop?: (tab?: ShopSubTab) => void;
+  onOpenCommunityPost?: () => void;
+  loggedIn?: boolean;
+  userUid?: string;
   onEnrichCovers?: () => void | Promise<void>;
   onScanLocalGames?: () => void | Promise<void>;
   scanningLocalGames?: boolean;
   libraryLayout?: 'grid' | 'timeline';
   onLibraryLayoutChange?: (layout: 'grid' | 'timeline') => void;
-  zenPeek?: boolean;
-  onToggleZenPeek?: () => void;
 }
 
 const STATUS_TABS: Array<{ id: string; label: string }> = [
@@ -139,14 +145,24 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenCommunity,
   onOpenPower,
   onOpenProfile,
+  onOpenShop,
+  onOpenCommunityPost,
+  loggedIn = false,
+  userUid,
   onEnrichCovers,
   onScanLocalGames,
   scanningLocalGames = false,
   libraryLayout = 'grid',
   onLibraryLayoutChange,
-  zenPeek = false,
-  onToggleZenPeek,
 }) => {
+  const [questsOpen, setQuestsOpen] = useState<boolean>(false);
+  const [shopState, setShopState] = useState<ShopState | null>(null);
+  const [shopLoading, setShopLoading] = useState<boolean>(false);
+  const [shopError, setShopError] = useState<string>('');
+  const [referralState, setReferralState] = useState<ReferralState | null>(null);
+  const [referralLoading, setReferralLoading] = useState<boolean>(false);
+  const questsContainerRef = useRef<HTMLDivElement>(null);
+  const lastShopFetchRef = useRef<number>(0);
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const [libraryMatches, setLibraryMatches] = useState<Game[]>([]);
   const [steamMatches, setSteamMatches] = useState<WishlistSearchResult[]>([]);
@@ -216,6 +232,91 @@ export const Navbar: React.FC<NavbarProps> = ({
       unsub?.();
     };
   }, []);
+
+  // Sync shop coins & missions when logged in (cached, no polling)
+  const fetchShopSummary = async (force = false) => {
+    if (!loggedIn || !window.electronAPI?.communityRequest) return;
+    const now = Date.now();
+    if (!force && now - lastShopFetchRef.current < 60_000 && shopState) return;
+    lastShopFetchRef.current = now;
+    setShopLoading(true);
+    setShopError('');
+    try {
+      const next = await window.electronAPI.communityRequest<ShopState>('/api/community/shop/me', 'GET');
+      if (next) setShopState(next);
+    } catch {
+      if (!shopState) setShopError('Không tải được tiến trình xu.');
+    } finally {
+      setShopLoading(false);
+    }
+  };
+
+  const fetchReferralSummary = async (force = false) => {
+    if (!loggedIn || !window.electronAPI?.communityRequest) return;
+    if (!force && referralState) return;
+    setReferralLoading(true);
+    try {
+      const next = await window.electronAPI.communityRequest<ReferralState>('/api/community/shop/referrals', 'GET');
+      if (next) setReferralState(next);
+    } catch {
+      // Optional in popover
+    } finally {
+      setReferralLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!loggedIn) {
+      setShopState(null);
+      setReferralState(null);
+      setShopError('');
+      lastShopFetchRef.current = 0;
+      return;
+    }
+    void fetchShopSummary(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loggedIn, userUid]);
+
+  useEffect(() => {
+    const onShopUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<ShopState>).detail;
+      if (detail && typeof detail.balance === 'number') {
+        setShopState(detail);
+        lastShopFetchRef.current = Date.now();
+      }
+    };
+    window.addEventListener('gv-shop-state', onShopUpdated);
+    return () => window.removeEventListener('gv-shop-state', onShopUpdated);
+  }, []);
+
+  useEffect(() => {
+    if (!questsOpen) return;
+    if (loggedIn) {
+      void fetchShopSummary(false);
+      void fetchReferralSummary(false);
+    }
+    const handleOutside = (e: MouseEvent) => {
+      if (questsContainerRef.current && !questsContainerRef.current.contains(e.target as Node)) {
+        setQuestsOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setQuestsOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [questsOpen, loggedIn]);
+
+  const hasPendingDailyQuests = Boolean(
+    loggedIn &&
+      shopState &&
+      ((shopState.playMinutes ?? 0) < 90 || (!shopState.posts && !shopState.comments)),
+  );
 
   // Click outside listener for Global Search dropdown
   useEffect(() => {
@@ -344,25 +445,23 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <header className="sticky top-0 z-30 border-b border-amd-border bg-amd-dark/95 backdrop-blur-md">
       {/* Top Main Navigation Row */}
-        <div className="mx-auto flex max-w-7xl flex-nowrap items-center justify-between gap-3 px-6 py-3">
+      <div className="flex w-full flex-wrap items-center justify-between gap-2 px-3 xl:px-4 py-2.5">
         {/* Left: Brand Logo + Primary View Switcher (Thư viện vs Cộng đồng) */}
-          <div className="flex shrink-0 items-center gap-3 xl:gap-4">
+        <div className="flex shrink-0 items-center gap-2.5 lg:gap-3">
           <button
             onClick={onBackToLibrary}
-            className="flex items-center gap-3 text-left group cursor-pointer"
+            className="flex items-center gap-2.5 text-left group cursor-pointer"
             title="Về trang Thư viện Game"
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-amd-red to-[#990018] shadow-md shadow-amd-red/30 transition-transform group-hover:scale-105">
-              <Gamepad2 className="h-5 w-5 text-white" />
-            </div>
-              <div className="hidden xl:block">
+            <img src={`${import.meta.env.BASE_URL}brand-icon.png`} alt="GameVault" className="h-9 w-9 object-contain transition-transform group-hover:scale-105" />
+            <div className="hidden min-[1380px]:block">
               <div className="flex items-center gap-1.5">
-                <span className="text-lg font-black tracking-wider text-amd-text">GAMEVAULT</span>
+                <span className="text-base font-black tracking-wider text-amd-text">GAMEVAULT</span>
                 <span className="rounded bg-amd-red/20 px-1.5 py-0.2 text-[9px] font-bold uppercase tracking-wider text-amd-red border border-amd-red/30">
                   PRO
                 </span>
               </div>
-              <p className="text-[10px] font-medium text-amd-muted">
+              <p className="hidden 2xl:block text-[10px] font-medium text-amd-muted">
                 Permanent Playtime &amp; Media
               </p>
             </div>
@@ -439,9 +538,9 @@ export const Navbar: React.FC<NavbarProps> = ({
               <CommunitySearch onSearch={(request) => onCommunitySearch?.(request)} />
           </div>
         ) : (
-          <div className="relative min-w-[160px] flex-1 max-w-xl" ref={searchContainerRef} data-tour="navbar-search">
-            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-amd-muted">
-              <Search className="h-4 w-4" />
+          <div className="relative min-w-[140px] flex-1 max-w-lg" ref={searchContainerRef} data-tour="navbar-search">
+            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-amd-muted">
+              <Search className="h-3.5 w-3.5" />
             </div>
             <input
               ref={searchInputRef}
@@ -461,7 +560,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 }
               }}
               placeholder="Tìm game..."
-              className="w-full rounded-lg border border-amd-border bg-amd-card py-2 pl-10 pr-9 text-xs text-amd-text placeholder-amd-muted outline-none transition-all focus:border-amd-red focus:ring-1 focus:ring-amd-red"
+              className="w-full rounded-lg border border-amd-border bg-amd-card py-1.5 pl-9 pr-8 text-xs text-amd-text placeholder-amd-muted outline-none transition-all focus:border-amd-red focus:ring-1 focus:ring-amd-red"
             />
             {searchQuery && (
               <button
@@ -679,13 +778,13 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         )}
 
-        {/* Right Section: Prominent Sync Button, Compact Tools Dropdown, Add Game, Settings, Auth */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Right Section: Sync, Bug, Add Game, Shop + Coin Quests, Help, Auth */}
+        <div className="flex items-center gap-1.5 lg:gap-2 shrink-0">
             {!isCommunity && !isPower && <>
           {/* Direct Prominent Sync Button */}
           <button
             onClick={() => onOpenSyncModal('library')}
-            className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold transition-all shadow-sm active:scale-95 shrink-0 whitespace-nowrap ${
+            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-all shadow-sm active:scale-95 shrink-0 whitespace-nowrap ${
               isSyncingMedia
                 ? 'border-emerald-500/50 bg-emerald-500/20 text-emerald-300 animate-pulse'
                 : 'border-sky-500/40 bg-sky-500/10 text-sky-400 hover:border-sky-400 hover:bg-sky-500/20 hover:text-white'
@@ -695,12 +794,12 @@ export const Navbar: React.FC<NavbarProps> = ({
             {isSyncingMedia ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 text-emerald-400 animate-spin" />
-                <span>Đang đồng bộ...</span>
+                <span className="hidden min-[1500px]:inline">Đang đồng bộ...</span>
               </>
             ) : (
               <>
                 <RefreshCw className="h-3.5 w-3.5 text-sky-400" />
-                <span>Đồng bộ</span>
+                <span className="hidden min-[1500px]:inline">Đồng bộ</span>
               </>
             )}
           </button>
@@ -710,11 +809,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               data-tour="bug-report-btn"
               onClick={() => onOpenBugAndUpdateModal('bugs')}
-              className="relative flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-2.5 py-2 text-xs font-semibold text-amd-text transition-all hover:border-amd-red hover:bg-amd-card-hover hover:text-amd-red shrink-0 whitespace-nowrap"
+              className="relative flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-2 py-1.5 text-xs font-semibold text-amd-text transition-all hover:border-amd-red hover:bg-amd-card-hover hover:text-amd-red shrink-0 whitespace-nowrap"
               title="Báo lỗi (Bug) & Xem nhật ký cập nhật"
             >
               <Bug className="h-3.5 w-3.5 text-amd-red" />
-              <span className="hidden md:inline">Báo lỗi</span>
+              <span className="hidden min-[1720px]:inline">Báo lỗi</span>
               {hasUpdateBadge && (
                 <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-amd-dark" />
               )}
@@ -725,37 +824,98 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             data-tour="add-game-btn"
             onClick={onOpenAddGameModal}
-            className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-amd-red to-[#e02424] px-3.5 py-2 text-xs font-bold text-white shadow-md shadow-amd-red/25 transition-all hover:brightness-110 active:scale-95 shrink-0 whitespace-nowrap"
+            className="flex items-center gap-1 rounded-lg bg-gradient-to-r from-amd-red to-[#e02424] px-2.5 lg:px-3 py-1.5 text-xs font-bold text-white shadow-md shadow-amd-red/25 transition-all hover:brightness-110 active:scale-95 shrink-0 whitespace-nowrap"
             title="Thêm trò chơi mới thủ công"
           >
-            <Plus className="h-4 w-4" />
-            <span>Thêm game</span>
+            <Plus className="h-3.5 w-3.5" />
+            <span className="hidden min-[1140px]:inline">Thêm game</span>
           </button>
 
             </>}
+
+          {/* Shop + Coin Balance & Quests Pill */}
+          <div className="relative shrink-0" ref={questsContainerRef}>
+            <div className="gv-shop-pill flex items-center rounded-lg border border-amber-400/35 bg-amd-card p-0.5 shadow-sm">
+              <button
+                type="button"
+                onClick={() => {
+                  setQuestsOpen(false);
+                  onOpenShop?.('store');
+                }}
+                className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-bold text-amd-text transition hover:bg-amd-card-hover hover:text-amber-300 whitespace-nowrap"
+                title="Mở Cửa hàng Theme, Avatar, Khung"
+              >
+                <ShoppingBag className="h-3.5 w-3.5 text-amber-400" />
+                <span className="hidden min-[1080px]:inline">Cửa hàng</span>
+              </button>
+              <span className="mx-0.5 h-4 w-px bg-amd-border/80" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => setQuestsOpen((v) => !v)}
+                aria-expanded={questsOpen}
+                aria-haspopup="dialog"
+                className={`relative flex items-center gap-1 rounded-md px-2 py-1 text-xs font-bold transition whitespace-nowrap tabular-nums ${
+                  questsOpen
+                    ? 'bg-amber-500/20 text-amber-200'
+                    : 'text-amber-300 hover:bg-amber-500/15 hover:text-amber-200'
+                }`}
+                title="Xem số xu & danh sách nhiệm vụ kiếm xu"
+              >
+                <Coins className="h-3.5 w-3.5 text-amber-400" />
+                <span>
+                  {loggedIn
+                    ? shopState
+                      ? `${new Intl.NumberFormat('vi-VN').format(shopState.balance)} xu`
+                      : '… xu'
+                    : 'Kiếm xu'}
+                </span>
+                <ChevronDown className={`h-3 w-3 opacity-80 transition-transform ${questsOpen ? 'rotate-180' : ''}`} />
+                {hasPendingDailyQuests && (
+                  <span
+                    className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-amd-dark"
+                    title="Còn nhiệm vụ hôm nay chưa hoàn thành"
+                  />
+                )}
+              </button>
+            </div>
+
+            {questsOpen && (
+              <CoinQuestsPopover
+                loggedIn={loggedIn}
+                shopState={shopState}
+                shopLoading={shopLoading}
+                shopError={shopError}
+                referralState={referralState}
+                referralLoading={referralLoading}
+                onRefresh={() => {
+                  void fetchShopSummary(true);
+                  void fetchReferralSummary(true);
+                }}
+                onClose={() => setQuestsOpen(false)}
+                onOpenShop={(tab) => onOpenShop?.(tab)}
+                onOpenCommunityPost={() => onOpenCommunityPost?.()}
+                onOpenProfile={() => onOpenProfile?.()}
+                onOpenAddGame={onOpenAddGameModal}
+                onOpenSync={() => onOpenSyncModal('library')}
+                onSignIn={() => {
+                  if (!document.querySelector('[data-navbar-sign-in]')) {
+                    document.querySelector<HTMLButtonElement>('[aria-label="Menu tài khoản"]')?.click();
+                  }
+                  document.querySelector<HTMLButtonElement>('[data-navbar-sign-in]')?.focus();
+                }}
+              />
+            )}
+          </div>
 
           {onOpenFeatureTour && (
             <button
               type="button"
               onClick={onOpenFeatureTour}
-              className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-2.5 py-2 text-xs font-semibold text-amd-muted transition-all hover:border-amd-red hover:bg-amd-card-hover hover:text-white shrink-0 whitespace-nowrap"
+              className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-2 py-1.5 text-xs font-semibold text-amd-muted transition-all hover:border-amd-red hover:bg-amd-card-hover hover:text-white shrink-0 whitespace-nowrap"
               title="Xem lại hướng dẫn sử dụng các tính năng chính"
             >
               <HelpCircle className="h-3.5 w-3.5 text-amber-400" />
-              <span className="hidden 2xl:inline">Hướng dẫn</span>
-            </button>
-          )}
-
-          {onToggleZenPeek && (
-            <button
-              type="button"
-              onClick={onToggleZenPeek}
-              aria-pressed={zenPeek}
-              className="flex shrink-0 items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-2.5 py-2 text-xs font-semibold text-amd-text transition-all hover:border-amd-muted/50 hover:bg-[#1e2230]"
-              title="Ẩn giao diện để ngắm hình nền (Esc để thoát)"
-            >
-              <Eye className="h-3.5 w-3.5 text-amd-muted" />
-              <span className="hidden 2xl:inline">Ngắm nền</span>
+              <span className="hidden min-[1720px]:inline">Hướng dẫn</span>
             </button>
           )}
 
@@ -780,7 +940,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* Secondary Bar: Filter Tabs, Sorter & Statistics - ONLY IN LIBRARY VIEW */}
       {isLibrary && (
         <div className="border-t border-amd-border/60 bg-amd-dark/40 backdrop-blur-sm">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-2 overflow-x-auto no-scrollbar animate-in fade-in duration-150 min-w-0">
+          <div className="flex w-full items-center justify-between gap-4 px-3 xl:px-4 py-2 overflow-x-auto no-scrollbar animate-in fade-in duration-150 min-w-0">
             {/* Status Filter Tabs */}
             <div className="flex items-center gap-1 shrink-0">
               {STATUS_TABS.map((tab) => {

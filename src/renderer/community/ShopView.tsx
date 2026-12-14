@@ -1,8 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronRight, Coins, Gamepad2, Heart, Image, MessageSquareText, Monitor, Package, Pencil, RefreshCw, ShoppingBag, Type } from 'lucide-react';
-import { SHOP_LEGACY_ITEMS, SHOP_REWARDS, shopItem, type ShopCategory, type ShopItem, type ShopLook, type ShopState } from '../../shared/shop.ts';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Search, Check, ChevronRight, Coins, Gamepad2, History, Image, Monitor, Package, RefreshCw, ShoppingBag, Sparkles, Target, Type, UserRoundPlus } from 'lucide-react';
+import { SHOP_LEGACY_ITEMS, shopItem, type ShopCategory, type ShopItem, type ShopLook, type ShopState } from '../../shared/shop.ts';
+import { ShopMissions } from './ShopMissions.tsx';
+import { ShopReferrals, inviteKey, storedInvite } from './ShopReferrals.tsx';
 import type { CommunityAdapter, PublicProfile } from '../../shared/community.ts';
-import { getShopTheme, previewShopTheme, setShopTheme } from '../shop-theme.ts';
+import { getShopTheme, previewShopTheme, setShopTheme, startMainScreenThemeDemo } from '../shop-theme.ts';
 import { communityError, qualifyCommunityUrl } from './client.ts';
 import { Avatar } from './CommunityWidgets.tsx';
 import { ShopBanner, ShopName } from './ShopVisuals.tsx';
@@ -19,11 +21,16 @@ const categories = [
   { id: 'name', label: 'Tên RGB', Icon: Type },
   { id: 'theme', label: 'Theme app', Icon: Monitor },
 ] as const;
-const views = [['store', 'Cửa hàng', ShoppingBag], ['owned', 'Tủ đồ', Package], ['quests', 'Nhiệm vụ', Gamepad2]] as const;
+const views = [
+  ['store', 'Cửa hàng', ShoppingBag], ['owned', 'Tủ đồ', Package], ['quests', 'Kiếm xu', Gamepad2],
+  ['invite', 'Mời bạn bè', UserRoundPlus], ['history', 'Lịch sử xu', History],
+] as const;
 const categoryLabels = new Map<ShopCategory, string>(categories.map(({ id, label }) => [id, label]));
 const transactionNames: Record<string, string> = {
   play: 'Chơi game', post: 'Đăng bài', comment: 'Bình luận', like_given: 'Thả tim',
   like_received: 'Nhận tim', reversal: 'Điều chỉnh xu',
+  weekly: 'Nhiệm vụ tuần', milestone: 'Thành tựu', onboarding: 'Làm quen với GameVault',
+  referral_inviter: 'Mời bạn thành công', referral_invitee: 'Thưởng nhận lời mời',
 };
 
 function TileArt({ item, avatar }: { item: ShopItem; avatar?: string }) {
@@ -45,8 +52,26 @@ export function ShopView({ api, user, desktop, items, onEquip, cache }: {
   const uid = user?.uid;
   const shopCacheKey = uid ? `shop:me:${uid}` : '';
   const initialShopState = cache && shopCacheKey ? (cache.peek<ShopState>(shopCacheKey) ?? null) : null;
-  const [view, setView] = useState<typeof views[number][0]>('store');
+  const [invite, setInvite] = useState(storedInvite);
+  const [refresh, setRefresh] = useState(0);
+  const [view, setView] = useState<typeof views[number][0]>(() => {
+    if (invite) return 'invite';
+    try {
+      const pendingTab = sessionStorage.getItem('gv_pending_shop_tab');
+      sessionStorage.removeItem('gv_pending_shop_tab');
+      if (pendingTab && views.some(([id]) => id === pendingTab)) {
+        return pendingTab as typeof views[number][0];
+      }
+    } catch { /* ignore */ }
+    return 'store';
+  });
+  const goalKey = `gamevault.shop.goal.${uid}`;
+  const [goalId, setGoalId] = useState(() => {
+    try { return localStorage.getItem(goalKey); } catch { return null; }
+  });
+  const [rewardMessage, setRewardMessage] = useState('');
   const [category, setCategory] = useState<ShopCategory>('avatar');
+  const [query, setQuery] = useState('');
   const [selectedSet, setSelectedSet] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [previewSelected, setPreviewSelected] = useState(true);
@@ -62,6 +87,59 @@ export function ShopView({ api, user, desktop, items, onEquip, cache }: {
   const snapshotVersion = useRef(0);
   const mutating = useRef(false);
   const mountedRef = useRef(true);
+  const dismissInvite = useCallback(() => {
+    setInvite('');
+    try { localStorage.removeItem(inviteKey); } catch { /* Session-only dismissal. */ }
+  }, []);
+
+  useEffect(() => {
+    const onOpenTab = (event: Event) => {
+      const nextTab = (event as CustomEvent<string>).detail;
+      if (typeof nextTab === 'string' && views.some(([id]) => id === nextTab)) {
+        try { sessionStorage.removeItem('gv_pending_shop_tab'); } catch { /* ignore */ }
+        setView(nextTab as typeof views[number][0]);
+      }
+    };
+    window.addEventListener('gv-open-shop-tab', onOpenTab);
+    return () => window.removeEventListener('gv-open-shop-tab', onOpenTab);
+  }, []);
+
+  useEffect(() => {
+    if (state) {
+      window.dispatchEvent(new CustomEvent('gv-shop-state', { detail: state }));
+    }
+  }, [state]);
+
+  useEffect(() => {
+    const openInvite = (event: Event) => {
+      const code = (event as CustomEvent<string>).detail;
+      if (typeof code !== 'string' || !code) return;
+      if (desktop && uid) previewShopTheme(uid, getShopTheme(uid));
+      setTestingTheme(false);
+      setPreview(null);
+      setInvite(code);
+      setView('invite');
+      setFeedback('');
+    };
+    window.addEventListener(inviteKey, openInvite);
+    return () => window.removeEventListener(inviteKey, openInvite);
+  }, [desktop, uid]);
+
+  useEffect(() => {
+    if (!uid || !state) return;
+    const key = `gamevault.shop.referral-notice.${uid}`;
+    const entries = state.history.filter(entry => entry.reason.startsWith('referral_') && entry.amount > 0);
+    if (!entries.length) return;
+    try {
+      const last = localStorage.getItem(key);
+      const index = entries.findIndex(entry => entry.id === last);
+      const recent = index < 0 ? entries : entries.slice(0, index);
+      if (recent.length) {
+        setRewardMessage(`Bạn đã nhận ${asCoins(recent.reduce((sum, entry) => sum + entry.amount, 0))} từ chương trình mời bạn bè.`);
+        localStorage.setItem(key, entries[0].id);
+      }
+    } catch { /* The wallet history remains available without local storage. */ }
+  }, [state, uid]);
 
   const loadShopState = async (force = false) => {
     if (!uid || mutating.current) return;
@@ -112,11 +190,26 @@ export function ShopView({ api, user, desktop, items, onEquip, cache }: {
 
   const filters = categories.filter(({ id }) => desktop || id !== 'theme');
   const owned = new Set(state?.owned);
+  const goal = items.find(entry => entry.id === goalId && !owned.has(entry.id) && entry.price > 0);
   const visibleSetItems = items.filter((entry) => entry.gameSetId && (desktop || entry.category !== 'theme'));
   const setIds = [...new Set(visibleSetItems.map((entry) => entry.gameSetId as string))];
-  const activeSetId = selectedSet && setIds.includes(selectedSet) ? selectedSet : setIds[0];
-  const setItems = visibleSetItems.filter((entry) => entry.gameSetId === activeSetId);
-  const setCover = setItems.find((entry) => entry.category === 'banner') ?? setItems.find((entry) => entry.category === 'theme') ?? setItems[0];
+  const bundles = setIds.map(id => {
+    const entries = visibleSetItems.filter(entry => entry.gameSetId === id);
+    const cover = entries.find(entry => entry.category === 'banner') ?? entries.find(entry => entry.category === 'theme') ?? entries[0];
+    const remaining = entries.filter(entry => entry.price > 0 && !owned.has(entry.id));
+    return { id, entries, cover, remaining, price: remaining.reduce((sum, entry) => sum + entry.price, 0) };
+  });
+  const bundle = bundles.find(group => group.id === selectedSet);
+  const terms = query.toLowerCase().trim().split(/\s+/);
+  const matches = bundles.filter(({ cover, id }) => terms.every(term =>
+    (cover.collection + ' ' + id).toLowerCase().includes(term)));
+  const setItems = bundle?.entries ?? [];
+  const setCover = bundle?.cover;
+  const isSetEntryEquipped = (entry: ShopItem) =>
+    entry.category === 'theme' ? activeTheme === entry.id : state?.look[entry.category] === entry.id;
+  const setCategories = [...new Set(setItems.map((entry) => entry.category))];
+  const wearingSet = setCategories.length > 0 && setCategories.every((cat) =>
+    setItems.some((entry) => entry.category === cat && isSetEntryEquipped(entry)));
   const setAvatar = setItems.find((entry) => entry.category === 'avatar')?.id;
   const catalog = view === 'store'
     ? setItems
@@ -145,7 +238,7 @@ export function ShopView({ api, user, desktop, items, onEquip, cache }: {
     setPreviewSelected(true);
   }
 
-  async function action(entry: ShopItem) {
+  async function action(entry: ShopItem, wholeSet = false) {
     if (mutating.current) return;
     const ownedNow = owned.has(entry.id);
     const equippedNow = entry.category === 'theme'
@@ -159,11 +252,31 @@ export function ShopView({ api, user, desktop, items, onEquip, cache }: {
     try {
       if (!uid) {
         await api.signIn();
-      } else if (!ownedNow) {
-        const next = await api.request<ShopState>(`${prefix}/purchase`, 'POST', { itemId: entry.id });
+      } else if (wholeSet && bundle && !bundle.price) {
+        resetThemePreview();
+        const equippedCats = new Set(bundle.entries.filter(isSetEntryEquipped).map((p) => p.category));
+        for (const part of bundle.entries) {
+          if (equippedCats.has(part.category)) continue;
+          equippedCats.add(part.category);
+          if (part.category === 'theme') {
+            setShopTheme(uid, part.id);
+            setActiveTheme(part.id);
+          } else {
+            const next = await api.request<ShopState>(`${prefix}/equip`, 'PUT', { slot: part.category, itemId: part.id });
+            setState(next);
+            if (cache && shopCacheKey) cache.set(shopCacheKey, next, SHOP_ME_TTL_MS);
+            onEquip(next.look);
+          }
+        }
+        setPreviewSelected(false);
+        setFeedback(`Đã trang bị bộ ${entry.collection}.`);
+      } else if (wholeSet || !ownedNow) {
+        const next = await api.request<ShopState>(`${prefix}/purchase`, 'POST', wholeSet && bundle
+          ? { setId: bundle.id, includeTheme: desktop, maxPrice: bundle.price }
+          : { itemId: entry.id });
         setState(next);
         if (cache && shopCacheKey) cache.set(shopCacheKey, next, SHOP_ME_TTL_MS);
-        setFeedback(`Đã mua ${entry.name}. Bạn có thể trang bị ngay.`);
+        setFeedback(`Đã mua ${wholeSet ? entry.collection : entry.name}. Bạn có thể trang bị ngay.`);
       } else if (entry.category === 'theme') {
         const next = equippedNow ? null : entry.id;
         setShopTheme(uid, next);
@@ -186,58 +299,97 @@ export function ShopView({ api, user, desktop, items, onEquip, cache }: {
     }
   }
 
-  const tasks = [
-    { name: 'Chơi game', Icon: Gamepad2, value: state?.playMinutes ?? 0, max: SHOP_REWARDS.playMaxMinutes, unit: ' phút', reward: '+6 xu mỗi 30 phút' },
-    { name: 'Đăng bài', Icon: Pencil, value: state?.posts ?? 0, max: SHOP_REWARDS.postLimit, unit: ' bài', reward: '+10 xu' },
-    { name: 'Bình luận', Icon: MessageSquareText, value: state?.comments ?? 0, max: SHOP_REWARDS.commentLimit, unit: ' bài khác nhau', reward: '+3 xu mỗi bài' },
-  ];
+  function toggleGoal(entry: ShopItem) {
+    const next = goalId === entry.id ? null : entry.id;
+    setGoalId(next);
+    try {
+      if (next) localStorage.setItem(goalKey, next);
+      else localStorage.removeItem(goalKey);
+    } catch { /* Keep the goal in memory when storage is unavailable. */ }
+    resetThemePreview();
+    setFeedback(next ? 'Đã đặt mục tiêu tiết kiệm trên thiết bị này.' : 'Đã bỏ mục tiêu tiết kiệm.');
+    if (next) setView('quests');
+  }
 
   return <section className="gv-shop" aria-labelledby="shop-title">
     <header className="gv-shop-heading">
       <h2 id="shop-title">Cửa hàng GameVault</h2>
       <div className="gv-actions">
         {state && <span className="gv-shop-wallet" aria-label={`Số dư ${asCoins(state.balance)}`}><Coins size={18} />{asCoins(state.balance)}</span>}
-        {uid && <button type="button" className="gv-shop-refresh" disabled={loading || busy} onClick={() => void loadShopState(true)}><RefreshCw size={15} /> Làm mới</button>}
+        {uid && <button type="button" className="gv-shop-refresh" disabled={loading || busy} onClick={() => {
+          setRefresh(n => n + 1);
+          void loadShopState(true);
+        }}><RefreshCw size={15} /> Làm mới</button>}
       </div>
     </header>
-    {import.meta.env.DEV && <p className="gv-muted">Bản dev · Tất cả trang bị đã mở miễn phí để thử.</p>}
+    {import.meta.env.DEV && <p className="gv-muted">Bản dev · Trang bị miễn phí. Mã mời chỉ dùng để thử trên máy này.</p>}
     <nav className="gv-shop-views" aria-label="Cửa hàng và nhiệm vụ">
       {views.map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => {
-        resetThemePreview(); setPreview(null); setView(id); setSelected(null); setPreviewSelected(true); setFeedback('');
+        resetThemePreview(); setPreview(null); setView(id); setSelectedSet(null); setSelected(null); setPreviewSelected(true); setFeedback('');
       }}><Icon size={17} />{label}</button>)}
     </nav>
     {error && <p className="gv-error" role="alert">{error}</p>}
     {loading && <p className="gv-muted" role="status">Đang cập nhật ví xu…</p>}
     {feedback && <p className="gv-shop-feedback" role="status"><Check size={16} />{feedback}</p>}
-    {view === 'quests' ? <div className="gv-shop-quests">
-      <div>
-        <h3>Nhiệm vụ hằng ngày</h3>
-        <p className="gv-muted">Tự cộng xu khi hoàn thành. Làm mới lúc 00:00 giờ Việt Nam.</p>
-        {pending && <p className="gv-muted" role="status"><RefreshCw size={15} /> Giờ chơi đang chờ đồng bộ</p>}
-        {tasks.map(({ name, Icon, value, max, unit, reward }) => <div className="gv-shop-task" key={name}>
-          <Icon size={19} /><div><strong>{name}</strong><progress value={value} max={max} aria-label={name} /><span>{value}/{max}{unit}</span></div>
-          <b>{reward}</b>
-        </div>)}
-        <div className="gv-shop-task"><Heart size={19} /><div><strong>Thả tim và nhận tim</strong><span>{state?.given ?? 0} đã thả · {state?.received ?? 0} đã nhận hôm nay</span></div><b>+1 / +3 xu</b></div>
-        {!uid && <button className="gv-primary" type="button" onClick={() => void api.signIn().catch((e) => setError(communityError(e)))}>Đăng nhập để tích xu</button>}
-      </div>
-      {state && <div className="gv-shop-history">
-        <h3>Lịch sử xu</h3>
-        {state.history.length === 0 && <p className="gv-muted">Giao dịch sẽ xuất hiện khi bạn kiếm hoặc dùng xu.</p>}
-        {state.history.map((entry) => <div key={entry.id}><span>{transactionNames[entry.reason] ?? shopItem(entry.itemId)?.name ?? 'Mua trang bị'}</span><b>{entry.amount > 0 ? '+' : ''}{asCoins(entry.amount)}</b></div>)}
-      </div>}
+    {rewardMessage && <div className="gv-shop-feedback" role="status"><Coins size={16} />{rewardMessage}
+      <button type="button" onClick={() => setRewardMessage('')}>Đóng</button></div>}
+    {!uid && ['invite', 'quests', 'history'].includes(view) &&
+      <button className="gv-primary" type="button" onClick={() => void api.signIn().catch((e) => setError(communityError(e)))}>Đăng nhập để tích xu</button>}
+    {view === 'invite' ? uid && <ShopReferrals api={api} desktop={desktop} invite={invite} refresh={refresh}
+      onDismiss={dismissInvite} onAccepted={() => void loadShopState(true)} />
+    : view === 'quests' ? <ShopMissions state={state} pending={pending} goal={goal} onOpenGoal={entry => {
+      setSelectedSet(entry.gameSetId ?? null); choose(entry); setView('store');
+    }} />
+    : view === 'history' ? state && <div className="gv-shop-history">
+      {!state.history.length && <p className="gv-muted">Giao dịch sẽ xuất hiện khi bạn kiếm hoặc dùng xu.</p>}
+      {state.history.map(entry => <div key={entry.id}>
+        <span>{transactionNames[entry.reason] ?? shopItem(entry.itemId)?.name ?? 'Mua trang bị'}</span>
+        <time className="gv-muted" dateTime={entry.createdAt}>{new Date(entry.createdAt).toLocaleString('vi-VN')}</time>
+        <b>{entry.amount > 0 ? '+' : ''}{asCoins(entry.amount)}</b>
+      </div>)}
     </div> : <>
       {view === 'owned' && <div className="gv-shop-filters" aria-label="Loại trang bị">
         {filters.map(({ id, label, Icon }) => <button type="button" key={id} aria-pressed={category === id} onClick={() => {
           resetThemePreview(); setCategory(id); setSelected(null); setPreview(null); setPreviewSelected(true); setFeedback('');
         }}><Icon size={15} />{label}</button>)}
       </div>}
-      {view === 'store' && setIds.length > 1 && <div className="gv-shop-filters" aria-label="Bộ theo trò chơi">
-        {setIds.map((id) => <button type="button" key={id} aria-pressed={activeSetId === id} onClick={() => {
-          resetThemePreview(); setPreview(null); setSelectedSet(id); setSelected(null); setPreviewSelected(true); setFeedback('');
-        }}>{visibleSetItems.find((e) => e.gameSetId === id)?.collection}</button>)}
-      </div>}
-      {item ? <div className="gv-shop-layout">
+      {view === 'store' && !bundle ? <>
+        <div className="gv-bundle-tools">
+          <label><Search size={17} /><input type="search" placeholder="Tìm bộ theo tên game…" aria-label="Tìm bộ theo tên game"
+            value={query} onChange={event => setQuery(event.target.value)} /></label>
+          <span aria-live="polite">{matches.length} bộ</span>
+        </div>
+        <div className="gv-bundles">
+          {matches.map(({ id, entries, cover, price }) => (
+            <button type="button" key={id} className="gv-bundle" onClick={() => {
+              setSelectedSet(id); setSelected(null); setPreviewSelected(true); setFeedback('');
+            }}>
+              <span className="gv-bundle-art"><ShopBanner item={cover} theme={cover.category === 'theme'} /></span>
+              <strong>{cover.collection}</strong>
+              <span className="gv-bundle-meta">{entries.length} món
+                <b>{price ? asCoins(price) : entries.every(e => !e.price) || import.meta.env.DEV ? 'Miễn phí' : 'Đã sở hữu'}</b>
+                <ChevronRight size={16} />
+              </span>
+            </button>
+          ))}
+        </div>
+        {!matches.length && <div className="gv-shop-empty">Không tìm thấy bộ phù hợp.
+          <button type="button" onClick={() => setQuery('')}>Xóa tìm kiếm</button></div>}
+      </> : item ? <>
+        {view === 'store' && bundle && <div className="gv-bundle-tools">
+          <button type="button" onClick={() => {
+            resetThemePreview(); setSelectedSet(null); setSelected(null); setFeedback('');
+          }}><ArrowLeft size={16} /> Tất cả bộ</button>
+          <span>{setItems.length} món{bundle.price > 0 && bundle.remaining.length < setItems.length
+            ? ` · Chỉ tính ${bundle.remaining.length} món còn thiếu` : ''}</span>
+          {uid && state && bundle.price > state.balance && <span>Thiếu {asCoins(bundle.price - state.balance)}</span>}
+          <button type="button" className="gv-primary" disabled={busy || (!!uid && (!state || wearingSet || bundle.price > state.balance))}
+            onClick={() => void action(item, true)}>
+            {!uid ? 'Đăng nhập' : wearingSet ? 'Đang trang bị cả bộ' : bundle.price
+              ? `Mua cả bộ · ${asCoins(bundle.price)}` : 'Trang bị cả bộ'}
+          </button>
+        </div>}
+        <div className="gv-shop-layout">
         <div className="gv-shop-products">
           {view === 'store' && setCover && <header className="gv-shop-set-cover">
             <ShopBanner item={setCover} theme={setCover.category === 'theme'} />
@@ -267,17 +419,21 @@ export function ShopView({ api, user, desktop, items, onEquip, cache }: {
             {item.category === 'theme' && <button type="button" className="gv-link" onClick={() => setPreview(item)}>
               <Monitor size={15} /> Xem trước giao diện
             </button>}
-            {uid && desktop && item.category === 'theme' && <button type="button" className="gv-link" onClick={() => {
-              if (testingTheme) resetThemePreview();
-              else { previewShopTheme(uid, item.id); setTestingTheme(true); }
-            }}>{testingTheme ? 'Kết thúc xem thử' : 'Xem thử toàn ứng dụng'}</button>}
+            {desktop && item.category === 'theme' && <button type="button" className="gv-link" onClick={() => {
+              resetThemePreview();
+              startMainScreenThemeDemo({ uid, itemId: item.id, name: item.name, durationMs: 10_000 });
+            }}><Sparkles size={15} /> Xem thử trên màn hình chính (10s)</button>}
             <button className="gv-primary gv-shop-action" type="button" disabled={busy || (!!uid && !isOwned && (!state || missing > 0))} onClick={() => void action(item)}>
-              {!uid ? 'Đăng nhập để mua' : isEquipped ? 'Tháo trang bị' : isOwned ? 'Trang bị' : `Mua · ${asCoins(item.price)}`}<ChevronRight size={16} />
+              {!uid ? 'Đăng nhập để mua' : isEquipped ? 'Tháo trang bị' : isOwned ? 'Trang bị' : `${view === 'store' ? 'Mua lẻ' : 'Mua'} · ${asCoins(item.price)}`}<ChevronRight size={16} />
             </button>
             {uid && state && !isOwned && missing > 0 && <button className="gv-link" type="button" onClick={() => { resetThemePreview(); setView('quests'); }}>Còn thiếu {asCoins(missing)} · Xem nhiệm vụ</button>}
+            {uid && state && !isOwned && item.category === 'theme' && item.price > 0 &&
+              <button className="gv-link" type="button" onClick={() => toggleGoal(item)}>
+                <Target size={15} /> {goalId === item.id ? 'Bỏ mục tiêu' : 'Đặt làm mục tiêu tiết kiệm'}
+              </button>}
           </div>
         </aside>
-      </div> : <div className="gv-shop-empty">
+      </div></> : <div className="gv-shop-empty">
         <Package size={25} /><p>{view === 'store' ? 'Cửa hàng chưa có bộ trang bị.' : uid ? 'Bạn chưa sở hữu trang bị loại này.' : 'Đăng nhập để xem tủ đồ.'}</p>
         {view === 'owned' && <button className="gv-primary" type="button" onClick={() => setView('store')}>Xem cửa hàng</button>}
       </div>}

@@ -2405,54 +2405,63 @@ export function getPowerStatsDashboard(
     };
   };
 
-  const gameRows = db
-    .prepare(
-      `SELECT
-         g.id AS game_id,
-         g.title AS title,
-         g.cover_url AS cover_url,
-         COUNT(DISTINCT pb.session_id) AS session_count,
-         COALESCE(SUM(pb.duration_seconds), 0) AS duration_seconds,
-         COALESCE(SUM(pb.vga_wh), 0) AS vga_wh,
-         COALESCE(SUM(pb.cpu_wh), 0) AS cpu_wh,
-         COALESCE(SUM(pb.monitor_wh), 0) AS monitor_wh,
-         COALESCE(SUM(pb.system_base_wh), 0) AS system_base_wh,
-         COALESCE(SUM(pb.fan_led_wh), 0) AS fan_led_wh,
-         COALESCE(SUM(pb.psu_loss_wh), 0) AS psu_loss_wh,
-         COALESCE(SUM(pb.total_wh), 0) AS total_wh,
-         COALESCE(SUM(pb.cost_vnd), 0) AS cost_vnd,
-         MAX(pb.updated_at) AS last_played_at
-       FROM power_buckets pb
-       JOIN games g ON g.id = pb.game_id
-       WHERE pb.game_id IS NOT NULL
-       GROUP BY pb.game_id
-       HAVING total_wh > 0 OR duration_seconds > 0
-       ORDER BY total_wh DESC, cost_vnd DESC
-       LIMIT 50`,
-    )
-    .all() as any[];
+  const queryGameRankings = (
+    extraWhereClause: string,
+    params: (string | number)[],
+  ): GamePowerRankingEntry[] => {
+    const rows = db
+      .prepare(
+        `SELECT
+           g.id AS game_id,
+           g.title AS title,
+           g.cover_url AS cover_url,
+           COUNT(DISTINCT pb.session_id) AS session_count,
+           COALESCE(SUM(pb.duration_seconds), 0) AS duration_seconds,
+           COALESCE(SUM(pb.vga_wh), 0) AS vga_wh,
+           COALESCE(SUM(pb.cpu_wh), 0) AS cpu_wh,
+           COALESCE(SUM(pb.monitor_wh), 0) AS monitor_wh,
+           COALESCE(SUM(pb.system_base_wh), 0) AS system_base_wh,
+           COALESCE(SUM(pb.fan_led_wh), 0) AS fan_led_wh,
+           COALESCE(SUM(pb.psu_loss_wh), 0) AS psu_loss_wh,
+           COALESCE(SUM(pb.total_wh), 0) AS total_wh,
+           COALESCE(SUM(pb.cost_vnd), 0) AS cost_vnd,
+           MAX(pb.updated_at) AS last_played_at
+         FROM power_buckets pb
+         JOIN games g ON g.id = pb.game_id
+         WHERE pb.game_id IS NOT NULL${extraWhereClause}
+         GROUP BY pb.game_id
+         HAVING total_wh > 0 OR duration_seconds > 0
+         ORDER BY total_wh DESC, cost_vnd DESC
+         LIMIT 50`,
+      )
+      .all(...params) as any[];
 
-  const topGames: GamePowerRankingEntry[] = gameRows.map((r) => {
-    const dur = Number(r.duration_seconds || 0);
-    const totalWh = Number(r.total_wh || 0);
-    return {
-      gameId: Number(r.game_id),
-      title: String(r.title || ''),
-      coverUrl: r.cover_url ?? null,
-      sessionCount: Number(r.session_count || 0),
-      trackedHours: dur / 3600,
-      avgWatts: dur > 0 ? (totalWh * 3600) / dur : 0,
-      vgaKwh: Number(r.vga_wh || 0) / 1000,
-      cpuKwh: Number(r.cpu_wh || 0) / 1000,
-      monitorKwh: Number(r.monitor_wh || 0) / 1000,
-      systemBaseKwh: Number(r.system_base_wh || 0) / 1000,
-      fanLedKwh: Number(r.fan_led_wh || 0) / 1000,
-      psuLossKwh: Number(r.psu_loss_wh || 0) / 1000,
-      totalKwh: totalWh / 1000,
-      totalCostVnd: Number(r.cost_vnd || 0),
-      lastPlayedAt: r.last_played_at ?? null,
-    };
-  });
+    return rows.map((r) => {
+      const dur = Number(r.duration_seconds || 0);
+      const totalWh = Number(r.total_wh || 0);
+      return {
+        gameId: Number(r.game_id),
+        title: String(r.title || ''),
+        coverUrl: r.cover_url ?? null,
+        sessionCount: Number(r.session_count || 0),
+        trackedHours: dur / 3600,
+        avgWatts: dur > 0 ? (totalWh * 3600) / dur : 0,
+        vgaKwh: Number(r.vga_wh || 0) / 1000,
+        cpuKwh: Number(r.cpu_wh || 0) / 1000,
+        monitorKwh: Number(r.monitor_wh || 0) / 1000,
+        systemBaseKwh: Number(r.system_base_wh || 0) / 1000,
+        fanLedKwh: Number(r.fan_led_wh || 0) / 1000,
+        psuLossKwh: Number(r.psu_loss_wh || 0) / 1000,
+        totalKwh: totalWh / 1000,
+        totalCostVnd: Number(r.cost_vnd || 0),
+        lastPlayedAt: r.last_played_at ?? null,
+      };
+    });
+  };
+
+  const topGames = queryGameRankings('', []);
+  const todayGames = queryGameRankings(' AND pb.local_date = ?', [todayKey]);
+  const thisMonthGames = queryGameRankings(' AND pb.local_month = ?', [monthKey]);
 
   const sessionRows = db
     .prepare(
@@ -2507,6 +2516,8 @@ export function getPowerStatsDashboard(
     dailySeries: dailyRows.reverse().map(mapBucketPoint),
     monthlySeries: monthlyRows.reverse().map(mapBucketPoint),
     topGames,
+    todayGames,
+    thisMonthGames,
     recentSessions,
   };
 }

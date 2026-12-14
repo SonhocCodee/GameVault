@@ -462,6 +462,12 @@ export const handleDeleteAccount: RouteHandler = async (request, env) => {
   await runOptionalDelete(env, 'DELETE FROM shop_owned WHERE uid = ?', user.uid);
   await runOptionalDelete(env, 'DELETE FROM shop_equipped WHERE uid = ?', user.uid);
   await runOptionalDelete(env, 'DELETE FROM shop_play_windows WHERE uid = ?', user.uid);
+  await runOptionalDelete(env, 'DELETE FROM shop_activity WHERE uid = ?', user.uid);
+  await runOptionalDelete(env, 'DELETE FROM shop_codes WHERE uid = ?', user.uid);
+  await runOptionalDelete(env, 'DELETE FROM shop_referral_devices WHERE uid = ?', user.uid);
+  await runOptionalDelete(env, 'DELETE FROM shop_referral_days WHERE uid = ?', user.uid);
+  await runOptionalDelete(env, 'DELETE FROM shop_referrals WHERE invitee = ? OR inviter = ?', user.uid, user.uid);
+  await runOptionalDelete(env, 'UPDATE shop_referrals SET reviewer = NULL WHERE reviewer = ?', user.uid);
   await runOptionalDelete(env, 'DELETE FROM shop_seen_likes WHERE actor_uid = ?', user.uid);
   await clearCommunityNowPlaying(env, user.uid, { purgeRecent: true }).catch(() => {});
 

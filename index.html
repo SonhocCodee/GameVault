@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>GameVault - Quản lý & Lưu trữ Lịch sử Game</title>
   </head>
-  <body class="bg-[#0e1015] text-[#e0e2ec] select-none overflow-x-hidden antialiased">
+  <body class="bg-[#0e1015] text-[#e0e2ec] select-none overflow-x-clip antialiased">
     <svg width="0" height="0" style="position:absolute;pointer-events:none;" aria-hidden="true">
       <defs>
         <filter id="gv-got-fray-soft" x="-8%" y="-15%" width="116%" height="130%">
@@ -19,6 +19,14 @@
         <filter id="gv-got-fray-strong" x="-10%" y="-25%" width="120%" height="150%">
           <feTurbulence type="fractalNoise" baseFrequency="0.075 0.38" numOctaves="4" seed="17" result="noise" />
           <feDisplacementMap in="SourceGraphic" in2="noise" scale="7" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+        <filter id="gv-pbz-torn-soft" x="-8%" y="-18%" width="116%" height="136%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.10 0.34" numOctaves="4" seed="23" result="noise" />
+          <feDisplacementMap in="SourceGraphic" in2="noise" scale="5" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+        <filter id="gv-pbz-torn-paper" x="-10%" y="-28%" width="120%" height="156%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.12 0.44" numOctaves="4" seed="31" result="noise" />
+          <feDisplacementMap in="SourceGraphic" in2="noise" scale="8.5" xChannelSelector="R" yChannelSelector="G" />
         </filter>
       </defs>
     </svg>

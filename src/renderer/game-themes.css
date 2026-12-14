@@ -52,6 +52,29 @@
   --finish-loader: gv-tsushima-load 1100ms ease-in-out infinite;
 }
 
+:is(:root[data-gamevault-theme='theme-phantom-blade-zero'], .gv-theme-preview-stage[data-theme='theme-phantom-blade-zero']) {
+  --finish-control: #141213db;
+  --finish-hover: #eae5db24;
+  --finish-primary: #ede8de;
+  --finish-primary-2: #d8d1c3;
+  --finish-primary-ink: #161412;
+  --finish-line: #eae5db2e;
+  --finish-line-strong: #eae5db;
+  --finish-radius: 1px;
+  --finish-panel-radius: 2px;
+  --finish-panel: linear-gradient(180deg, #131112e3, #0b0a0bed);
+  --finish-panel-edge: inset 0 1px #eae5db1f, inset 0 0 0 1px #eae5db0d;
+  --finish-cut: none;
+  --finish-shadow: inset 0 1px #ffffffa6, 0 4px 14px #0000006e;
+  --finish-glow: 0 0 0 1px #eae5db70, 0 0 14px #eae5db28;
+  --finish-font: 'PBZ Display', Georgia, serif;
+  --finish-case: none;
+  --finish-tracking: .015em;
+  --finish-active-bar: 0 0 #0000;
+  --finish-launch: gv-tsushima-launch 520ms cubic-bezier(.16, 1, .3, 1) both;
+  --finish-loader: gv-tsushima-load 1100ms ease-in-out infinite;
+}
+
 :is(:root[data-gamevault-theme='theme-elden-ring'], .gv-theme-preview-stage[data-theme='theme-elden-ring']) {
   --finish-control: linear-gradient(180deg, #1d1912, #15120d);
   --finish-hover: linear-gradient(180deg, #2b2417, #1e1911);
@@ -185,6 +208,18 @@
     border-color: var(--finish-line);
   }
 
+  .gv-app-shell > header .gv-shop-pill {
+    background: color-mix(in srgb, var(--gv-app-surface) 82%, transparent);
+    border-color: color-mix(in srgb, var(--finish-line-strong) 42%, var(--finish-line));
+  }
+
+  .gv-app-shell > header .gv-coin-popover {
+    background: color-mix(in srgb, var(--gv-app-base) 96%, #000 4%);
+    border-color: var(--finish-line);
+    border-radius: var(--finish-panel-radius);
+    box-shadow: var(--finish-panel-edge), 0 18px 42px #00000099;
+  }
+
   .gv-app-shell > header .bg-gradient-to-br.from-amd-red {
     background: linear-gradient(135deg, var(--finish-primary), var(--finish-primary-2));
     border-radius: var(--finish-radius);
@@ -220,6 +255,41 @@
     border-color: color-mix(in srgb, var(--finish-line-strong) 40%, var(--finish-line));
   }
   .gv-app-shell main button.bg-amd-card:hover:not(:disabled) { background: var(--finish-hover); }
+
+  /* Theme-aware select dropdowns, search inputs, and Library toolbar scan buttons */
+  .gv-app-shell select {
+    color-scheme: dark;
+    background: var(--finish-control);
+    color: var(--gv-app-ink);
+    border-color: var(--finish-line);
+    border-radius: var(--finish-radius);
+    font-family: var(--finish-font);
+  }
+  .gv-app-shell select option {
+    background: var(--gv-app-surface, #16181f);
+    color: var(--gv-app-ink, #f2ede4);
+  }
+  .gv-app-shell main :is(input[type='text'], input[type='search']) {
+    background: var(--finish-control);
+    color: var(--gv-app-ink);
+    border-color: var(--finish-line);
+    border-radius: var(--finish-radius);
+  }
+  .gv-app-shell main :is(input[type='text'], input[type='search']):focus {
+    border-color: var(--finish-line-strong);
+  }
+  .gv-app-shell main :is(button[class*='border-emerald-'], button[class*='border-sky-']) {
+    background: var(--finish-control);
+    color: var(--gv-app-ink);
+    border-color: var(--finish-line);
+    border-radius: var(--finish-radius);
+    font-family: var(--finish-font);
+    letter-spacing: var(--finish-tracking, normal);
+  }
+  .gv-app-shell main :is(button[class*='border-emerald-'], button[class*='border-sky-']):hover:not(:disabled) {
+    background: var(--finish-hover);
+    border-color: var(--finish-line-strong);
+  }
 
   .gv-app-shell :is(.gv-shop-heading, .gv-shop-views, .gv-shop-feedback, .gv-shop > .gv-muted) {
     background: var(--finish-panel);
@@ -519,7 +589,7 @@
   }
 
   /* Secondary tabs & controls: frayed hairline border + paper-white sweep on hover */
-  .gv-app-shell :is(nav button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button, .gv-profile-reset-btn, .gv-modal-actions button:not(.gv-primary, .gv-btn-danger), .gv-community .gv-icon-btn):not([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], .active, .gv-community-tab-active, [class*='rounded-full']) {
+  .gv-app-shell :is(nav button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button, .gv-profile-reset-btn, .gv-modal-actions button:not(.gv-primary, .gv-btn-danger), .gv-community .gv-icon-btn, main button[class*='border-emerald-'], main button[class*='border-sky-']):not([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], .active, .gv-community-tab-active, [class*='rounded-full']) {
     position: relative;
     z-index: 1;
     background: transparent;
@@ -529,7 +599,7 @@
     color: #a6a29a;
     transition: color .16s ease;
   }
-  .gv-app-shell :is(nav:not(header nav) button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button, .gv-profile-reset-btn, .gv-modal-actions button:not(.gv-primary, .gv-btn-danger), .gv-community .gv-icon-btn):not([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], .active, .gv-community-tab-active, [class*='rounded-full'])::before {
+  .gv-app-shell :is(nav:not(header nav) button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button, .gv-profile-reset-btn, .gv-modal-actions button:not(.gv-primary, .gv-btn-danger), .gv-community .gv-icon-btn, main button[class*='border-emerald-'], main button[class*='border-sky-']):not([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], .active, .gv-community-tab-active, [class*='rounded-full'])::before {
     content: '';
     position: absolute;
     inset: 0;
@@ -559,12 +629,12 @@
   .gv-app-shell > header nav button:not([aria-pressed='true'], [class*='rounded-full']):hover:not(:disabled)::before {
     clip-path: inset(0 0 0 0);
   }
-  .gv-app-shell :is(nav:not(header nav) button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button, .gv-profile-reset-btn, .gv-modal-actions button:not(.gv-primary, .gv-btn-danger), .gv-community .gv-icon-btn):not([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], .active, .gv-community-tab-active, [class*='rounded-full']):hover:not(:disabled) {
+  .gv-app-shell :is(nav:not(header nav) button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button, .gv-profile-reset-btn, .gv-modal-actions button:not(.gv-primary, .gv-btn-danger), .gv-community .gv-icon-btn, main button[class*='border-emerald-'], main button[class*='border-sky-']):not([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], .active, .gv-community-tab-active, [class*='rounded-full']):hover:not(:disabled) {
     background: transparent;
     box-shadow: none;
     color: #111110;
   }
-  .gv-app-shell :is(nav:not(header nav) button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button, .gv-profile-reset-btn, .gv-modal-actions button:not(.gv-primary, .gv-btn-danger), .gv-community .gv-icon-btn):not([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], .active, .gv-community-tab-active, [class*='rounded-full']):hover:not(:disabled)::before {
+  .gv-app-shell :is(nav:not(header nav) button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button, .gv-profile-reset-btn, .gv-modal-actions button:not(.gv-primary, .gv-btn-danger), .gv-community .gv-icon-btn, main button[class*='border-emerald-'], main button[class*='border-sky-']):not([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], .active, .gv-community-tab-active, [class*='rounded-full']):hover:not(:disabled)::before {
     background: #f0ede6;
     border-color: #ffffff;
   }
@@ -573,6 +643,99 @@
 @keyframes gv-got-brush-wipe {
   from { clip-path: inset(0 100% 0 0); opacity: .75; }
   to { clip-path: inset(0 0 0 0); opacity: 1; }
+}
+
+/* A separate name restarts the sweep when a hovered tab becomes selected. */
+@keyframes gv-pbz-paper-reveal {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+
+/* ---------- Phantom Blade Zero: torn rice-paper label, no bleed ---------- */
+:root[data-gamevault-theme='theme-phantom-blade-zero'][data-gv-finish='game'] {
+  .gv-app-shell :is(.gv-library-tools > button:first-of-type:not(:disabled), .gv-primary, button.bg-amd-red, button.bg-gv-accent-deep, :is(nav, .gv-nav-bar, .gv-shop-views, .gv-shop-filters, .gv-profile-slot-tabs, .gv-profile-segmented) button:is([aria-pressed='true'], [aria-current='page'], .active), .gv-profile-mode-tab:is(.active, [aria-selected='true']), .gv-community-tab-active):not([class*='rounded-full']) {
+    position: relative;
+    z-index: 1;
+    background: transparent;
+    overflow: visible;
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -4px -14px -4px -4px;
+      pointer-events: none;
+      z-index: -1;
+      border-style: solid;
+      border-image: url('./assets/pbz-paper-strip.png') 10 28 10 10 fill / 6px 23px 6px 6px;
+      /* Scaling the nine-slice border image exposes seams around its center. */
+      transition: filter .16s ease;
+      animation: gv-pbz-paper-reveal 380ms cubic-bezier(.25,.55,.35,1) both;
+    }
+    &:hover:not(:disabled)::before { filter: brightness(1.06); }
+    &:active:not(:disabled)::before { filter: brightness(.96); }
+    border-color: transparent;
+    box-shadow: none;
+    color: #161412;
+    font-weight: 700;
+    text-shadow: none;
+    letter-spacing: 0;
+  }
+  .gv-app-shell :is(.gv-primary, button.bg-amd-red, button.bg-gv-accent-deep):not([class*='rounded-full']):hover:not(:disabled) {
+    background: transparent;
+    color: #541d14;
+    filter: none;
+  }
+  .gv-app-shell :is(.gv-primary, button.bg-amd-red, button.bg-gv-accent-deep):not([class*='rounded-full']):active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  /* Inactive tabs & secondary buttons: smoke idle -> quiet bronze wash on hover */
+  .gv-app-shell :is(nav button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button, .gv-profile-reset-btn, .gv-modal-actions button:not(.gv-primary, .gv-btn-danger), .gv-community .gv-icon-btn, main button[class*='border-emerald-']:not(:where(.gv-library-tools > button:first-of-type)), main button[class*='border-sky-']):not([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], .active, .gv-community-tab-active, [class*='rounded-full']) {
+    position: relative;
+    z-index: 1;
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    color: #d6d0c6;
+    letter-spacing: 0;
+    font-weight: 700;
+    transition: color .14s ease, background-color .14s ease;
+  }
+  .gv-app-shell :is(nav button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button, .gv-profile-reset-btn, .gv-modal-actions button:not(.gv-primary, .gv-btn-danger), .gv-community .gv-icon-btn, main button[class*='border-emerald-']:not(:where(.gv-library-tools > button:first-of-type)), main button[class*='border-sky-']):not([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], .active, .gv-community-tab-active, [class*='rounded-full']):hover:not(:disabled) {
+    background: transparent;
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background: linear-gradient(90deg,#68231c99,#37251d99);
+      animation: gv-got-brush-wipe 180ms ease-out both;
+    }
+    border-color: transparent;
+    box-shadow: inset 0 -1px #d4ad7666;
+    color: #ffdfae;
+  }
+  .gv-app-shell :is(nav button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button, .gv-profile-reset-btn, .gv-modal-actions button:not(.gv-primary, .gv-btn-danger), .gv-community .gv-icon-btn, main button[class*='border-emerald-']:not(:where(.gv-library-tools > button:first-of-type)), main button[class*='border-sky-']):not([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], .active, .gv-community-tab-active, [class*='rounded-full']):focus-visible {
+    background: #d4ad761a;
+    color: #f3ecdf;
+  }
+}
+
+.gv-theme-preview-stage[data-theme='theme-phantom-blade-zero'][data-finish='game'] .gv-theme-preview-shell :is(nav .is-active, .gv-theme-preview-cta) {
+  background: transparent;
+  color: #161412;
+  font-weight: 700;
+  border-style: solid;
+  border-image-source: url('./assets/pbz-paper-strip.png');
+  border-image-slice: 10 28 10 10 fill;
+  border-image-width: 6px 18px 6px 6px;
+  border-image-repeat: stretch;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-gamevault-theme='theme-phantom-blade-zero'][data-gv-finish='game'] .gv-app-shell :is(.gv-primary, button.bg-amd-red, button.bg-gv-accent-deep, nav button, .gv-nav-bar button, .gv-shop-filters button, .gv-shop-views button, .gv-profile-mode-tab, .gv-profile-slot-tabs button, .gv-profile-segmented button)::before {
+    animation: none;
+  }
 }
 
 /* ---------- Backdrop & Mode 4 showcase ---------- */

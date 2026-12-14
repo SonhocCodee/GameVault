@@ -69,6 +69,12 @@ import type {
 } from '../shared/types.js';
 
 const electronAPI: ElectronAPI = {
+  consumeShopInvite: () => ipcRenderer.invoke('shop:consume-invite'),
+  onShopInviteReady: (listener) => {
+    const notify = () => listener();
+    ipcRenderer.on('shop:invite-ready', notify);
+    return () => { ipcRenderer.removeListener('shop:invite-ready', notify); };
+  },
   communityRequest: (path, method, body) => ipcRenderer.invoke('community:request', path, method, body),
   shopPlayPending: () => ipcRenderer.invoke('shop:pending-play') as Promise<boolean>,
   shopResolveVideo: (videoPath) => ipcRenderer.invoke('shop:resolveVideo', videoPath) as Promise<string | null>,

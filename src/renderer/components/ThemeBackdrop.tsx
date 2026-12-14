@@ -2,6 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { shopItem } from '../../shared/shop.ts';
 import type { TrackerStatus } from '../../shared/types.js';
 import { ThemeMotionVideo } from './ThemeMotionVideo.tsx';
+import {
+  THEME_MOTION_EVENT,
+  applyThemeMotionRoot,
+  readThemeMotionPaused,
+} from '../theme-motion.ts';
 
 type ThemeId = 'theme-neon' | 'theme-rain-library' | 'theme-retro' | 'theme-orbital' | 'theme-forge';
 
@@ -84,9 +89,27 @@ export const ThemeBackdrop: React.FC<ThemeBackdropProps> = ({ paused = false }) 
   const [docGamingPaused, setDocGamingPaused] = useState<boolean>(() =>
     typeof document !== 'undefined' ? readGamingPaused() : false,
   );
-  const effectivePaused = paused || docGamingPaused;
+  const [motionPaused, setMotionPaused] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? readThemeMotionPaused() : false,
+  );
+  const effectivePaused = paused || docGamingPaused || motionPaused;
   const pausedRef = useRef<boolean>(effectivePaused);
   pausedRef.current = effectivePaused;
+
+  useEffect(() => {
+    const sync = () => {
+      const next = readThemeMotionPaused();
+      setMotionPaused(next);
+      applyThemeMotionRoot(next);
+    };
+    sync();
+    window.addEventListener(THEME_MOTION_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(THEME_MOTION_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const artRef = useRef<HTMLDivElement | null>(null);
@@ -644,6 +667,7 @@ export const ThemeBackdrop: React.FC<ThemeBackdropProps> = ({ paused = false }) 
     <div
       className="gv-theme-backdrop"
       data-paused={effectivePaused ? 'true' : 'false'}
+      data-motion-paused={motionPaused ? 'true' : 'false'}
       data-video={gameTheme?.video ? 'true' : undefined}
       data-art={gameTheme && !gameTheme.video ? (gameTheme.image ? 'image' : 'pattern') : undefined}
       aria-hidden="true"

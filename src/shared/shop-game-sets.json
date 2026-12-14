@@ -26,6 +26,21 @@
     }
   },
   {
+    "id": "phantom-blade-zero",
+    "title": "Phantom Blade Zero",
+    "colors": ["#0c0b0c", "#171415", "#241d1e", "#d43830", "#4f4640", "#b8b0a4", "#f2ede4"],
+    "items": {
+      "avatar": { "name": "Lãng khách Nón lá", "price": 0, "description": "Kiếm sĩ nón lá giữa màn sương thủy mặc và ánh đỏ." },
+      "frame": { "name": "Huyền thiết Long Cơ", "price": 0, "inset": "-17.5%", "description": "Khung rồng thiết giáp nạm bánh răng và cổ tự đỏ." },
+      "banner": { "name": "Huyết ảnh Ảnh Nhận", "price": 0, "description": "Ảnh ngang chính thức của Phantom Blade Zero." },
+      "theme": { "name": "Phantom Blade Zero", "price": 400, "description": "Thủy mặc chuyển sắc huyết đao với nút giấy xé nhám." }
+    },
+    "extraAvatars": [
+      { "id": "avatar-phantom-blade-zero-2", "name": "Thiếu chủ Kim Quan", "price": 0, "image": "avatar-2.webp", "description": "Kiếm sĩ mặc giáp đỏ đen, phong thái trầm tĩnh." },
+      { "id": "avatar-phantom-blade-zero-3", "name": "Nữ hiệp Song Đao", "price": 0, "image": "avatar-3.webp", "description": "Nữ kiếm khách buộc tóc đôi cầm song đao sắc bén." }
+    ]
+  },
+  {
     "id": "elden-ring",
     "title": "Elden Ring",
     "steamAppId": 1245620,

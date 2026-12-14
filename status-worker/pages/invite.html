@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#0c0e15">
+  <title>Lời mời tham gia GameVault · Nhận 200 xu</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
+      background: radial-gradient(ellipse at 25% 0%, #361321, transparent 55%), #0c0e15;
+      font: 16px/1.55 system-ui, sans-serif; color: #f6f7fa }
+    main { width: min(100%, 540px) }
+    header { font-size: 20px; font-weight: 850; letter-spacing: -.7px }
+    header span { color: #ff4058 }
+    h1 { margin: 30px 0 16px; font-size: clamp(30px, 7vw, 44px); line-height: 1.15; letter-spacing: -.04em }
+    strong { color: #ffcf68; white-space: nowrap }
+    p, ol { color: #c8c8d4 }
+    ol { padding-left: 22px }
+    li { margin: 10px 0 }
+    li::marker { color: #ff6279; font-weight: bold }
+    section { background: #171a24; border: 1px solid #333643; border-radius: 18px; padding: 20px; margin-top: 22px }
+    .key { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 16px }
+    code { font: 700 21px monospace; letter-spacing: 1px; user-select: all }
+    button, a { border: 1px solid #494c59; border-radius: 10px; padding: 12px; color: white; background: transparent;
+      font: 650 15px system-ui; text-decoration: none; cursor: pointer }
+    button { font-size: 13px; padding: 8px 10px }
+    a { display: block; text-align: center; margin-top: 10px }
+    a:first-of-type { background: #ce1737; border-color: #ed274b }
+    button:hover, a:hover { background-color: #363947 }
+    small { display: block; margin-top: 16px; color: #aaaebe }
+  </style>
+</head>
+<body>
+  <main>
+    <header>GAME<span>VAULT</span></header>
+    <h1>Tham gia GameVault<br>để nhận <strong>200 xu</strong></h1>
+    <p>Bạn được mời với mã <b>__CODE__</b>. Khi bạn hoàn thành các bước dưới đây, người mời cũng nhận được 400 xu.</p>
+    <ol>
+      <li>Cài GameVault trên Windows và đăng nhập bằng Google.</li>
+      <li>Quay lại đây, chọn <b>Mở GameVault</b> và xác nhận mã trong vòng 7 ngày kể từ lần đăng nhập đầu tiên.</li>
+      <li>Trong 14 ngày từ khi xác nhận, thêm ít nhất 1 game vào thư viện và chơi tổng cộng ít nhất 60 phút trong ít nhất 2 ngày khác nhau.</li>
+    </ol>
+    <section aria-label="Nhận lời mời">
+      <div class="key"><code>__CODE__</code><button type="button" aria-live="polite">Sao chép mã</button></div>
+      <a href="/downloads/latest">Tải GameVault cho Windows</a>
+      <a href="gamevault://invite/__CODE__">Mở GameVault để xác nhận mã</a>
+      <small>Nếu app không mở, vào Cửa hàng → Mời bạn bè và nhập mã ở trên. Mỗi tài khoản mới chỉ nhận được một lời mời.</small>
+    </section>
+  </main>
+  <script>
+    const copy = document.querySelector('button');
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText('__CODE__');
+        copy.textContent = 'Đã sao chép';
+      } catch {
+        getSelection().selectAllChildren(document.querySelector('code'));
+        copy.textContent = 'Hãy sao chép mã đã chọn';
+      }
+    });
+  </script>
+</body>
+</html>

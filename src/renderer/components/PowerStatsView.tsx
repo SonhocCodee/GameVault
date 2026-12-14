@@ -1,8 +1,10 @@
+import { loadPower, POWER_DASHBOARD_OPTIONS } from '../page-data.ts';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Calendar,
   Clock,
+  Coins,
   Component,
   Cpu,
   Fan,
@@ -73,6 +75,7 @@ export type {
 };
 
 export interface PowerStatsViewProps {
+  initialData: ReturnType<typeof loadPower>;
   onSelectGame?: (gameId: number) => void;
   onOpenOverlaySettings?: () => void;
 }
@@ -104,6 +107,19 @@ export interface ChartBarPoint {
   fanLedPct: number;
   psuLossPct: number;
   totalHeightPct: number;
+}
+
+export function selectGameRankingsForPeriod(
+  dashboard:
+    | Pick<PowerStatsDashboardData, 'topGames' | 'todayGames' | 'thisMonthGames'>
+    | null
+    | undefined,
+  period: BreakdownPeriodKey,
+): GamePowerRankingEntry[] {
+  if (!dashboard) return [];
+  if (period === 'today') return dashboard.todayGames ?? dashboard.topGames ?? [];
+  if (period === 'thisMonth') return dashboard.thisMonthGames ?? dashboard.topGames ?? [];
+  return dashboard.topGames ?? [];
 }
 
 const EMPTY_PERIOD_SUMMARY: PowerPeriodSummary = {
@@ -162,7 +178,6 @@ export function formatTrackedHours(hours: number | null | undefined): string {
 }
 
 const PC_USAGE_PERIODS = [7, 30, 90] as const;
-const POWER_DASHBOARD_OPTIONS = { days: PC_USAGE_PERIODS[2], months: 12 };
 const DAILY_ENERGY_CHART_DAYS = 30;
 const PC_USAGE_DAY_KEY = new Intl.DateTimeFormat('sv-SE', {
   year: 'numeric',
@@ -648,13 +663,15 @@ function getDisplayStateLabel(state: LivePowerSnapshot['monitorDisplayState'] | 
 }
 
 export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
+  initialData,
   onSelectGame,
   onOpenOverlaySettings,
 }) => {
-  const [live, setLive] = useState<LivePowerSnapshot | null>(null);
-  const [liveHistory, setLiveHistory] = useState<LiveWattsSample[]>([]);
-  const [dashboard, setDashboard] = useState<PowerStatsDashboardData | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [snapshot, stats] = React.use(initialData);
+  const [live, setLive] = useState<LivePowerSnapshot | null>(snapshot ?? null);
+  const [liveHistory, setLiveHistory] = useState<LiveWattsSample[]>(() =>
+    snapshot ? appendLiveWattsSample([], snapshot, 60) : []);
+  const [dashboard, setDashboard] = useState<PowerStatsDashboardData | null>(stats ?? null);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [powerTab, setPowerTab] = useState<'overview' | 'components'>('overview');
   const [hardwareRefreshVersion, setHardwareRefreshVersion] = useState(0);
@@ -687,26 +704,21 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
   const [pinnedSessionId, setPinnedSessionId] = useState<number | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
-  const fetchAll = useCallback(async (isManual: boolean = false) => {
-    if (isManual) setRefreshing(true);
+  const fetchAll = useCallback(async () => {
+    setRefreshing(true);
     try {
-      const [snap, stats] = await Promise.all([
-        window.electronAPI?.getLivePowerSnapshot?.().catch(() => null),
-        window.electronAPI?.getPowerStats?.(POWER_DASHBOARD_OPTIONS).catch(() => null),
-      ]);
+      const [snap, stats] = await loadPower(window.electronAPI);
       if (snap) {
         setLive(snap);
         setLiveHistory((prev) => appendLiveWattsSample(prev, snap, 60));
       }
       if (stats) setDashboard(stats);
     } finally {
-      setLoading(false);
       setRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
-    void fetchAll(false);
     const unsub = window.electronAPI?.onPowerSnapshot?.((snap) => {
       setLive(snap);
       setLiveHistory((prev) => appendLiveWattsSample(prev, snap, 60));
@@ -724,7 +736,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
       unsub?.();
       window.clearInterval(statsTimer);
     };
-  }, [fetchAll]);
+  }, []);
 
   const hasRenderableData = Boolean(live || dashboard);
   const trendSeriesLength =
@@ -765,7 +777,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
     return () => {
       observers.forEach((ro) => ro.disconnect());
     };
-  }, [loading, hasRenderableData, chartGranularity, hasTrendBars, powerTab]);
+  }, [hasRenderableData, chartGranularity, hasTrendBars, powerTab]);
 
   const markImageFailed = useCallback((url: string) => {
     setFailedImages((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
@@ -938,9 +950,14 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
     [chartData.bars, psuLossActive],
   );
 
+  const periodGameRankings = useMemo(
+    () => selectGameRankingsForPeriod(dashboard, breakdownPeriod),
+    [dashboard, breakdownPeriod],
+  );
+
   const gameChartItems = useMemo(
-    () => computeGameChartItems(dashboard?.topGames ?? [], 'kwh'),
-    [dashboard?.topGames],
+    () => computeGameChartItems(periodGameRankings, 'kwh'),
+    [periodGameRankings],
   );
 
   const sessionChartItems = useMemo(
@@ -1039,17 +1056,6 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
     },
     [sparkGeo.points.length],
   );
-
-  if (loading && !live && !dashboard) {
-    return (
-      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 px-6 py-12">
-        <Loader2 className="h-8 w-8 animate-spin text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700" />
-        <p className="text-xs text-amd-muted">
-          Đang tải dữ liệu công suất &amp; điện năng 24/7...
-        </p>
-      </div>
-    );
-  }
 
   const canNavigateActiveGame = Boolean(
     live?.activeGameId && live.activeGameId > 0 && onSelectGame,
@@ -1161,7 +1167,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
             type="button"
             onClick={() => {
               if (powerTab === 'components') setHardwareRefreshVersion((value) => value + 1);
-              void fetchAll(true);
+              void fetchAll();
             }}
             disabled={refreshing}
             className="inline-flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-3 py-2 text-xs font-semibold text-amd-text transition-colors hover:bg-amd-card-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-50"
@@ -1246,12 +1252,12 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
       ) : (
       <div className="space-y-5">
       {/* BAND 2: Core KPI Summary Strip (1 Unified Card, 4 Metrics) */}
-      <section className="rounded-2xl border border-amd-border bg-amd-card">
+      <section className="gv-power-summary rounded-2xl border border-amd-border bg-amd-card">
         <div className="grid grid-cols-2 lg:grid-cols-4">
           {/* KPI 1: Live Power */}
           <div className="min-w-0 p-4">
             <div className="text-[11px] font-semibold text-amd-muted">
-              Công suất trực tiếp
+              <Zap aria-hidden="true" className="gv-power-icon hidden" />Công suất trực tiếp
             </div>
             <div className="mt-1 font-mono text-2xl font-black tabular-nums text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
               {formatWatts(live?.totalWatts)}
@@ -1286,7 +1292,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
           {/* KPI 2: Period Total kWh */}
           <div className="min-w-0 border-l border-amd-border/60 p-4">
             <div className="text-[11px] font-semibold text-amd-muted">
-              Tổng tiêu thụ ({periodLabel})
+              <Activity aria-hidden="true" className="gv-power-icon hidden" />Tổng tiêu thụ ({periodLabel})
             </div>
             <div className="mt-1 font-mono text-2xl font-black tabular-nums text-amd-text">
               {formatKwh(selectedSummary.totalKwh, 3)}
@@ -1306,7 +1312,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
           {/* KPI 3: Period Cost */}
           <div className="min-w-0 border-t border-amd-border/60 p-4 lg:border-l lg:border-t-0">
             <div className="text-[11px] font-semibold text-amd-muted">
-              Chi phí điện ({periodLabel})
+              <Coins aria-hidden="true" className="gv-power-icon hidden" />Chi phí điện ({periodLabel})
             </div>
             <div className="mt-1 font-mono text-2xl font-black tabular-nums text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
               {formatVnd(selectedSummary.totalCostVnd)}
@@ -1333,7 +1339,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
           {/* KPI 4: Gaming vs Idle Split */}
           <div className="min-w-0 border-l border-t border-amd-border/60 p-4 lg:border-t-0">
             <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-amd-muted">
-              <span>Gaming vs Idle ({periodLabel})</span>
+              <span><Gamepad2 aria-hidden="true" className="gv-power-icon hidden" />Gaming vs Idle ({periodLabel})</span>
               {activitySplitTotal > 0 && (
                 <span className="font-mono tabular-nums text-amd-text">
                   {Math.round(gamingSplitPct)}% / {Math.round(idleSplitPct)}%
@@ -2597,6 +2603,11 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                 <span>Theo phiên chơi ({sessionChartItems.length})</span>
               </button>
             </div>
+            {analyticsTab === 'games' && (
+              <span className="rounded-md border border-amd-border bg-amd-dark px-2 py-1 text-[11px] font-semibold text-amd-muted">
+                Kỳ: <span className="text-amd-text">{periodLabel}</span>
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -2666,7 +2677,11 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
         {analyticsTab === 'games' ? (
           gameChartItems.length === 0 ? (
             <div className="p-8 text-center text-xs text-amd-muted">
-              Chưa có game nào được ghi nhận dữ liệu điện năng. Hãy mở một tựa game bất kỳ để bắt đầu đo tự động.
+              {breakdownPeriod === 'today'
+                ? 'Hôm nay chưa có tựa game nào được ghi nhận dữ liệu điện năng. Hãy mở một tựa game bất kỳ để bắt đầu đo tự động.'
+                : breakdownPeriod === 'thisMonth'
+                  ? 'Tháng này chưa có tựa game nào được ghi nhận dữ liệu điện năng. Hãy mở một tựa game bất kỳ để bắt đầu đo tự động.'
+                  : 'Chưa có game nào được ghi nhận dữ liệu điện năng. Hãy mở một tựa game bất kỳ để bắt đầu đo tự động.'}
             </div>
           ) : (
             <div className="grid grid-cols-1 divide-y divide-amd-border/60 lg:grid-cols-12 lg:divide-x lg:divide-y-0">

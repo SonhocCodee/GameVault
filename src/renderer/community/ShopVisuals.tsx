@@ -51,7 +51,11 @@ export function ShopAvatarFrame({ item, children }: { item: ShopItem; children: 
   const ref = useVisibleMotion();
   if (item.image) return <span className="gv-shop-frame">
     {children}
-    <span className="gv-shop-frame-image" aria-hidden="true" style={bannerArtStyle(item)} />
+    <span
+      className="gv-shop-frame-image"
+      aria-hidden="true"
+      style={{ ...bannerArtStyle(item), ...(item.frameInset ? { inset: item.frameInset } : {}) }}
+    />
   </span>;
   return <span ref={ref} className="gv-shop-frame gv-shop-motion" data-art={item.art} style={colors(item)}>
     <span className="gv-shop-frame-ink" aria-hidden="true" />

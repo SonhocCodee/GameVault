@@ -1,4 +1,5 @@
 import type { CommunityAdapter, PublicProfile } from '../../shared/community.ts';
+import type { ReferralState } from '../../shared/referrals.ts';
 import { SHOP_GAME_ITEMS, SHOP_ITEMS, SHOP_PUBLIC_SLOTS, shopItem, type ShopLook, type ShopSlot, type ShopState } from '../../shared/shop.ts';
 
 export const DEV_SHOP_PLAYER: PublicProfile = {
@@ -23,6 +24,10 @@ export function createDevShopAdapter(api: CommunityAdapter, uid: string, storage
   const owned = SHOP_ITEMS.map((item) => item.id);
   let unsavedLook: ShopLook | undefined;
   const currentLook = () => unsavedLook ?? readDevShopLook(uid, storage);
+  const referrals: ReferralState = {
+    code: 'GV-DEMO1234', eligibleUntil: new Date(Date.now() + 7 * 86400000).toISOString(),
+    incoming: null, outgoing: [], total: 0, earned: 0,
+  };
 
   function snapshot(): ShopState {
     return {
@@ -36,6 +41,16 @@ export function createDevShopAdapter(api: CommunityAdapter, uid: string, storage
     async request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
       if (path === '/shop/catalog' && method === 'GET') return { enabled: true, items } as T;
       if (path === '/shop/me' && method === 'GET') return snapshot() as T;
+      if (path === '/shop/referrals') {
+        if (method === 'POST') {
+          if (referrals.incoming) throw new Error('Bạn đã xác nhận mã giới thiệu.');
+          referrals.incoming = {
+            name: 'Bạn chơi thử', status: 'pending', minutes: 0, days: 0, hasGame: false,
+            createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 14 * 86400000).toISOString(),
+          };
+        }
+        return { ...referrals } as T;
+      }
       if (path === '/shop/purchase' && method === 'POST') return snapshot() as T;
       if (path === '/shop/equip' && method === 'PUT') {
         const { slot, itemId } = (body ?? {}) as { slot: ShopSlot; itemId: string | null };

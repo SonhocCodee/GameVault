@@ -19,6 +19,8 @@ import {
   Gamepad2,
   Sparkles,
   BookmarkPlus,
+  Pause,
+  Play,
 } from 'lucide-react';
 import { type AuthStatus, type HardwareInfo, isAdminEmail } from '../../shared/types.js';
 import { type PublicProfile } from '../../shared/community.js';
@@ -26,6 +28,7 @@ import { SHOP_ITEMS, type ShopState } from '../../shared/shop.js';
 import { readDevShopLook } from '../community/dev-shop.ts';
 import { Avatar } from '../community/CommunityWidgets.js';
 import { getShopTheme, setShopTheme } from '../shop-theme.js';
+import { useThemeMotionPaused } from '../use-theme-motion.ts';
 
 interface AuthBadgeProps {
   onOpenSettingsModal?: () => void;
@@ -66,6 +69,7 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({
   const [detectingHw, setDetectingHw] = useState<boolean>(false);
   const [hwSaved, setHwSaved] = useState<boolean>(false);
   const [activeTheme, setActiveTheme] = useState<string | null>(null);
+  const [motionPaused, setMotionPaused] = useThemeMotionPaused();
   const [ownedThemes, setOwnedThemes] = useState<string[]>(() =>
     SHOP_ITEMS.filter((item) => item.category === 'theme' && (import.meta.env.DEV || item.price === 0)).map((item) => item.id),
   );
@@ -267,11 +271,11 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({
                 <User className="h-3.5 w-3.5 text-amd-muted" />
               </span>
             )}
-            <span className="max-w-28 truncate text-xs font-semibold text-amd-text">{displayName}</span>
+            <span className="hidden min-[1250px]:inline max-w-16 2xl:max-w-28 truncate text-xs font-semibold text-amd-text">{displayName}</span>
             <ChevronDown className="h-3 w-3 text-amd-muted" />
           </button>
           {menuOpen && (
-            <div className="absolute right-0 top-full z-50 mt-1 w-64 max-h-[calc(100vh-5rem)] overflow-y-auto rounded-xl border border-amd-border bg-amd-card p-1.5 shadow-2xl">
+            <div className="gv-account-menu absolute right-0 top-full z-50 mt-1 w-64 max-h-[calc(100vh-5rem)] overflow-y-auto rounded-xl border border-amd-border bg-amd-card p-1.5 shadow-2xl">
               <div className="px-2.5 py-1.5 text-[10px] text-amd-muted border-b border-amd-border/60 mb-1">
                 <div className="font-semibold text-amd-text truncate">{profile ? displayName : 'Khách'}</div>
                 <div className="truncate">{profile?.email}</div>
@@ -454,6 +458,7 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({
                   return (
                     <button
                       key={id}
+                      aria-pressed={selected}
                       type="button"
                       onClick={() => {
                         setShopTheme(profile.uid, id);
@@ -472,6 +477,31 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({
                     </button>
                   );
                 })}
+                <button
+                  type="button"
+                  aria-pressed={motionPaused}
+                  onClick={() => setMotionPaused(!motionPaused)}
+                  title="Áp dụng cho mọi theme, kể cả theme ra mắt sau này"
+                  className="mt-1 flex w-full items-center justify-between gap-2 rounded-lg border border-amd-border/60 px-2.5 py-1.5 text-xs text-amd-text transition hover:bg-amd-dark"
+                >
+                  <span className="flex items-center gap-2 truncate">
+                    {motionPaused ? (
+                      <Play className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                    ) : (
+                      <Pause className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                    )}
+                    <span className="truncate">
+                      {motionPaused
+                        ? 'Bật lại hiệu ứng nền'
+                        : 'Tạm dừng hiệu ứng nền'}
+                    </span>
+                  </span>
+                  <span
+                    className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-amd-muted"
+                  >
+                    {motionPaused ? 'Đang dừng' : 'Đang chạy'}
+                  </span>
+                </button>
               </div>
               <button
                 onClick={handleLogout}

@@ -71,11 +71,12 @@ export function ThemeMotionVideo({ item, paused = false }: { item: ShopItem; pau
   }, [canPlay, started, src]);
 
   if (!item.video || !started || failed || resolvingCache) return null;
+  const showFrame = playing || (!canPlay && !failed);
   return <video
     className="gv-theme-motion-video"
     ref={videoRef}
     aria-hidden="true"
-    style={{ opacity: canPlay && playing ? 1 : 0, pointerEvents: 'none' }}
+    style={{ opacity: showFrame ? 1 : 0, pointerEvents: 'none' }}
     tabIndex={-1}
     src={src}
     poster={item.image ? `${base}${item.image}` : undefined}

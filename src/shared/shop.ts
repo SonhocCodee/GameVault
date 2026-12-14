@@ -1,9 +1,18 @@
 import gameSets from './shop-game-sets.json' with { type: 'json' };
 
 export const SHOP_REWARDS = {
-  playMinutes: 30, playMaxMinutes: 120, playCoins: 6,
-  postCoins: 10, postLimit: 1, commentCoins: 3, commentLimit: 2,
-  likeGiven: 1, likeReceived: 3,
+  playSteps: [
+    { minutes: 15, coins: 12 }, { minutes: 30, coins: 8 },
+    { minutes: 60, coins: 6 }, { minutes: 90, coins: 4 },
+  ],
+  communityCoins: 4,
+  weeklySteps: [{ days: 3, coins: 30 }, { days: 5, coins: 30 }],
+  onboarding: { profile: 10, library: 10, play: 15, equip: 5, community: 10 },
+  hourSteps: [
+    { hours: 10, coins: 20 }, { hours: 50, coins: 40 },
+    { hours: 100, coins: 60 }, { hours: 500, coins: 100 },
+  ],
+  daySteps: [{ days: 30, coins: 50 }, { days: 100, coins: 100 }, { days: 365, coins: 200 }],
 } as const;
 
 export const SHOP_DAY_SECONDS = 86_400;
@@ -39,6 +48,7 @@ export interface ShopItem {
   image?: string;
   video?: string;
   pattern?: string;
+  frameInset?: string;
 }
 
 export const SHOP_LEGACY_ITEMS: readonly ShopItem[] = SHOP_THEMES.map(({ id, ...theme }) => ({
@@ -52,7 +62,8 @@ interface GameSetDef {
   colors: string[];
   media?: GameSetMedia[];      // omitted = every media file exists
   pattern?: string;            // CSS background-image layers, used when the theme has no wallpaper
-  items: Partial<Record<GameSetCategory, { name: string; price: number; description?: string }>>;
+  items: Partial<Record<GameSetCategory, { name: string; price: number; description?: string; inset?: string }>>;
+  extraAvatars?: Array<{ id: string; name: string; price: number; image: string; description?: string }>;
 }
 const GAME_SETS = gameSets as GameSetDef[];
 const ALL_GAME_SET_MEDIA: readonly GameSetMedia[] = ['avatar', 'frame', 'banner', 'wallpaper', 'video'];
@@ -63,17 +74,39 @@ const gameSetCategories = ['avatar', 'frame', 'banner', 'theme'] as const;
 export const SHOP_GAME_ITEMS: readonly ShopItem[] = GAME_SETS.flatMap((set) => {
   const folder = `shop/sets/${set.id}`;
   const media = new Set(set.media ?? ALL_GAME_SET_MEDIA);
-  return gameSetCategories.flatMap((category): ShopItem[] => {
+  const baseItems = gameSetCategories.flatMap((category): ShopItem[] => {
     const def = set.items[category];
     if (!def) return [];
     const imageKey: GameSetMedia = category === 'theme' ? 'wallpaper' : category;
     return [{
-      ...def, id: `${category}-${set.id}`, category, collection: set.title, gameSetId: set.id, art: 0, colors: set.colors,
+      name: def.name,
+      price: def.price,
+      ...(def.description ? { description: def.description } : {}),
+      id: `${category}-${set.id}`,
+      category,
+      collection: set.title,
+      gameSetId: set.id,
+      art: 0,
+      colors: set.colors,
       ...(media.has(imageKey) ? { image: `${folder}/${gameSetMedia[category]}` } : {}),
       ...(category === 'theme' && media.has('video') ? { video: `${folder}/wallpaper.webm` } : {}),
       ...(category === 'theme' && set.pattern ? { pattern: set.pattern } : {}),
+      ...(category === 'frame' && def.inset ? { frameInset: def.inset } : {}),
     }];
   });
+  const extras: ShopItem[] = (set.extraAvatars ?? []).map((extra) => ({
+    id: extra.id,
+    category: 'avatar',
+    name: extra.name,
+    collection: set.title,
+    gameSetId: set.id,
+    price: extra.price,
+    art: 0,
+    colors: set.colors,
+    image: `${folder}/${extra.image}`,
+    ...(extra.description ? { description: extra.description } : {}),
+  }));
+  return [...baseItems, ...extras];
 });
 
 /** CSS background-image for a game theme that has no wallpaper yet. */
@@ -99,6 +132,10 @@ export function shopItem(id?: string | null, category?: ShopCategory): ShopItem 
 export interface ShopWindow { start: number; end: number }
 
 export interface ShopStats {
+  coinsIssued: number;
+  coinsSpent: number;
+  referralsPaid: number;
+  referralsReturning: number;
   daysToFirstPurchase: number | null;
   weeklyContributors: number;
   publicPurchases: number;
@@ -106,6 +143,7 @@ export interface ShopStats {
 }
 
 export interface ShopState {
+  missions?: { weeklyDays: number; totalMinutes: number; activeDays: number; onboarding: string[] };
   day: string;
   balance: number;
   owned: string[];

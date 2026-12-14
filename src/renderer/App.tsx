@@ -1,3 +1,5 @@
+import { loadCommunity, loadDetail, loadPower, type Page } from './page-data.ts';
+import { replayPaperSelection } from './paper-selection';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type {
   AuthStatus,
@@ -96,7 +98,14 @@ import {
   Trash2,
 } from 'lucide-react';
 
-import { useShopTheme } from './shop-theme.ts';
+import {
+  THEME_DEMO_EVENT,
+  getShopTheme,
+  previewShopTheme,
+  useShopTheme,
+  type ThemeDemoRequest,
+} from './shop-theme.ts';
+import { DEV_SHOP_PLAYER } from './community/dev-shop.ts';
 import { ThemeBackdrop, hasActiveRunningGame } from './components/ThemeBackdrop.js';
 
 const GameDetail = React.lazy(() => import('./components/GameDetail.js').then(m => ({ default: m.GameDetail })));
@@ -141,22 +150,157 @@ const handleExternalImgError = (
 
 export default function App() {
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
-  const { hasTheme } = useShopTheme(authStatus?.profile?.uid);
-  const [zenPeek, setZenPeek] = useState(false);
+  useShopTheme(authStatus?.profile?.uid);
   const [games, setGames] = useState<Game[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [firstRunOpen, setFirstRunOpen] = useState<boolean>(false);
   const [onboardingChecked, setOnboardingChecked] = useState<boolean>(false);
   const [featureTourOpen, setFeatureTourOpen] = useState<boolean>(false);
   const [tourCanSkip, setTourCanSkip] = useState<boolean>(false);
-  const [view, setView] = useState<'library' | 'detail' | 'community' | 'power'>('library');
+  const [page, setPage] = useState<Page>({ view: 'library' });
+  const { view } = page;
+  const selectedGameId = page.view === 'detail' ? page.id : null;
+  const libraryScroll = useRef(0);
+  const activePage = useRef(page);
+  const [pending, startNavigation] = React.useTransition();
+
+  // Start IPC in the event handler so it overlaps the lazy chunk download.
+  const setView = useCallback((target: 'library' | 'community' | 'power' | number) => {
+    const current = activePage.current;
+    if (current.view === 'library') libraryScroll.current = window.scrollY;
+    // Re-selecting the visible page also supersedes an unfinished navigation.
+    if (current.view === target || (current.view === 'detail' && current.id === target)) {
+      startNavigation(() => setPage(current));
+      return;
+    }
+    const api = window.electronAPI;
+    const next: Page = typeof target === 'number'
+      ? { view: 'detail', id: target, data: loadDetail(api, target) }
+      : target === 'power'
+        ? { view: target, data: loadPower(api) }
+        : target === 'community'
+          ? { view: target, data: loadCommunity(api) }
+          : { view: target };
+    startNavigation(() => setPage(next));
+  }, []);
+
+  React.useLayoutEffect(() => {
+    activePage.current = page;
+    window.scrollTo({ top: view === 'library' ? libraryScroll.current : 0, behavior: 'instant' });
+  }, [page, view]);
+
   const [communitySearch, setCommunitySearch] = useState<CommunitySearchRequest>();
-  const [selectedGameId, setSelectedGameId] = useState<number | null>(null);
   const [communityGame, setCommunityGame] = useState<PublicGame | null>(null);
   const [profileRequest, setProfileRequest] = useState(0);
   const [notificationRequest, setNotificationRequest] = useState(0);
   const [discoverRequest, setDiscoverRequest] = useState(0);
   const [shopRequest, setShopRequest] = useState(0);
+  const openShop = useCallback((tab?: 'store' | 'owned' | 'quests' | 'invite' | 'history') => {
+    if (tab) {
+      try {
+        sessionStorage.setItem('gv_pending_shop_tab', tab);
+      } catch { /* ignore */ }
+      window.dispatchEvent(new CustomEvent('gv-open-shop-tab', { detail: tab }));
+    }
+    setCommunitySearch(undefined);
+    setCommunityGame(null);
+    setProfileRequest(0);
+    setNotificationRequest(0);
+    setDiscoverRequest(0);
+    setShopRequest((request) => request + 1);
+    setView('community');
+  }, []);
+  const openCommunityPost = useCallback(() => {
+    try {
+      sessionStorage.setItem('gv_pending_open_composer', '1');
+    } catch { /* ignore */ }
+    setCommunitySearch(undefined);
+    setCommunityGame(null);
+    setProfileRequest(0);
+    setNotificationRequest(0);
+    setDiscoverRequest(0);
+    setShopRequest(0);
+    setView('community');
+    window.dispatchEvent(new CustomEvent('gv-open-community-composer'));
+  }, []);
+  const [themeDemo, setThemeDemo] = useState<{
+    name: string;
+    owner: string;
+    previousId: string | null;
+    secondsLeft: number;
+  } | null>(null);
+  const themeDemoRef = useRef<{ owner: string; previousId: string | null } | null>(null);
+  const themeDemoTimerRef = useRef<number | null>(null);
+
+  const finishThemeDemo = useCallback(
+    (returnToShop = true) => {
+      if (themeDemoTimerRef.current !== null) {
+        window.clearInterval(themeDemoTimerRef.current);
+        themeDemoTimerRef.current = null;
+      }
+      const active = themeDemoRef.current;
+      themeDemoRef.current = null;
+      setThemeDemo(null);
+      if (active) {
+        previewShopTheme(active.owner, active.previousId);
+      }
+      if (returnToShop) {
+        React.startTransition(() => openShop());
+      }
+    },
+    [openShop],
+  );
+
+  useEffect(() => {
+    const onStartDemo = (event: Event) => {
+      const detail = (event as CustomEvent<ThemeDemoRequest>).detail;
+      if (!detail?.itemId) return;
+      if (themeDemoTimerRef.current !== null) {
+        window.clearInterval(themeDemoTimerRef.current);
+        themeDemoTimerRef.current = null;
+      }
+      const owner =
+        detail.uid ||
+        authStatus?.profile?.uid ||
+        (import.meta.env.DEV ? DEV_SHOP_PLAYER.uid : '__preview__');
+      const previousId = themeDemoRef.current
+        ? themeDemoRef.current.previousId
+        : owner !== '__preview__'
+          ? getShopTheme(owner)
+          : null;
+      themeDemoRef.current = { owner, previousId };
+      const totalSeconds = Math.max(1, Math.round((detail.durationMs ?? 10_000) / 1000));
+      previewShopTheme(owner, detail.itemId);
+      setThemeDemo({ name: detail.name, owner, previousId, secondsLeft: totalSeconds });
+      React.startTransition(() => setView('library'));
+      themeDemoTimerRef.current = window.setInterval(() => {
+        setThemeDemo((prev) => {
+          if (!prev) return null;
+          if (prev.secondsLeft <= 1) {
+            window.setTimeout(() => finishThemeDemo(true), 0);
+            return null;
+          }
+          return { ...prev, secondsLeft: prev.secondsLeft - 1 };
+        });
+      }, 1000);
+    };
+    window.addEventListener(THEME_DEMO_EVENT, onStartDemo);
+    return () => {
+      window.removeEventListener(THEME_DEMO_EVENT, onStartDemo);
+      if (themeDemoTimerRef.current !== null) {
+        window.clearInterval(themeDemoTimerRef.current);
+        themeDemoTimerRef.current = null;
+      }
+    };
+  }, [authStatus?.profile?.uid, finishThemeDemo]);
+  useEffect(() => {
+    if (!authStatus?.loggedIn || loading || !onboardingChecked || firstRunOpen || featureTourOpen) return;
+    // A link may arrive before React mounts or while the user signs in.
+    const onInvite = () => openShop('invite');
+    if (localStorage.getItem('gamevault-invite')) onInvite();
+    window.addEventListener('gamevault-invite', onInvite);
+    return () => window.removeEventListener('gamevault-invite', onInvite);
+  }, [authStatus?.loggedIn, loading, onboardingChecked, firstRunOpen, featureTourOpen, openShop]);
   const [highlightPrompt, setHighlightPrompt] = useState<{ key: number; payload: HighlightPromptPayload } | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -437,9 +581,15 @@ export default function App() {
           try {
             themeIntroCompleted = localStorage.getItem(THEME_UPDATE_INTRO_STORAGE_KEY) === '1';
           } catch {}
-          setThemeIntroPending(!themeIntroCompleted && shouldShowThemeUpdateIntro(info));
-          setBugModalTab('updates');
-          setBugModalOpen(true);
+          const showThemeIntro = !themeIntroCompleted && shouldShowThemeUpdateIntro(info);
+          setThemeIntroPending(showThemeIntro);
+          if (showThemeIntro) {
+            // Preload CommunityView chunk while the intro dialog is visible so opening the shop is smooth.
+            void import('./components/CommunityView.js');
+          } else {
+            setBugModalTab('updates');
+            setBugModalOpen(true);
+          }
         }
       }
     }).catch(() => {});
@@ -1154,7 +1304,6 @@ export default function App() {
       setCommunityGame(null);
       setNotificationRequest((request) => request + 1);
       setView('community');
-      window.scrollTo({ top: 0 });
       checkClickedInviteContext();
     };
 
@@ -1195,7 +1344,6 @@ export default function App() {
       setCommunityGame(null);
       setHighlightPrompt({ key: Date.now(), payload });
       setView('community');
-      window.scrollTo({ top: 0 });
     };
 
     const unsubHighlight = window.electronAPI?.onHighlightPrompt?.(openHighlightPrompt);
@@ -1216,14 +1364,13 @@ export default function App() {
   // Global ESC key handling for library return
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && (view === 'detail' || view === 'community' || view === 'power')) {
+      if (e.key === 'Escape' && (pending || view !== 'library')) {
         setView('library');
-        setSelectedGameId(null);
       }
     };
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [view]);
+  }, [view, pending, setView]);
 
   // Calculate statistics across all loaded games
   const totalPlaytimeMinutes = useMemo(() => {
@@ -1452,14 +1599,11 @@ export default function App() {
 
   // Navigation handlers
   const handleSelectGame = (id: number) => {
-    setSelectedGameId(id);
-    setView('detail');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setView(id);
   };
 
   const handleBackToLibrary = () => {
     setView('library');
-    setSelectedGameId(null);
     fetchGames();
   };
 
@@ -1635,15 +1779,11 @@ export default function App() {
   const handleTourSwitchView = useCallback((nextView: 'library' | 'community') => {
     setCommunitySearch(undefined);
     setCommunityGame(null);
-    setSelectedGameId(null);
     setView(nextView);
-    window.scrollTo({ top: 0 });
   }, []);
 
   const handleTourOpenGameDetail = useCallback((gameId: number) => {
-    setSelectedGameId(gameId);
-    setView('detail');
-    window.scrollTo({ top: 0 });
+    setView(gameId);
   }, []);
 
   const handleTourSetSettingsOpen = useCallback((open: boolean, tab?: 'hotkey' | 'paths') => {
@@ -1668,40 +1808,19 @@ export default function App() {
     void fetchGames();
   }, [fetchGames]);
 
-  useEffect(() => {
-    if (!hasTheme && zenPeek) setZenPeek(false);
-  }, [hasTheme, zenPeek]);
-
-  useEffect(() => {
-    if (!zenPeek) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setZenPeek(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [zenPeek]);
-
   return (
     <div
-      className="gv-app-shell min-h-screen bg-amd-dark text-amd-text"
+      onClickCapture={replayPaperSelection} className="gv-app-shell min-h-screen bg-amd-dark text-amd-text"
       data-view={view}
-      data-gv-zen={zenPeek ? 'true' : undefined}
+      aria-busy={pending || undefined}
     >
       <ThemeBackdrop paused={isGamingActive || view === 'detail'} />
-      {zenPeek && (
-        <button
-          type="button"
-          onClick={() => setZenPeek(false)}
-          className="fixed right-5 top-4 z-50 flex items-center gap-2 rounded-md border border-white/25 bg-black/65 px-3.5 py-2 text-xs font-semibold text-white shadow-lg backdrop-blur-md transition hover:bg-black/85"
-          title="Nhấn Esc hoặc bấm vào đây để hiện lại giao diện"
-        >
-          <span>Thoát ngắm nền (Esc)</span>
-        </button>
-      )}
       {/* Top Navbar */}
       <Navbar
-        zenPeek={zenPeek}
-        onToggleZenPeek={hasTheme ? () => setZenPeek((v) => !v) : undefined}
+        loggedIn={Boolean(authStatus?.loggedIn)}
+        userUid={authStatus?.profile?.uid}
+        onOpenShop={openShop}
+        onOpenCommunityPost={openCommunityPost}
         onCommunitySearch={setCommunitySearch}
         onAuthChanged={(st) => {
           setAuthStatus(st);
@@ -1718,7 +1837,6 @@ export default function App() {
           setCommunityGame(game);
           setCommunitySearch(undefined);
           setView('community');
-          window.scrollTo({ top: 0 });
         }}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
@@ -1764,13 +1882,11 @@ export default function App() {
           setDiscoverRequest(0);
           setCommunityGame(null);
           setNotificationRequest(0);
+          setShopRequest(0);
           setView('community');
-          window.scrollTo({ top: 0 });
         }}
         onOpenPower={() => {
-          setSelectedGameId(null);
           setView('power');
-          window.scrollTo({ top: 0 });
         }}
         onOpenProfile={() => {
           setCommunitySearch(undefined);
@@ -1779,7 +1895,6 @@ export default function App() {
           setProfileRequest((request) => request + 1);
           setNotificationRequest(0);
           setView('community');
-          window.scrollTo({ top: 0 });
         }}
       />
 
@@ -1801,21 +1916,37 @@ export default function App() {
         )}
 
       {/* Main View Router */}
-      <main className="mx-auto max-w-7xl">
+      <React.ViewTransition name="gv-page">
+        <main className="mx-auto max-w-7xl">
         <React.Suspense fallback={<div role="status" aria-busy="true" className="grid min-h-[50vh] place-items-center"><Loader2 className="h-8 w-8 animate-spin text-amd-red" /></div>}>
         {view === 'community' ? (
-          <CommunityView searchRequest={communitySearch} onBack={() => setView('library')} authStatus={authStatus} initialGame={communityGame} profileRequest={profileRequest} notificationRequest={notificationRequest} discoverRequest={discoverRequest} shopRequest={shopRequest} highlightPrompt={highlightPrompt} onLocalGame={(id) => { setSelectedGameId(id); setView('detail'); window.scrollTo({ top: 0 }); }} />
+          <CommunityView
+            initialData={page.data}
+            searchRequest={communitySearch}
+            onBack={() => setView('library')}
+            authStatus={authStatus}
+            initialGame={communityGame}
+            profileRequest={profileRequest}
+            notificationRequest={notificationRequest}
+            discoverRequest={discoverRequest}
+            shopRequest={shopRequest}
+            highlightPrompt={highlightPrompt}
+            onLocalGame={handleSelectGame}
+          />
         ) : view === 'power' ? (
           <PowerStatsView
+            initialData={page.data}
             onSelectGame={handleSelectGame}
             onOpenOverlaySettings={() => {
               setSettingsInitialTab('overlay');
               setSettingsModalOpen(true);
             }}
           />
-        ) : view === 'detail' && selectedGameId !== null ? (
+        ) : view === 'detail' ? (
           <GameDetail
-            gameId={selectedGameId}
+            key={page.id}
+            initialData={page.data}
+            gameId={page.id}
             onBack={handleBackToLibrary}
             onGameUpdated={handleGameUpdated}
             onShowToast={showToast}
@@ -1825,7 +1956,6 @@ export default function App() {
               setCommunityGame(game);
               setCommunitySearch(undefined);
               setView('community');
-              window.scrollTo({ top: 0 });
             }}
           />
         ) : (
@@ -1879,7 +2009,6 @@ export default function App() {
                       setNotificationRequest(0);
                       setDiscoverRequest((request) => request + 1);
                       setView('community');
-                      window.scrollTo({ top: 0 });
                     }}
                     className="flex items-center gap-2 rounded-xl border border-amd-red/40 bg-amd-red/10 px-4 py-2.5 text-xs font-bold text-white hover:border-amd-red hover:bg-amd-red/20 transition-all"
                   >
@@ -1956,10 +2085,10 @@ export default function App() {
                   </div>
                 ) : (
                   /* Home Page ("Tất cả" tab): Top row = Game chơi gần đây, Bottom = All games grid with search & A-Z filter */
-                  <div>
+                  <div className="gv-library-home">
                     {/* Bulk select / delete toolbar */}
                     {games.length > 0 && (
-                      <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
+                      <div className="gv-bulk-actions mb-4 flex flex-wrap items-center justify-end gap-2">
                         {!bulkSelectMode ? (
                           <button
                             type="button"
@@ -2042,7 +2171,7 @@ export default function App() {
 
                     {/* Bottom Section: All Games Grid + Search & Sort (A-Z, etc.) */}
                     <section id="section-all-games">
-                      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="gv-library-heading mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div className="flex items-center gap-3">
                           <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-amd-border bg-amd-card text-white">
                             <Library className="h-5 w-5 text-amd-red" />
@@ -2061,7 +2190,7 @@ export default function App() {
                         </div>
 
                         {/* Search & Filter Toolbar */}
-                        <div className="flex flex-wrap items-center gap-2.5">
+                        <div className="gv-library-tools flex flex-wrap items-center gap-2.5">
                           <div className="relative flex-1 sm:w-64 sm:flex-initial">
                             <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-amd-muted">
                               <Search className="h-3.5 w-3.5" />
@@ -2070,6 +2199,7 @@ export default function App() {
                               type="text"
                               value={allSearchQuery}
                               onChange={(e) => setAllSearchQuery(e.target.value)}
+                              aria-label="Tìm game trong thư viện"
                               placeholder="Tìm game trong thư viện..."
                               className="w-full rounded-lg border border-amd-border bg-amd-card py-2 pl-9 pr-8 text-xs text-amd-text placeholder-amd-muted outline-none transition-all focus:border-amd-red focus:ring-1 focus:ring-amd-red"
                             />
@@ -2262,7 +2392,6 @@ export default function App() {
                                     });
                                     setCommunitySearch(undefined);
                                     setView('community');
-                                    window.scrollTo({ top: 0 });
                                   }}
                                   className="flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-400 transition-all hover:bg-sky-500 hover:text-white"
                                   title="Xem cộng đồng có ai chơi chưa và đọc review"
@@ -2356,7 +2485,8 @@ export default function App() {
           </div>
         )}
         </React.Suspense>
-      </main>
+        </main>
+      </React.ViewTransition>
 
       {/* Sync Modal */}
       <SyncModal
@@ -2450,16 +2580,37 @@ export default function App() {
               localStorage.setItem(THEME_UPDATE_INTRO_STORAGE_KEY, '1');
             } catch {}
             setThemeIntroPending(false);
+            setBugModalOpen(false);
+            if (postUpdateInfo?.justUpdated) {
+              void window.electronAPI?.acknowledgePostUpdate?.(postUpdateInfo.currentVersion);
+              setPostUpdateInfo((prev) => (prev ? { ...prev, justUpdated: false } : null));
+            }
           }}
           onOpenShop={() => {
-            setCommunityGame(null);
-            setProfileRequest(0);
-            setNotificationRequest(0);
-            setDiscoverRequest(0);
-            setShopRequest((request) => request + 1);
-            setView('community');
+            // Defer one frame after dialog close so ViewTransition + CommunityView mount don't hitch.
+            requestAnimationFrame(() => {
+              React.startTransition(() => openShop());
+            });
           }}
         />
+      )}
+      {themeDemo && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full border border-white/15 bg-black/85 px-4 py-2 text-sm text-white shadow-2xl"
+        >
+          <span>
+            Đang xem thử <strong>{themeDemo.name}</strong> · <b>{themeDemo.secondsLeft}s</b>
+          </span>
+          <button
+            type="button"
+            onClick={() => finishThemeDemo(true)}
+            className="rounded-full bg-amd-red px-3 py-1 text-xs font-bold text-white hover:bg-amd-red-hover"
+          >
+            Quay lại Cửa hàng
+          </button>
+        </div>
       )}
       <BugAndUpdateModal
         isOpen={bugModalOpen && !electricityIntroPending && !themeIntroPending}

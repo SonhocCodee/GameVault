@@ -103,6 +103,7 @@ import { FollowButton } from "./FollowButton.tsx";
 import { MonthlyRankings } from "./MonthlyRankings.tsx";
 import { ReleaseCalendar } from "./ReleaseCalendar.tsx";
 import { ShopView } from "./ShopView.tsx";
+import { ReferralReviews } from "./ReferralReviews.tsx";
 import { createDevShopAdapter, DEV_SHOP_PLAYER, readDevShopLook } from "./dev-shop.ts";
 import { ShopBanner, ShopName } from "./ShopVisuals.tsx";
 import { shopItem, type ShopItem, type ShopStats } from "../../shared/shop.ts";
@@ -163,6 +164,9 @@ const empty = <T,>(): Page<T> => ({
   nextOffset: 0,
 });
 
+const NOW_PLAYING_SIDEBAR_MIN = 3;
+const STEAM_TOP_SIDEBAR_MIN = 10;
+
 function initialRoute(): Route {
   const p = new URLSearchParams(window.location.search);
   if (p.get("game"))
@@ -181,6 +185,40 @@ function initialRoute(): Route {
       profile: p.get("profile")!.slice(0, 160),
     };
   return {};
+}
+
+function fitFeedSidebar(sidebar: HTMLElement | null) {
+  if (!sidebar) return;
+  const desktop = window.matchMedia("(width > 1080px)");
+  const layout = sidebar.parentElement!;
+  const style = getComputedStyle(sidebar);
+  let previousHeight = 0;
+  const update = () => {
+    if (!desktop.matches) {
+      sidebar.style.removeProperty("max-height");
+      previousHeight = 0;
+      return;
+    }
+    // The controls above the feed may still be visible on the first scroll.
+    const top = Math.max(layout.getBoundingClientRect().top, parseFloat(style.top));
+    const height = Math.max(96, Math.floor(window.innerHeight - top - 16));
+    if (height === previousHeight) return;
+    const atEnd = sidebar.scrollTop > 0 &&
+      sidebar.scrollHeight - sidebar.clientHeight - sidebar.scrollTop <= 1;
+    sidebar.style.maxHeight = height + "px";
+    if (atEnd) sidebar.scrollTop = sidebar.scrollHeight;
+    previousHeight = height;
+  };
+  update();
+  const observer = new ResizeObserver(update);
+  observer.observe(sidebar.closest(".gv-community")!);
+  window.addEventListener("scroll", update, { passive: true });
+  window.addEventListener("resize", update);
+  return () => {
+    observer.disconnect();
+    window.removeEventListener("scroll", update);
+    window.removeEventListener("resize", update);
+  };
 }
 
 export function CommunityHub({
@@ -231,6 +269,7 @@ export function CommunityHub({
     initialGame ? { game: initialGame } : embedded ? {} : initialRoute(),
   );
   const [me, setMe] = useState<PublicProfile | null>(null);
+  const [catalogPending, setCatalogPending] = useState(embedded);
   const [shopCatalog, setShopCatalog] = useState<ShopItem[]>([]);
   const [shopChanging, setShopChanging] = useState(false);
   const [shopStats, setShopStats] = useState<ShopStats | null>(null);
@@ -277,11 +316,14 @@ export function CommunityHub({
   const peopleSequence = useRef(0);
   const feedSequence = useRef(0);
   const [kind, setKind] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(() => !hasCommunityRoute(route) && (tab === "feed" || tab === "discover"));
   const [steamTopOffline, setSteamTopOffline] = useState<SteamTopGame[]>([]);
   const [steamTopOnline, setSteamTopOnline] = useState<SteamTopGame[]>([]);
   const [steamTopMode, setSteamTopMode] = useState<"offline" | "online">("offline");
-  const [steamTopLimit, setSteamTopLimit] = useState(10);
+  const [steamTopLimit, setSteamTopLimit] = useState(STEAM_TOP_SIDEBAR_MIN);
+  const [nowPlayingSidebarLimit, setNowPlayingSidebarLimit] = useState(
+    NOW_PLAYING_SIDEBAR_MIN,
+  );
   const [steamTopLoading, setSteamTopLoading] = useState(false);
   const [steamTopError, setSteamTopError] = useState(false);
   const steamTopLoadedRef = useRef(false);
@@ -472,7 +514,7 @@ export function CommunityHub({
   }, [shopApi, tabCache]);
 
   useEffect(() => {
-    if (import.meta.env.DEV || !webReadOnly) void loadShopCatalog(false).catch(() => {});
+    if (import.meta.env.DEV || !webReadOnly) void loadShopCatalog(false).catch(() => {}).finally(() => setCatalogPending(false));
   }, [loadShopCatalog, webReadOnly]);
 
   const bannerFor = (person: PublicProfile) => {
@@ -487,6 +529,11 @@ export function CommunityHub({
     window.addEventListener("community-auth-changed", updated);
     return () => window.removeEventListener("community-auth-changed", updated);
   }, [loadMe]);
+
+  const changePage = useCallback((update: () => void) => {
+    if (embedded) React.startTransition(update);
+    else update();
+  }, [embedded]);
 
   const navigate = useCallback((next: Route, options?: { resetScroll?: boolean }) => {
     const transition = resolveRouteScrollTransition({
@@ -503,8 +550,10 @@ export function CommunityHub({
       pendingScrollRestoreRef.current = 0;
     }
     routeRef.current = next;
-    setRoute(next);
-    setError("");
+    changePage(() => {
+      setRoute(next);
+      setError("");
+    });
     if (embedded) {
       return;
     }
@@ -520,18 +569,18 @@ export function CommunityHub({
       "",
       `${window.location.pathname}${params.size ? "?" + params : ""}`,
     );
-  }, [embedded]);
+  }, [embedded, changePage]);
 
   const switchTab = useCallback((t: Tab) => {
     const stayingOnSameBase = !hasCommunityRoute(routeRef.current) && t === tab;
-    setTab(t);
+    changePage(() => setTab(t));
     navigate({}, { resetScroll: true });
     setNotice("");
     if (stayingOnSameBase) {
       pendingScrollRestoreRef.current = null;
       window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
     }
-  }, [navigate, tab]);
+  }, [changePage, navigate, tab]);
 
   const closeRoute = useCallback((fallbackTab?: Tab) => {
     if (fallbackTab && fallbackTab !== tab) {
@@ -1502,15 +1551,21 @@ export function CommunityHub({
   };
   const onProfile = (uid: string) => navigate({ profile: uid });
 
+  // The state initializers already applied the first shell request.
+  const shellRequest = useMemo(() => ({
+    initialGame, profileRequest, notificationRequest, discoverRequest, shopRequest,
+  }), [initialGame, profileRequest, notificationRequest, discoverRequest, shopRequest]);
+  const lastShellRequest = useRef(shellRequest);
   useEffect(() => {
-    if (!embedded) return;
+    if (!embedded || lastShellRequest.current === shellRequest) return;
+    lastShellRequest.current = shellRequest;
     if (initialGame) {
       setGameReturnTab("discover");
       navigate({ game: initialGame }, { resetScroll: true });
     } else {
       switchTab(profileRequest ? "profile" : notificationRequest ? "notifications" : discoverRequest ? "discover" : shopRequest ? "shop" : "feed");
     }
-  }, [embedded, initialGame, profileRequest, notificationRequest, discoverRequest, shopRequest]);
+  }, [embedded, shellRequest, switchTab, navigate]);
 
   useEffect(() => {
     const onTourSwitch = (e: Event) => {
@@ -1542,11 +1597,27 @@ export function CommunityHub({
       setComposerInitialBody("");
       setComposerGame(undefined);
     };
+    const onOpenComposer = () => {
+      try { sessionStorage.removeItem("gv_pending_open_composer"); } catch { /* ignore */ }
+      switchTab("feed");
+      setComposerKind("thought");
+      setComposerInitialBody("");
+      setComposerGame(undefined);
+      setComposerSessionKey((k) => k + 1);
+      setComposer(true);
+    };
+    try {
+      if (sessionStorage.getItem("gv_pending_open_composer") === "1") {
+        onOpenComposer();
+      }
+    } catch { /* ignore */ }
+    window.addEventListener("gv-open-community-composer", onOpenComposer);
     window.addEventListener("gv-tour-switch-tab", onTourSwitch);
     window.addEventListener("gv-tour-arm-composer", onTourArmComposer);
     window.addEventListener("gv-tour-open-composer", onTourOpenComposer);
     window.addEventListener("gv-tour-close-composer", onTourCloseComposer);
     return () => {
+      window.removeEventListener("gv-open-community-composer", onOpenComposer);
       window.removeEventListener("gv-tour-switch-tab", onTourSwitch);
       window.removeEventListener("gv-tour-arm-composer", onTourArmComposer);
       window.removeEventListener("gv-tour-open-composer", onTourOpenComposer);
@@ -1771,13 +1842,14 @@ export function CommunityHub({
                 ["profile", "Hồ sơ", UserRound],
                 ["notifications", "Thông báo", Bell],
                 ["monthly", "Game tháng này", CalendarDays],
-                ...(shopCatalog.length ? [["shop", "Cửa hàng", ShoppingBag]] : []),
+                ...(catalogPending || shopCatalog.length ? [["shop", "Cửa hàng", ShoppingBag]] : []),
                 ...(me?.isAdmin ? [["moderation", "Quản trị", Shield]] : []),
               ] as const)
           ).map(([id, label, Icon]) => (
             <button
               type="button"
               key={id as string}
+              style={id === "shop" && !shopCatalog.length ? { visibility: "hidden" } : undefined}
               data-tour={
                 id === "discover"
                   ? "community-top-alltime"
@@ -1792,21 +1864,25 @@ export function CommunityHub({
             >
               <Icon size={15} />
               {label as string}
-              {id === "now-playing" && nowPlaying.totalPlayers > 0 && (
-                <span className="gv-pill gv-pill-emerald">
+              {id === "now-playing" && (
+                <span className="gv-pill gv-pill-emerald gv-nav-count"
+                  aria-hidden={!nowPlaying.totalPlayers} title={String(nowPlaying.totalPlayers)}>
                   <span className="gv-live-dot" />
-                  {nowPlaying.totalPlayers}
+                  {nowPlaying.totalPlayers > 99 ? "99+" : nowPlaying.totalPlayers}
                 </span>
               )}
-              {id === "notifications" && unreadCount > 0 && (
-                <span className="gv-pill gv-pill-accent">{unreadCount}</span>
+              {id === "notifications" && (
+                <span className="gv-pill gv-pill-accent gv-nav-count"
+                  aria-hidden={!unreadCount} title={String(unreadCount)}>
+                  {unreadCount > 99 ? "99+" : unreadCount}
+                </span>
               )}
             </button>
           ))}
         </nav>
 
         {/* Quick Game Review Search */}
-        <div className="gv-quick-game-search" ref={quickSearchRef}>
+        {tab !== "shop" && <div className="gv-quick-game-search" ref={quickSearchRef}>
           <form
             className="gv-quick-game-search-form"
             onSubmit={(e) => {
@@ -1958,7 +2034,7 @@ export function CommunityHub({
               )}
             </div>
           )}
-        </div>
+        </div>}
 
         {!embedded && !webReadOnly && (
           <div className="gv-actions">
@@ -2701,21 +2777,45 @@ export function CommunityHub({
             {(() => {
               const activeSteamTop =
                 steamTopMode === "offline" ? steamTopOffline : steamTopOnline;
-              const maxSteamTop = Math.min(activeSteamTop.length, 30);
+              const maxSteamTop = activeSteamTop.length;
               const visibleSteamTop = activeSteamTop.slice(0, steamTopLimit);
               const canExpandSteamTop = steamTopLimit < maxSteamTop;
-              const canCollapseSteamTop = steamTopLimit > 10;
+              const canCollapseSteamTop = steamTopLimit > STEAM_TOP_SIDEBAR_MIN;
+              const showSidebarRecent =
+                nowPlayingGroups.length === 0 &&
+                recentPlayingGroups.length > 0;
+              const sidebarGroups = showSidebarRecent
+                ? recentPlayingGroups
+                : nowPlayingGroups;
+              const maxSidebarPlayers = sidebarGroups.length;
+              const canExpandPlayers =
+                nowPlayingSidebarLimit < maxSidebarPlayers;
+              const canCollapsePlayers =
+                nowPlayingSidebarLimit > NOW_PLAYING_SIDEBAR_MIN;
               return (
-                <aside className="gv-feed-sidebar" aria-label="Hoạt động trực tiếp và Top game Steam" data-tour="steam-top">
+                <aside
+                  ref={fitFeedSidebar}
+                  className="gv-feed-sidebar"
+                  aria-label="Hoạt động trực tiếp và Top game Steam"
+                  data-tour="steam-top"
+                >
                   {(() => {
-                    const showSidebarRecent =
-                      nowPlayingGroups.length === 0 && recentPlayingGroups.length > 0;
                     const sidebarItems: Array<{
                       group: NowPlayingGameGroup | RecentPlayingGameGroup;
                       mode: "live" | "recent";
                     }> = showSidebarRecent
-                      ? recentPlayingGroups.slice(0, 5).map((group) => ({ group, mode: "recent" }))
-                      : nowPlayingGroups.slice(0, 5).map((group) => ({ group, mode: "live" }));
+                      ? recentPlayingGroups.map((group) => ({
+                          group,
+                          mode: "recent" as const,
+                        }))
+                      : nowPlayingGroups.map((group) => ({
+                          group,
+                          mode: "live" as const,
+                        }));
+                    const visibleSidebarItems = sidebarItems.slice(
+                      0,
+                      nowPlayingSidebarLimit,
+                    );
 
                     return (
                       <div className="gv-now-playing-card">
@@ -2767,7 +2867,7 @@ export function CommunityHub({
                           </p>
                         ) : (
                           <div className="gv-now-playing-list">
-                            {sidebarItems.map(({ group, mode }) => {
+                            {visibleSidebarItems.map(({ group, mode }) => {
                               const art = resolveNowPlayingArtwork(group, api.publicBase);
                               const liveGroup =
                                 mode === "live" ? (group as NowPlayingGameGroup) : null;
@@ -2951,6 +3051,37 @@ export function CommunityHub({
                             })}
                           </div>
                         )}
+                        {sidebarItems.length > 0 && (
+                          <div
+                            className={`gv-now-playing-footer${canCollapsePlayers ? " is-sticky" : ""}`}
+                          >
+                            {canExpandPlayers && (
+                              <button
+                                type="button"
+                                className="gv-now-playing-more-btn"
+                                onClick={() =>
+                                  setNowPlayingSidebarLimit(maxSidebarPlayers)
+                                }
+                              >
+                                Xem thêm game (+
+                                {maxSidebarPlayers - nowPlayingSidebarLimit})
+                              </button>
+                            )}
+                            {canCollapsePlayers && (
+                              <button
+                                type="button"
+                                className="gv-now-playing-collapse-btn"
+                                onClick={() =>
+                                  setNowPlayingSidebarLimit(
+                                    NOW_PLAYING_SIDEBAR_MIN,
+                                  )
+                                }
+                              >
+                                Thu gọn
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })()}
@@ -2984,7 +3115,7 @@ export function CommunityHub({
                         className={`gv-steam-top-tab ${steamTopMode === "offline" ? "is-active" : ""}`}
                         onClick={() => {
                           setSteamTopMode("offline");
-                          setSteamTopLimit(10);
+                          setSteamTopLimit(STEAM_TOP_SIDEBAR_MIN);
                         }}
                       >
                         <WifiOff size={13} />
@@ -2997,7 +3128,7 @@ export function CommunityHub({
                         className={`gv-steam-top-tab ${steamTopMode === "online" ? "is-active" : ""}`}
                         onClick={() => {
                           setSteamTopMode("online");
-                          setSteamTopLimit(10);
+                          setSteamTopLimit(STEAM_TOP_SIDEBAR_MIN);
                         }}
                       >
                         <Wifi size={13} />
@@ -3068,23 +3199,25 @@ export function CommunityHub({
                     )}
 
                     {(canExpandSteamTop || canCollapseSteamTop) && (
-                      <div className="gv-steam-top-footer">
+                      <div
+                        className={`gv-steam-top-footer${canCollapseSteamTop ? " is-sticky" : ""}`}
+                      >
                         {canExpandSteamTop && (
                           <button
                             type="button"
                             className="gv-steam-top-more"
-                            onClick={() =>
-                              setSteamTopLimit((n) => Math.min(maxSteamTop, n + 10))
-                            }
+                            onClick={() => setSteamTopLimit(maxSteamTop)}
                           >
-                            Xem thêm game (+{Math.min(10, maxSteamTop - steamTopLimit)})
+                            Xem thêm game (+{maxSteamTop - steamTopLimit})
                           </button>
                         )}
                         {canCollapseSteamTop && (
                           <button
                             type="button"
                             className="gv-steam-top-collapse"
-                            onClick={() => setSteamTopLimit(10)}
+                            onClick={() =>
+                              setSteamTopLimit(STEAM_TOP_SIDEBAR_MIN)
+                            }
                           >
                             Thu gọn
                           </button>
@@ -4376,8 +4509,11 @@ export function CommunityHub({
             </button>
           </div>
 
+          {!import.meta.env.DEV && <ReferralReviews api={api} />}
           {shopStats && <div className="gv-card gv-stack-sm">
             <strong>Hoạt động cửa hàng</strong>
+            <span>14 ngày qua · Đã phát {shopStats.coinsIssued} xu · Đã tiêu {shopStats.coinsSpent} xu</span>
+            <span>{shopStats.referralsReturning}/{shopStats.referralsPaid} người nhận thưởng mời bạn trong 14 ngày qua đã quay lại chơi ít nhất 15 phút vào ngày khác</span>
             <span>{shopStats.weeklyContributors} người đăng bài hoặc bình luận trong 7 ngày qua</span>
             <span>Thời gian trung bình đến lần mua đầu trong 14 ngày qua {shopStats.daysToFirstPurchase === null ? '· Chưa có lượt mua' : `· ${shopStats.daysToFirstPurchase} ngày`}</span>
             <span>{shopStats.publicEquipped}/{shopStats.publicPurchases} món công khai mua trong 14 ngày qua đã được trang bị</span>

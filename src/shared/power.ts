@@ -294,7 +294,9 @@ export interface PowerStatsDashboardData {
   allTime: PowerPeriodSummary;
   dailySeries: PowerTimeBucketPoint[]; // up to the requested number of days
   monthlySeries: PowerTimeBucketPoint[]; // up to 12 months
-  topGames: GamePowerRankingEntry[]; // LIMIT 50
+  topGames: GamePowerRankingEntry[]; // LIMIT 50 (all-time)
+  todayGames?: GamePowerRankingEntry[]; // LIMIT 50 (today)
+  thisMonthGames?: GamePowerRankingEntry[]; // LIMIT 50 (this month)
   recentSessions: SessionPowerEntry[]; // LIMIT 50
 }
 

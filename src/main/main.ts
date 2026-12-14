@@ -214,6 +214,7 @@ import { getPowerHardwareInventory } from './power/hardware-inventory.ts';
 import { OverlayManager } from './overlay-window.ts';
 import { DEFAULT_OVERLAY_CONFIG, DEFAULT_SERVER_RATE_VND_PER_KWH } from '../shared/power.ts';
 import { createMainWindowLifecycle, shouldStartHidden } from './window-lifecycle.ts';
+import { inviteFromArgs } from './invite-link.ts';
 import { createGamingQuietModeController, createDefaultPriorityAdapter } from './gaming-quiet-mode.ts';
 import type { GameFilter, Game, Session, AddWishlistPayload, AppSettings, AppSettingsPatch, OverlayConfig, LivePowerSnapshot } from '../shared/types.js';
 
@@ -535,9 +536,14 @@ if (!gotSingleInstanceLock) {
   app.quit();
 }
 
-// Handle second instance if another process is launched
-app.on('second-instance', () => {
+// Keep the code until the main renderer has mounted, including tray restores.
+let pendingInviteCode = inviteFromArgs(process.argv);
+app.on('second-instance', (_event, args) => {
+  const code = inviteFromArgs(args);
+  if (code) pendingInviteCode = code;
   lifecycle.showMainWindow();
+  const win = lifecycle.getWindow() as BrowserWindow | null;
+  if (code && win && !win.isDestroyed()) win.webContents.send('shop:invite-ready');
 });
 
 function refreshTrayMenu(readyUpdateVersion?: string): void {
@@ -848,6 +854,11 @@ async function resolveShopThemeVideo(videoPath: string): Promise<string | null> 
 function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   ipcMain.handle('community:request', (_event, path, method, body) => communityRequest(path, method, body));
   ipcMain.handle('shop:pending-play', () => shopPlayPending());
+  ipcMain.handle('shop:consume-invite', () => {
+    const code = pendingInviteCode;
+    pendingInviteCode = null;
+    return code;
+  });
   ipcMain.handle('shop:resolveVideo', (_event, videoPath: string) => resolveShopThemeVideo(videoPath));
   ipcMain.handle('community:uploadImage', (_event, bytes, mime) => communityUploadImage(bytes, mime));
   ipcMain.handle('community:baseUrl', () => getWorkerBaseUrl(getCloudConfig()));
@@ -1918,7 +1929,7 @@ app.whenReady().then(() => {
   // Route every media resolver through the user's chosen storage drive
   setMediaBaseDir(appSettings.mediaBaseDir);
   const silentRestartHidden = consumeSilentUpdateRestart(app.getPath('userData'));
-  const startHidden = shouldStartHidden(process.argv, silentRestartHidden);
+  const startHidden = !pendingInviteCode && shouldStartHidden(process.argv, silentRestartHidden);
 
   // Disable default application menu bar globally
   Menu.setApplicationMenu(null);

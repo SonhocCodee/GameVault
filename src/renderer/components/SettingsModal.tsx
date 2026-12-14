@@ -29,6 +29,7 @@ import {
   Cpu,
   Eye,
   Fan,
+  Sparkles,
 } from 'lucide-react';
 import type {
   AppSettings,
@@ -70,6 +71,7 @@ import {
   type PowerConfig,
 } from '../../shared/power.ts';
 import { setupFpsCapture } from '../fps-setup.js';
+import { useThemeMotionPaused } from '../use-theme-motion.ts';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -296,7 +298,7 @@ const SettingsCard: React.FC<{
   flush?: boolean;
   children?: React.ReactNode;
 }> = ({ icon, tone = 'zinc', title, description, badge, action, flush, children }) => (
-  <section className="overflow-hidden rounded-xl border border-amd-border bg-[#161822]">
+  <section className="gv-settings-card overflow-hidden rounded-xl border border-amd-border bg-[#161822]">
     <header className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
       <div className="flex min-w-0 flex-1 items-start gap-2.5">
         {icon && (
@@ -337,9 +339,9 @@ const SettingRow: React.FC<{
   children?: React.ReactNode;
   bare?: boolean;
 }> = ({ title, description, children, bare }) => (
-  <div className={`flex items-center justify-between gap-4 ${bare ? '' : 'px-4 py-3'}`}>
+  <div className={`gv-setting-row flex items-center justify-between gap-4 ${bare ? '' : 'px-4 py-3'}`}>
     <div className="min-w-0">
-      <div className="text-xs font-semibold text-white">{title}</div>
+      <div className="gv-setting-title text-xs font-semibold text-white">{title}</div>
       {description && (
         <p className="mt-0.5 text-[11px] leading-relaxed text-amd-muted">{description}</p>
       )}
@@ -554,6 +556,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [autoBackupSaves, setAutoBackupSaves] = useState<boolean>(true);
   const [fpsAutoCaptureEnabled, setFpsAutoCaptureEnabled] = useState<boolean>(true);
   const [fpsAutoShareEnabled, setFpsAutoShareEnabled] = useState<boolean>(false);
+  const [themeMotionPaused, updateThemeMotionPaused] = useThemeMotionPaused();
 
   // Overlay & Power states
   const [overlayConfig, setOverlayConfig] = useState<OverlayConfig>(() => ({
@@ -1316,9 +1319,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md animate-in fade-in duration-150">
-      <div className="relative flex h-[min(88vh,720px)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-amd-border bg-[#12141c] text-amd-text shadow-2xl">
+      <div className="gv-settings relative flex h-[min(88vh,720px)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-amd-border bg-[#12141c] text-amd-text shadow-2xl">
         {/* Modal Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-amd-border bg-[#161822] px-5 py-3.5">
+        <div className="gv-settings-bar flex items-center justify-between gap-3 border-b border-amd-border bg-[#161822] px-5 py-3.5">
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amd-red to-[#990018] shadow-md shadow-amd-red/25">
               <Settings className="h-4.5 w-4.5 text-white" />
@@ -1379,7 +1382,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           <div className="flex min-w-0 flex-1 flex-col">
             {/* Current tab header (stays visible while scrolling) */}
-            <div className="flex items-center gap-2.5 border-b border-amd-border/60 bg-[#12141c]/95 px-5 py-2.5">
+            <div className="gv-settings-bar flex items-center gap-2.5 border-b border-amd-border/60 bg-[#12141c]/95 px-5 py-2.5">
               <ActiveTabIcon className="h-4 w-4 shrink-0 text-amd-red" />
               <div className="min-w-0">
                 <h3 className="truncate text-xs font-bold text-white">{activeMeta.title}</h3>
@@ -2055,6 +2058,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           />
                         </SettingRow>
                       </Rows>
+                    </SettingsCard>
+
+                    <SettingsCard
+                      icon={<Sparkles />}
+                      tone="sky"
+                      title="Hiệu ứng nền theme"
+                      description="Áp dụng cho mọi theme, kể cả theme ra mắt sau này."
+                      badge={
+                        <Badge tone={themeMotionPaused ? 'zinc' : 'emerald'}>
+                          {themeMotionPaused ? 'ĐANG DỪNG' : 'ĐANG CHẠY'}
+                        </Badge>
+                      }
+                    >
+                      <Rows>
+                        <SettingRow
+                          title="Tạm dừng hiệu ứng nền"
+                          description="Dừng video, hạt nền và animation CSS của theme."
+                        >
+                          <ToggleSwitch
+                            checked={themeMotionPaused}
+                            onChange={updateThemeMotionPaused}
+                            label="Tạm dừng hiệu ứng nền"
+                          />
+                        </SettingRow>
+                      </Rows>
+                      <Tip title="Áp dụng chung mọi theme" tone="blue">
+                        <p>
+                          Cờ này đọc ở lớp nền theme dùng chung, nên theme mới
+                          thêm sau này cũng tự dừng và phát lại đúng.
+                        </p>
+                      </Tip>
                     </SettingsCard>
 
                     <SettingsCard
@@ -3286,7 +3320,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Modal Footer: diagnostics + save */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amd-border bg-[#161822] px-5 py-2.5">
+        <div className="gv-settings-bar flex flex-wrap items-center justify-between gap-2 border-t border-amd-border bg-[#161822] px-5 py-2.5">
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-amd-muted">
             <button
               type="button"

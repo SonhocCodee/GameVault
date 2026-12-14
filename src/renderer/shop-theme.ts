@@ -20,6 +20,19 @@ export function previewShopTheme(uid: string, itemId: string | null) {
   window.dispatchEvent(new CustomEvent(eventName, { detail: { uid, itemId } }));
 }
 
+export interface ThemeDemoRequest {
+  uid?: string | null;
+  itemId: string;
+  name: string;
+  durationMs?: number;
+}
+
+export const THEME_DEMO_EVENT = 'gv-theme-demo-start';
+
+export function startMainScreenThemeDemo(detail: ThemeDemoRequest) {
+  window.dispatchEvent(new CustomEvent<ThemeDemoRequest>(THEME_DEMO_EVENT, { detail }));
+}
+
 export function useShopTheme(uid?: string | null): { hasTheme: boolean; hasVideo: boolean } {
   const owner = uid || (import.meta.env.DEV ? DEV_SHOP_PLAYER.uid : null);
   const [meta, setMeta] = useState<{ hasTheme: boolean; hasVideo: boolean }>(() => {
@@ -62,7 +75,9 @@ export function useShopTheme(uid?: string | null): { hasTheme: boolean; hasVideo
     apply(owner ? getShopTheme(owner) : null);
     const change = (event: Event) => {
       const detail = (event as CustomEvent<{ uid: string; itemId: string | null }>).detail;
-      if (owner && detail?.uid === owner) apply(detail.itemId);
+      if ((owner && detail?.uid === owner) || (!owner && detail?.uid === '__preview__')) {
+        apply(detail.itemId);
+      }
     };
     window.addEventListener(eventName, change);
     return () => {

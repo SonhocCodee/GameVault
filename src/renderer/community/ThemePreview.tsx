@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { Check, X } from 'lucide-react';
 import type { ShopItem } from '../../shared/shop.ts';
 import { ThemeMotionVideo } from '../components/ThemeMotionVideo.tsx';
+import { useThemeMotionPaused } from '../use-theme-motion.ts';
 import { bannerArtStyle } from './ShopVisuals.tsx';
 import './shop.css';
 
@@ -33,6 +34,7 @@ export function ThemePreview({
   onClose: () => void;
   onAction: () => void;
 }) {
+  const [motionPaused] = useThemeMotionPaused();
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
@@ -68,7 +70,13 @@ export function ThemePreview({
             style={bannerArtStyle(item)}
             aria-hidden="true"
           />
-          {item.video && <ThemeMotionVideo key={item.id} item={item} />}
+          {item.video && (
+            <ThemeMotionVideo
+              key={item.id}
+              item={item}
+              paused={motionPaused}
+            />
+          )}
           <span className="gv-theme-preview-glow" aria-hidden="true" />
           <span className="gv-theme-preview-scrim" aria-hidden="true" />
           <div className="gv-theme-preview-shell">

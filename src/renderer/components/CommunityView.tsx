@@ -37,6 +37,7 @@ function formatPlaytimeMinutes(minutes: number): string {
 }
 
 interface CommunityViewProps {
+  initialData: ReturnType<typeof import("../page-data.ts").loadCommunity>;
   searchRequest?: CommunitySearchRequest;
   profileRequest?: number;
   notificationRequest?: number;
@@ -660,4 +661,4 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
   );
 };
 
-export const CommunityView: React.FC<CommunityViewProps> = ({ onBack, searchRequest, authStatus, initialGame, profileRequest, notificationRequest, discoverRequest, shopRequest, highlightPrompt, onLocalGame }) => <DesktopCommunity onBack={onBack} searchRequest={searchRequest} authStatus={authStatus} initialGame={initialGame} profileRequest={profileRequest} notificationRequest={notificationRequest} discoverRequest={discoverRequest} shopRequest={shopRequest} highlightPrompt={highlightPrompt} onLocalGame={onLocalGame} />;
+export const CommunityView: React.FC<CommunityViewProps> = (props) => <DesktopCommunity {...props} />;

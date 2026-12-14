@@ -13,6 +13,7 @@ import { CommunityHub } from "./CommunityHub.tsx";
 import { communityError } from "./client.ts";
 
 export function DesktopCommunity({
+  initialData,
   onBack,
   searchRequest,
   authStatus,
@@ -24,6 +25,7 @@ export function DesktopCommunity({
   highlightPrompt,
   onLocalGame,
 }: {
+  initialData: ReturnType<typeof import("../page-data.ts").loadCommunity>;
   onBack?: () => void;
   searchRequest?: CommunitySearchRequest;
   authStatus?: AuthStatus | null;
@@ -35,9 +37,8 @@ export function DesktopCommunity({
   highlightPrompt?: { key: number; payload: import("../../shared/types.js").HighlightPromptPayload } | null;
   onLocalGame?: (id: number) => void;
 }) {
-  const [base, setBase] = useState("");
-  const [games, setGames] = useState<Game[]>([]);
-  const [error, setError] = useState("");
+  const { base, games: initialGames, error } = React.use(initialData);
+  const [games, setGames] = useState<Game[]>(initialGames);
   const [reviewSync, setReviewSync] = useState<ReviewSyncResult | null>(null);
   const [reviewVersion, setReviewVersion] = useState(0);
 
@@ -63,17 +64,6 @@ export function DesktopCommunity({
     if (authStatus?.loggedIn) void syncReviews();
   }, [authStatus?.loggedIn, authStatus?.profile?.uid]);
 
-  useEffect(() => {
-    void Promise.all([
-      window.electronAPI.getCommunityBaseUrl!(),
-      window.electronAPI.getGames(),
-    ])
-      .then(([b, g]) => {
-        setBase(b);
-        setGames(g);
-      })
-      .catch((e) => setError(communityError(e)));
-  }, []);
 
   const api = useMemo(() => createDesktopAdapter(base), [base]);
 
@@ -81,7 +71,7 @@ export function DesktopCommunity({
     return (
       <div className="gv-community">
         <div className="gv-error">
-          <span>{error}</span>
+          <span>{communityError(error)}</span>
         </div>
         <p className="gv-muted">
           Hãy mở lại ứng dụng sau khi cập nhật để cầu nối cộng đồng được nạp.

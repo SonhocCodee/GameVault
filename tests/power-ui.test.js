@@ -1140,6 +1140,38 @@ describe('M5 Power UI & Overlay Settings Suite', () => {
         assert.equal(savedPower.systemBaseEnabled, false);
         assert.equal(savedPower.systemBaseWattsOverride, 28.5);
       });
+
+      it('selectGameRankingsForPeriod selects today, thisMonth, or allTime without falling back when todayGames is empty', () => {
+        const makeGame = (gameId, title) => ({
+          gameId,
+          title,
+          coverUrl: null,
+          sessionCount: 1,
+          trackedHours: 1,
+          avgWatts: 200,
+          vgaKwh: 0.1,
+          cpuKwh: 0.05,
+          monitorKwh: 0.03,
+          psuLossKwh: 0.02,
+          totalKwh: 0.2,
+          totalCostVnd: 600,
+          lastPlayedAt: null,
+        });
+        const allTimeGame = makeGame(1, 'All Time');
+        const monthGame = makeGame(2, 'This Month');
+
+        const emptyTodayDash = {
+          topGames: [allTimeGame],
+          todayGames: [],
+          thisMonthGames: [monthGame],
+        };
+        assert.deepEqual(powerStatsMod.selectGameRankingsForPeriod(emptyTodayDash, 'today'), []);
+        assert.deepEqual(powerStatsMod.selectGameRankingsForPeriod(emptyTodayDash, 'thisMonth'), [monthGame]);
+        assert.deepEqual(powerStatsMod.selectGameRankingsForPeriod(emptyTodayDash, 'allTime'), [allTimeGame]);
+
+        const legacyDash = { topGames: [allTimeGame] };
+        assert.deepEqual(powerStatsMod.selectGameRankingsForPeriod(legacyDash, 'today'), [allTimeGame]);
+      });
     });
   });
 });

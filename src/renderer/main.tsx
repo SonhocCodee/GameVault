@@ -16,6 +16,19 @@ for (const type of ['dragover', 'drop']) {
 
 const isOverlayMode = new URLSearchParams(window.location.search).get('mode') === 'overlay';
 
+if (!isOverlayMode && window.electronAPI?.consumeShopInvite) {
+  const receiveInvite = async () => {
+    const code = await window.electronAPI.consumeShopInvite?.();
+    if (!code) return;
+    localStorage.setItem('gamevault-invite', code);
+    window.dispatchEvent(new CustomEvent('gamevault-invite', { detail: code }));
+  };
+  const consume = () => { void receiveInvite().catch((error) => console.warn('Invite unavailable', error)); };
+  const unsubscribe = window.electronAPI.onShopInviteReady?.(consume);
+  import.meta.hot?.dispose(() => unsubscribe?.());
+  consume();
+}
+
 if (isOverlayMode) {
   document.documentElement.classList.add('gv-overlay-mode');
   document.documentElement.style.background = 'transparent';

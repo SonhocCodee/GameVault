@@ -104,6 +104,9 @@ async function apiFetch(
   const baseUrl = getWorkerBaseUrl();
   const url = `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
   const headers = new Headers(init.headers || {});
+  if (path === '/api/community/shop/referrals') {
+    headers.set('X-GameVault-Device', getMachineIdentity().machineKey);
+  }
   if (!headers.has('Content-Type') && init.body && typeof init.body === 'string') {
     headers.set('Content-Type', 'application/json');
   }

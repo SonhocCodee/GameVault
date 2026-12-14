@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>PBZ Preview 2 — Sha-Chi Seal & Carved Iron</title>
+<style>
+  :root {
+    --base: #0a0a0c;
+    --surface: rgba(16, 15, 18, 0.90);
+    --bronze: #c59b62;
+    --crimson: #c92525;
+    --line: rgba(197, 155, 98, 0.30);
+    --ink: #f4eee4;
+    --muted: #9a9085;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    font-family: 'Segoe UI', 'Palatino Linotype', sans-serif;
+    color: var(--ink);
+    background: #09080a url('../../../public/shop/sets/phantom-blade-zero/wallpaper.webp') center/cover no-repeat fixed;
+    padding: 28px;
+  }
+  .scrim {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background: radial-gradient(circle at 60% 35%, rgba(18,12,12,0.48), rgba(7,6,8,0.86));
+  }
+  .shell { position: relative; z-index: 1; max-width: 1040px; margin: 0 auto; display: grid; gap: 18px; }
+  .badge {
+    font-size: 11px; letter-spacing: .15em; text-transform: uppercase;
+    color: var(--bronze); border: 1px solid var(--line);
+    background: rgba(12,11,13,0.88); padding: 6px 12px; width: fit-content;
+  }
+
+  /* Double-ruled iron panel with bronze corner ticks */
+  .iron-box {
+    position: relative;
+    background: linear-gradient(180deg, rgba(22,20,23,0.92), rgba(11,10,12,0.95));
+    border: 1px solid var(--line);
+    box-shadow: inset 0 0 0 3px rgba(10,9,11,0.85), inset 0 0 0 4px rgba(197,155,98,0.14), 0 14px 36px rgba(0,0,0,0.65);
+  }
+  .topbar { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; gap: 16px; }
+  .brand { font-weight: 800; letter-spacing: .16em; text-transform: uppercase; font-size: 14px; color: var(--bronze); }
+  nav { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  /* Variant 2: Lacquer Seal Tabs */
+  .seal-tab {
+    position: relative; cursor: pointer;
+    background: rgba(20,18,20,0.85); color: var(--muted);
+    border: 1px solid rgba(197,155,98,0.24);
+    padding: 8px 16px; font-size: 12px; font-weight: 700;
+    letter-spacing: .1em; text-transform: uppercase;
+    transition: all .18s ease;
+  }
+  .seal-tab:hover {
+    color: var(--ink);
+    border-color: var(--bronze);
+    background: rgba(197,155,98,0.10);
+  }
+  .seal-tab.active {
+    color: #fff8f0;
+    background: linear-gradient(180deg, #b82222, #701111);
+    border-color: #e6b877;
+    box-shadow: inset 0 1px rgba(255,230,190,0.35), 0 0 14px rgba(201,37,37,0.45);
+  }
+
+  .grid { display: grid; grid-template-columns: 1.2fr .8fr; gap: 18px; }
+  .panel { padding: 20px; }
+  .panel h2 {
+    font-size: 13px; letter-spacing: .14em; text-transform: uppercase; color: var(--bronze);
+    margin-bottom: 14px; padding-bottom: 8px; border-bottom: 1px solid var(--line);
+  }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+
+  .btn-seal {
+    cursor: pointer; padding: 10px 22px; font-size: 12px; font-weight: 800;
+    letter-spacing: .14em; text-transform: uppercase; color: #fff8f0;
+    background: linear-gradient(180deg, #cf2c2c, #7a1212);
+    border: 1px solid #e6b877;
+    box-shadow: inset 0 1px rgba(255,228,185,0.45), 0 4px 16px rgba(201,37,37,0.4);
+    transition: transform .14s ease, box-shadow .18s ease;
+  }
+  .btn-seal:hover {
+    box-shadow: inset 0 1px rgba(255,228,185,0.65), 0 0 22px rgba(220,45,45,0.65);
+    transform: translateY(-1px);
+  }
+  .btn-seal:active { transform: scale(0.97); }
+
+  .btn-iron {
+    cursor: pointer; padding: 9px 18px; font-size: 12px; font-weight: 700;
+    letter-spacing: .1em; text-transform: uppercase; color: var(--ink);
+    background: linear-gradient(180deg, #252124, #161417);
+    border: 1px solid rgba(197,155,98,0.38);
+    transition: border-color .16s ease, background .16s ease;
+  }
+  .btn-iron:hover { border-color: #e6b877; background: linear-gradient(180deg, #322b26, #1d191b); }
+
+  .segmented { display: inline-flex; border: 1px solid var(--line); background: #0e0d0f; }
+  .seg-btn {
+    cursor: pointer; border: 0; background: transparent; color: var(--muted);
+    padding: 7px 14px; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+  }
+  .seg-btn.active { background: rgba(184,34,34,0.85); color: #fff; box-shadow: inset 0 -2px #e6b877; }
+
+  .card-sample {
+    padding: 14px; border: 1px solid rgba(197,155,98,0.28);
+    background: linear-gradient(180deg, rgba(24,20,22,0.9), rgba(12,11,13,0.95));
+    box-shadow: inset 0 1px rgba(230,184,119,0.14);
+  }
+  .card-sample h3 { font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: #f6ead8; margin-bottom: 4px; }
+  .card-sample p { font-size: 12px; color: var(--muted); line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="scrim"></div>
+<div class="shell">
+  <div class="badge">Mẫu 2 / 3 — Sha-Chi Seal &amp; Carved Iron (Ấn triện Sát Khí &amp; Thiết giáp)</div>
+  <header class="iron-box topbar">
+    <div class="brand">GAMEVAULT // SHA-CHI</div>
+    <nav id="topNav">
+      <button class="seal-tab active">Thư viện</button>
+      <button class="seal-tab">Cộng đồng</button>
+      <button class="seal-tab">Cửa hàng</button>
+      <button class="seal-tab">Cài đặt</button>
+    </nav>
+  </header>
+
+  <div class="grid">
+    <section class="iron-box panel">
+      <h2>Nút bấm &amp; Ấn triện (Settings / Profile)</h2>
+      <div class="row">
+        <button class="btn-seal">Trang bị ngay</button>
+        <button class="btn-iron">Xem trước</button>
+        <button class="btn-iron" style="border-color:rgba(201,37,37,0.5);color:#f3a199">Khôi phục</button>
+      </div>
+      <div class="row" id="subNav">
+        <button class="seal-tab active">Hệ thống</button>
+        <button class="seal-tab">Hiển thị</button>
+        <button class="seal-tab">Âm thanh</button>
+        <button class="seal-tab">Phím tắt</button>
+      </div>
+      <div class="row">
+        <div class="segmented" id="seg">
+          <button class="seg-btn active">Video 20s</button>
+          <button class="seg-btn">Ảnh tĩnh</button>
+          <button class="seg-btn">Tối giản</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="iron-box panel">
+      <h2>Thẻ nội dung (Khung thiết giáp)</h2>
+      <div class="card-sample">
+        <h3>Phantom Blade Zero</h3>
+        <p>Đồng bộ với khung avatar rồng-bánh răng: viền đồng kép, nút ấn triện đỏ son phát sáng nhẹ khi chọn.</p>
+      </div>
+    </section>
+  </div>
+</div>
+<script>
+  document.querySelectorAll('#topNav .seal-tab, #subNav .seal-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      btn.parentElement.querySelectorAll('.seal-tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    });
+  });
+  document.querySelectorAll('#seg .seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      btn.parentElement.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    });
+  });
+</script>
+</body>
+</html>

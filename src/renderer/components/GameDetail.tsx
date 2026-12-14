@@ -41,7 +41,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { formatScore } from '../community/CommunityWidgets.tsx';
-import type { Game, GameStatus, MediaItem, Session, DriveGameMediaPreviewResult, DeleteMediaFileTarget, SaveProgressInspection } from '../../shared/types.js';
+import type { Game, GameStatus, MediaItem, DriveGameMediaPreviewResult, DeleteMediaFileTarget, SaveProgressInspection } from '../../shared/types.js';
 import {
   MAX_PLAYTIME_HOURS,
   MAX_PLAYTIME_MINUTES,
@@ -52,6 +52,7 @@ import { VideoPlayer } from './VideoPlayer.js';
 import { SaveVaultSection } from './SaveVaultSection.js';
 
 export interface GameDetailProps {
+  initialData: ReturnType<typeof import("../page-data.ts").loadDetail>;
   gameId: number;
   onBack: () => void;
   onGameUpdated: (updatedGame: Game) => void;
@@ -87,15 +88,15 @@ export const formatDisplayUrl = (
 };
 
 export const GameDetail: React.FC<GameDetailProps> = ({
+  initialData,
   gameId,
   onBack,
   onGameUpdated,
   onOpenCommunity,
   onShowToast,
 }) => {
-  const [game, setGame] = useState<Game | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [sessions, setSessions] = useState<Session[]>([]);
+  const [initialGame, sessions] = React.use(initialData);
+  const [game, setGame] = useState<Game | null>(initialGame);
   const [syncingF6, setSyncingF6] = useState<boolean>(false);
 
   // Active detail tab
@@ -170,12 +171,12 @@ export const GameDetail: React.FC<GameDetailProps> = ({
 
   // Manual Playtime Edit Modal
   const [editPlaytimeOpen, setEditPlaytimeOpen] = useState<boolean>(false);
-  const [editHours, setEditHours] = useState<number>(0);
-  const [editMins, setEditMins] = useState<number>(0);
+  const [editHours, setEditHours] = useState<number>(Math.floor((initialGame?.playtime_minutes || 0) / 60));
+  const [editMins, setEditMins] = useState<number>(Math.round((initialGame?.playtime_minutes || 0) % 60));
   const [editPlaytimeError, setEditPlaytimeError] = useState('');
 
   // Notes & Review state
-  const [notesText, setNotesText] = useState<string>('');
+  const [notesText, setNotesText] = useState<string>(initialGame?.notes || '');
   const [notesSaved, setNotesSaved] = useState<boolean>(false);
   const [reviewSyncMessage, setReviewSyncMessage] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
@@ -196,9 +197,9 @@ export const GameDetail: React.FC<GameDetailProps> = ({
   };
 
   // Status & Rating state
-  const [status, setStatus] = useState<GameStatus>('playing');
-  const [rating, setRating] = useState<number | null>(null);
-  const [completedDate, setCompletedDate] = useState<string>('');
+  const [status, setStatus] = useState<GameStatus>(initialGame?.status ?? 'playing');
+  const [rating, setRating] = useState<number | null>(initialGame?.user_rating ?? null);
+  const [completedDate, setCompletedDate] = useState<string>(initialGame?.completed_at?.slice(0, 10) || '');
   const [posterError, setPosterError] = useState(false);
   const [bannerError, setBannerError] = useState(false);
 
@@ -209,62 +210,6 @@ export const GameDetail: React.FC<GameDetailProps> = ({
   useEffect(() => {
     setBannerError(false);
   }, [game?.banner_url]);
-
-  // Fetch Game Details & Media
-  const loadGameData = useCallback(async () => {
-    setLoading(true);
-    try {
-      if (window.electronAPI?.getGameById) {
-        const fetched = await window.electronAPI.getGameById(gameId);
-        if (fetched) {
-          setGame(fetched);
-          setStatus(fetched.status);
-          setRating(fetched.user_rating ?? null);
-          setNotesText(fetched.notes || '');
-          setCompletedDate(fetched.completed_at ? fetched.completed_at.slice(0, 10) : '');
-          setEditHours(Math.floor((fetched.playtime_minutes || 0) / 60));
-          setEditMins(Math.round((fetched.playtime_minutes || 0) % 60));
-
-          // Load Media
-          loadMedia(fetched.title);
-
-          // Load Media Folder Path — wishlist ('Chờ chơi') games have no folder yet
-          if (fetched.status === 'backlog') {
-            setMediaFolderPath('');
-          } else if (window.electronAPI?.getMediaFolderPath) {
-            window.electronAPI.getMediaFolderPath(fetched.title).then((res) => {
-              if (res?.fullPath) setMediaFolderPath(res.fullPath);
-            }).catch(() => {});
-          } else {
-            setMediaFolderPath(`E:\\Game\\${fetched.title}`);
-          }
-
-          // Load Sessions
-          if (window.electronAPI.getSessions) {
-            const sess = await window.electronAPI.getSessions(fetched.id);
-            setSessions(sess);
-          }
-
-          // Inspect local save / SteamEmu progress for games missing hours or completion status
-          if (
-            window.electronAPI?.inspectSaveProgress &&
-            ((fetched.playtime_minutes || 0) === 0 || fetched.status !== 'completed')
-          ) {
-            window.electronAPI
-              .inspectSaveProgress(fetched.id)
-              .then((info) => {
-                if (info) setSaveProgress(info);
-              })
-              .catch(() => {});
-          }
-        }
-      }
-    } catch (err) {
-      console.error('Failed to load game details:', err);
-    } finally {
-      setLoading(false);
-    }
-  }, [gameId]);
 
   const loadMedia = async (title: string) => {
     const reqId = ++mediaReqIdRef.current;
@@ -538,8 +483,24 @@ const latestMediaDate = useMemo(() => {
   }, [sessions]);
 
   useEffect(() => {
-    loadGameData();
-  }, [loadGameData]);
+    if (!initialGame) return;
+    const { title, status, id, playtime_minutes } = initialGame;
+    void loadMedia(title);
+    if (status !== 'backlog') {
+      if (window.electronAPI?.getMediaFolderPath) {
+        window.electronAPI.getMediaFolderPath(title).then((res) => {
+          if (res?.fullPath) setMediaFolderPath(res.fullPath);
+        }).catch(() => {});
+      } else {
+        setMediaFolderPath('E:\\Game\\' + title);
+      }
+    }
+    if (!playtime_minutes || status !== 'completed') {
+      window.electronAPI?.inspectSaveProgress?.(id).then((info) => {
+        if (info) setSaveProgress(info);
+      }).catch(() => {});
+    }
+  }, [initialGame]);
 
   const savedRating = game?.user_rating && game.user_rating > 0 ? game.user_rating : null;
   const savedCompletedDate = game?.completed_at ? game.completed_at.slice(0, 10) : '';
@@ -843,10 +804,10 @@ const filteredMedia = useMemo(() => {
     return 'Dưới trung bình (Mediocre)';
   }, [rating]);
 
-  if (loading || !game) {
+  if (!game) {
     return (
       <div className="flex min-h-[70vh] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-amd-red" />
+        <button type="button" onClick={onBack}>Không tải được game. Quay lại thư viện</button>
       </div>
     );
   }

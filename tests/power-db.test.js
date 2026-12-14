@@ -886,4 +886,71 @@ describe('Power SQLite Persistence, Rollups & Merge Suite', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('filters todayGames and thisMonthGames by local_date and local_month while keeping topGames all-time', () => {
+    const gToday = createGame({ title: 'Today Game', exe_name: 'today.exe' });
+    const gMonth = createGame({ title: 'Month Game', exe_name: 'month.exe' });
+    const gPrev = createGame({ title: 'Prev Month Game', exe_name: 'prev.exe' });
+
+    flushPowerBuckets([
+      {
+        bucketStart: '2026-12-14T10:00:00',
+        localDate: '2026-12-14',
+        localMonth: '2026-12',
+        gameId: gToday.id,
+        sessionId: null,
+        durationSeconds: 1800,
+        vgaWh: 60,
+        cpuWh: 20,
+        monitorWh: 12.5,
+        systemBaseWh: 10,
+        fanLedWh: 2.5,
+        psuLossWh: 10,
+        totalWh: 115,
+        costVnd: 345,
+        rateVndPerKwh: 3000,
+      },
+      {
+        bucketStart: '2026-12-05T19:00:00',
+        localDate: '2026-12-05',
+        localMonth: '2026-12',
+        gameId: gMonth.id,
+        sessionId: null,
+        durationSeconds: 3600,
+        vgaWh: 150,
+        cpuWh: 50,
+        monitorWh: 25,
+        systemBaseWh: 20,
+        fanLedWh: 5,
+        psuLossWh: 25,
+        totalWh: 275,
+        costVnd: 825,
+        rateVndPerKwh: 3000,
+      },
+      {
+        bucketStart: '2026-11-20T21:00:00',
+        localDate: '2026-11-20',
+        localMonth: '2026-11',
+        gameId: gPrev.id,
+        sessionId: null,
+        durationSeconds: 7200,
+        vgaWh: 320,
+        cpuWh: 100,
+        monitorWh: 50,
+        systemBaseWh: 40,
+        fanLedWh: 10,
+        psuLossWh: 50,
+        totalWh: 570,
+        costVnd: 1710,
+        rateVndPerKwh: 3000,
+      },
+    ]);
+
+    const dash = getPowerStatsDashboard({ referenceDate: new Date(2026, 11, 14, 11, 30, 0) }, db);
+    assert.deepEqual(dash.todayGames?.map((g) => g.gameId), [gToday.id]);
+    assert.ok(Math.abs((dash.todayGames?.[0]?.totalCostVnd ?? 0) - 345) < 1e-6);
+
+    assert.deepEqual(dash.thisMonthGames?.map((g) => g.gameId), [gMonth.id, gToday.id]);
+    assert.deepEqual(dash.topGames.map((g) => g.gameId), [gPrev.id, gMonth.id, gToday.id]);
+  });
 });

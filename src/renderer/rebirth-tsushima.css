@@ -1,0 +1,183 @@
+:is(:root[data-gamevault-theme='theme-ghost-of-tsushima'], .gv-theme-preview-stage[data-theme='theme-ghost-of-tsushima']) {
+  --finish-font: 'PBZ Label', sans-serif;
+  --menu-body: 'PBZ Text', sans-serif;
+  --menu-surface: #161617;
+  --menu-band: linear-gradient(96deg,#101011 62%,#222223);
+  --menu-selected: linear-gradient(94deg,#991529,#ca233b 90%,#98172b);
+  --menu-light: #f3f1eb;
+  --menu-marker: #d72b41;
+  --menu-muted: #c8c5c0;
+  --finish-panel: linear-gradient(105deg,#171719fa,#0a0a0bef);
+  --finish-panel-radius: 0;
+  --finish-panel-edge: inset 0 2px #edece5aa;
+  --finish-tracking: .045em;
+}
+
+:is(:root[data-gamevault-theme='theme-ff7-rebirth'], .gv-theme-preview-stage[data-theme='theme-ff7-rebirth']) {
+  --finish-font: 'PBZ Text', sans-serif;
+  --menu-body: 'Segoe UI', sans-serif;
+  --menu-surface: #06152c;
+  --menu-band: linear-gradient(100deg,#123b64,#081f40 72%,#0d2c50);
+  --menu-selected: linear-gradient(100deg,#0361a6,#084081 80%,#0c3157);
+  --menu-light: #94f5ff;
+  --menu-marker: #30caff;
+  --menu-muted: #b3cee4;
+  --finish-panel: linear-gradient(125deg,#102f53f7,#06172bf7 75%);
+  --finish-panel-edge: inset 0 1px #99edff88, inset 0 -1px #398ac280, 0 5px 18px #00172a66;
+  --finish-tracking: .025em;
+  --finish-case: none;
+}
+
+.gv-theme-preview-stage:is([data-theme='theme-ff7-rebirth'],[data-theme='theme-ghost-of-tsushima'])[data-finish='game'] .gv-theme-preview-shell {
+  font-family: var(--menu-body);
+  :is(header,.gv-theme-preview-card,.gv-theme-preview-post) {
+    background: var(--finish-panel);
+    box-shadow: var(--finish-panel-edge);
+    border-radius: var(--finish-panel-radius);
+  }
+  .gv-theme-preview-wallet { font-family: 'PBZ Numbers', sans-serif; color: var(--menu-light); }
+}
+
+:root[data-gv-finish='game']:is([data-gamevault-theme='theme-ghost-of-tsushima'],[data-gamevault-theme='theme-ff7-rebirth']) {
+  color-scheme: dark;
+  .gv-app-shell {
+    font-family: var(--menu-body);
+    &, * { scrollbar-color: var(--menu-light) var(--menu-surface); scrollbar-width: thin; }
+    .tabular-nums, .gv-game-caption .font-mono {
+      font-family: 'PBZ Numbers', sans-serif;
+      font-variant-numeric: lining-nums tabular-nums;
+    }
+    :is(.gv-settings,.gv-account-menu,.fixed > .bg-amd-card,.gv-modal) {
+      background: var(--menu-surface);
+      border: 1px solid var(--finish-line);
+      border-radius: var(--finish-panel-radius);
+      box-shadow: var(--finish-panel-edge),0 18px 60px #0009;
+    }
+    .gv-settings {
+      nav { background: var(--menu-surface); overflow-x: hidden; width: min(245px,29vw); }
+      nav button[type], nav button.w-full { font: 500 15px/1.35 'PBZ Label',sans-serif; letter-spacing: .025em; }
+      .gv-settings-bar .bg-gradient-to-br { background: var(--menu-selected); border-radius: var(--finish-radius); box-shadow: var(--finish-panel-edge); }
+      nav button > span { white-space: normal; }
+      nav button, .gv-setting-title, .gv-settings-bar button { font-size: 13px; letter-spacing: normal; }
+      h2,h3,.gv-setting-title { font-family: var(--finish-font); }
+      h2 { font-size: 19px; line-height: 1.4; }
+      h3 { font-size: 16px; line-height: 1.4; }
+      .gv-settings-card { background: var(--finish-panel); border-radius: var(--finish-panel-radius); border-color: var(--finish-line); }
+      .gv-settings-bar, .gv-settings-card header { background: var(--menu-band); border-color: var(--finish-line); }
+      .gv-settings-card header > div > span:first-child { background: transparent; color: var(--menu-light); border-color: var(--finish-line); }
+      .gv-settings-bar > svg, h3 { color: var(--menu-light); }
+      .gv-setting-row:is(:hover,:focus-within) { box-shadow: inset 3px 0 var(--menu-marker); background: #ffffff0d; }
+      [role='switch'] {
+        background: #414852;
+        border-color: #9da8b2;
+        &[aria-checked='true'] { background: var(--menu-selected); border-color: var(--menu-light); }
+      }
+    }
+    :is(.gv-settings,.gv-account-menu,.gv-power-summary) .text-amd-muted { color: var(--menu-muted); }
+    .gv-account-menu {
+      width: min(295px,90vw);
+      padding: 10px;
+      .uppercase { padding-block: 8px; color: var(--menu-light); letter-spacing: .1em; }
+      button {
+        font-size: 13px;
+        min-height: 34px;
+        border-radius: var(--finish-radius);
+        svg { color: var(--menu-light); }
+        &:hover:not(:disabled), &[aria-pressed='true'] {
+          background: var(--menu-selected);
+          box-shadow: inset 3px 0 var(--menu-light);
+          color: white;
+        }
+      }
+    }
+    main .gv-library-heading { flex-wrap: wrap; }
+    main .gv-library-heading h2 { font-size: 22px; }
+    main .gv-library-tools {
+      flex: 1 1 100%;
+      > div:first-child { flex: 1 1 220px; }
+      > button, input, > select, > div:has(select) {
+        min-height: 40px;
+        background: var(--menu-band);
+        border: 1px solid var(--finish-line);
+        box-shadow: var(--finish-panel-edge);
+      }
+      > div:has(select) { padding-block: 0; select { background: none; min-height: 36px; min-width: 200px; } }
+      :is(input,select), > button { font: 600 13px/1.4 var(--menu-body); letter-spacing: normal; }
+      > button:hover:not(:disabled) { background: var(--menu-selected); color: white; }
+      svg { color: var(--menu-light); }
+    }
+    :is(select,textarea,input[type='text'],input[type='search']):focus-visible { outline: 2px solid var(--menu-light); outline-offset: 2px; }
+    select { background: var(--menu-surface); color: white; }
+    select option { background: var(--menu-surface); color: white; }
+    @supports (appearance: base-select) {
+      select:not([multiple],[size]) {
+        appearance: base-select;
+        align-items: center;
+        &::picker-icon { color: var(--menu-light); }
+        &::picker(select) {
+          appearance: base-select;
+          background: var(--menu-surface);
+          padding: 5px;
+          border: 1px solid var(--menu-light);
+          box-shadow: 0 12px 28px #0009;
+          margin-block: 4px;
+        }
+        option {
+          padding: 9px 12px;
+          box-shadow: none;
+          &:checked { background: var(--menu-selected); color: white; }
+          &:is(:hover,:focus-visible):not(:disabled) { outline: 1px solid var(--menu-light); outline-offset: -1px; }
+          &::checkmark { order: 2; margin-left: auto; }
+          &:disabled { opacity: .55; }
+        }
+      }
+    }
+    main .gv-library-game {
+      &:hover, &.ring-2 { outline: 2px solid var(--menu-light); }
+      .gv-game-status { background: var(--menu-selected); color: white; border: 0; border-radius: var(--finish-radius); padding: 4px 9px; }
+      .gv-game-caption {
+        background: linear-gradient(transparent,var(--menu-surface) 40%);
+        h3 { font-size: 14px; color: white; min-height: 2.5em; letter-spacing: normal; }
+        svg.text-amd-red { color: var(--menu-light); }
+      }
+    }
+    main .gv-power-summary {
+      .gv-power-icon { display: inline; width: 16px; height: 16px; margin-right: 6px; color: var(--menu-light); }
+      .text-amd-muted { font-size: 12px; }
+      .tabular-nums { color: white; }
+      .text-2xl { color: var(--menu-light); font-size: clamp(21px,2vw,29px); line-height: 1.45; overflow-wrap: anywhere; }
+      .truncate { white-space: normal; }
+      .bg-rose-500 { background: var(--menu-marker); }
+      .bg-sky-400 { background: #dfded7; }
+    }
+  }
+}
+
+:root[data-gamevault-theme='theme-ghost-of-tsushima'][data-gv-finish='game'] .gv-app-shell {
+  .gv-settings {
+    :is(h2,h3,.gv-setting-title) { font-weight: 500; }
+    .gv-settings-card header { background: linear-gradient(100deg,#080808 52%,#262628); }
+    .gv-setting-row:not(:has(button:not([role='switch']))) {
+      background: linear-gradient(105deg,#f2f1ec,#d4d4d2);
+      .gv-setting-title { color: #151517; text-transform: uppercase; font-size: 15px; }
+      p.text-amd-muted { color: #414145; }
+      &:is(:hover,:focus-within) { background: #cbcac6; }
+    }
+    [role='switch'], [role='switch'] span { border-radius: 0; }
+  }
+  .gv-account-menu .uppercase { background: #e8e7e3; color: #151517; }
+  .gv-library-game .gv-game-status { clip-path: polygon(0 0,100% 3%,95% 48%,99% 60%,92% 100%,0 96%); padding-right: 16px; }
+  main .gv-power-summary { border-block: 2px solid #e3e2dd; .rounded-full { border-radius: 0; } }
+}
+
+:root[data-gamevault-theme='theme-ff7-rebirth'][data-gv-finish='game'] .gv-app-shell {
+  .gv-settings-card header, .gv-settings-bar { box-shadow: inset 0 -1px #63d9ff66; }
+  .gv-setting-title { color: #c9edff; }
+  .gv-account-menu .uppercase { border-bottom: 1px solid #81dfff70; }
+  main .gv-library-game { padding: 3px; .gv-game-status { box-shadow: inset 0 -2px #74ebff; } }
+  main .gv-power-summary {
+    background: radial-gradient(ellipse at top,#17548b88,transparent 75%),var(--finish-panel);
+    .bg-sky-400 { background: #99edb2; }
+    .text-2xl { text-shadow: 0 0 12px #48dfff55; }
+  }
+}

@@ -14,6 +14,20 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.48',
+    date: '2026-12-14',
+    summary: 'Mở lại Cửa hàng GameVault, ra mắt nền Phantom Blade Zero mới (400 xu), cơ chế Mời bạn nhận xu (+400 xu / +200 xu) và hệ thống nhiệm vụ cày xu.',
+    features: [
+      'Mở lại Cửa hàng GameVault với bộ giao diện Phantom Blade Zero: video nền thủy mặc huyết đao, nút giấy xé nhám nhiễu hạt (mở khóa nền app bằng 400 xu, kèm Avatar, Khung rồng và Nền hồ sơ miễn phí).',
+      'Ra mắt cơ chế Mời bạn nhận xu qua mã/link GV-XXXXXXXX: người mời nhận 400 xu, bạn mới nhận 200 xu sau khi thêm game và chơi tổng cộng 60 phút trong ít nhất 2 ngày.',
+      'Nâng cấp hệ thống nhiệm vụ Kiếm xu với nhiệm vụ ngày, chuỗi tuần, làm quen và thành tựu giờ chơi/số ngày tích lũy.',
+    ],
+    improvements: [
+      'Cập nhật thông báo sau cập nhật giới thiệu nền Phantom Blade Zero mới, cơ chế mời bạn nhận xu và nút mở nhanh Cửa hàng.',
+    ],
+    fixes: [],
+  },
+  {
     version: '1.0.47',
     date: '2026-12-12',
     summary: 'Tối ưu RAM/CPU cho Theme video, cache video offline trên máy, bỏ khoảng trống đầu Thư viện và sửa giao diện trang Chi tiết game.',

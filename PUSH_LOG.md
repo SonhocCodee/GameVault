@@ -5,7 +5,59 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
+## [2026-12-14 14:35] — Máy: CNTT-PM6 — Branch: dev → main (v1.0.48)
+
+### Tóm tắt công việc
+- Phát hành **GameVault v1.0.48** (mở lại Cửa hàng, bộ Theme **Phantom Blade Zero**, mã mời nhận xu, xem thử theme 10s trên app thật & thống kê điện năng theo kỳ):
+  - **Bộ Theme Phantom Blade Zero (`phantom-blade-zero`)**: thêm bộ trang bị gồm nền video động (`theme-phantom-blade-zero`, 400 xu), khung avatar (`frame.png` với `frameInset: -17.5%`), banner, 3 avatar (`avatar.webp`, `avatar-2.webp`, `avatar-3.webp`), font bundled, hiệu ứng giấy xé nhám (`phantom-blade-zero.css`, `paper-selection.ts`), skill `.agents/skills/gamevault-theme` và tài liệu `docs/THEME_CREATION_GUIDE.md`.
+  - **Cửa hàng, Nhiệm vụ & Mã mời (`0034`, `0035`, `0036`)**: mở lại Cửa hàng (`enabled = 1`), bổ sung nhiệm vụ cày xu (`ShopMissions.tsx`, `CoinQuestsPopover.tsx`, `worker/src/shop-missions.ts`) và cơ chế mời bạn nhận xu (+400/+200 xu) qua deep link (`ShopReferrals.tsx`, `ReferralReviews.tsx`, `src/main/invite-link.ts`, `worker/src/routes/referrals.ts`, `status-worker/pages/invite.html`).
+  - **Xem thử theme trên màn hình chính (10s)**: cho phép thử trực tiếp theme lên giao diện app thật kèm đếm ngược 10 giây và tự động hoàn nguyên (`ShopView.tsx`, `shop-theme.ts`, `App.tsx`).
+  - **Thống kê điện năng theo kỳ & tối ưu UI**: lọc `Hôm nay` / `Tháng này` / `Tất cả` trong `PowerStatsView.tsx` (`src/main/db.ts`, `src/shared/power.ts`), cập nhật `ThemeUpdateIntroDialog.tsx` (`v1.0.48`), `changelog.ts`, tối ưu theme `rebirth-tsushima.css` và `ThemeMotionVideo.tsx`.
+  - **Deploy & cấp thưởng D1**: đã chạy migration `0034`, `0035`, `0036` trên `game-vault-d1 --remote`, deploy Worker (`c395f3b0-2e32-442b-a996-90dfd054823a`), và cấp sẵn `theme-phantom-blade-zero` cho người chơi Top 1 hiện tại (**PawPaw**, UID `114122668104914476172`).
+
+### File chính đã thay đổi
+- `package.json`, `package-lock.json`, `src/shared/changelog.ts`, `src/shared/shop.ts`, `src/shared/shop-game-sets.json`, `src/shared/referrals.ts`, `src/shared/power.ts`, `src/shared/types.ts`
+- `src/main/main.ts`, `src/main/db.ts`, `src/main/cloud-db.ts`, `src/main/invite-link.ts`, `src/preload/preload.ts`
+- `src/renderer/App.tsx`, `src/renderer/shop-theme.ts`, `src/renderer/game-themes.css`, `src/renderer/phantom-blade-zero.css`, `src/renderer/rebirth-tsushima.css`, `src/renderer/index.css`, `src/renderer/community/ShopView.tsx`, `src/renderer/community/ShopMissions.tsx`, `src/renderer/community/ShopReferrals.tsx`, `src/renderer/components/ThemeUpdateIntroDialog.tsx`, `src/renderer/components/PowerStatsView.tsx`
+- `worker/migrations/0034_shop_missions.sql`, `worker/migrations/0035_shop_referrals.sql`, `worker/migrations/0036_shop_open.sql`, `worker/src/routes/shop.ts`, `worker/src/routes/referrals.ts`, `worker/src/routes/users.ts`, `worker/src/shop-missions.ts`
+- `PENDING_PUSH.md`, `PUSH_LOG.md`, `tests/*`, `docs/*`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit` & `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `npm test`: 1032/1036 PASS (0 fail, 4 skipped)
+- `npm run build`: PASS
+- `npx wrangler d1 migrations apply game-vault-d1 --remote -y` & `npm run deploy:worker`: PASS (`c395f3b0-2e32-442b-a996-90dfd054823a`)
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã kích hoạt workflow release GitHub cho `v1.0.48` trên `main`; `PENDING_PUSH.md` đã được làm sạch.
+
 <!-- LATEST_FIRST -->
+## [2026-12-14 14:35] — Máy: CNTT-PM6 — Branch: dev → main (v1.0.48)
+
+### Tóm tắt công việc
+- Phát hành **GameVault v1.0.48** (mở lại Cửa hàng, bộ Theme **Phantom Blade Zero**, mã mời nhận xu, xem thử theme 10s trên app thật & thống kê điện năng theo kỳ):
+  - **Bộ Theme Phantom Blade Zero (`phantom-blade-zero`)**: thêm bộ trang bị gồm nền video động (`theme-phantom-blade-zero`, 400 xu), khung avatar (`frame.png` với `frameInset: -17.5%`), banner, 3 avatar (`avatar.webp`, `avatar-2.webp`, `avatar-3.webp`), font bundled, hiệu ứng giấy xé nhám (`phantom-blade-zero.css`, `paper-selection.ts`), skill `.agents/skills/gamevault-theme` và tài liệu `docs/THEME_CREATION_GUIDE.md`.
+  - **Cửa hàng, Nhiệm vụ & Mã mời (`0034`, `0035`, `0036`)**: mở lại Cửa hàng (`enabled = 1`), bổ sung nhiệm vụ cày xu (`ShopMissions.tsx`, `CoinQuestsPopover.tsx`, `worker/src/shop-missions.ts`) và cơ chế mời bạn nhận xu (+400/+200 xu) qua deep link (`ShopReferrals.tsx`, `ReferralReviews.tsx`, `src/main/invite-link.ts`, `worker/src/routes/referrals.ts`, `status-worker/pages/invite.html`).
+  - **Xem thử theme trên màn hình chính (10s)**: cho phép thử trực tiếp theme lên giao diện app thật kèm đếm ngược 10 giây và tự động hoàn nguyên (`ShopView.tsx`, `shop-theme.ts`, `App.tsx`).
+  - **Thống kê điện năng theo kỳ & tối ưu UI**: lọc `Hôm nay` / `Tháng này` / `Tất cả` trong `PowerStatsView.tsx` (`src/main/db.ts`, `src/shared/power.ts`), cập nhật `ThemeUpdateIntroDialog.tsx` (`v1.0.48`), `changelog.ts`, tối ưu theme `rebirth-tsushima.css` và `ThemeMotionVideo.tsx`.
+  - **Deploy & cấp thưởng D1**: đã chạy migration `0034`, `0035`, `0036` trên `game-vault-d1 --remote`, deploy Worker (`c395f3b0-2e32-442b-a996-90dfd054823a`), và cấp sẵn `theme-phantom-blade-zero` cho người chơi Top 1 hiện tại (**PawPaw**, UID `114122668104914476172`).
+
+### File chính đã thay đổi
+- `package.json`, `package-lock.json`, `src/shared/changelog.ts`, `src/shared/shop.ts`, `src/shared/shop-game-sets.json`, `src/shared/referrals.ts`, `src/shared/power.ts`, `src/shared/types.ts`
+- `src/main/main.ts`, `src/main/db.ts`, `src/main/cloud-db.ts`, `src/main/invite-link.ts`, `src/preload/preload.ts`
+- `src/renderer/App.tsx`, `src/renderer/shop-theme.ts`, `src/renderer/game-themes.css`, `src/renderer/phantom-blade-zero.css`, `src/renderer/rebirth-tsushima.css`, `src/renderer/index.css`, `src/renderer/community/ShopView.tsx`, `src/renderer/community/ShopMissions.tsx`, `src/renderer/community/ShopReferrals.tsx`, `src/renderer/components/ThemeUpdateIntroDialog.tsx`, `src/renderer/components/PowerStatsView.tsx`
+- `worker/migrations/0034_shop_missions.sql`, `worker/migrations/0035_shop_referrals.sql`, `worker/migrations/0036_shop_open.sql`, `worker/src/routes/shop.ts`, `worker/src/routes/referrals.ts`, `worker/src/routes/users.ts`, `worker/src/shop-missions.ts`
+- `PENDING_PUSH.md`, `PUSH_LOG.md`, `tests/*`, `docs/*`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit` & `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `npm test`: 1032/1036 PASS (0 fail, 4 skipped)
+- `npm run build`: PASS
+- `npx wrangler d1 migrations apply game-vault-d1 --remote -y` & `npm run deploy:worker`: PASS (`c395f3b0-2e32-442b-a996-90dfd054823a`)
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã kích hoạt workflow release GitHub cho `v1.0.48` trên `main`; `PENDING_PUSH.md` đã được làm sạch.
+
 ## [2026-12-12 20:30] — Máy: ADMIN — Branch: dev → main (v1.0.47)
 
 ### Tóm tắt công việc
@@ -557,6 +609,32 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 - Đã deploy Worker và push commit + tag `v1.0.32` lên `origin/main` để GitHub Actions (`.github/workflows/release.yml`) build & phát hành bản cài đặt Windows auto-update.
 
 <!-- LATEST_FIRST -->
+## [2026-12-14 14:35] — Máy: CNTT-PM6 — Branch: dev → main (v1.0.48)
+
+### Tóm tắt công việc
+- Phát hành **GameVault v1.0.48** (mở lại Cửa hàng, bộ Theme **Phantom Blade Zero**, mã mời nhận xu, xem thử theme 10s trên app thật & thống kê điện năng theo kỳ):
+  - **Bộ Theme Phantom Blade Zero (`phantom-blade-zero`)**: thêm bộ trang bị gồm nền video động (`theme-phantom-blade-zero`, 400 xu), khung avatar (`frame.png` với `frameInset: -17.5%`), banner, 3 avatar (`avatar.webp`, `avatar-2.webp`, `avatar-3.webp`), font bundled, hiệu ứng giấy xé nhám (`phantom-blade-zero.css`, `paper-selection.ts`), skill `.agents/skills/gamevault-theme` và tài liệu `docs/THEME_CREATION_GUIDE.md`.
+  - **Cửa hàng, Nhiệm vụ & Mã mời (`0034`, `0035`, `0036`)**: mở lại Cửa hàng (`enabled = 1`), bổ sung nhiệm vụ cày xu (`ShopMissions.tsx`, `CoinQuestsPopover.tsx`, `worker/src/shop-missions.ts`) và cơ chế mời bạn nhận xu (+400/+200 xu) qua deep link (`ShopReferrals.tsx`, `ReferralReviews.tsx`, `src/main/invite-link.ts`, `worker/src/routes/referrals.ts`, `status-worker/pages/invite.html`).
+  - **Xem thử theme trên màn hình chính (10s)**: cho phép thử trực tiếp theme lên giao diện app thật kèm đếm ngược 10 giây và tự động hoàn nguyên (`ShopView.tsx`, `shop-theme.ts`, `App.tsx`).
+  - **Thống kê điện năng theo kỳ & tối ưu UI**: lọc `Hôm nay` / `Tháng này` / `Tất cả` trong `PowerStatsView.tsx` (`src/main/db.ts`, `src/shared/power.ts`), cập nhật `ThemeUpdateIntroDialog.tsx` (`v1.0.48`), `changelog.ts`, tối ưu theme `rebirth-tsushima.css` và `ThemeMotionVideo.tsx`.
+  - **Deploy & cấp thưởng D1**: đã chạy migration `0034`, `0035`, `0036` trên `game-vault-d1 --remote`, deploy Worker (`c395f3b0-2e32-442b-a996-90dfd054823a`), và cấp sẵn `theme-phantom-blade-zero` cho người chơi Top 1 hiện tại (**PawPaw**, UID `114122668104914476172`).
+
+### File chính đã thay đổi
+- `package.json`, `package-lock.json`, `src/shared/changelog.ts`, `src/shared/shop.ts`, `src/shared/shop-game-sets.json`, `src/shared/referrals.ts`, `src/shared/power.ts`, `src/shared/types.ts`
+- `src/main/main.ts`, `src/main/db.ts`, `src/main/cloud-db.ts`, `src/main/invite-link.ts`, `src/preload/preload.ts`
+- `src/renderer/App.tsx`, `src/renderer/shop-theme.ts`, `src/renderer/game-themes.css`, `src/renderer/phantom-blade-zero.css`, `src/renderer/rebirth-tsushima.css`, `src/renderer/index.css`, `src/renderer/community/ShopView.tsx`, `src/renderer/community/ShopMissions.tsx`, `src/renderer/community/ShopReferrals.tsx`, `src/renderer/components/ThemeUpdateIntroDialog.tsx`, `src/renderer/components/PowerStatsView.tsx`
+- `worker/migrations/0034_shop_missions.sql`, `worker/migrations/0035_shop_referrals.sql`, `worker/migrations/0036_shop_open.sql`, `worker/src/routes/shop.ts`, `worker/src/routes/referrals.ts`, `worker/src/routes/users.ts`, `worker/src/shop-missions.ts`
+- `PENDING_PUSH.md`, `PUSH_LOG.md`, `tests/*`, `docs/*`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit` & `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `npm test`: 1032/1036 PASS (0 fail, 4 skipped)
+- `npm run build`: PASS
+- `npx wrangler d1 migrations apply game-vault-d1 --remote -y` & `npm run deploy:worker`: PASS (`c395f3b0-2e32-442b-a996-90dfd054823a`)
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã kích hoạt workflow release GitHub cho `v1.0.48` trên `main`; `PENDING_PUSH.md` đã được làm sạch.
+
 ## [2026-12-03 17:27] — Máy: CNTT-PM6 — Branch: main
 
 ### Tóm tắt công việc
@@ -1641,6 +1719,32 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 ---
 
 <!-- LATEST_FIRST -->
+## [2026-12-14 14:35] — Máy: CNTT-PM6 — Branch: dev → main (v1.0.48)
+
+### Tóm tắt công việc
+- Phát hành **GameVault v1.0.48** (mở lại Cửa hàng, bộ Theme **Phantom Blade Zero**, mã mời nhận xu, xem thử theme 10s trên app thật & thống kê điện năng theo kỳ):
+  - **Bộ Theme Phantom Blade Zero (`phantom-blade-zero`)**: thêm bộ trang bị gồm nền video động (`theme-phantom-blade-zero`, 400 xu), khung avatar (`frame.png` với `frameInset: -17.5%`), banner, 3 avatar (`avatar.webp`, `avatar-2.webp`, `avatar-3.webp`), font bundled, hiệu ứng giấy xé nhám (`phantom-blade-zero.css`, `paper-selection.ts`), skill `.agents/skills/gamevault-theme` và tài liệu `docs/THEME_CREATION_GUIDE.md`.
+  - **Cửa hàng, Nhiệm vụ & Mã mời (`0034`, `0035`, `0036`)**: mở lại Cửa hàng (`enabled = 1`), bổ sung nhiệm vụ cày xu (`ShopMissions.tsx`, `CoinQuestsPopover.tsx`, `worker/src/shop-missions.ts`) và cơ chế mời bạn nhận xu (+400/+200 xu) qua deep link (`ShopReferrals.tsx`, `ReferralReviews.tsx`, `src/main/invite-link.ts`, `worker/src/routes/referrals.ts`, `status-worker/pages/invite.html`).
+  - **Xem thử theme trên màn hình chính (10s)**: cho phép thử trực tiếp theme lên giao diện app thật kèm đếm ngược 10 giây và tự động hoàn nguyên (`ShopView.tsx`, `shop-theme.ts`, `App.tsx`).
+  - **Thống kê điện năng theo kỳ & tối ưu UI**: lọc `Hôm nay` / `Tháng này` / `Tất cả` trong `PowerStatsView.tsx` (`src/main/db.ts`, `src/shared/power.ts`), cập nhật `ThemeUpdateIntroDialog.tsx` (`v1.0.48`), `changelog.ts`, tối ưu theme `rebirth-tsushima.css` và `ThemeMotionVideo.tsx`.
+  - **Deploy & cấp thưởng D1**: đã chạy migration `0034`, `0035`, `0036` trên `game-vault-d1 --remote`, deploy Worker (`c395f3b0-2e32-442b-a996-90dfd054823a`), và cấp sẵn `theme-phantom-blade-zero` cho người chơi Top 1 hiện tại (**PawPaw**, UID `114122668104914476172`).
+
+### File chính đã thay đổi
+- `package.json`, `package-lock.json`, `src/shared/changelog.ts`, `src/shared/shop.ts`, `src/shared/shop-game-sets.json`, `src/shared/referrals.ts`, `src/shared/power.ts`, `src/shared/types.ts`
+- `src/main/main.ts`, `src/main/db.ts`, `src/main/cloud-db.ts`, `src/main/invite-link.ts`, `src/preload/preload.ts`
+- `src/renderer/App.tsx`, `src/renderer/shop-theme.ts`, `src/renderer/game-themes.css`, `src/renderer/phantom-blade-zero.css`, `src/renderer/rebirth-tsushima.css`, `src/renderer/index.css`, `src/renderer/community/ShopView.tsx`, `src/renderer/community/ShopMissions.tsx`, `src/renderer/community/ShopReferrals.tsx`, `src/renderer/components/ThemeUpdateIntroDialog.tsx`, `src/renderer/components/PowerStatsView.tsx`
+- `worker/migrations/0034_shop_missions.sql`, `worker/migrations/0035_shop_referrals.sql`, `worker/migrations/0036_shop_open.sql`, `worker/src/routes/shop.ts`, `worker/src/routes/referrals.ts`, `worker/src/routes/users.ts`, `worker/src/shop-missions.ts`
+- `PENDING_PUSH.md`, `PUSH_LOG.md`, `tests/*`, `docs/*`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit` & `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `npm test`: 1032/1036 PASS (0 fail, 4 skipped)
+- `npm run build`: PASS
+- `npx wrangler d1 migrations apply game-vault-d1 --remote -y` & `npm run deploy:worker`: PASS (`c395f3b0-2e32-442b-a996-90dfd054823a`)
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã kích hoạt workflow release GitHub cho `v1.0.48` trên `main`; `PENDING_PUSH.md` đã được làm sạch.
+
 ## [2026-11-30 20:49] — Máy: DESKTOP-BU4IIOC — Branch: main
 
 ### Tóm tắt công việc

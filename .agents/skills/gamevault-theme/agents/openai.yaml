@@ -1,0 +1,4 @@
+interface:
+  display_name: "GameVault Theme"
+  short_description: "Thiết kế theme GameVault từ menu thật của game"
+  default_prompt: "Dùng $gamevault-theme để thiết kế và kiểm tra theme GameVault theo giao diện cài đặt của game."

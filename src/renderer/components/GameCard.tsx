@@ -129,7 +129,7 @@ export const GameCard: React.FC<GameCardProps> = ({
           onSelect(game.id);
         }
       }}
-      className={`group relative cursor-pointer overflow-hidden rounded-xl border bg-amd-card transition-all duration-300 hover:-translate-y-1.5 ${
+      className={`gv-library-game group relative cursor-pointer overflow-hidden rounded-xl border bg-amd-card transition-all duration-300 hover:-translate-y-1.5 ${
         selectionMode && isSelected
           ? 'border-amd-red shadow-[0_0_20px_rgba(255,42,68,0.45)] ring-2 ring-amd-red'
           : isActive
@@ -177,7 +177,7 @@ export const GameCard: React.FC<GameCardProps> = ({
           {/* Status Badge */}
           <div className="flex items-center gap-1">
             <div
-              className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold shadow-md backdrop-blur-md whitespace-nowrap shrink-0 ${statusMeta.colorClass}`}
+              className={`gv-game-status flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold shadow-md backdrop-blur-md whitespace-nowrap shrink-0 ${statusMeta.colorClass}`}
             >
               {statusMeta.icon}
               <span className="tracking-wide drop-shadow-sm whitespace-nowrap">{statusMeta.label}</span>
@@ -201,7 +201,7 @@ export const GameCard: React.FC<GameCardProps> = ({
         </div>
 
         {/* Bottom Gradient Overlay & Info */}
-        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-amd-dark via-amd-dark/90 via-50% to-transparent p-2.5 pt-10 transition-all">
+        <div className="gv-game-caption absolute inset-x-0 bottom-0 bg-gradient-to-t from-amd-dark via-amd-dark/90 via-50% to-transparent p-2.5 pt-10 transition-all">
           <h3
             className="line-clamp-2 text-xs sm:text-[13px] font-bold leading-tight text-amd-text transition-colors group-hover:text-amd-red min-h-[2rem]"
             title={game.title}

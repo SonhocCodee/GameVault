@@ -1,5 +1,64 @@
 @import "tailwindcss";
 @import "./game-themes.css";
+@import "./phantom-blade-zero.css";
+@import "./rebirth-tsushima.css";
+
+/* Keep the content width stable when a short view fills with data. */
+:root:not(.gv-overlay-mode) {
+  scrollbar-gutter: stable;
+}
+
+/* Only show feedback when a local read takes longer than a normal transition. */
+.gv-app-shell[aria-busy="true"]::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 40;
+  height: 2px;
+  pointer-events: none;
+  background: var(--color-amd-red);
+  animation: gv-page-wait 120ms 220ms backwards;
+}
+@keyframes gv-page-wait {
+  from { opacity: 0; }
+}
+
+/* Keep the navigation and wallpaper still while the page changes height. */
+:root:has(.gv-app-shell) {
+  view-transition-name: none;
+}
+::view-transition-group(gv-page) {
+  animation: none;
+}
+::view-transition-old(gv-page),
+::view-transition-new(gv-page) {
+  height: 100%;
+  object-fit: none;
+  object-position: top center;
+  mix-blend-mode: normal;
+}
+::view-transition-old(gv-page) {
+  animation: gv-page-out 110ms ease-out both;
+}
+/* A cancelled navigation can produce an outgoing snapshot without a replacement. */
+::view-transition-old(gv-page):only-child {
+  animation: none;
+  display: none;
+}
+::view-transition-new(gv-page) {
+  animation: gv-page-in 190ms cubic-bezier(.22, 1, .36, 1) both;
+}
+@keyframes gv-page-out {
+  to { opacity: 0; }
+}
+@keyframes gv-page-in {
+  from { opacity: 0; transform: translateY(5px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(gv-page),
+  ::view-transition-new(gv-page) { animation: none; }
+  ::view-transition-old(gv-page) { display: none; }
+}
 
 @theme {
   --color-amd-dark: var(--gv-app-base, #0e1015);
@@ -130,6 +189,26 @@
   animation-play-state: paused !important;
 }
 
+:root[data-gv-motion='paused'] .gv-theme-backdrop-art,
+:root[data-gv-motion='paused'] .gv-shop-rgb,
+:root[data-gv-motion='paused'] .gv-shop-motion,
+:root[data-gv-motion='paused'] .gv-shop-motion > *,
+:root[data-gv-motion='paused'] .gv-shop-frame-ink,
+:root[data-gv-motion='paused'] .gv-shop-banner-art,
+:root[data-gv-motion='paused'] .gv-shop-banner-flow,
+:root[data-gv-motion='paused'] .gv-live-dot,
+:root[data-gv-motion='paused'] .gv-comment-vip-aurora,
+:root[data-gv-motion='paused'] .animate-pulse,
+:root[data-gv-motion='paused'] .animate-ping,
+:root[data-gv-motion='paused'] .animate-bounce {
+  animation-play-state: paused !important;
+  will-change: auto;
+}
+
+:root[data-gv-motion='paused'] .gv-theme-backdrop-art {
+  transform: translate3d(var(--gv-mx, 0px), var(--gv-my, 0px), 0);
+}
+
 [data-gamevault-theme] .gv-app-shell > header,
 [data-gamevault-theme] .gv-app-shell > nav {
   background-color: color-mix(in srgb, var(--gv-app-base) 88%, transparent);
@@ -232,7 +311,7 @@ body {
   color: var(--gv-app-ink, #f1f3f7);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   user-select: none;
-  overflow-x: hidden;
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
 }
 
