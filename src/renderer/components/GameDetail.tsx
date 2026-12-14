@@ -4,6 +4,7 @@ import { FrameLimitPanel } from './FrameLimitPanel.tsx';
 import { ScreenshotShare } from '../community/ScreenshotShare.tsx';
 import { gameToPublic } from '../community/desktop-adapter.ts';
 import { ConfirmModal } from './ConfirmModal.js';
+import { ProgressiveImage } from './ProgressiveImage.tsx';
 import type { PublicGame } from '../../shared/community.ts';
 import { proxyIgdbImageUrl } from '../community/client.ts';
 import {
@@ -1096,9 +1097,10 @@ const filteredMedia = useMemo(() => {
           )}
 
         {/* Detail View Tab Bar */}
-        <div className="mt-8 flex items-center gap-2 border-b border-amd-border pb-3">
+        <nav aria-label="Tab chi tiết game" className="mt-8 flex items-center gap-2 border-b border-amd-border pb-3">
           <button
             type="button"
+            aria-pressed={activeTab === 'overview'}
             onClick={() => setActiveTab('overview')}
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
               activeTab === 'overview'
@@ -1111,24 +1113,25 @@ const filteredMedia = useMemo(() => {
           </button>
           <button
             type="button"
+            aria-pressed={activeTab === 'saves'}
             onClick={() => setActiveTab('saves')}
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
               activeTab === 'saves'
-                ? 'bg-amber-500 text-black shadow-md shadow-amber-500/25'
+                ? 'bg-amd-red text-white shadow-md shadow-amd-red/25'
                 : 'border border-amd-border bg-amd-card text-amd-muted hover:border-amber-500/50 hover:text-white'
             }`}
           >
             <HardDrive className="h-4 w-4" />
             <span>Lưu trữ Save</span>
           </button>
-        </div>
+        </nav>
 
-        {activeTab === 'saves' ? (
+        {activeTab === 'saves' && (
           <div className="mt-6">
             <SaveVaultSection gameId={game.id} />
           </div>
-        ) : (
-          <>
+        )}
+        <div className={activeTab === 'overview' ? '' : 'hidden'} hidden={activeTab !== 'overview'}>
         {/* Status, Score & Impression Hub */}
         <div data-tour="game-detail-review-box" className="mt-8 grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Status & Rating Panel */}
@@ -1596,18 +1599,16 @@ const filteredMedia = useMemo(() => {
                       {isVideo ? (
                         <div className="relative h-full w-full bg-amd-card flex items-center justify-center">
                           {isDrive && item.thumbUrl ? (
-                            <img
+                            <ProgressiveImage
                               src={item.thumbUrl}
                               alt={item.name}
-                              loading="lazy"
-                              decoding="async"
+                              lazyViewport
                               className="h-full w-full object-cover opacity-80"
-                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
                             />
                           ) : (
                             <video src={item.url} className="h-full w-full object-cover opacity-80" preload="none" />
                           )}
-                          <div className="absolute flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-amd-red border border-amd-red/50 backdrop-blur-md group-hover:scale-110 transition-transform">
+                          <div className="absolute flex h-10 w-10 items-center justify-center rounded-full bg-black/75 text-amd-red border border-amd-red/50 group-hover:scale-110 transition-transform">
                             <Play className="h-5 w-5 fill-amd-red pl-0.5" />
                           </div>
                           <span className="absolute bottom-2 right-2 rounded bg-black/80 px-1.5 py-0.5 text-[9px] font-bold text-white">
@@ -1615,11 +1616,11 @@ const filteredMedia = useMemo(() => {
                           </span>
                         </div>
                       ) : (
-                        <img
+                        <ProgressiveImage
                           src={thumbUrl}
                           alt={item.name}
-                          loading="lazy"
-                          decoding="async"
+                          lazyViewport
+                          showEmptyIcon
                           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                         />
                       )}
@@ -1787,8 +1788,7 @@ const filteredMedia = useMemo(() => {
             </div>
           </div>
         )}
-          </>
-        )}
+        </div>
       </div>
 
       {/* Lightbox for Images */}

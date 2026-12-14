@@ -27,6 +27,7 @@ export interface GameRowSectionProps {
   selectionMode?: boolean;
   selectedGameIds?: Set<number>;
   onToggleSelectGame?: (gameId: number) => void;
+  headerActions?: React.ReactNode;
 }
 
 const getColumnCountFromWidth = (width: number): number => {
@@ -53,6 +54,7 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
   selectionMode = false,
   selectedGameIds,
   onToggleSelectGame,
+  headerActions,
 }) => {
   const sectionRef = useRef<HTMLElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -282,8 +284,9 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
           </div>
         </div>
 
-        {/* Right: Controls (Expand/Collapse, Quick Pills, Carousel Nav, Filter Jump) */}
+        {/* Right: Controls (Custom Actions, Filter Jump, Expand/Collapse, Quick Pills, Carousel Nav) */}
         <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+          {headerActions}
           {/* Filter Shortcut */}
           {onFilterToThisStatus && (
             <button

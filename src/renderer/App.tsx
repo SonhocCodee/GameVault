@@ -188,7 +188,6 @@ export default function App() {
     activePage.current = page;
     window.scrollTo({ top: view === 'library' ? libraryScroll.current : 0, behavior: 'instant' });
   }, [page, view]);
-
   const [communitySearch, setCommunitySearch] = useState<CommunitySearchRequest>();
   const [communityGame, setCommunityGame] = useState<PublicGame | null>(null);
   const [profileRequest, setProfileRequest] = useState(0);
@@ -1958,9 +1957,9 @@ export default function App() {
               setView('community');
             }}
           />
-        ) : (
-          /* Library Grid View */
-          <div className="px-6 py-8">
+        ) : null}
+        {/* Library Grid View (kept mounted so switching tabs back is instant) */}
+        <div className={view === 'library' ? 'px-6 pt-4 pb-8' : 'hidden'} hidden={view !== 'library'}>
             {loading ? (
               <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3">
                 <Loader2 className="h-8 w-8 animate-spin text-amd-red" />
@@ -2086,31 +2085,30 @@ export default function App() {
                 ) : (
                   /* Home Page ("Tất cả" tab): Top row = Game chơi gần đây, Bottom = All games grid with search & A-Z filter */
                   <div className="gv-library-home">
-                    {/* Bulk select / delete toolbar */}
-                    {games.length > 0 && (
-                      <div className="gv-bulk-actions mb-4 flex flex-wrap items-center justify-end gap-2">
-                        {!bulkSelectMode ? (
+                    {(() => {
+                      const bulkDeleteActions = games.length > 0 ? (
+                        !bulkSelectMode ? (
                           <button
                             type="button"
                             onClick={() => {
                               setSelectedGameIds(new Set());
                               setBulkSelectMode(true);
                             }}
-                            className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-3 py-1.5 text-xs font-semibold text-amd-muted transition-colors hover:border-amd-red/60 hover:text-white"
+                            className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-2.5 py-1 text-[11px] font-medium text-amd-muted transition-colors hover:border-amd-red/60 hover:text-white"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                             <span>Chọn nhiều để xóa</span>
                           </button>
                         ) : (
                           <>
-                            <span className="text-xs text-amd-muted">
+                            <span className="text-[11px] text-amd-muted">
                               Đã chọn <strong className="text-white">{selectedGameIds.size}</strong> game
                             </span>
                             <button
                               type="button"
                               disabled={bulkDeleting || selectedGameIds.size === 0}
                               onClick={() => void handleBulkDeleteGames()}
-                              className="flex items-center gap-1.5 rounded-lg bg-amd-red px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-gv-accent-deep disabled:opacity-50"
+                              className="flex items-center gap-1 rounded-lg bg-amd-red px-2.5 py-1 text-[11px] font-bold text-white transition-colors hover:bg-gv-accent-deep disabled:opacity-50"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                               <span>{bulkDeleting ? 'Đang xóa...' : `Xóa đã chọn (${selectedGameIds.size})`}</span>
@@ -2122,43 +2120,55 @@ export default function App() {
                                 setBulkSelectMode(false);
                                 setSelectedGameIds(new Set());
                               }}
-                              className="rounded-lg border border-amd-border bg-amd-card px-3 py-1.5 text-xs font-semibold text-amd-muted hover:text-white"
+                              className="rounded-lg border border-amd-border bg-amd-card px-2.5 py-1 text-[11px] font-medium text-amd-muted hover:text-white"
                             >
                               Hủy
                             </button>
                           </>
-                        )}
-                      </div>
-                    )}
+                        )
+                      ) : null;
 
-                    {/* Row 1: Game chơi gần đây */}
-                    {playingGames.length > 0 ? (
-                      <GameRowSection
-                        id="section-playing"
-                        title="Game chơi gần đây"
-                        subtitle="Sắp xếp theo thứ tự chơi gần đây nhất"
-                        icon={<Flame className="h-4 w-4 text-amd-red" />}
-                        badgeLabel="Gần đây"
-                        badgeColorClass="border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
-                        games={playingGames}
-                        activeGameTitle={trackerStatus?.activeGameTitle}
-                        activeGames={trackerStatus?.activeGames}
-                        onSelectGame={handleSelectGame}
-                        onDeleteGame={handleDeleteGameCard}
-                        onFilterToThisStatus={() => setStatusFilter('playing')}
-                        selectionMode={bulkSelectMode}
-                        selectedGameIds={selectedGameIds}
-                        onToggleSelectGame={toggleSelectGame}
-                      />
-                    ) : (
-                      !searchQuery && games.length > 0 && (
-                        <div className="mb-6 rounded-xl border border-dashed border-amd-border bg-amd-card/40 p-4 text-center">
-                          <p className="text-xs text-amd-muted">
-                            Chưa có game nào trong danh sách Gần đây.
-                          </p>
-                        </div>
-                      )
-                    )}
+                      return (
+                        <>
+                          {/* Fallback bulk select toolbar when Recent Games row is empty */}
+                          {playingGames.length === 0 && bulkDeleteActions && (
+                            <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
+                              {bulkDeleteActions}
+                            </div>
+                          )}
+
+                          {/* Row 1: Game chơi gần đây */}
+                          {playingGames.length > 0 ? (
+                            <GameRowSection
+                              id="section-playing"
+                              title="Game chơi gần đây"
+                              subtitle="Sắp xếp theo thứ tự chơi gần đây nhất"
+                              icon={<Flame className="h-4 w-4 text-amd-red" />}
+                              badgeLabel="Gần đây"
+                              badgeColorClass="border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+                              games={playingGames}
+                              activeGameTitle={trackerStatus?.activeGameTitle}
+                              activeGames={trackerStatus?.activeGames}
+                              onSelectGame={handleSelectGame}
+                              onDeleteGame={handleDeleteGameCard}
+                              onFilterToThisStatus={() => setStatusFilter('playing')}
+                              selectionMode={bulkSelectMode}
+                              selectedGameIds={selectedGameIds}
+                              onToggleSelectGame={toggleSelectGame}
+                              headerActions={bulkDeleteActions}
+                            />
+                          ) : (
+                            !searchQuery && games.length > 0 && (
+                              <div className="mb-6 rounded-xl border border-dashed border-amd-border bg-amd-card/40 p-4 text-center">
+                                <p className="text-xs text-amd-muted">
+                                  Chưa có game nào trong danh sách Gần đây.
+                                </p>
+                              </div>
+                            )
+                          )}
+                        </>
+                      );
+                    })()}
 
                     {/* Divider separating Recent Games from All Games */}
                     <div className="my-8 flex items-center gap-4">
@@ -2483,7 +2493,6 @@ export default function App() {
               </>
             )}
           </div>
-        )}
         </React.Suspense>
         </main>
       </React.ViewTransition>

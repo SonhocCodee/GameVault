@@ -14,18 +14,34 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
-    version: '1.0.48',
+    version: '1.0.49',
     date: '2026-12-14',
-    summary: 'Mở lại Cửa hàng GameVault, ra mắt nền Phantom Blade Zero mới (400 xu), cơ chế Mời bạn nhận xu (+400 xu / +200 xu) và hệ thống nhiệm vụ cày xu.',
+    summary: 'Mở lại Cửa hàng GameVault, ra mắt nền Phantom Blade Zero mới (400 xu), xem thử theme 10s trên app thật, cơ chế Mời bạn nhận xu (+400 xu / +200 xu) và thống kê điện năng theo kỳ.',
     features: [
-      'Mở lại Cửa hàng GameVault với bộ giao diện Phantom Blade Zero: video nền thủy mặc huyết đao, nút giấy xé nhám nhiễu hạt (mở khóa nền app bằng 400 xu, kèm Avatar, Khung rồng và Nền hồ sơ miễn phí).',
+      'Mở lại Cửa hàng GameVault với bộ giao diện Phantom Blade Zero: video nền thủy mặc huyết đao, nút giấy xé nhám nhiễu hạt (mở khóa nền app bằng 400 xu, kèm 3 Avatar, Khung rồng và Nền hồ sơ miễn phí).',
+      'Thêm chế độ Xem thử trên màn hình chính (10s) để thử trực tiếp theme lên giao diện app thật trước khi mua.',
       'Ra mắt cơ chế Mời bạn nhận xu qua mã/link GV-XXXXXXXX: người mời nhận 400 xu, bạn mới nhận 200 xu sau khi thêm game và chơi tổng cộng 60 phút trong ít nhất 2 ngày.',
-      'Nâng cấp hệ thống nhiệm vụ Kiếm xu với nhiệm vụ ngày, chuỗi tuần, làm quen và thành tựu giờ chơi/số ngày tích lũy.',
+      'Nâng cấp hệ thống nhiệm vụ Kiếm xu và bổ sung bộ lọc theo kỳ (Hôm nay / Tháng này / Tất cả) trong Thống kê điện năng theo tựa game.',
     ],
     improvements: [
       'Cập nhật thông báo sau cập nhật giới thiệu nền Phantom Blade Zero mới, cơ chế mời bạn nhận xu và nút mở nhanh Cửa hàng.',
     ],
     fixes: [],
+  },
+  {
+    version: '1.0.48',
+    date: '2026-12-12',
+    summary: 'Sửa bố cục & padding theo từng theme ở Thư viện, tối ưu nạp ảnh/media và hoàn thiện bộ quét game cục bộ.',
+    improvements: [
+      'Nạp ảnh thư viện & chi tiết game theo vùng nhìn (ProgressiveImage) kèm cơ chế tự thử lại trên ổ HDD chậm, kết hợp quét media bất đồng bộ và hàng đợi thumbnail nhanh.',
+      'Giữ trạng thái tab Cộng đồng và Chi tiết game đã mở để chuyển tab tức thì.',
+      'Tinh chỉnh khung viền cọ sờn Ghost of Tsushima và các panel vát góc FF7 Rebirth đồng nhất trên toàn giao diện.',
+    ],
+    fixes: [
+      'Gộp nút "Chọn nhiều để xóa" lên cùng hàng điều khiển của "Game chơi gần đây" và giảm khoảng trống đầu trang Thư viện để không bị rớt 2 dòng và đẩy danh sách game xuống quá xa.',
+      'Sửa lỗi theme FF7 Rebirth & Ghost of Tsushima áp dư padding-inline / letter-spacing làm bóp nút điều hướng carousel (< >) và phình nút lọc.',
+      'Lọc bỏ Steam AppID placeholder/Spacewar (480), thư mục save nhiễu và bổ sung quy tắc chống trùng tên game viết tắt/shortcut khi quét cục bộ.',
+    ],
   },
   {
     version: '1.0.47',

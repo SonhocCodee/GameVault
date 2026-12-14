@@ -40,16 +40,24 @@ export function getThumbnailCacheKey(filePath: string, mtimeMs: number, size: nu
  */
 class TaskQueue {
   private running: number = 0;
-  private queue: (() => Promise<void>)[] = [];
+  private queue: Array<{ execute: () => Promise<void>; reject: (err: unknown) => void; signal?: AbortSignal }> = [];
   private maxConcurrent: number;
 
-  constructor(maxConcurrent: number = 4) {
+  constructor(maxConcurrent: number = 2) {
     this.maxConcurrent = maxConcurrent;
   }
 
-  enqueue<T>(task: () => Promise<T>): Promise<T> {
+  enqueue<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    if (signal?.aborted) {
+      return Promise.reject(new Error('Aborted'));
+    }
     return new Promise<T>((resolve, reject) => {
       const execute = async () => {
+        if (signal?.aborted) {
+          reject(new Error('Aborted'));
+          this.next();
+          return;
+        }
         this.running++;
         try {
           const result = await task();
@@ -63,22 +71,127 @@ class TaskQueue {
       };
 
       if (this.running < this.maxConcurrent) {
-        execute();
+        void execute();
       } else {
-        this.queue.push(execute);
+        this.queue.push({ execute, reject, signal });
       }
     });
   }
 
   private next(): void {
-    if (this.queue.length > 0 && this.running < this.maxConcurrent) {
-      const nextTask = this.queue.shift();
-      if (nextTask) nextTask();
+    while (this.queue.length > 0 && this.running < this.maxConcurrent) {
+      const entry = this.queue.shift();
+      if (!entry) break;
+      if (entry.signal?.aborted) {
+        entry.reject(new Error('Aborted'));
+        continue;
+      }
+      void entry.execute();
     }
   }
 }
 
-const thumbnailQueue = new TaskQueue(4);
+const thumbnailQueue = new TaskQueue(2);
+const inFlightThumbnails = new Map<string, Promise<string | null>>();
+
+interface ThumbIndexEntry {
+  thumbFile: string;
+  realPath: string;
+}
+
+const THUMB_INDEX_MAX_ENTRIES = 6000;
+let thumbIndexLoadedDir: string | null = null;
+let thumbIndexMap = new Map<string, ThumbIndexEntry>();
+let thumbIndexDirty = false;
+let thumbIndexFlushTimer: NodeJS.Timeout | null = null;
+
+function normalizeThumbIndexKey(filePath: string, width: number): string {
+  const norm = process.platform === 'win32' ? path.resolve(filePath).toLowerCase() : path.resolve(filePath);
+  return `${norm}|${width}`;
+}
+
+async function ensureThumbIndexLoaded(cacheDir: string): Promise<void> {
+  if (thumbIndexLoadedDir === cacheDir) return;
+  thumbIndexLoadedDir = cacheDir;
+  thumbIndexMap = new Map();
+  try {
+    const raw = await fs.promises.readFile(path.join(cacheDir, 'index.json'), 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      for (const [k, v] of Object.entries(parsed)) {
+        if (v && typeof v === 'object' && typeof (v as any).thumbFile === 'string' && typeof (v as any).realPath === 'string') {
+          thumbIndexMap.set(k, { thumbFile: (v as any).thumbFile, realPath: (v as any).realPath });
+        }
+      }
+    }
+  } catch {
+    // No index yet or corrupted — start clean
+  }
+}
+
+function scheduleThumbIndexFlush(cacheDir: string): void {
+  if (!thumbIndexDirty || thumbIndexFlushTimer) return;
+  thumbIndexFlushTimer = setTimeout(() => {
+    thumbIndexFlushTimer = null;
+    if (!thumbIndexDirty) return;
+    thumbIndexDirty = false;
+    const obj: Record<string, ThumbIndexEntry> = {};
+    for (const [k, v] of thumbIndexMap.entries()) {
+      obj[k] = v;
+    }
+    const indexPath = path.join(cacheDir, 'index.json');
+    const tmpPath = `${indexPath}.tmp.${process.pid}`;
+    fs.promises.writeFile(tmpPath, JSON.stringify(obj), 'utf8')
+      .then(() => fs.promises.rename(tmpPath, indexPath))
+      .catch(() => {});
+  }, 1500);
+  if (typeof thumbIndexFlushTimer.unref === 'function') {
+    thumbIndexFlushTimer.unref();
+  }
+}
+
+function recordThumbIndex(cacheDir: string, filePath: string, width: number, thumbFile: string, realPath: string): void {
+  const key = normalizeThumbIndexKey(filePath, width);
+  const existing = thumbIndexMap.get(key);
+  if (existing && existing.thumbFile === thumbFile && existing.realPath === realPath) return;
+  if (thumbIndexMap.size >= THUMB_INDEX_MAX_ENTRIES) {
+    const oldestKey = thumbIndexMap.keys().next().value;
+    if (oldestKey) thumbIndexMap.delete(oldestKey);
+  }
+  thumbIndexMap.delete(key);
+  thumbIndexMap.set(key, { thumbFile, realPath });
+  thumbIndexDirty = true;
+  scheduleThumbIndexFlush(cacheDir);
+}
+
+/**
+ * Fast-path SSD-only lookup: resolves a cached thumbnail path WITHOUT touching the source HDD.
+ * Returns null on cache miss so the caller can fall back to verified HDD generation.
+ */
+export async function getCachedThumbnailFast(
+  filePath: string,
+  width: number = 480
+): Promise<{ thumbPath: string; realPath: string } | null> {
+  const cacheDir = getThumbnailsCacheDir();
+  await ensureThumbIndexLoaded(cacheDir);
+  const key = normalizeThumbIndexKey(filePath, width);
+  const entry = thumbIndexMap.get(key);
+  if (!entry) return null;
+  const thumbPath = path.join(cacheDir, entry.thumbFile);
+  try {
+    await fs.promises.access(thumbPath);
+    return { thumbPath, realPath: entry.realPath };
+  } catch {
+    thumbIndexMap.delete(key);
+    thumbIndexDirty = true;
+    scheduleThumbIndexFlush(cacheDir);
+    return null;
+  }
+}
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
 
 /**
  * Generates an in-memory JPEG thumbnail buffer from an image path using Electron's nativeImage.
@@ -104,14 +217,22 @@ export async function generateThumbnailBuffer(
     // Fall through to Tier 2
   }
 
-  // Tier 2: Try nativeImage.createFromPath + resize
+  // Tier 2: Try async file read + nativeImage.createFromBuffer + resize
   try {
-    if (typeof nativeImage.createFromPath === 'function') {
-      const img = nativeImage.createFromPath(filePath);
+    const createImg =
+      typeof nativeImage.createFromBuffer === 'function'
+        ? async () => nativeImage.createFromBuffer(await fs.promises.readFile(filePath))
+        : typeof nativeImage.createFromPath === 'function'
+          ? async () => nativeImage.createFromPath(filePath)
+          : null;
+    if (createImg) {
+      const img = await createImg();
       if (img && !img.isEmpty()) {
+        await yieldToEventLoop();
         const size = img.getSize();
         const targetHeight = Math.round((width / (size.width || 1)) * (size.height || 1)) || height;
         const resized = img.resize({ width, height: targetHeight, quality: 'good' });
+        await yieldToEventLoop();
         return resized.toJPEG(80);
       }
     }
@@ -129,34 +250,49 @@ export async function generateThumbnailBuffer(
 export async function getOrGenerateThumbnail(
   filePath: string,
   width: number = 480,
-  height: number = 270
+  height: number = 270,
+  signal?: AbortSignal,
+  originalRequestPath?: string
 ): Promise<string | null> {
-  if (!fs.existsSync(filePath)) {
-    return null;
-  }
+  if (signal?.aborted) return null;
 
   let stat: fs.Stats;
   try {
-    stat = fs.statSync(filePath);
+    stat = await fs.promises.stat(filePath);
     if (stat.isDirectory()) return null;
   } catch {
     return null;
   }
 
   const cacheDir = getThumbnailsCacheDir();
+  await ensureThumbIndexLoaded(cacheDir);
   const cacheFileName = getThumbnailCacheKey(filePath, stat.mtimeMs, stat.size, width);
   const cacheFilePath = path.join(cacheDir, cacheFileName);
 
   // Fast path: cached file already exists on SSD!
-  if (fs.existsSync(cacheFilePath)) {
+  try {
+    await fs.promises.access(cacheFilePath);
+    recordThumbIndex(cacheDir, originalRequestPath || filePath, width, cacheFileName, filePath);
     return cacheFilePath;
+  } catch {
+    // Cache miss
+  }
+
+  const existing = inFlightThumbnails.get(cacheFilePath);
+  if (existing) {
+    return existing;
   }
 
   // Enqueue thumbnail generation through the bounded concurrency worker pool
-  return thumbnailQueue.enqueue(async () => {
+  const promise = thumbnailQueue.enqueue(async () => {
+    if (signal?.aborted) return null;
     // Check again in case a parallel request just created it
-    if (fs.existsSync(cacheFilePath)) {
+    try {
+      await fs.promises.access(cacheFilePath);
+      recordThumbIndex(cacheDir, originalRequestPath || filePath, width, cacheFileName, filePath);
       return cacheFilePath;
+    } catch {
+      // Proceed to generate
     }
 
     const buffer = await generateThumbnailBuffer(filePath, width, height);
@@ -165,13 +301,19 @@ export async function getOrGenerateThumbnail(
     }
 
     try {
-      fs.writeFileSync(cacheFilePath, buffer);
+      await fs.promises.writeFile(cacheFilePath, buffer);
+      recordThumbIndex(cacheDir, originalRequestPath || filePath, width, cacheFileName, filePath);
       return cacheFilePath;
     } catch (err) {
       console.warn(`[thumbnails] Failed to write cache for ${filePath}:`, err);
       return null;
     }
+  }, signal).catch(() => null).finally(() => {
+    inFlightThumbnails.delete(cacheFilePath);
   });
+
+  inFlightThumbnails.set(cacheFilePath, promise);
+  return promise;
 }
 
 /**

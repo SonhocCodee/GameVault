@@ -102,7 +102,7 @@ export const formatDisplayUrl = (
   return finalUrl;
 };
 
-export const GameCard: React.FC<GameCardProps> = ({
+export const GameCard: React.FC<GameCardProps> = React.memo(({
   game,
   onSelect,
   onDelete,
@@ -177,14 +177,14 @@ export const GameCard: React.FC<GameCardProps> = ({
           {/* Status Badge */}
           <div className="flex items-center gap-1">
             <div
-              className={`gv-game-status flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold shadow-md backdrop-blur-md whitespace-nowrap shrink-0 ${statusMeta.colorClass}`}
+              className={`gv-game-status flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold shadow-md whitespace-nowrap shrink-0 ${statusMeta.colorClass}`}
             >
               {statusMeta.icon}
               <span className="tracking-wide drop-shadow-sm whitespace-nowrap">{statusMeta.label}</span>
             </div>
 
             {isActive && (
-              <div className="flex items-center gap-1 rounded-full border border-emerald-400/80 bg-emerald-500/95 px-1.5 py-0.5 text-[9px] font-black text-white shadow-md shadow-emerald-950/70 backdrop-blur-md animate-pulse whitespace-nowrap shrink-0">
+              <div className="flex items-center gap-1 rounded-full border border-emerald-400/80 bg-emerald-500/95 px-1.5 py-0.5 text-[9px] font-black text-white shadow-md shadow-emerald-950/70 animate-pulse whitespace-nowrap shrink-0">
                 <span className="h-1.5 w-1.5 rounded-full bg-white"></span>
                 <span>CHẠY</span>
               </div>
@@ -193,7 +193,7 @@ export const GameCard: React.FC<GameCardProps> = ({
 
           {/* Score Badge (only show when actually rated > 0) */}
           {game.user_rating !== null && game.user_rating !== undefined && Number(game.user_rating) > 0 && (
-            <div className="flex items-center gap-0.5 rounded-full border border-amber-400/60 bg-amd-dark/95 px-1.5 py-0.5 text-[10px] font-black text-amber-300 shadow-md shadow-black/80 backdrop-blur-md whitespace-nowrap shrink-0">
+            <div className="flex items-center gap-0.5 rounded-full border border-amber-400/60 bg-amd-dark/95 px-1.5 py-0.5 text-[10px] font-black text-amber-300 shadow-md shadow-black/80 whitespace-nowrap shrink-0">
               <Star className="h-2.5 w-2.5 fill-amber-300 text-amber-300 shrink-0" />
               <span className="whitespace-nowrap">{formatScore(Number(game.user_rating))}</span>
             </div>
@@ -268,4 +268,5 @@ export const GameCard: React.FC<GameCardProps> = ({
       </div>
     </div>
   );
-};
+});
+GameCard.displayName = 'GameCard';

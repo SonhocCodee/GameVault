@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { getOrGenerateThumbnail } from './thumbnails.ts';
+import { getOrGenerateThumbnail, getCachedThumbnailFast } from './thumbnails.ts';
 import {
   isValidDriveFileId,
   fetchDriveThumbnailBuffer,
@@ -178,6 +178,19 @@ function isInside(root: string, file: string): boolean {
     !path.isAbsolute(relative) && (process.platform !== 'win32' || !relative.includes(':'));
 }
 
+const ROOT_REALPATH_CACHE_TTL_MS = 60 * 1000;
+const rootRealpathCache = new Map<string, { realRoot: string; at: number }>();
+
+async function resolveRootRealpathCached(root: string): Promise<string> {
+  const cached = rootRealpathCache.get(root);
+  if (cached && Date.now() - cached.at < ROOT_REALPATH_CACHE_TTL_MS) {
+    return cached.realRoot;
+  }
+  const realRoot = await fs.promises.realpath(root);
+  rootRealpathCache.set(root, { realRoot, at: Date.now() });
+  return realRoot;
+}
+
 export async function resolveAllowedMediaPath(file: string, roots: readonly string[]): Promise<string | null> {
   try {
     if (!path.isAbsolute(file) || getMimeType(file) === 'application/octet-stream') return null;
@@ -185,7 +198,7 @@ export async function resolveAllowedMediaPath(file: string, roots: readonly stri
     if (!root) return null;
 
     // Check before I/O as well as after resolving directory junctions and symlinks.
-    const [realRoot, realFile] = await Promise.all([fs.promises.realpath(root), fs.promises.realpath(file)]);
+    const [realRoot, realFile] = await Promise.all([resolveRootRealpathCached(root), fs.promises.realpath(file)]);
     if (!isInside(realRoot, realFile) || getMimeType(realFile) !== getMimeType(file)) return null;
     return realFile;
   } catch {
@@ -446,71 +459,151 @@ export async function handleDriveProtocolRequest(
  * Also handles game-media://drive-thumb/<id> and game-media://drive/<id> for zero-download Drive preview.
  */
 export function registerMediaProtocolHandler(getRoots: () => readonly string[]): void {
+  const HDD_THUMB_TIMEOUT_MS = 4500;
+  const mediaHeaders = {
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'X-Content-Type-Options': 'nosniff',
+  };
+
+  const serveCachedThumb = async (thumbPath: string): Promise<Response | null> => {
+    const thumbStat = await fs.promises.stat(thumbPath).catch(() => null);
+    if (!thumbStat || !thumbStat.isFile()) return null;
+    const thumbStream = fs.createReadStream(thumbPath);
+    const webStream = Readable.toWeb(thumbStream);
+    return new Response(webStream as unknown as BodyInit, {
+      status: 200,
+      statusText: 'OK',
+      headers: {
+        ...mediaHeaders,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': String(thumbStat.size),
+        'Content-Type': 'image/jpeg',
+        'Cache-Control': 'public, max-age=31536000, immutable',
+      },
+    });
+  };
+
   protocol.handle('game-media', async (request: Request) => {
     try {
       const driveResp = await handleDriveProtocolRequest(request);
       if (driveResp) return driveResp;
 
-      const filePath = await resolveAllowedMediaPath(parseMediaUrlToFilePath(request.url), getRoots());
-      if (!filePath) {
-        return new Response('File Not Found', {
-          status: 404,
-          statusText: 'Not Found',
-          headers: { 'Content-Type': 'text/plain' },
-        });
-      }
+      const rawPath = parseMediaUrlToFilePath(request.url);
+      const roots = getRoots();
+      const rawMime = rawPath ? getMimeType(rawPath) : 'application/octet-stream';
 
-      const stat = await fs.promises.stat(filePath);
-      if (!stat.isFile()) {
-        return new Response('Cannot serve directory as media', {
-          status: 400,
-          statusText: 'Bad Request',
-          headers: { 'Content-Type': 'text/plain' },
-        });
-      }
-
-      const totalSize = stat.size;
-      const mimeType = getMimeType(filePath);
-      const isVideo = mimeType.startsWith('video/') || mimeType.startsWith('audio/');
-      const rangeHeader = request.headers.get('range');
-      const mediaHeaders = {
-        'Content-Security-Policy': "default-src 'none'; sandbox",
-        'X-Content-Type-Options': 'nosniff',
-      };
-
-      // Check for thumbnail query parameter (?thumb=1 or ?thumb=true)
+      let parsedUrl: URL | null = null;
       try {
-        const parsedUrl = new URL(request.url);
-        const isThumb = parsedUrl.searchParams.has('thumb');
-        if (isThumb && mimeType.startsWith('image/')) {
-          const widthParam = parsedUrl.searchParams.get('w');
-          const width = Number(widthParam);
-          const targetWidth = Number.isSafeInteger(width) && width > 0 ? Math.min(width, 1920) : 480;
-          const thumbPath = await getOrGenerateThumbnail(filePath, targetWidth);
-          if (thumbPath && fs.existsSync(thumbPath)) {
-            const thumbStat = fs.statSync(thumbPath);
-            const thumbStream = fs.createReadStream(thumbPath);
-            const webStream = Readable.toWeb(thumbStream);
+        parsedUrl = new URL(request.url);
+      } catch {
+        parsedUrl = null;
+      }
+      const isThumb = Boolean(parsedUrl?.searchParams.has('thumb'));
+      const widthParam = parsedUrl?.searchParams.get('w');
+      const width = Number(widthParam);
+      const targetWidth = Number.isSafeInteger(width) && width > 0 ? Math.min(width, 1920) : 480;
 
-            return new Response(webStream as unknown as BodyInit, {
-              status: 200,
-              statusText: 'OK',
-              headers: {
-                ...mediaHeaders,
-                'Accept-Ranges': 'bytes',
-                'Content-Length': String(thumbStat.size),
-                'Content-Type': 'image/jpeg',
-                'Cache-Control': 'public, max-age=31536000, immutable',
-              },
-            });
+      // SSD Fast-Path: if this thumbnail is already indexed on SSD, serve immediately without touching the HDD.
+      if (isThumb && rawPath && path.isAbsolute(rawPath) && rawMime.startsWith('image/')) {
+        const matchedRoot = roots.find((candidate) => isInside(candidate, rawPath));
+        if (matchedRoot) {
+          const fast = await getCachedThumbnailFast(rawPath, targetWidth);
+          if (fast && getMimeType(fast.realPath) === rawMime) {
+            const cachedRealRoot = rootRealpathCache.get(matchedRoot)?.realRoot || matchedRoot;
+            if (isInside(cachedRealRoot, fast.realPath)) {
+              const fastResp = await serveCachedThumb(fast.thumbPath);
+              if (fastResp) return fastResp;
+            }
           }
         }
-      } catch {
-        // Fall through to regular streaming
       }
 
-      // For videos or any media requesting byte ranges, support HTTP 206
-      if (rangeHeader || isVideo) {
+      // Bounded HDD wait for thumbnails so a sleeping/busy HDD returns 503 instead of hanging tabs
+      const thumbController = isThumb ? new AbortController() : null;
+      let timedOut = false;
+      let timer: NodeJS.Timeout | null = null;
+      const onReqAbort = () => thumbController?.abort();
+      if (thumbController) {
+        if (request.signal?.aborted) {
+          return new Response('Aborted', { status: 499, headers: { 'Cache-Control': 'no-store' } });
+        }
+        request.signal?.addEventListener('abort', onReqAbort, { once: true });
+        timer = setTimeout(() => {
+          timedOut = true;
+          thumbController.abort();
+        }, HDD_THUMB_TIMEOUT_MS);
+      }
+
+      try {
+        const resolveTask = resolveAllowedMediaPath(rawPath, roots);
+        const filePath = thumbController
+          ? await Promise.race([
+              resolveTask,
+              new Promise<null>((resolve) => {
+                thumbController.signal.addEventListener('abort', () => resolve(null), { once: true });
+              }),
+            ])
+          : await resolveTask;
+
+        if (timedOut) {
+          return new Response('Media disk busy', {
+            status: 503,
+            statusText: 'Service Unavailable',
+            headers: { 'Content-Type': 'text/plain', 'Retry-After': '2', 'Cache-Control': 'no-store' },
+          });
+        }
+        if (request.signal?.aborted) {
+          return new Response('Aborted', { status: 499, headers: { 'Cache-Control': 'no-store' } });
+        }
+        if (!filePath) {
+          return new Response('File Not Found', {
+            status: 404,
+            statusText: 'Not Found',
+            headers: { 'Content-Type': 'text/plain' },
+          });
+        }
+
+        const stat = await fs.promises.stat(filePath);
+        if (!stat.isFile()) {
+          return new Response('Cannot serve directory as media', {
+            status: 400,
+            statusText: 'Bad Request',
+            headers: { 'Content-Type': 'text/plain' },
+          });
+        }
+
+        const totalSize = stat.size;
+        const mimeType = getMimeType(filePath);
+        const isVideo = mimeType.startsWith('video/') || mimeType.startsWith('audio/');
+        const rangeHeader = request.headers.get('range');
+
+        if (isThumb && mimeType.startsWith('image/')) {
+          try {
+            const thumbPath = await getOrGenerateThumbnail(
+              filePath,
+              targetWidth,
+              270,
+              thumbController?.signal,
+              rawPath
+            );
+            if (timedOut) {
+              return new Response('Media disk busy', {
+                status: 503,
+                statusText: 'Service Unavailable',
+                headers: { 'Content-Type': 'text/plain', 'Retry-After': '2', 'Cache-Control': 'no-store' },
+              });
+            }
+            if (thumbPath) {
+              const resp = await serveCachedThumb(thumbPath);
+              if (resp) return resp;
+            }
+          } catch {
+            // Fall through to regular streaming if not timed out
+          }
+        }
+
+        // For videos or any media requesting byte ranges, support HTTP 206
+        if (rangeHeader || isVideo) {
         const range = calculateHttp206Range(rangeHeader, totalSize);
 
         if (range.statusCode === 416) {
@@ -548,21 +641,25 @@ export function registerMediaProtocolHandler(getRoots: () => readonly string[]):
         }
       }
 
-      // Full content response (images or video without range header)
-      const fullStream = fs.createReadStream(filePath);
-      const webStream = Readable.toWeb(fullStream);
+        // Full content response (images or video without range header)
+        const fullStream = fs.createReadStream(filePath);
+        const webStream = Readable.toWeb(fullStream);
 
-      return new Response(webStream as unknown as BodyInit, {
-        status: 200,
-        statusText: 'OK',
-        headers: {
-          ...mediaHeaders,
-          'Accept-Ranges': 'bytes',
-          'Content-Length': String(totalSize),
-          'Content-Type': mimeType,
-          'Cache-Control': 'max-age=86400',
-        },
-      });
+        return new Response(webStream as unknown as BodyInit, {
+          status: 200,
+          statusText: 'OK',
+          headers: {
+            ...mediaHeaders,
+            'Accept-Ranges': 'bytes',
+            'Content-Length': String(totalSize),
+            'Content-Type': mimeType,
+            'Cache-Control': 'max-age=86400',
+          },
+        });
+      } finally {
+        if (timer) clearTimeout(timer);
+        if (thumbController) request.signal?.removeEventListener('abort', onReqAbort);
+      }
     } catch {
       return new Response('Media Streaming Error', {
         status: 500,

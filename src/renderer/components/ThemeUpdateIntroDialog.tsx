@@ -3,7 +3,7 @@ import { Coins, Image as ImageIcon, Palette, Sparkles, Store, UserRoundPlus } fr
 import { compareSemver, normalizeAppVersion } from '../../shared/community-live.js';
 import type { PostUpdateInfo } from '../../shared/types.js';
 
-const THEME_INTRO_VERSION = '1.0.48';
+const THEME_INTRO_VERSION = '1.0.49';
 export const THEME_UPDATE_INTRO_STORAGE_KEY = 'gv_theme_update_intro_v2_completed';
 export const THEME_INTRO_SCREENSHOT_PATH = 'shop/sets/phantom-blade-zero/wallpaper.webp';
 

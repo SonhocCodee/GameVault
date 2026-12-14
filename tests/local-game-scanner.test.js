@@ -9,6 +9,8 @@ import { openAccountLibrary } from '../src/main/account-library.ts';
 import {
   importScannedCandidates,
   mergeScannedCandidates,
+  normalizeBaseTitleKey,
+  normalizeTitleKey,
   parseVdfText,
   previewLocalGames,
   scanAmdInstalledGames,
@@ -638,5 +640,499 @@ describe('Local PC Game & Playtime Scanner', () => {
     assert.equal(importedCp.playtime_minutes, 600);
     assert.equal(importedCp.recorded_playtime_minutes, 0);
     assert.equal(importedCp.manual_playtime_minutes, 600);
+  });
+
+  test('normalizeBaseTitleKey strips underscore edition suffixes like GTA5_Enhanced without stripping non-edition tokens like Project_Plague', () => {
+    assert.equal(normalizeTitleKey('GTA5_Enhanced'), 'gta5enhanced');
+    assert.equal(normalizeBaseTitleKey('GTA5_Enhanced'), 'gta5');
+    assert.equal(normalizeBaseTitleKey('GTA5_Enhanced Edition'), 'gta5');
+    assert.equal(normalizeBaseTitleKey('Grand Theft Auto V_Enhanced'), 'grandtheftautov');
+    assert.equal(normalizeBaseTitleKey('ELDEN RING_Tarnished Edition'), 'eldenring');
+    assert.equal(normalizeBaseTitleKey("Cyberpunk 2077_Director's Cut"), 'cyberpunk2077');
+    assert.equal(normalizeBaseTitleKey('Project_Plague'), 'projectplague');
+  });
+
+  test('deduplicates GTA5_Enhanced (3240220) and Grand Theft Auto V (271590) across merge, preview, import, and deleted_games', async () => {
+    // Merge in both directions converges to Grand Theft Auto V
+    const mergedAmdFirst = mergeScannedCandidates([
+      {
+        title: 'GTA5_Enhanced',
+        steamId: 3240220,
+        exeName: 'GTA5_Enhanced.exe',
+        playtimeMinutes: 45,
+        sources: ['amd'],
+      },
+      {
+        title: 'Grand Theft Auto V',
+        steamId: 271590,
+        exeName: 'GTA5.exe',
+        playtimeMinutes: 120,
+        sources: ['steam'],
+      },
+    ]);
+    assert.equal(mergedAmdFirst.length, 1);
+    assert.equal(mergedAmdFirst[0].title, 'Grand Theft Auto V');
+    assert.equal(mergedAmdFirst[0].playtimeMinutes, 120);
+    assert.deepEqual(mergedAmdFirst[0].sources.sort(), ['amd', 'steam']);
+
+    const mergedSteamFirst = mergeScannedCandidates([
+      {
+        title: 'Grand Theft Auto V',
+        steamId: 271590,
+        exeName: 'GTA5.exe',
+        playtimeMinutes: 120,
+        sources: ['steam'],
+      },
+      {
+        title: 'GTA5_Enhanced',
+        steamId: 3240220,
+        exeName: 'GTA5_Enhanced.exe',
+        playtimeMinutes: 45,
+        sources: ['amd'],
+      },
+    ]);
+    assert.equal(mergedSteamFirst.length, 1);
+    assert.equal(mergedSteamFirst[0].title, 'Grand Theft Auto V');
+
+    // Case 1: DB already has Grand Theft Auto V (271590); scanning GTA5_Enhanced (3240220) must match existing
+    const dbDir1 = path.join(rootDir, 'GtaDedup1');
+    const db1 = openAccountLibrary('user-gta-1', dbDir1);
+    createGame({ title: 'Grand Theft Auto V', steam_id: 271590, playtime_minutes: 300, status: 'playing' });
+
+    const steamRoot1 = path.join(rootDir, 'GtaSteam1');
+    fs.mkdirSync(path.join(steamRoot1, 'steamapps', 'common', 'Grand Theft Auto V Enhanced'), { recursive: true });
+    fs.writeFileSync(
+      path.join(steamRoot1, 'steamapps', 'common', 'Grand Theft Auto V Enhanced', 'GTA5_Enhanced.exe'),
+      'MZ'
+    );
+    fs.writeFileSync(
+      path.join(steamRoot1, 'steamapps', 'appmanifest_3240220.acf'),
+      `"AppState" { "appid" "3240220" "name" "GTA5_Enhanced" "installdir" "Grand Theft Auto V Enhanced" }`
+    );
+
+    const preview1 = await previewLocalGames({
+      targetDb: db1,
+      steamRoot: steamRoot1,
+      epicManifestsDir: path.join(rootDir, 'no-epic'),
+      gogDbPath: path.join(rootDir, 'no-gog.db'),
+      riotInstallsPath: path.join(rootDir, 'no-riot.json'),
+      xboxDirs: [],
+      amdDbPath: path.join(rootDir, 'no-amd.db'),
+      includeWindowsGameConfigStore: false,
+      includeSaveFolders: false,
+      enrichCovers: false,
+    });
+    assert.equal(preview1.existingMatchedCount, 1);
+    assert.deepEqual(preview1.candidates, []);
+
+    // Case 1b: DB has manual/non-Steam Grand Theft Auto V (steam_id=-1); scanning GTA5_Enhanced (3240220) still matches existing
+    const dbDir1b = path.join(rootDir, 'GtaDedup1b');
+    const db1b = openAccountLibrary('user-gta-1b', dbDir1b);
+    createGame({ title: 'Grand Theft Auto V', steam_id: -1, playtime_minutes: 100, status: 'playing' });
+    const preview1b = await previewLocalGames({
+      targetDb: db1b,
+      steamRoot: steamRoot1,
+      epicManifestsDir: path.join(rootDir, 'no-epic'),
+      gogDbPath: path.join(rootDir, 'no-gog.db'),
+      riotInstallsPath: path.join(rootDir, 'no-riot.json'),
+      xboxDirs: [],
+      amdDbPath: path.join(rootDir, 'no-amd.db'),
+      includeWindowsGameConfigStore: false,
+      includeSaveFolders: false,
+      enrichCovers: false,
+    });
+    assert.equal(preview1b.existingMatchedCount, 1);
+    assert.deepEqual(preview1b.candidates, []);
+
+    // Case 1c: DB has GTA5_Enhanced (3240220); scanning Grand Theft Auto V (271590 save) matches existing
+    const dbDir1c = path.join(rootDir, 'GtaDedup1c');
+    const db1c = openAccountLibrary('user-gta-1c', dbDir1c);
+    createGame({ title: 'GTA5_Enhanced', steam_id: 3240220, playtime_minutes: 50, status: 'playing' });
+    const docs1c = path.join(rootDir, 'GtaDocs1c');
+    fs.mkdirSync(path.join(docs1c, 'Rockstar Games', 'GTA V', 'Profiles', 'DFE3B7FD'), { recursive: true });
+    fs.writeFileSync(path.join(docs1c, 'Rockstar Games', 'GTA V', 'Profiles', 'DFE3B7FD', 'SGTA50000'), 'save');
+    const preview1c = await previewLocalGames({
+      targetDb: db1c,
+      steamRoot: path.join(rootDir, 'no-steam'),
+      epicManifestsDir: path.join(rootDir, 'no-epic'),
+      gogDbPath: path.join(rootDir, 'no-gog.db'),
+      riotInstallsPath: path.join(rootDir, 'no-riot.json'),
+      xboxDirs: [],
+      amdDbPath: path.join(rootDir, 'no-amd.db'),
+      includeWindowsGameConfigStore: false,
+      saveScanRoots: { documentsDir: docs1c },
+      enrichCovers: false,
+    });
+    assert.equal(preview1c.existingMatchedCount, 1);
+    assert.deepEqual(preview1c.candidates, []);
+
+    // Case 2: deleted_games has Grand Theft Auto V; GTA5_Enhanced must stay skipped
+    const db1Reopened = openAccountLibrary('user-gta-1', dbDir1);
+    const existingGta = getGames().find((g) => g.title === 'Grand Theft Auto V');
+    assert.ok(existingGta);
+    deleteGame(existingGta.id);
+    const previewDeleted = await previewLocalGames({
+      targetDb: db1Reopened,
+      steamRoot: steamRoot1,
+      epicManifestsDir: path.join(rootDir, 'no-epic'),
+      gogDbPath: path.join(rootDir, 'no-gog.db'),
+      riotInstallsPath: path.join(rootDir, 'no-riot.json'),
+      xboxDirs: [],
+      amdDbPath: path.join(rootDir, 'no-amd.db'),
+      includeWindowsGameConfigStore: false,
+      includeSaveFolders: false,
+      enrichCovers: false,
+    });
+    assert.equal(previewDeleted.skippedDeletedCount, 1);
+    assert.deepEqual(previewDeleted.candidates, []);
+
+    // Case 3: Fresh DB with both GTA5_Enhanced (3240220) and Grand Theft Auto V (271590 save) yields a single game
+    const dbDir2 = path.join(rootDir, 'GtaDedup2');
+    const db2 = openAccountLibrary('user-gta-2', dbDir2);
+    const docs2 = path.join(rootDir, 'GtaDocs2');
+    fs.mkdirSync(path.join(docs2, 'Rockstar Games', 'GTA V', 'Profiles', 'DFE3B7FD'), { recursive: true });
+    fs.writeFileSync(path.join(docs2, 'Rockstar Games', 'GTA V', 'Profiles', 'DFE3B7FD', 'SGTA50000'), 'save');
+
+    const previewBoth = await previewLocalGames({
+      targetDb: db2,
+      steamRoot: steamRoot1,
+      epicManifestsDir: path.join(rootDir, 'no-epic'),
+      gogDbPath: path.join(rootDir, 'no-gog.db'),
+      riotInstallsPath: path.join(rootDir, 'no-riot.json'),
+      xboxDirs: [],
+      amdDbPath: path.join(rootDir, 'no-amd.db'),
+      includeWindowsGameConfigStore: false,
+      saveScanRoots: { documentsDir: docs2 },
+      enrichCovers: false,
+    });
+    assert.equal(previewBoth.candidates.length, 1);
+    assert.equal(previewBoth.candidates[0].title, 'Grand Theft Auto V');
+    const importedBoth = await importScannedCandidates(previewBoth.candidates, {
+      targetDb: db2,
+      enrichCovers: false,
+    });
+    assert.equal(importedBoth.importedGames, 1);
+    assert.equal(getGames().length, 1);
+  });
+
+  test('scanSaveFolderGames filters OpenIV, .txt-only noisy roots, and Rockstar folders without Profiles while preserving valid saves', async () => {
+    setDiscordDetectableEntries([
+      { id: 'd-elden', name: 'ELDEN RING', steamId: 1245620, exes: ['eldenring.exe'] },
+      { id: 'd-subnautica', name: 'Subnautica', steamId: 264710, exes: ['subnautica.exe'] },
+      { id: 'd-hk', name: 'Hollow Knight', steamId: 367520, exes: ['hollow_knight.exe'] },
+      { id: 'd-cp', name: 'Cyberpunk 2077', steamId: 1091500, exes: ['cyberpunk2077.exe'] },
+    ]);
+
+    const roamingDir = path.join(rootDir, 'NoisyFilter', 'Roaming');
+    const localDir = path.join(rootDir, 'NoisyFilter', 'Local');
+    const documentsDir = path.join(rootDir, 'NoisyFilter', 'Documents');
+    const publicDocsDir = path.join(rootDir, 'NoisyFilter', 'PublicDocs');
+
+    // 1. OpenIV directory with .txt files matching SAVE_NAME_RE -> MUST be rejected
+    fs.mkdirSync(path.join(documentsDir, 'OpenIV', 'GTA V', 'Strings'), { recursive: true });
+    fs.writeFileSync(path.join(documentsDir, 'OpenIV', 'GTA V', 'Strings', 'user_strings.txt'), 'text');
+    fs.mkdirSync(path.join(publicDocsDir, 'OpenIV', 'GTA V', 'Strings'), { recursive: true });
+    fs.writeFileSync(path.join(publicDocsDir, 'OpenIV', 'GTA V', 'Strings', 'user_strings.txt'), 'text');
+
+    // 2. Multi-file .txt-only folders matching SAVE_NAME_RE in noisy roots -> MUST be rejected
+    fs.mkdirSync(path.join(documentsDir, 'Subnautica'), { recursive: true });
+    fs.writeFileSync(path.join(documentsDir, 'Subnautica', 'user_notes.txt'), 'notes');
+    fs.writeFileSync(path.join(documentsDir, 'Subnautica', 'save_readme.txt'), 'readme');
+
+    fs.mkdirSync(path.join(roamingDir, 'Hollow Knight'), { recursive: true });
+    fs.writeFileSync(path.join(roamingDir, 'Hollow Knight', 'profile_guide.txt'), 'guide');
+    fs.writeFileSync(path.join(roamingDir, 'Hollow Knight', 'save_info.txt'), 'info');
+
+    // 3. Single config-file folder in noisy root -> MUST be rejected
+    fs.mkdirSync(path.join(localDir, 'Cyberpunk 2077'), { recursive: true });
+    fs.writeFileSync(path.join(localDir, 'Cyberpunk 2077', 'settings.json'), '{}');
+
+    // 4. Rockstar Games\GTA V with settings.xml only (no Profiles) or empty Profiles -> MUST be rejected
+    const rockstarNoProfiles = path.join(documentsDir, 'Rockstar Games', 'GTA V');
+    fs.mkdirSync(rockstarNoProfiles, { recursive: true });
+    fs.writeFileSync(path.join(rockstarNoProfiles, 'settings.xml'), '<Settings/>');
+
+    const rockstarEmptyProfiles = path.join(localDir, 'Rockstar Games', 'GTA V', 'Profiles');
+    fs.mkdirSync(rockstarEmptyProfiles, { recursive: true });
+    fs.writeFileSync(path.join(localDir, 'Rockstar Games', 'GTA V', 'settings.xml'), '<Settings/>');
+
+    // 5. Valid Rockstar save with Profiles -> MUST be detected
+    const oneDriveDocsDir = path.join(rootDir, 'NoisyFilter', 'OneDriveDocs');
+    fs.mkdirSync(path.join(oneDriveDocsDir, 'Rockstar Games', 'GTA V', 'Profiles', 'DFE3B7FD'), { recursive: true });
+    fs.writeFileSync(
+      path.join(oneDriveDocsDir, 'Rockstar Games', 'GTA V', 'Profiles', 'DFE3B7FD', 'SGTA50000'),
+      'save'
+    );
+
+    // 6. Valid single binary save in noisy Roaming -> MUST still be detected
+    fs.mkdirSync(path.join(roamingDir, 'EldenRing', '76561198'), { recursive: true });
+    fs.writeFileSync(path.join(roamingDir, 'EldenRing', '76561198', 'ER0000.sl2'), 'save');
+
+    const detected = await scanSaveFolderGames({
+      steamRoot: path.join(rootDir, 'no-steam'),
+      steamUserdataDir: path.join(rootDir, 'no-userdata'),
+      saveScanRoots: {
+        roamingDir,
+        localDir,
+        documentsDir,
+        oneDriveDocsDir,
+        publicDocsDir,
+      },
+    });
+
+    const titles = detected.map((d) => d.title).sort();
+    assert.deepEqual(titles, ['ELDEN RING', 'Grand Theft Auto V']);
+    const gta = detected.find((d) => d.title === 'Grand Theft Auto V');
+    assert.ok(gta);
+    assert.equal(gta.steamId, 271590);
+    assert.ok(gta.savePath && gta.savePath.includes('OneDriveDocs'));
+  });
+
+  test('mergeScannedCandidates upgrades AMD shortcut/exe-stem titles without downgrading clean or canonical titles', () => {
+    setDiscordDetectableEntries([
+      { id: 'd-sekiro', name: 'Sekiro: Shadows Die Twice', steamId: 814380, exes: ['sekiro.exe'] },
+      { id: 'd-tlou', name: 'The Last of Us Part I', steamId: 1888930, exes: ['tlou-i.exe'] },
+      { id: 'd-pbz', name: 'Phantom Blade Zero', exes: ['pbz.exe'] },
+    ]);
+
+    // sekiro - Shortcut (amd) -> Sekiro: Shadows Die Twice (windows Discord-verified)
+    const sekiroMerged = mergeScannedCandidates([
+      { title: 'sekiro - Shortcut', exeName: 'sekiro.exe', playtimeMinutes: 600, sources: ['amd'] },
+      { title: 'Sekiro: Shadows Die Twice', steamId: 814380, exeName: 'sekiro.exe', playtimeMinutes: 0, sources: ['windows'] },
+    ]);
+    assert.equal(sekiroMerged.length, 1);
+    assert.equal(sekiroMerged[0].title, 'Sekiro: Shadows Die Twice');
+    assert.equal(sekiroMerged[0].playtimeMinutes, 600);
+
+    // tlou-i (amd) -> The Last of Us Part I (saves)
+    const tlouMerged = mergeScannedCandidates([
+      { title: 'tlou-i', exeName: 'tlou-i.exe', playtimeMinutes: 180, sources: ['amd'] },
+      { title: 'The Last of Us Part I', steamId: 1888930, playtimeMinutes: 0, sources: ['saves'] },
+    ]);
+    assert.equal(tlouMerged.length, 1);
+    assert.equal(tlouMerged[0].title, 'The Last of Us Part I');
+
+    // metro (amd) -> Metro 2033 Redux (steam), while keeping Metro: Last Light and Metro Exodus distinct
+    const metroMerged = mergeScannedCandidates([
+      { title: 'metro', exeName: 'metro.exe', playtimeMinutes: 90, sources: ['amd'] },
+      { title: 'Metro 2033 Redux', steamId: 286690, exeName: 'metro.exe', playtimeMinutes: 100, sources: ['steam'] },
+      { title: 'Metro: Last Light', steamId: 43160, playtimeMinutes: 50, sources: ['steam'] },
+      { title: 'Metro Exodus', steamId: 412020, playtimeMinutes: 75, sources: ['steam'] },
+    ]);
+    assert.equal(metroMerged.length, 3);
+    assert.deepEqual(
+      metroMerged.map((m) => m.title).sort(),
+      ['Metro 2033 Redux', 'Metro Exodus', 'Metro: Last Light']
+    );
+
+    // metro (amd) without Metro 2033 Redux still must NOT merge into Metro: Last Light or Metro Exodus
+    const metroNoRedux = mergeScannedCandidates([
+      { title: 'metro', exeName: 'metro.exe', playtimeMinutes: 90, sources: ['amd'] },
+      { title: 'Metro: Last Light', steamId: 43160, playtimeMinutes: 50, sources: ['steam'] },
+      { title: 'Metro Exodus', steamId: 412020, playtimeMinutes: 75, sources: ['steam'] },
+    ]);
+    assert.equal(metroNoRedux.length, 3);
+
+    // GTA5_Enhanced (amd) -> Grand Theft Auto V (saves)
+    const gtaMerged = mergeScannedCandidates([
+      { title: 'GTA5_Enhanced', steamId: 3240220, exeName: 'GTA5_Enhanced.exe', playtimeMinutes: 60, sources: ['amd'] },
+      { title: 'Grand Theft Auto V', steamId: 271590, playtimeMinutes: 0, sources: ['saves'] },
+    ]);
+    assert.equal(gtaMerged.length, 1);
+    assert.equal(gtaMerged[0].title, 'Grand Theft Auto V');
+
+    // GTA5_Enhanced (steam, no exeName) vs Grand Theft Auto V (saves)
+    const gtaSteamSaves = mergeScannedCandidates([
+      { title: 'GTA5_Enhanced', steamId: 3240220, playtimeMinutes: 0, sources: ['steam'] },
+      { title: 'Grand Theft Auto V', steamId: 271590, playtimeMinutes: 0, sources: ['saves'] },
+    ]);
+    assert.equal(gtaSteamSaves.length, 1);
+    assert.equal(gtaSteamSaves[0].title, 'Grand Theft Auto V');
+
+    // Order-independent prefix merge: AMD shortcut with witcher3.exe + Saves full title (both orders),
+    // and sekiro - Shortcut (amd, exeName: null) + Sekiro: Shadows Die Twice (steam)
+    const witcherAmdFirst = mergeScannedCandidates([
+      { title: 'The Witcher 3 - Shortcut', exeName: 'witcher3.exe', playtimeMinutes: 100, sources: ['amd'] },
+      { title: 'The Witcher 3: Wild Hunt', steamId: 292030, playtimeMinutes: 0, sources: ['saves'] },
+    ]);
+    assert.equal(witcherAmdFirst.length, 1);
+    assert.equal(witcherAmdFirst[0].title, 'The Witcher 3: Wild Hunt');
+    assert.equal(witcherAmdFirst[0].playtimeMinutes, 100);
+
+    const witcherSavesFirst = mergeScannedCandidates([
+      { title: 'The Witcher 3: Wild Hunt', steamId: 292030, playtimeMinutes: 0, sources: ['saves'] },
+      { title: 'The Witcher 3 - Shortcut', exeName: 'witcher3.exe', playtimeMinutes: 100, sources: ['amd'] },
+    ]);
+    assert.equal(witcherSavesFirst.length, 1);
+    assert.equal(witcherSavesFirst[0].title, 'The Witcher 3: Wild Hunt');
+    assert.equal(witcherSavesFirst[0].playtimeMinutes, 100);
+
+    const sekiroNoExe = mergeScannedCandidates([
+      { title: 'sekiro - Shortcut', exeName: null, playtimeMinutes: 120, sources: ['amd'] },
+      { title: 'Sekiro: Shadows Die Twice', steamId: 814380, playtimeMinutes: 0, sources: ['steam'] },
+    ]);
+    assert.equal(sekiroNoExe.length, 1);
+    assert.equal(sekiroNoExe[0].title, 'Sekiro: Shadows Die Twice');
+
+    // Distinct valid SteamIDs must NEVER merge via prefix match in either order
+    const falloutBoth1 = mergeScannedCandidates([
+      { title: 'Fallout: New Vegas', steamId: 22380, playtimeMinutes: 0, sources: ['steam'] },
+      { title: 'Fallout', steamId: 38400, playtimeMinutes: 0, sources: ['steam'] },
+    ]);
+    assert.equal(falloutBoth1.length, 2);
+
+    const falloutBoth2 = mergeScannedCandidates([
+      { title: 'Fallout', steamId: 38400, playtimeMinutes: 0, sources: ['steam'] },
+      { title: 'Fallout: New Vegas', steamId: 22380, playtimeMinutes: 0, sources: ['steam'] },
+    ]);
+    assert.equal(falloutBoth2.length, 2);
+
+    // Clean Steam title must NEVER be downgraded by a later AMD edition/shortcut candidate
+    const eldenMerged = mergeScannedCandidates([
+      { title: 'ELDEN RING', steamId: 1245620, exeName: 'eldenring.exe', playtimeMinutes: 200, sources: ['steam'] },
+      { title: 'ELDEN RING Tarnished Edition', exeName: 'eldenring.exe', playtimeMinutes: 210, sources: ['amd'] },
+    ]);
+    assert.equal(eldenMerged.length, 1);
+    assert.equal(eldenMerged[0].title, 'ELDEN RING');
+
+    // Canonical titles in bidirectional FOLDER_ALIASES must beat shorthand aliases regardless of order
+    const pbzMerged = mergeScannedCandidates([
+      { title: 'PBZ', exeName: 'pbz.exe', playtimeMinutes: 30, sources: ['amd'] },
+      { title: 'Phantom Blade Zero', exeName: 'pbz.exe', playtimeMinutes: 0, sources: ['windows'] },
+    ]);
+    assert.equal(pbzMerged.length, 1);
+    assert.equal(pbzMerged[0].title, 'Phantom Blade Zero');
+
+    const ds2Merged = mergeScannedCandidates([
+      { title: 'Dead Space 2', steamId: 47780, playtimeMinutes: 150, sources: ['saves'] },
+      { title: 'DS2', exeName: 'deadspace2.exe', playtimeMinutes: 160, sources: ['amd'] },
+    ]);
+    assert.equal(ds2Merged.length, 1);
+    assert.equal(ds2Merged[0].title, 'Dead Space 2');
+  });
+
+  test('filters out Spacewar (Steam AppID 480) across all scanner sources and mergeScannedCandidates', async () => {
+    setDiscordDetectableEntries([
+      { id: 'd-spacewar', name: 'Spacewar', steamId: 480, exes: ['spacewar.exe'] },
+    ]);
+
+    // 1. Steam
+    const steamRoot = path.join(rootDir, 'SpacewarSteam');
+    fs.mkdirSync(path.join(steamRoot, 'steamapps', 'common', 'Spacewar'), { recursive: true });
+    fs.writeFileSync(path.join(steamRoot, 'steamapps', 'common', 'Spacewar', 'Spacewar.exe'), 'MZ');
+    fs.writeFileSync(
+      path.join(steamRoot, 'steamapps', 'appmanifest_480.acf'),
+      `"AppState" { "appid" "480" "name" "Spacewar" "installdir" "Spacewar" }`
+    );
+    assert.deepEqual(await scanSteamGames({ steamRoot }), []);
+
+    // 2. AMD
+    const amdDbPath = path.join(rootDir, 'SpacewarAmd.db');
+    const amdExe = path.join(rootDir, 'SpacewarGame', 'Spacewar.exe');
+    fs.mkdirSync(path.dirname(amdExe), { recursive: true });
+    fs.writeFileSync(amdExe, 'MZ');
+    const amdDb = new DatabaseSync(amdDbPath);
+    amdDb.exec(`
+      CREATE TABLE InstalledGames(GameID INTEGER, Title TEXT, ExePath TEXT, SteamID INTEGER, PlayTotal INTEGER);
+      INSERT INTO InstalledGames VALUES
+        (1, 'Spacewar', '${amdExe.replace(/\\/g, '\\\\')}', 480, 120),
+        (2, 'Some Online Fix Wrapper', '${amdExe.replace(/\\/g, '\\\\')}', 480, 90);
+    `);
+    amdDb.close();
+    assert.deepEqual(scanAmdInstalledGames({ amdDbPath }), []);
+
+    // 3. Windows GameConfigStore (both steam_appid.txt=480 and uninstalled Discord Spacewar)
+    const winDir = path.join(rootDir, 'Games', 'SpacewarWin');
+    fs.mkdirSync(winDir, { recursive: true });
+    const winExe = path.join(winDir, 'spacewar.exe');
+    fs.writeFileSync(winExe, 'MZ');
+    fs.writeFileSync(path.join(winDir, 'steam_appid.txt'), '480');
+    assert.deepEqual(
+      await scanWindowsGameConfigStore({
+        windowsExeCandidates: [winExe, 'D:\\DeletedGames\\Spacewar\\spacewar.exe'],
+      }),
+      []
+    );
+
+    // 4. Save folders (userdata, SteamEmu, and folder name)
+    const userdata480 = path.join(rootDir, 'SpacewarSaves', 'userdata', '12345', '480', 'remote');
+    const roamingDir = path.join(rootDir, 'SpacewarSaves', 'Roaming');
+    fs.mkdirSync(userdata480, { recursive: true });
+    fs.writeFileSync(path.join(userdata480, 'save.bin'), 'save');
+    fs.mkdirSync(path.join(roamingDir, 'Goldberg SteamEmu Saves', '480'), { recursive: true });
+    fs.writeFileSync(path.join(roamingDir, 'Goldberg SteamEmu Saves', '480', 'save.dat'), 'save');
+    fs.mkdirSync(path.join(roamingDir, 'Spacewar'), { recursive: true });
+    fs.writeFileSync(path.join(roamingDir, 'Spacewar', 'save.dat'), 'save');
+
+    const saveDetected = await scanSaveFolderGames({
+      steamRoot: path.join(rootDir, 'no-steam'),
+      steamUserdataDir: path.join(rootDir, 'SpacewarSaves', 'userdata'),
+      saveScanRoots: { roamingDir },
+    });
+    assert.deepEqual(saveDetected, []);
+
+    // 5. mergeScannedCandidates
+    const merged = mergeScannedCandidates([
+      { title: 'Spacewar', steamId: 480, playtimeMinutes: 100, sources: ['steam'] },
+      { title: 'Spacewar', steamId: null, playtimeMinutes: 50, sources: ['amd'] },
+    ]);
+    assert.deepEqual(merged, []);
+  });
+
+  test('normalizes fake AMD SteamID 2147483647 (INT32_MAX) to null and allows valid SteamIDs to overwrite on merge and import', async () => {
+    const INT32_MAX = 2147483647;
+
+    // 1. scanAmdInstalledGames strips 2147483647 to null
+    const amdDbPath = path.join(rootDir, 'FakeSteamIdAmd.db');
+    const amdDb = new DatabaseSync(amdDbPath);
+    amdDb.exec(`
+      CREATE TABLE InstalledGames(GameID INTEGER, Title TEXT, ExePath TEXT, SteamID INTEGER, PlayTotal INTEGER);
+      INSERT INTO InstalledGames VALUES
+        (1, 'FINAL FANTASY VII REBIRTH', 'D:\\Games\\FF7R\\ff7rebirth.exe', ${INT32_MAX}, 240),
+        (2, 'Unrelated Indie Game', 'D:\\Games\\Unrelated\\game.exe', ${INT32_MAX}, 60);
+    `);
+    amdDb.close();
+
+    const amdGames = scanAmdInstalledGames({ amdDbPath });
+    assert.equal(amdGames.length, 2);
+    for (const g of amdGames) {
+      assert.equal(g.steamId, null);
+    }
+
+    // 2. mergeScannedCandidates does not falsely merge unrelated games sharing 2147483647,
+    // and preserves valid SteamID 2909400 when merged after 2147483647
+    const merged = mergeScannedCandidates([
+      { title: 'FINAL FANTASY VII REBIRTH', steamId: INT32_MAX, playtimeMinutes: 240, sources: ['amd'] },
+      { title: 'Unrelated Indie Game', steamId: INT32_MAX, playtimeMinutes: 60, sources: ['amd'] },
+      { title: 'FINAL FANTASY VII REBIRTH', steamId: 2909400, playtimeMinutes: 0, sources: ['steam'] },
+    ]);
+    assert.equal(merged.length, 2);
+    const ff7 = merged.find((m) => m.title === 'FINAL FANTASY VII REBIRTH');
+    const unrelated = merged.find((m) => m.title === 'Unrelated Indie Game');
+    assert.ok(ff7 && unrelated);
+    assert.equal(ff7.steamId, 2909400);
+    assert.equal(unrelated.steamId, null);
+
+    // 3. DB import updates legacy 2147483647 row to 2909400 and never stores 2147483647 for new rows
+    const dbDir = path.join(rootDir, 'FakeSteamIdDb');
+    const db = openAccountLibrary('user-fake-steamid', dbDir);
+    createGame({ title: 'FINAL FANTASY VII REBIRTH', steam_id: INT32_MAX, playtime_minutes: 100, status: 'playing' });
+
+    const importRes = await importScannedCandidates(
+      [
+        { title: 'FINAL FANTASY VII REBIRTH', steamId: 2909400, playtimeMinutes: 240, sources: ['steam'] },
+        { title: 'Unrelated Indie Game', steamId: INT32_MAX, playtimeMinutes: 60, sources: ['amd'] },
+      ],
+      { targetDb: db, enrichCovers: false }
+    );
+    assert.equal(importRes.updatedGames, 1);
+    assert.equal(importRes.importedGames, 1);
+
+    const games = getGames();
+    const dbFf7 = games.find((g) => g.title === 'FINAL FANTASY VII REBIRTH');
+    const dbUnrelated = games.find((g) => g.title === 'Unrelated Indie Game');
+    assert.ok(dbFf7 && dbUnrelated);
+    assert.equal(dbFf7.steam_id, 2909400);
+    assert.equal(dbUnrelated.steam_id, -1);
   });
 });

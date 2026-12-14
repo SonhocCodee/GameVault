@@ -145,6 +145,21 @@ function listMediaDirectories(baseDir: string): string[] | null {
   return directories;
 }
 
+async function listMediaDirectoriesAsync(baseDir: string): Promise<string[] | null> {
+  if (mediaListCache && mediaListCache.baseDir === baseDir && Date.now() - mediaListCache.at < MEDIA_LIST_CACHE_TTL_MS) {
+    return mediaListCache.directories;
+  }
+  let directories: string[];
+  try {
+    const entries = await fs.promises.readdir(baseDir, { withFileTypes: true });
+    directories = entries.filter((e) => e.isDirectory()).map((e) => e.name);
+  } catch {
+    return null;
+  }
+  mediaListCache = { baseDir, at: Date.now(), directories };
+  return directories;
+}
+
 /** Called whenever a new game media folder is created so the cache stays fresh. */
 export function invalidateMediaListCache(baseDir?: string): void {
   if (!baseDir || mediaListCache?.baseDir === baseDir) {
@@ -240,6 +255,31 @@ export function findGameFolder(gameTitle: string, baseDir: string = resolveMedia
     console.warn(`[media] Failed to scan base directory ${baseDir}:`, err);
   }
 
+  return null;
+}
+
+/**
+ * Async version of findGameFolder that avoids blocking the main thread on slow HDDs.
+ */
+export async function findGameFolderAsync(
+  gameTitle: string,
+  baseDir: string = resolveMediaRoot()
+): Promise<string | null> {
+  if (!gameTitle) return null;
+  try {
+    await fs.promises.access(baseDir);
+  } catch {
+    return null;
+  }
+
+  try {
+    const directories = await listMediaDirectoriesAsync(baseDir);
+    if (!directories) return null;
+    const matched = matchGameFolderName(gameTitle, directories);
+    return matched ? path.join(baseDir, matched) : null;
+  } catch (err) {
+    console.warn(`[media] Failed to scan base directory ${baseDir}:`, err);
+  }
   return null;
 }
 
@@ -471,18 +511,121 @@ export function scanMediaFiles(folderPath: string): ScanResult {
   };
 }
 
+function parseFilenameDateFallback(filename: string): Date {
+  // Match common screenshot timestamps like YYYYMMDD-HHMMSS or YYYY-MM-DD_HH-MM-SS
+  const m = filename.match(/(20\d{2})[-_]?([01]\d)[-_]?([0-3]\d)(?:[-_T ]?([0-2]\d)([0-5]\d)([0-5]\d))?/);
+  if (m) {
+    const y = Number(m[1]);
+    const mo = Number(m[2]) - 1;
+    const d = Number(m[3]);
+    const h = m[4] ? Number(m[4]) : 0;
+    const mi = m[5] ? Number(m[5]) : 0;
+    const s = m[6] ? Number(m[6]) : 0;
+    const dt = new Date(y, mo, d, h, mi, s);
+    if (!Number.isNaN(dt.getTime())) return dt;
+  }
+  return new Date(0);
+}
+
+/**
+ * Async version of scanMediaFiles that avoids blocking the Electron main process
+ * when scanning folders with hundreds or thousands of screenshots.
+ * Enforces a soft time budget on stat() calls so slow HDDs never hang the UI.
+ */
+export async function scanMediaFilesAsync(folderPath: string, statBudgetMs: number = 2500): Promise<ScanResult> {
+  try {
+    await fs.promises.access(folderPath);
+  } catch {
+    return { images: [], videos: [], totalCount: 0 };
+  }
+
+  const images: MediaFileInfo[] = [];
+  const videos: MediaFileInfo[] = [];
+
+  try {
+    const entries = await fs.promises.readdir(folderPath, { withFileTypes: true });
+    const candidates: Array<{ filename: string; fullPath: string; type: 'image' | 'video' }> = [];
+
+    for (const entry of entries) {
+      if (entry.isDirectory()) continue;
+      const file = entry.name;
+      const lower = file.toLowerCase();
+      if (lower === 'desktop.ini' || lower === 'thumbs.db' || file.startsWith('.')) {
+        continue;
+      }
+      const ext = path.extname(file).toLowerCase();
+      if (IMAGE_EXTENSIONS.has(ext)) {
+        candidates.push({ filename: file, fullPath: path.join(folderPath, file), type: 'image' });
+      } else if (VIDEO_EXTENSIONS.has(ext)) {
+        candidates.push({ filename: file, fullPath: path.join(folderPath, file), type: 'video' });
+      }
+    }
+
+    // Sort candidates newest-looking filename first so the first batches stat the newest shots
+    candidates.sort((a, b) => b.filename.localeCompare(a.filename));
+
+    const BATCH_SIZE = 12;
+    const startedAt = Date.now();
+    let i = 0;
+    for (; i < candidates.length; i += BATCH_SIZE) {
+      if (i > 0 && Date.now() - startedAt > statBudgetMs) {
+        break;
+      }
+      const batch = candidates.slice(i, i + BATCH_SIZE);
+      const stats = await Promise.all(
+        batch.map((c) => fs.promises.stat(c.fullPath).catch(() => null))
+      );
+      for (let j = 0; j < batch.length; j++) {
+        const stat = stats[j];
+        if (!stat || stat.isDirectory()) continue;
+        const item = batch[j];
+        const info: MediaFileInfo = {
+          filename: item.filename,
+          path: item.fullPath,
+          size: stat.size,
+          mtime: stat.mtime,
+          type: item.type,
+        };
+        if (item.type === 'image') images.push(info);
+        else videos.push(info);
+      }
+    }
+
+    // If budget exceeded on a huge HDD folder, include remaining entries immediately with parsed filename date
+    for (; i < candidates.length; i++) {
+      const item = candidates[i];
+      const info: MediaFileInfo = {
+        filename: item.filename,
+        path: item.fullPath,
+        size: 0,
+        mtime: parseFilenameDateFallback(item.filename),
+        type: item.type,
+      };
+      if (item.type === 'image') images.push(info);
+      else videos.push(info);
+    }
+
+    images.sort((a, b) => b.mtime.getTime() - a.mtime.getTime());
+    videos.sort((a, b) => b.mtime.getTime() - a.mtime.getTime());
+  } catch (err) {
+    console.warn(`[media] Error scanning folder ${folderPath}:`, err);
+  }
+
+  return {
+    images,
+    videos,
+    totalCount: images.length + videos.length,
+  };
+}
+
 /**
  * Returns formatted media items for renderer, sorted by captureDate descending.
  * Uses game-media://local/<path> custom streaming protocol URLs.
  */
 export async function getGameMedia(gameTitle: string, baseDir: string = resolveMediaRoot()): Promise<MediaItem[]> {
-  const targetPath = findGameFolder(gameTitle, baseDir) || path.join(baseDir, sanitizeTitleForFolder(gameTitle));
+  const targetPath = (await findGameFolderAsync(gameTitle, baseDir)) || path.join(baseDir, sanitizeTitleForFolder(gameTitle));
 
-  if (!fs.existsSync(targetPath)) {
-    return [];
-  }
-
-  const { images, videos } = scanMediaFiles(targetPath);
+  const { images, videos } = await scanMediaFilesAsync(targetPath);
   const allFiles = [...images, ...videos];
 
   // Sort overall newest first

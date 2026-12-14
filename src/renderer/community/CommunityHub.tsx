@@ -617,6 +617,7 @@ export function CommunityHub({
     if (!hasRoute) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (embedded && document.querySelector('[data-view]')?.getAttribute('data-view') !== 'community') return;
       const dialogs = document.querySelectorAll('[role="dialog"], .gv-modal-backdrop, .lightbox-overlay');
       if ([...dialogs].some((el) => !el.closest('[hidden]'))) return;
       e.preventDefault();

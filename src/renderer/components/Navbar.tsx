@@ -942,12 +942,13 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="border-t border-amd-border/60 bg-amd-dark/40 backdrop-blur-sm">
           <div className="flex w-full items-center justify-between gap-4 px-3 xl:px-4 py-2 overflow-x-auto no-scrollbar animate-in fade-in duration-150 min-w-0">
             {/* Status Filter Tabs */}
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="gv-library-status-tabs flex items-center gap-1 shrink-0">
               {STATUS_TABS.map((tab) => {
                 const isActive = statusFilter === tab.id;
                 return (
                   <button
                     key={tab.id}
+                    aria-pressed={isActive}
                     onClick={() => onStatusFilterChange(tab.id)}
                     className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-semibold transition-all ${
                       isActive
