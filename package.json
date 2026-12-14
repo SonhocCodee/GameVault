@@ -1,6 +1,6 @@
 {
   "name": "game-vault",
-  "version": "1.0.51",
+  "version": "1.0.52",
   "main": "dist-electron/main.js",
   "type": "module",
   "scripts": {

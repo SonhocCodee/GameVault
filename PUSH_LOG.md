@@ -5,6 +5,31 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
+## [2026-12-14 16:03] — Máy: CNTT-PM6 — Branch: dev → main (v1.0.52)
+
+### Tóm tắt công việc
+- Phát hành **GameVault v1.0.52**:
+  - **Sửa lỗi xem thử theme 10s (`src/renderer/community/ShopView.tsx`)**: bỏ reset `previewShopTheme` khi `ShopView` unmount để `startMainScreenThemeDemo` giữ nguyên theme trong 10s.
+  - **Thiết kế lại hệ thống nhiệm vụ (`src/shared/shop.ts`, `worker/src/routes/shop.ts`, `worker/src/routes/community.ts`, `worker/src/shop-missions.ts`, `worker/src/index.ts`, `worker/migrations/0037_shop_missions_rebalance.sql`, `worker/migrations/0038_shop_missions_v2.sql`, `ShopMissions.tsx`, `CoinQuestsPopover.tsx`)**:
+    - Tối đa **40 xu/ngày**: chơi game 1h/ngày (`15p: +8`, `30p: +6`, `60p: +6` = `20 xu`), đăng bài kèm ảnh + gắn game (`+10 xu/ngày`), thả tim + bình luận (`+2 xu/lượt`, tối đa `10 xu/ngày` tổng cả 2).
+    - Onboarding (`50 xu`): bỏ `profile`, giữ `library: 10`, `play: 15`, `equip: 5`, `community: 12`, `like: 8`.
+    - Thưởng Top 5 giờ chơi theo tuần (`settleWeeklyTopRewards` trong cron): `50 / 40 / 30 / 20 / 10 xu`.
+
+### File chính đã thay đổi
+- `package.json`, `package-lock.json`, `src/shared/changelog.ts`, `src/shared/shop.ts`
+- `src/renderer/community/ShopView.tsx`, `src/renderer/community/ShopMissions.tsx`, `src/renderer/components/CoinQuestsPopover.tsx`
+- `worker/src/routes/shop.ts`, `worker/src/routes/community.ts`, `worker/src/shop-missions.ts`, `worker/src/index.ts`
+- `worker/migrations/0037_shop_missions_rebalance.sql`, `worker/migrations/0038_shop_missions_v2.sql`
+- `tests/shop.test.js`, `PENDING_PUSH.md`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit` & `npx tsc --noEmit -p worker/tsconfig.json`: PASS
+- `tests/shop.test.js`: 13/13 PASS
+- `npm run build` & `npm test`: chạy trước khi push
+
+### Bàn giao cho máy kia (Notes / Next)
+- Máy hiện tại chưa ủy quyền Cloudflare API (`wrangler` lỗi `7403`), nên đã ghi chú vào `PENDING_PUSH.md` để máy có quyền Cloudflare chạy `npx wrangler d1 migrations apply game-vault-d1 --remote` và `npm run deploy:worker`.
+
 ## [2026-12-14 15:40] — Máy: CNTT-PM6 — Branch: dev → main (v1.0.51)
 
 ### Tóm tắt công việc

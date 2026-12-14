@@ -2,12 +2,14 @@ import gameSets from './shop-game-sets.json' with { type: 'json' };
 
 export const SHOP_REWARDS = {
   playSteps: [
-    { minutes: 15, coins: 12 }, { minutes: 30, coins: 8 },
-    { minutes: 60, coins: 6 }, { minutes: 90, coins: 4 },
+    { minutes: 15, coins: 8 }, { minutes: 30, coins: 6 }, { minutes: 60, coins: 6 },
   ],
-  communityCoins: 4,
+  postCoins: 10,
+  interactionCoins: 2,
+  interactionDailyCap: 10,
   weeklySteps: [{ days: 3, coins: 30 }, { days: 5, coins: 30 }],
-  onboarding: { profile: 10, library: 10, play: 15, equip: 5, community: 10 },
+  weeklyTopCoins: [50, 40, 30, 20, 10],
+  onboarding: { library: 10, play: 15, equip: 5, community: 12, like: 8 },
   hourSteps: [
     { hours: 10, coins: 20 }, { hours: 50, coins: 40 },
     { hours: 100, coins: 60 }, { hours: 500, coins: 100 },

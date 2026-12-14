@@ -29,7 +29,7 @@ const categoryLabels = new Map<ShopCategory, string>(categories.map(({ id, label
 const transactionNames: Record<string, string> = {
   play: 'Chơi game', post: 'Đăng bài', comment: 'Bình luận', like_given: 'Thả tim',
   like_received: 'Nhận tim', reversal: 'Điều chỉnh xu',
-  weekly: 'Nhiệm vụ tuần', milestone: 'Thành tựu', onboarding: 'Làm quen với GameVault',
+  weekly: 'Nhiệm vụ tuần', weekly_top: 'Top tuần', milestone: 'Thành tựu', onboarding: 'Làm quen với GameVault',
   referral_inviter: 'Mời bạn thành công', referral_invitee: 'Thưởng nhận lời mời',
 };
 
@@ -184,7 +184,6 @@ export function ShopView({ api, user, desktop, items, onEquip, cache }: {
     }
     return () => {
       mountedRef.current = false;
-      if (desktop && uid) previewShopTheme(uid, getShopTheme(uid));
     };
   }, [api, cache, desktop, uid]);
 

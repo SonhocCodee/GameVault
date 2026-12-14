@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import worker from '../worker/src/index.ts';
+import { settleWeeklyTopRewards } from '../worker/src/shop-missions.ts';
 import { SHOP_GAME_ITEMS, SHOP_REWARDS } from '../src/shared/shop.ts';
 import { createTestSessionToken, createTestWorkerEnv } from './test-helpers-cloudflare.js';
 
@@ -18,7 +19,7 @@ async function fixture() {
   }
   d1.sqlite.exec(readFileSync(new URL('../worker/migrations/0021_gamevault_shop.sql', import.meta.url), 'utf8'));
   d1.sqlite.exec(readFileSync(new URL('../worker/migrations/0033_shop_keep_earning_when_closed.sql', import.meta.url), 'utf8'));
-  for (const migration of ['0034_shop_missions.sql', '0035_shop_referrals.sql']) {
+  for (const migration of ['0034_shop_missions.sql', '0035_shop_referrals.sql', '0037_shop_missions_rebalance.sql', '0038_shop_missions_v2.sql']) {
     d1.sqlite.exec(readFileSync(new URL(`../worker/migrations/${migration}`, import.meta.url), 'utf8'));
   }
   const call = (path, uid, method = 'GET', body) => worker.fetch(new Request(`https://example.com/api/community${path}`, {
@@ -31,12 +32,24 @@ async function fixture() {
     return response.json();
   };
   const enable = () => call('/shop/admin/config', 'admin', 'PUT', { enabled: true });
-  const addPost = async (uid, body = 'A good game to try') => {
-    const response = await call('/posts', uid, 'POST', { gameKey: '814380', title: 'Sekiro', kind: 'thought', body });
+  let imgSeq = 0;
+  const addPost = async (uid, body = 'Nice shot!', { withImage = true, gameKey = '814380' } = {}) => {
+    const imageKeys = [];
+    if (withImage) {
+      const key = `img-${uid}-${++imgSeq}`;
+      d1.sqlite.prepare("INSERT INTO community_images(key,uid,mime,size) VALUES (?,?, 'image/png', 100)").run(key, uid);
+      imageKeys.push(key);
+    }
+    const response = await call('/posts', uid, 'POST', {
+      ...(gameKey ? { gameKey, title: 'Sekiro' } : {}),
+      kind: withImage ? 'photo' : 'thought',
+      body,
+      imageKeys,
+    });
     assert.equal(response.status, 201);
     return (await response.json()).id;
   };
-  return { call, state, enable, addPost, db: d1.sqlite };
+  return { call, state, enable, addPost, db: d1.sqlite, env };
 }
 
 test('the shop is closed by default and lists only published game sets', async () => {
@@ -71,7 +84,7 @@ test('the shop is closed by default and lists only published game sets', async (
   assert.equal((await f.call('/shop/me')).status, 401);
 });
 
-test('posts and comments share one reward per day and likes no longer pay', async () => {
+test('posts earn 10 xu separately (requiring image + game), and comments + likes earn 2 xu capped at 10 xu/day', async () => {
   const f = await fixture();
   const before = await f.addPost('bob');
   await f.call(`/posts/${before}/like`, 'alice', 'PUT');
@@ -79,42 +92,58 @@ test('posts and comments share one reward per day and likes no longer pay', asyn
   f.db.prepare(`INSERT INTO community_posts(id,uid,game_key,game_title,kind,body) VALUES
     ('synced-review','alice','814380','Sekiro','review','Previously authored')`).run();
   assert.equal((await f.state('alice')).posts, 0);
+  // Post without image or without game does not earn coins.
+  await f.addPost('alice', 'test', { withImage: false });
+  await f.addPost('alice', 'test', { withImage: true, gameKey: '' });
+  assert.equal((await f.state('alice')).posts, 0);
+  assert.equal((await f.state('alice')).balance, 0);
   const first = await f.addPost('alice');
   const second = await f.addPost('bob');
   const third = await f.addPost('carol');
   const fourth = await f.addPost('dave');
-  await f.addPost('alice', 'A separate post');
+  const fifth = await f.addPost('alice', 'Another shot');
   const comment = async (id, body) => {
     const response = await f.call(`/posts/${id}/comments`, 'alice', 'POST', { body });
     assert.equal(response.status, 201);
     return (await response.json()).id;
   };
   await comment(first, 'Own post');
-  const unpaidComment = await comment(second, 'Bài hay!');
-  assert.equal((await f.call(`/comments/${unpaidComment}`, 'alice', 'DELETE')).status, 200);
-  await comment(second, 'Another reply');
-  await comment(third, 'BÀI  HAY!');
-  assert.equal((await f.state('alice')).comments, 0);
-  await comment(third, 'Distinct reply');
-  await comment(fourth, 'Over the limit');
+  await comment(second, 'Nice run!');
+  await comment(third, 'Great boss fight!');
+  await comment(fourth, 'Awesome build!');
+  // Second comment on the same post does not earn extra coins.
+  await comment(fourth, 'Extra reply');
   for (const actor of ['alice', 'new-player', 'bob', 'carol', 'dave']) await f.call(`/posts/${first}/like`, actor, 'PUT');
-  await f.call(`/posts/${first}/like`, 'bob', 'DELETE');
-  await f.call(`/posts/${first}/like`, 'bob', 'PUT');
-  await f.call(`/posts/${before}/like`, 'alice', 'DELETE');
-  await f.call(`/posts/${before}/like`, 'alice', 'PUT');
+  await f.call(`/posts/${fifth}/like`, 'bob', 'PUT');
+  await f.call(`/posts/${second}/like`, 'alice', 'PUT');
+  await f.call(`/posts/${third}/like`, 'alice', 'PUT');
+  // 6th interaction for alice exceeds the 10 xu/day cap (3 comments + 2 likes = 10 xu).
+  await f.call(`/posts/${fourth}/like`, 'alice', 'PUT');
   const alice = await f.state('alice');
   assert.equal(alice.posts, 1);
-  assert.equal(alice.comments, 0);
-  assert.equal(alice.received, 0);
-  assert.equal(alice.given, 0);
-  assert.equal(alice.balance, SHOP_REWARDS.communityCoins + SHOP_REWARDS.onboarding.community);
-  assert.equal((await f.state('bob')).given, 0);
+  assert.equal(alice.comments, 3);
+  assert.equal(alice.given, 2);
+  assert.equal(
+    alice.balance,
+    SHOP_REWARDS.postCoins +
+      SHOP_REWARDS.interactionDailyCap +
+      SHOP_REWARDS.onboarding.community +
+      SHOP_REWARDS.onboarding.like,
+  );
+  assert.equal((await f.state('bob')).given, 2);
+  assert.equal(
+    (await f.state('bob')).balance,
+    SHOP_REWARDS.postCoins +
+      SHOP_REWARDS.onboarding.community +
+      SHOP_REWARDS.interactionCoins * 2 +
+      SHOP_REWARDS.onboarding.like,
+  );
   assert.equal((await f.state('new-player')).balance, 0);
   const reversed = await (await f.call('/shop/admin/reverse', 'admin', 'POST', { kind: 'post', targetId: first })).json();
-  assert.equal(reversed.reversed, 1);
+  assert.equal(reversed.reversed, 4);
   const repeated = await (await f.call('/shop/admin/reverse', 'admin', 'POST', { kind: 'post', targetId: first })).json();
   assert.equal(repeated.reversed, 0);
-  assert.equal((await f.state('alice')).balance, alice.balance - SHOP_REWARDS.communityCoins);
+  assert.equal((await f.state('alice')).balance, alice.balance - SHOP_REWARDS.postCoins);
 });
 
 test('offline play splits at Vietnam midnight, merges overlaps across devices and caps each day', async (t) => {
@@ -136,10 +165,10 @@ test('offline play splits at Vietnam midnight, merges overlaps across devices an
   const state = await f.state('alice');
   assert.equal(state.day, '2026-12-03');
   assert.equal(state.playMinutes, 128);
-  assert.equal(state.balance, 20 + 30 + SHOP_REWARDS.onboarding.play);
+  assert.equal(state.balance, 14 + 20 + SHOP_REWARDS.onboarding.play);
   assert.deepEqual(state.missions, { weeklyDays: 2, totalMinutes: 159, activeDays: 2, onboarding: ['play'] });
   assert.deepEqual(f.db.prepare("SELECT day,count(*) AS count FROM shop_ledger WHERE reason='play' GROUP BY day ORDER BY day").all().map((r) => ({ ...r })), [
-    { day: '2026-12-02', count: 2 }, { day: '2026-12-03', count: 4 },
+    { day: '2026-12-02', count: 2 }, { day: '2026-12-03', count: 3 },
   ]);
 });
 
@@ -183,7 +212,7 @@ test('purchases debit once, equipment requires ownership, and theme selection st
   assert.equal((await f.call('/shop/equip', 'new-player', 'PUT', { slot: 'avatar', itemId: 'avatar-arcade' })).status, 400);
   const stats = await (await f.call('/shop/admin/stats', 'admin')).json();
   assert.deepEqual(stats, { daysToFirstPurchase: 0, weeklyContributors: 1, publicPurchases: 0, publicEquipped: 0,
-    coinsIssued: 514, coinsSpent: 400, referralsPaid: 0, referralsReturning: 0 });
+    coinsIssued: 522, coinsSpent: 400, referralsPaid: 0, referralsReturning: 0 });
   assert.equal((await f.call('/shop/admin/stats', 'bob')).status, 403);
 });
 
@@ -262,28 +291,30 @@ test('closing the shop locks catalog, purchases, and equips while keeping coin e
 
   const aliceBalance = f.db.prepare('SELECT coalesce(sum(amount),0) AS balance FROM shop_ledger WHERE uid=?').get('alice').balance;
   const bobBalance = f.db.prepare('SELECT coalesce(sum(amount),0) AS balance FROM shop_ledger WHERE uid=?').get('bob').balance;
-  assert.equal(aliceBalance, 4 + 10 + 20 + 15);
-  assert.equal(bobBalance, 4 + 10);
+  assert.equal(aliceBalance, 10 + 12 + 14 + 15);
+  assert.equal(bobBalance, 2 + 12 + 2 + 8);
 });
 
-test('profile, cloud library, equipment and first contribution earn once per account', async () => {
+test('cloud library, equipment, first contribution and first like earn once per account', async () => {
   const f = await fixture();
   await f.enable();
   f.db.prepare("INSERT INTO user_library(uid,game_key,title,is_deleted) VALUES ('alice','game','Game',1)").run();
   assert.equal((await f.state('alice')).balance, 0);
   f.db.prepare("UPDATE user_library SET is_deleted=0 WHERE uid='alice'").run();
   f.db.prepare("INSERT INTO community_profiles(uid,nickname,bio) VALUES ('alice','Alice','I like games')").run();
-  assert.equal((await f.state('alice')).balance, 20);
+  assert.equal((await f.state('alice')).balance, 10);
   await f.call('/shop/equip', 'alice', 'PUT', { slot: 'avatar', itemId: 'avatar-ff7-rebirth' });
   const id = await f.addPost('bob');
   await f.call(`/posts/${id}/comments`, 'alice', 'POST', { body: 'Good idea' });
+  await f.call(`/posts/${id}/like`, 'alice', 'PUT');
   await f.addPost('alice');
   for (let i = 0; i < 2; i++) {
     const state = await f.state('alice');
-    assert.equal(state.balance, 39);
+    assert.equal(state.balance, 49);
     assert.equal(state.comments, 1);
-    assert.equal(state.posts, 0);
-    assert.deepEqual(state.missions.onboarding.sort(), ['community', 'equip', 'library', 'profile']);
+    assert.equal(state.posts, 1);
+    assert.equal(state.given, 1);
+    assert.deepEqual(state.missions.onboarding.sort(), ['community', 'equip', 'library', 'like']);
   }
 });
 
@@ -304,13 +335,13 @@ test('weekly thresholds reset at Monday in Vietnam and previous weeks still acce
   for (const day of [0, 2, 3, 4]) await play(day);
   const before = await f.state('alice');
   assert.equal(before.missions.weeklyDays, 4);
-  assert.equal(before.balance, 4 * 12 + 15 + 30);
+  assert.equal(before.balance, 4 * 8 + 15 + 30);
   await play(6, 86400);
   await play(6, 86400);
   const after = await f.state('alice');
   assert.equal(after.missions.weeklyDays, 0);
   assert.equal(after.missions.activeDays, 5);
-  assert.equal(after.balance, 5 * 12 + 15 + 60);
+  assert.equal(after.balance, 5 * 8 + 15 + 60);
   await play(7);
   assert.equal((await f.state('alice')).missions.weeklyDays, 1);
 });
@@ -331,7 +362,7 @@ test('milestones persist after detailed play windows expire and retries do not d
   const state = await f.state('alice');
   assert.equal(state.missions.activeDays, 30);
   assert.equal(state.missions.totalMinutes, 600);
-  assert.equal(state.balance, 12 + 15 + 20 + 50);
+  assert.equal(state.balance, 8 + 15 + 20 + 50);
   assert.equal(state.history.filter(row => row.reason === 'milestone').length, 2);
 });
 
@@ -357,4 +388,38 @@ test('playing through the normal upload route credits both wallets alongside dai
   const bob = await f.state('bob');
   assert.equal(bob.missions.totalMinutes, 60);
   assert.ok(bob.balance >= 200 + SHOP_REWARDS.onboarding.library + SHOP_REWARDS.onboarding.play);
+});
+
+test('settleWeeklyTopRewards awards 50/40/30/20/10 coins to top 5 weekly players once per week', async () => {
+  const f = await fixture();
+  await f.enable();
+  // Previous week in Vietnam: 2026-12-07 (Mon) .. 2026-12-13 (Sun) when now is 2026-12-14 (Mon)
+  const activity = [
+    ['alice', '2026-12-08', 5000],
+    ['bob', '2026-12-09', 4000],
+    ['carol', '2026-12-10', 3000],
+    ['dave', '2026-12-11', 2000],
+    ['new-player', '2026-12-12', 1000],
+    ['admin', '2026-12-12', 500],
+  ];
+  for (const [uid, day, seconds] of activity) {
+    f.db.prepare('INSERT INTO shop_activity(uid,day,seconds) VALUES (?,?,?)').run(uid, day, seconds);
+  }
+  const mondayMorningVN = Date.parse('2026-12-14T09:00:00+07:00');
+  const firstRun = await settleWeeklyTopRewards(f.env, mondayMorningVN);
+  assert.deepEqual(firstRun, [
+    { uid: 'alice', rank: 1, coins: 50 },
+    { uid: 'bob', rank: 2, coins: 40 },
+    { uid: 'carol', rank: 3, coins: 30 },
+    { uid: 'dave', rank: 4, coins: 20 },
+    { uid: 'new-player', rank: 5, coins: 10 },
+  ]);
+  const secondRun = await settleWeeklyTopRewards(f.env, mondayMorningVN + 3600_000);
+  assert.deepEqual(secondRun, []);
+  assert.equal((await f.state('alice')).balance, 50);
+  assert.equal((await f.state('bob')).balance, 40);
+  assert.equal((await f.state('carol')).balance, 30);
+  assert.equal((await f.state('dave')).balance, 20);
+  assert.equal((await f.state('new-player')).balance, 10);
+  assert.equal((await f.state('admin')).balance, 0);
 });

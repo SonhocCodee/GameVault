@@ -1,13 +1,13 @@
 import React from 'react';
-import { CalendarDays, Check, Gamepad2, MessageSquareText, RefreshCw, Sparkles, Target, Trophy } from 'lucide-react';
+import { CalendarDays, Check, Gamepad2, Heart, MessageSquareText, RefreshCw, Sparkles, Target, Trophy } from 'lucide-react';
 import { SHOP_REWARDS as rewards, type ShopItem, type ShopState } from '../../shared/shop.ts';
 
 const onboardingLabels = {
-  profile: 'Viết giới thiệu trong hồ sơ cộng đồng',
   library: 'Thêm game đầu tiên và đồng bộ thư viện',
   play: 'Chơi game đủ 15 phút lần đầu',
   equip: 'Trang bị avatar, khung hoặc nền hồ sơ',
   community: 'Đăng bài hoặc bình luận hợp lệ lần đầu',
+  like: 'Thả tim bài viết hợp lệ lần đầu',
 };
 
 function Task({ name, icon: Icon, value, max = 1, unit, coins }: {
@@ -32,9 +32,25 @@ export function ShopMissions({ state, pending, goal, onOpenGoal }: {
 }) {
   const minutes = state?.playMinutes ?? 0;
   const progress = state?.missions;
-  const social = Number(!!(state?.posts || state?.comments));
-  const earned = rewards.playSteps.reduce((sum, step) => sum + (minutes >= step.minutes ? step.coins : 0), social * rewards.communityCoins);
-  const max = rewards.playSteps.reduce<number>((sum, step) => sum + step.coins, rewards.communityCoins);
+  const posted = Number(Boolean(state?.posts));
+  const interactionCap = rewards.interactionDailyCap;
+  const interactionEarned = Math.min(
+    interactionCap,
+    ((state?.comments ?? 0) + (state?.given ?? 0)) * rewards.interactionCoins,
+  );
+  const interactionMaxSteps = Math.floor(interactionCap / rewards.interactionCoins);
+  const interactionSteps = Math.min(
+    interactionMaxSteps,
+    Math.floor(interactionEarned / rewards.interactionCoins),
+  );
+  const earned = rewards.playSteps.reduce(
+    (sum, step) => sum + (minutes >= step.minutes ? step.coins : 0),
+    posted * rewards.postCoins + interactionEarned,
+  );
+  const max = rewards.playSteps.reduce<number>(
+    (sum, step) => sum + step.coins,
+    rewards.postCoins + interactionCap,
+  );
   const balance = state?.balance ?? 0;
   return <>
     {goal && <div className="gv-shop-goal gv-shop-task">
@@ -53,11 +69,15 @@ export function ShopMissions({ state, pending, goal, onOpenGoal }: {
         {pending && <p className="gv-muted" role="status"><RefreshCw size={15} /> Giờ chơi đang chờ đồng bộ</p>}
         {rewards.playSteps.map(({ minutes: target, coins }) =>
           <Task key={target} name={`Chơi game ${target} phút`} icon={Gamepad2} value={minutes} max={target} unit="phút" coins={coins} />)}
-        <Task name="Đăng bài hoặc bình luận hợp lệ" icon={MessageSquareText} value={social} coins={rewards.communityCoins} />
+        <Task name="Đăng bài kèm ảnh và gắn game" icon={MessageSquareText} value={posted} coins={rewards.postCoins} />
+        <Task name={`Thả tim hoặc bình luận (+${rewards.interactionCoins} xu/lượt)`} icon={Heart} value={interactionSteps} max={interactionMaxSteps} unit="lượt" coins={interactionCap} />
         <h3>Tuần này</h3>
         <p className="gv-muted">Chơi ít nhất 15 phút mỗi ngày, không cần liên tiếp. Tính lại vào thứ Hai.</p>
         {rewards.weeklySteps.map(({ days, coins }) =>
           <Task key={days} name={`Chơi game trong ${days} ngày`} icon={CalendarDays} value={progress?.weeklyDays ?? 0} max={days} unit="ngày" coins={coins} />)}
+        <p className="gv-muted">
+          Top 5 giờ chơi mỗi tuần nhận thêm: {rewards.weeklyTopCoins.map((c, i) => `Top ${i + 1} +${c} xu`).join(' · ')}.
+        </p>
       </div>
       <div>
         <h3>Làm quen với GameVault</h3>

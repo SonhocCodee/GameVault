@@ -19,6 +19,7 @@ import { registerCommentStickerRoutes } from './routes/comment-stickers.ts';
 import { registerDiscoveryRoutes } from './routes/discovery.ts';
 import { reconcileCalendarReleases, registerReleaseCalendarRoutes } from './routes/release-calendar.ts';
 import { registerPowerRoutes, maybeAutoRefreshPricing } from './routes/power.ts';
+import { settleWeeklyTopRewards } from './shop-missions.ts';
 
 // Routes
 import { handleHealth } from './routes/health.ts';
@@ -311,7 +312,7 @@ export default {
   async scheduled(_event: any, env: Env, executionCtx: any): Promise<void> {
     const work = _event?.cron === '15 * * * *'
       ? [reconcileCalendarReleases(env)]
-      : [maybeAutoRefreshPricing(env), refreshCatalogMetadata(env, 15)];
+      : [maybeAutoRefreshPricing(env), refreshCatalogMetadata(env, 15), settleWeeklyTopRewards(env)];
     const task = Promise.allSettled(work).then((results) => {
       for (const result of results) {
         if (result.status === 'rejected') {

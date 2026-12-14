@@ -14,6 +14,19 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.52',
+    date: '2026-12-14',
+    summary: 'Sửa lỗi xem thử theme trên màn hình chính và thiết kế lại hệ thống nhiệm vụ kiếm xu (tối đa 40 xu/ngày + thưởng Top 5 tuần).',
+    fixes: [
+      'Khắc phục lỗi bấm "Xem thử trên màn hình chính (10s)" không đổi giao diện do ShopView reset preview khi unmount.',
+    ],
+    improvements: [
+      'Cân bằng lại nhiệm vụ ngày (tối đa 40 xu/ngày): chơi game 1 giờ/ngày (+20 xu), đăng bài kèm ảnh + gắn game (+10 xu), thả tim & bình luận (+2 xu/lượt, tối đa 10 xu/ngày).',
+      'Bỏ nhiệm vụ viết giới thiệu hồ sơ, dồn xu sang nhiệm vụ đăng bài/bình luận và thả tim lần đầu.',
+      'Thêm thưởng Top 5 giờ chơi theo tuần: Top 1 (+50 xu) giảm dần đến Top 5 (+10 xu).',
+    ],
+  },
+  {
     version: '1.0.51',
     date: '2026-12-14',
     summary: 'Siết điều kiện nhập mã giới thiệu xuống 3 ngày đầu kể từ khi tạo tài khoản và nâng cấp giao diện trang mời trên web.',

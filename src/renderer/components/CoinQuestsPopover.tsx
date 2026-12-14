@@ -6,6 +6,7 @@ import {
   Coins,
   Copy,
   Gamepad2,
+  Heart,
   Link2,
   Loader2,
   LogIn,
@@ -43,13 +44,13 @@ const ONBOARDING_META: Array<{
   key: keyof typeof SHOP_REWARDS.onboarding;
   label: string;
   actionLabel?: string;
-  action?: 'profile' | 'library' | 'equip' | 'community';
+  action?: 'library' | 'equip' | 'community';
 }> = [
-  { key: 'profile', label: 'Viết giới thiệu trong hồ sơ cộng đồng', actionLabel: 'Mở hồ sơ', action: 'profile' },
   { key: 'library', label: 'Thêm game đầu tiên & đồng bộ thư viện', actionLabel: 'Đồng bộ', action: 'library' },
   { key: 'play', label: 'Chơi game đủ 15 phút lần đầu' },
   { key: 'equip', label: 'Trang bị avatar, khung hoặc nền hồ sơ', actionLabel: 'Tủ đồ', action: 'equip' },
   { key: 'community', label: 'Đăng bài hoặc bình luận hợp lệ lần đầu', actionLabel: 'Cộng đồng', action: 'community' },
+  { key: 'like', label: 'Thả tim bài viết hợp lệ lần đầu', actionLabel: 'Cộng đồng', action: 'community' },
 ];
 
 const formatCoins = (n: number) => `${new Intl.NumberFormat('vi-VN').format(n)} xu`;
@@ -93,14 +94,24 @@ export const CoinQuestsPopover: React.FC<CoinQuestsPopoverProps> = ({
   };
 
   const minutes = shopState?.playMinutes ?? 0;
-  const socialDone = Boolean(shopState?.posts || shopState?.comments);
+  const postDone = Boolean(shopState?.posts);
+  const interactionEarned = Math.min(
+    SHOP_REWARDS.interactionDailyCap,
+    ((shopState?.comments ?? 0) + (shopState?.given ?? 0)) * SHOP_REWARDS.interactionCoins,
+  );
+  const interactionMaxSteps = Math.floor(SHOP_REWARDS.interactionDailyCap / SHOP_REWARDS.interactionCoins);
+  const interactionSteps = Math.min(
+    interactionMaxSteps,
+    Math.floor(interactionEarned / SHOP_REWARDS.interactionCoins),
+  );
+  const interactionDone = interactionEarned >= SHOP_REWARDS.interactionDailyCap;
   const dailyEarned = SHOP_REWARDS.playSteps.reduce(
     (sum, step) => sum + (minutes >= step.minutes ? step.coins : 0),
-    socialDone ? SHOP_REWARDS.communityCoins : 0,
+    (postDone ? SHOP_REWARDS.postCoins : 0) + interactionEarned,
   );
   const dailyMax = SHOP_REWARDS.playSteps.reduce<number>(
     (sum, step) => sum + step.coins,
-    SHOP_REWARDS.communityCoins,
+    SHOP_REWARDS.postCoins + SHOP_REWARDS.interactionDailyCap,
   );
   const weeklyDays = shopState?.missions?.weeklyDays ?? 0;
   const completedOnboarding = new Set(shopState?.missions?.onboarding ?? []);
@@ -111,10 +122,9 @@ export const CoinQuestsPopover: React.FC<CoinQuestsPopoverProps> = ({
   const playBarTarget = nextPlayStep ? nextPlayStep.minutes : maxPlayTarget;
   const playBarPercent = Math.min(100, Math.round((minutes / playBarTarget) * 100));
 
-  const handleOnboardingAction = (action?: 'profile' | 'library' | 'equip' | 'community') => {
+  const handleOnboardingAction = (action?: 'library' | 'equip' | 'community') => {
     onClose();
-    if (action === 'profile') onOpenProfile();
-    else if (action === 'library') onOpenSync();
+    if (action === 'library') onOpenSync();
     else if (action === 'equip') onOpenShop('owned');
     else if (action === 'community') onOpenCommunityPost();
   };
@@ -238,7 +248,7 @@ export const CoinQuestsPopover: React.FC<CoinQuestsPopoverProps> = ({
                   style={{ width: `${playBarPercent}%` }}
                 />
               </div>
-              <div className="mt-2 grid grid-cols-4 gap-1.5">
+              <div className="mt-2 grid grid-cols-3 gap-1.5">
                 {SHOP_REWARDS.playSteps.map((step) => {
                   const done = minutes >= step.minutes;
                   return (
@@ -259,32 +269,32 @@ export const CoinQuestsPopover: React.FC<CoinQuestsPopoverProps> = ({
               </div>
             </div>
 
-            {/* Community daily task */}
+            {/* Community daily post task */}
             <div className="flex items-center justify-between gap-2 rounded-lg border border-amd-border bg-amd-card px-2.5 py-2">
               <div className="flex items-center gap-2 min-w-0">
                 <div
                   className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border ${
-                    socialDone
+                    postDone
                       ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
                       : 'border-sky-500/35 bg-sky-500/10 text-sky-300'
                   }`}
                 >
-                  {socialDone ? <Check className="h-3.5 w-3.5" /> : <MessageSquareText className="h-3.5 w-3.5" />}
+                  {postDone ? <Check className="h-3.5 w-3.5" /> : <MessageSquareText className="h-3.5 w-3.5" />}
                 </div>
                 <div className="min-w-0">
                   <div className="truncate text-xs font-semibold text-amd-text">
-                    Đăng bài hoặc bình luận
+                    Đăng bài cộng đồng
                   </div>
                   <div className="text-[10px] text-amd-muted">
-                    {socialDone ? 'Đã nhận thưởng hôm nay' : 'Tương tác hợp lệ trên Cộng đồng'}
+                    {postDone ? 'Đã nhận thưởng hôm nay' : 'Kèm ảnh và chọn game tương ứng'}
                   </div>
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                <span className={`text-[11px] font-bold tabular-nums ${socialDone ? 'text-emerald-300' : 'text-amber-300'}`}>
-                  +{SHOP_REWARDS.communityCoins} xu
+                <span className={`text-[11px] font-bold tabular-nums ${postDone ? 'text-emerald-300' : 'text-amber-300'}`}>
+                  +{SHOP_REWARDS.postCoins} xu
                 </span>
-                {!socialDone && (
+                {!postDone && (
                   <button
                     type="button"
                     onClick={() => {
@@ -294,6 +304,48 @@ export const CoinQuestsPopover: React.FC<CoinQuestsPopoverProps> = ({
                     className="rounded-md bg-sky-500/20 border border-sky-500/40 px-2 py-1 text-[10px] font-bold text-sky-300 transition hover:bg-sky-500 hover:text-white"
                   >
                     Đăng bài
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Like & comment daily cap task */}
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-amd-border bg-amd-card px-2.5 py-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border ${
+                    interactionDone
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                      : 'border-rose-500/35 bg-rose-500/10 text-rose-300'
+                  }`}
+                >
+                  {interactionDone ? <Check className="h-3.5 w-3.5" /> : <Heart className="h-3.5 w-3.5" />}
+                </div>
+                <div className="min-w-0">
+                  <div className="truncate text-xs font-semibold text-amd-text">
+                    Thả tim &amp; bình luận ({interactionSteps}/{interactionMaxSteps} lượt)
+                  </div>
+                  <div className="text-[10px] text-amd-muted">
+                    {interactionDone
+                      ? `Đã đạt tối đa ${SHOP_REWARDS.interactionDailyCap} xu hôm nay`
+                      : `+${SHOP_REWARDS.interactionCoins} xu mỗi lượt · Tối đa ${SHOP_REWARDS.interactionDailyCap} xu/ngày`}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className={`text-[11px] font-bold tabular-nums ${interactionDone ? 'text-emerald-300' : 'text-amber-300'}`}>
+                  {interactionEarned}/{SHOP_REWARDS.interactionDailyCap} xu
+                </span>
+                {!interactionDone && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenCommunityPost();
+                    }}
+                    className="rounded-md bg-rose-500/20 border border-rose-500/40 px-2 py-1 text-[10px] font-bold text-rose-300 transition hover:bg-rose-500 hover:text-white"
+                  >
+                    Cộng đồng
                   </button>
                 )}
               </div>
@@ -339,6 +391,9 @@ export const CoinQuestsPopover: React.FC<CoinQuestsPopoverProps> = ({
                 );
               })}
             </div>
+            <p className="text-[10px] text-amd-muted">
+              Top 5 giờ chơi tuần: {SHOP_REWARDS.weeklyTopCoins.map((c, i) => `Top ${i + 1} +${c}`).join(' · ')} xu
+            </p>
           </section>
 
           {/* Section 3: Referral Invite Box */}

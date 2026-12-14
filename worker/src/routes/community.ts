@@ -66,7 +66,7 @@ import {
   updateCommunityNowPlaying,
 } from "../community-live.ts";
 import { followStats, registerFollowRoutes } from "./follows.ts";
-import { insertShopComment, shopLooks } from "./shop.ts";
+import { grantShopPostReward, insertShopComment, shopLooks } from "./shop.ts";
 import {
   boundedBody,
   communityFailure,
@@ -2808,6 +2808,7 @@ async function handleNowPlayingActivityAction(
         "Selected uploads changed. Please retry the post.",
         409,
       );
+    await grantShopPostReward(env, { id, uid: user.uid, gameKey, imageCount: imageKeys.length });
     if (env.COMMUNITY_LIVE) {
       const announce = broadcastCommunityPost(env, id);
       if (ctx.executionCtx) ctx.executionCtx.waitUntil(announce);

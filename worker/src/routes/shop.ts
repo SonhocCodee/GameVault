@@ -30,15 +30,43 @@ async function config(env: Env) {
   }
 }
 
+export async function grantShopPostReward(env: Env, post: {
+  id: string; uid: string; gameKey: string; imageCount: number;
+}): Promise<void> {
+  if (post.imageCount <= 0 || !post.gameKey.trim()) return;
+  try {
+    await env.DB.prepare(`INSERT OR IGNORE INTO shop_ledger(event_id,uid,day,reason,amount,source_id)
+      SELECT ?,?,date('now','+7 hours'),'post',?,?
+      WHERE EXISTS(SELECT 1 FROM shop_config WHERE launched_at IS NOT NULL)
+        AND NOT EXISTS(SELECT 1 FROM shop_ledger WHERE uid=? AND day=date('now','+7 hours') AND reason='post')`)
+      .bind(`post:${post.id}`, post.uid, SHOP_REWARDS.postCoins, post.id, post.uid).run();
+  } catch (error) {
+    if (!missingShop(error)) throw error;
+  }
+}
+
 export async function insertShopComment(env: Env, insert: D1PreparedStatement, comment: {
   id: string; uid: string; postId: string; postAuthor: string; body: string;
 }): Promise<void> {
-  if (comment.uid === comment.postAuthor) { await insert.run(); return; }
+  if (comment.uid === comment.postAuthor || !comment.body.trim()) { await insert.run(); return; }
   const credit = env.DB.prepare(`INSERT OR IGNORE INTO shop_ledger(event_id,uid,day,reason,amount,source_id,subject_id)
     SELECT ?,?,date('now','+7 hours'),'comment',?,?,?
     WHERE EXISTS(SELECT 1 FROM shop_config WHERE launched_at IS NOT NULL)
-      AND NOT EXISTS(SELECT 1 FROM shop_ledger WHERE uid=? AND day=date('now','+7 hours') AND reason IN ('post','comment'))`)
-    .bind(`comment:${comment.id}`, comment.uid, SHOP_REWARDS.communityCoins, comment.id, comment.postId, comment.uid);
+      AND (SELECT coalesce(sum(amount),0) FROM shop_ledger
+           WHERE uid=? AND day=date('now','+7 hours') AND reason IN ('comment','like_given')) + ? <= ?
+      AND NOT EXISTS(SELECT 1 FROM shop_ledger WHERE uid=? AND day=date('now','+7 hours') AND reason='comment' AND subject_id=?)`)
+    .bind(
+      `comment:${comment.id}`,
+      comment.uid,
+      SHOP_REWARDS.interactionCoins,
+      comment.id,
+      comment.postId,
+      comment.uid,
+      SHOP_REWARDS.interactionCoins,
+      SHOP_REWARDS.interactionDailyCap,
+      comment.uid,
+      comment.postId,
+    );
   try {
     await env.DB.batch([insert, credit]);
   } catch (error) {

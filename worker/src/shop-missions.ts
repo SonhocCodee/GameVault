@@ -1,7 +1,7 @@
-import { SHOP_REWARDS, type ShopState } from '../../src/shared/shop.ts';
+import { SHOP_REWARDS, shopDayKey, shopDayNumber, type ShopState } from '../../src/shared/shop.ts';
 import type { Env } from './types.ts';
 
-const { playSteps, weeklySteps, hourSteps, daySteps, onboarding } = SHOP_REWARDS;
+const { playSteps, weeklySteps, weeklyTopCoins, hourSteps, daySteps, onboarding } = SHOP_REWARDS;
 const activeSeconds = playSteps[0].minutes * 60;
 
 // Evaluate the week of the actual game session, even when an offline upload
@@ -32,13 +32,11 @@ export async function missionProgress(env: Env, uid: string, day: string): Promi
 export function accountMissions(env: Env, uid: string, day: string) {
   return env.DB.prepare(`INSERT OR IGNORE INTO shop_ledger(event_id,uid,day,reason,amount,source_id)
     SELECT 'onboarding:'||?||':'||task,?,?,'onboarding',coins,task FROM (
-      SELECT 'profile' AS task, ? AS coins WHERE EXISTS (
-        SELECT 1 FROM community_profiles WHERE uid=? AND trim(bio)<>'' AND suspended=0)
-      UNION ALL SELECT 'library',? WHERE EXISTS (
+      SELECT 'library' AS task, ? AS coins WHERE EXISTS (
         SELECT 1 FROM user_library WHERE uid=? AND is_deleted=0)
       UNION ALL SELECT 'equip',? WHERE EXISTS (
         SELECT 1 FROM shop_equipped WHERE uid=?)
-    )`).bind(uid, uid, day, onboarding.profile, uid, onboarding.library, uid, onboarding.equip, uid);
+    )`).bind(uid, uid, day, onboarding.library, uid, onboarding.equip, uid);
 }
 
 // The ledger's primary key makes threshold credits idempotent on retries.
@@ -67,4 +65,54 @@ export function playMissions(env: Env, uid: string, day: string) {
       .bind(day, day, uid, onboarding.play, day, JSON.stringify(weeklySteps), JSON.stringify(hourSteps),
         JSON.stringify(daySteps), uid, uid, day),
   ];
+}
+
+export async function settleWeeklyTopRewards(
+  env: Env,
+  nowMs = Date.now(),
+): Promise<Array<{ uid: string; rank: number; coins: number }>> {
+  const todayVN = shopDayKey(shopDayNumber(Math.floor(nowMs / 1000)));
+  const bounds = await env.DB.prepare(
+    `SELECT date(?,'weekday 0','-13 days') AS weekStart, date(?,'weekday 0','-7 days') AS weekEnd`,
+  ).bind(todayVN, todayVN).first<{ weekStart: string; weekEnd: string }>();
+  if (!bounds?.weekStart || !bounds?.weekEnd) return [];
+
+  const launched = await env.DB.prepare(
+    'SELECT 1 AS ok FROM shop_config WHERE launched_at IS NOT NULL LIMIT 1',
+  ).first<{ ok: number }>();
+  if (!launched) return [];
+
+  const already = await env.DB.prepare(
+    "SELECT 1 AS ok FROM shop_ledger WHERE reason='weekly_top' AND source_id=? LIMIT 1",
+  ).bind(bounds.weekStart).first<{ ok: number }>();
+  if (already) return [];
+
+  const leaders = (await env.DB.prepare(`
+    SELECT a.uid, sum(a.seconds) AS totalSeconds
+    FROM shop_activity a
+    LEFT JOIN community_profiles cp ON cp.uid = a.uid
+    WHERE a.day BETWEEN ? AND ?
+      AND COALESCE(cp.suspended, 0) = 0
+    GROUP BY a.uid
+    HAVING totalSeconds > 0
+    ORDER BY totalSeconds DESC, a.uid ASC
+    LIMIT ?
+  `).bind(bounds.weekStart, bounds.weekEnd, weeklyTopCoins.length).all<{ uid: string; totalSeconds: number }>()).results ?? [];
+
+  if (!leaders.length) return [];
+
+  const statements = leaders.map((leader, index) => {
+    const coins = weeklyTopCoins[index] ?? 0;
+    return env.DB.prepare(
+      `INSERT OR IGNORE INTO shop_ledger(event_id,uid,day,reason,amount,source_id)
+       VALUES (?, ?, ?, 'weekly_top', ?, ?)`,
+    ).bind(`weekly_top:${bounds.weekStart}:${leader.uid}`, leader.uid, todayVN, coins, bounds.weekStart);
+  });
+
+  await env.DB.batch(statements);
+  return leaders.map((leader, index) => ({
+    uid: leader.uid,
+    rank: index + 1,
+    coins: weeklyTopCoins[index] ?? 0,
+  }));
 }
