@@ -79,7 +79,7 @@ test('failure on the second credit rolls back both rewards and allows retry',asy
 test('one immutable referral per new account, no self referrals or late claims',async()=>{
   const {db,call,code} = await fixture();
   assert.equal((await call('a',{code})).status,409);
-  db.exec("UPDATE users SET created_at=datetime('now','-7 days') WHERE uid='b'");
+  db.exec("UPDATE users SET created_at=datetime('now','-3 days') WHERE uid='b'");
   assert.equal((await call('b',{code})).status,409);
   db.exec("UPDATE users SET created_at=datetime('now') WHERE uid='b'");
   assert.equal((await call('b',{code})).status,200);

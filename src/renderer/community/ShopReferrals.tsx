@@ -120,7 +120,7 @@ export function ShopReferrals({ api, desktop, invite, refresh, onDismiss, onAcce
         </section>
         <h3>Nhận xu như thế nào?</h3>
         <ol className="gv-invite-steps">
-          <li>Bạn mới đăng nhập Google, xác nhận link hoặc nhập mã trong 7 ngày đầu.</li>
+          <li>Bạn mới đăng nhập Google, xác nhận link hoặc nhập mã trong 3 ngày đầu.</li>
           <li>Trong 14 ngày sau khi nhận lời mời, thêm ít nhất một game và chơi tổng cộng 60 phút trong ít nhất 2 ngày khác nhau.</li>
           <li>Đồng bộ thư viện và giờ chơi để cả hai tự nhận xu. Một số lượt mời cần được kiểm tra thêm.</li>
         </ol>

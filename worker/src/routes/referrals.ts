@@ -82,7 +82,7 @@ export function registerReferralRoutes(router: Router) {
     });
   const handle: RouteHandler = async (request,env) => {
     const {uid} = await requireUser(request,env);
-    const eligibleUntil = await env.DB.prepare(`SELECT strftime('%Y-%m-%dT%H:%M:%SZ',created_at,'+7 days') AS deadline
+    const eligibleUntil = await env.DB.prepare(`SELECT strftime('%Y-%m-%dT%H:%M:%SZ',created_at,'+3 days') AS deadline
       FROM users WHERE uid=? AND EXISTS(SELECT 1 FROM shop_config WHERE enabled=1 AND launched_at IS NOT NULL)`)
       .bind(uid).first<string>('deadline');
     if (!eligibleUntil) throw new CommunityError('Cửa hàng đang đóng.',403);
@@ -99,7 +99,7 @@ export function registerReferralRoutes(router: Router) {
           AND NOT EXISTS(SELECT 1 FROM community_profiles WHERE uid=shop_codes.uid AND suspended=1)
           AND NOT EXISTS(SELECT 1 FROM shop_referrals WHERE inviter=? AND invitee=shop_codes.uid)
         RETURNING invitee`).bind(uid,code,uid,eligibleUntil,uid).first();
-      if (!accepted) throw new CommunityError('Mã không hợp lệ, đã nhận lời mời hoặc đã quá 7 ngày.',409);
+      if (!accepted) throw new CommunityError('Mã không hợp lệ, đã nhận lời mời hoặc đã quá 3 ngày.',409);
     }
     await settleReferral(env,uid);
     return jsonResponse(await referralState(env,uid,eligibleUntil));

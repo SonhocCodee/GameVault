@@ -5,6 +5,26 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
+## [2026-12-14 15:40] — Máy: CNTT-PM6 — Branch: dev → main (v1.0.51)
+
+### Tóm tắt công việc
+- Phát hành **GameVault v1.0.51** siết điều kiện nhập mã giới thiệu xuống **3 ngày** và cập nhật trang mời live trên `gametracking.id.vn`:
+  - **Giới hạn 3 ngày nhập mã mời (`worker/src/routes/referrals.ts`, `src/renderer/community/ShopReferrals.tsx`, `status-worker/pages/invite.html`, `tests/shop-referrals.test.js`)**: đổi từ `+7 days` sang `+3 days`, chặn mọi tài khoản tạo quá 3 ngày và khóa 1 lần nhập duy nhất.
+  - **Deploy live**: đã deploy `game-vault-worker` (`57f71027-98ce-4f72-b85c-6f63fcffb75f`) và `status-worker` (`72f74a89-1b40-4f9b-b524-a2b3d92e0bb3`) lên `gametracking.id.vn`.
+
+### File chính đã thay đổi
+- `package.json`, `package-lock.json`, `src/shared/changelog.ts`
+- `worker/src/routes/referrals.ts`, `src/renderer/community/ShopReferrals.tsx`, `status-worker/pages/invite.html`, `status-worker/index.js`, `tests/shop-referrals.test.js`
+- `PENDING_PUSH.md`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit` & `npx tsc --noEmit -p worker/tsconfig.json`: PASS
+- `tests/shop-referrals.test.js`: 6/6 PASS
+- `npm run build`: PASS
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã kích hoạt workflow release GitHub cho `v1.0.51` trên `main`; `PENDING_PUSH.md` đã được làm sạch.
+
 ## [2026-12-14 15:15] — Máy: CNTT-PM6 — Branch: dev → main (status-worker invite UI)
 
 ### Tóm tắt công việc

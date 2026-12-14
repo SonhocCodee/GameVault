@@ -14,6 +14,16 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.51',
+    date: '2026-12-14',
+    summary: 'Siết điều kiện nhập mã giới thiệu xuống 3 ngày đầu kể từ khi tạo tài khoản và nâng cấp giao diện trang mời trên web.',
+    improvements: [
+      'Cập nhật điều kiện nhận lời mời: tài khoản mới chỉ được nhập mã/xác nhận link mời 1 lần duy nhất trong vòng 3 ngày đầu.',
+      'Nâng cấp trang web lời mời (gametracking.id.vn/invite/...) với hiệu ứng nền động và hướng dẫn trực quan.',
+    ],
+    fixes: [],
+  },
+  {
     version: '1.0.50',
     date: '2026-12-14',
     summary: 'Khắc phục hiện tượng nhảy/giật UI khi chuyển từ Cộng đồng về Thư viện (đặc biệt trên theme Phantom Blade Zero) và đồng bộ hiển thị avatar/khung trên bài đăng chế độ DEV.',
