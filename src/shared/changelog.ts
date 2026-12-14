@@ -14,6 +14,14 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.53',
+    date: '2026-12-14',
+    summary: 'Tắt tiếng triệt để cho video nền của các theme động.',
+    fixes: [
+      'Khóa cứng trạng thái tắt tiếng (muted, defaultMuted, volume = 0) trên ThemeMotionVideo để video nền của theme không bao giờ phát ra âm thanh.',
+    ],
+  },
+  {
     version: '1.0.52',
     date: '2026-12-14',
     summary: 'Sửa lỗi xem thử theme trên màn hình chính và thiết kế lại hệ thống nhiệm vụ kiếm xu (tối đa 40 xu/ngày + thưởng Top 5 tuần).',

@@ -3,6 +3,16 @@ import type { ShopItem } from '../../shared/shop.ts';
 
 const REMOTE_SHOP_ASSET_BASE = 'https://gametracking.id.vn/community/';
 
+function enforceMute(video: HTMLVideoElement | null) {
+  if (!video) return;
+  video.defaultMuted = true;
+  video.muted = true;
+  video.volume = 0;
+  if (!video.hasAttribute('muted')) {
+    video.setAttribute('muted', '');
+  }
+}
+
 export function ThemeMotionVideo({ item, paused = false }: { item: ShopItem; paused?: boolean }) {
   const isProdFile = typeof window !== 'undefined' && import.meta.env.PROD && window.location.protocol === 'file:';
   const [blocked, setBlocked] = useState(true);
@@ -66,6 +76,7 @@ export function ThemeMotionVideo({ item, paused = false }: { item: ShopItem; pau
     if (canPlay && !started) setStarted(true);
     const video = videoRef.current;
     if (!video) return;
+    enforceMute(video);
     if (canPlay) void video.play().catch(() => {});
     else video.pause();
   }, [canPlay, started, src]);
@@ -74,7 +85,10 @@ export function ThemeMotionVideo({ item, paused = false }: { item: ShopItem; pau
   const showFrame = playing || (!canPlay && !failed);
   return <video
     className="gv-theme-motion-video"
-    ref={videoRef}
+    ref={(el) => {
+      videoRef.current = el;
+      enforceMute(el);
+    }}
     aria-hidden="true"
     style={{ opacity: showFrame ? 1 : 0, pointerEvents: 'none' }}
     tabIndex={-1}
@@ -86,7 +100,14 @@ export function ThemeMotionVideo({ item, paused = false }: { item: ShopItem; pau
     playsInline
     disablePictureInPicture
     disableRemotePlayback
-    onPlaying={() => setPlaying(true)}
+    onLoadStart={(e) => enforceMute(e.currentTarget)}
+    onLoadedMetadata={(e) => enforceMute(e.currentTarget)}
+    onPlay={(e) => enforceMute(e.currentTarget)}
+    onPlaying={(e) => {
+      enforceMute(e.currentTarget);
+      setPlaying(true);
+    }}
+    onVolumeChange={(e) => enforceMute(e.currentTarget)}
     onPause={() => setPlaying(false)}
     onError={() => {
       if (cachedSrc) {

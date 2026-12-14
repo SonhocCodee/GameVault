@@ -5,6 +5,25 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
+## [2026-12-14 16:11] — Máy: CNTT-PM6 — Branch: dev → main (v1.0.53)
+
+### Tóm tắt công việc
+- Phát hành **GameVault v1.0.53**:
+  - **Khóa cứng tắt tiếng video nền theme (`src/renderer/components/ThemeMotionVideo.tsx`)**: thêm `enforceMute` (`defaultMuted = true`, `muted = true`, `volume = 0`, giữ attribute `muted`) trên `ref`, `useEffect` và các sự kiện `onLoadStart`, `onLoadedMetadata`, `onPlay`, `onPlaying`, `onVolumeChange` để chặn triệt để trường hợp phát âm thanh từ `wallpaper.webm`.
+
+### File chính đã thay đổi
+- `package.json`, `package-lock.json`, `src/shared/changelog.ts`
+- `src/renderer/components/ThemeMotionVideo.tsx`
+- `PENDING_PUSH.md`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS
+- `npm run build`: PASS
+- `npm test`: 1046 tests (1042 pass, 0 fail, 4 skipped)
+
+### Bàn giao cho máy kia (Notes / Next)
+- Tiếp tục giữ lưu ý trong `PENDING_PUSH.md` cho phần Worker của v1.0.52 (chạy `npx wrangler d1 migrations apply game-vault-d1 --remote` và `npm run deploy:worker` trên máy có quyền Cloudflare API).
+
 ## [2026-12-14 16:03] — Máy: CNTT-PM6 — Branch: dev → main (v1.0.52)
 
 ### Tóm tắt công việc

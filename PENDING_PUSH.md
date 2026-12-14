@@ -4,6 +4,9 @@
 > Sau khi push & deploy xong toàn bộ các mục bên dưới, session thực hiện phải **tự làm sạch** nội dung danh sách này.
 
 <!-- PENDING_ITEMS_START -->
+- **Khóa cứng tắt tiếng cho video nền theme (`src/renderer/components/ThemeMotionVideo.tsx`)**:
+  - Thêm `enforceMute` (`defaultMuted = true`, `muted = true`, `volume = 0`, giữ attribute `muted`) tại `ref`, `useEffect`, `onLoadStart`, `onLoadedMetadata`, `onPlay`, `onPlaying`, `onVolumeChange` để chặn triệt để trường hợp React/Chromium phát audio từ file `wallpaper.webm` của theme.
+  - **Kiểm tra**: `npx tsc --noEmit` (pass).
 - **Thiết kế lại hệ thống nhiệm vụ (tối đa 40 xu/ngày + Top 5 tuần) & sửa preview theme (`ShopView.tsx`, `src/shared/shop.ts`, `worker/src/routes/shop.ts`, `worker/src/routes/community.ts`, `worker/src/shop-missions.ts`, `worker/src/index.ts`, `worker/migrations/0037_shop_missions_rebalance.sql`, `worker/migrations/0038_shop_missions_v2.sql`, `ShopMissions.tsx`, `CoinQuestsPopover.tsx`, `tests/shop.test.js`)**:
   - Sửa lỗi bấm *"Xem thử trên màn hình chính (10s)"* bị `ShopView` unmount reset mất theme.
   - Nhiệm vụ ngày (tối đa **40 xu/ngày**): chơi game 1h/ngày (`15p: +8`, `30p: +6`, `60p: +6` = `20 xu`), đăng bài riêng `+10 xu/ngày` (bắt buộc kèm ảnh + gắn game tương ứng), thả tim + bình luận `+2 xu/lượt` (tối đa `10 xu/ngày` tổng cả 2).
