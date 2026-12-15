@@ -5,6 +5,30 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
+<!-- LATEST_FIRST -->
+## [2026-12-15 19:48] — Máy: MacPro — Branch: dev → main (v1.0.55)
+
+### Tóm tắt công việc
+- Phát hành **GameVault v1.0.55** sửa lỗi không đo được công suất GPU AMD thế hệ mới (RDNA 4 / Radeon RX 9070 XT) và bảo vệ shortcut khởi động Windows khi chạy dev:
+  - **Đọc cảm biến AMD ADLX gốc (`src/main/power/gpu-power.ts`)**: bổ sung `initAdlx()` / `sampleAdlx()` gọi trực tiếp `amdadlx64.dll` qua `koffi` (`ADLXInitialize`, `IADLXPerformanceMonitoringServices::GetCurrentGPUMetrics`, `GPUTotalBoardPower`, `GPUPower`, `GPUUsage`, `GPUTemperature`), ưu tiên GPU rời và giải phóng COM refcount đúng chuẩn; giữ `sampleAdl()` (`atiadlxx.dll`, mở rộng 64 adapter) làm fallback.
+  - **Cập nhật bảng TDP dự phòng (`src/main/power/gpu-power.ts`)**: thêm RX 9070 XT / 9070 / 9060 XT / 9060 và NVIDIA RTX 50-series vào `estimateGpuTdpFromName()`.
+  - **Bảo vệ Windows Startup & Playtime Watch (`src/main/main.ts`, `src/main/settings.ts`, `tests/settings.test.js`)**: chỉ tạo/sửa shortcut Windows Startup và Playtime Watch khi `app.isPackaged` là `true`, tôn trọng `appStartupEnabled` khi sửa shortcut.
+
+### File chính đã thay đổi
+- `package.json`, `package-lock.json`, `src/shared/changelog.ts`, `PUSH_LOG.md`
+- `src/main/power/gpu-power.ts`, `src/main/main.ts`, `src/main/settings.ts`, `tests/settings.test.js`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS (exit 0)
+- `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `npm run build`: PASS (exit 0)
+- `npm test`: 1050/1050 PASS (177 suites, 0 failed, 0 skipped)
+- `npx electron scripts/probe-power-hardware.mjs` (trên AMD Radeon RX 7800 XT): `gpu` đọc thành công qua `adlx` (`55 W`, `5% load`, `49°C`).
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã đẩy `dev`, `main` và tag `v1.0.55` kích hoạt workflow release Windows Installer trên GitHub.
+- Lưu ý trong `PENDING_PUSH.md` cho phần Worker của v1.0.52 vẫn giữ nguyên nếu máy có quyền Cloudflare API cần đối chiếu.
+
 ## 2026-12-14 — GameVault v1.0.54 (dev → main)
 
 - Ship private desktop chat with player search, real-time delivery, message history, unread counts, blocking and Windows notifications.

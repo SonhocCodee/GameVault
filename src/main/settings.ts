@@ -570,6 +570,7 @@ export interface RepairWindowsShortcutsOptions {
   appDataDir: string;
   exePath: string;
   appUserModelId: string;
+  appStartupEnabled?: boolean;
   readShortcutLink: (shortcutPath: string) => WindowsShortcutDetails;
   writeShortcutLink: (
     shortcutPath: string,
@@ -582,6 +583,7 @@ export interface RepairWindowsShortcutsOptions {
 
 export interface RepairWindowsShortcutsResult {
   removedStaleElectronLnk: boolean;
+  removedStaleStartupLnk: boolean;
   updatedStartMenuLnk: boolean;
   updatedStartupLnk: boolean;
 }
@@ -593,15 +595,17 @@ function normalizeWinPath(value: string): string {
 /**
  * Repairs Windows Start Menu & Startup shortcuts after auto-updates or older
  * dev runs: deletes stale `Electron.lnk` entries that hijacked GameVault's
- * AppUserModelID, syncs `Start Menu\Programs\GameVault.lnk` to the packaged
- * AUMID/icon, and fixes `Startup\GameVault.lnk` icons that pointed inside
- * `app.asar` (unreadable by Explorer).
+ * AppUserModelID, repairs/removes `Startup\GameVault.lnk` if hijacked by
+ * dev `electron.exe`, syncs `Start Menu\Programs\GameVault.lnk` to the
+ * packaged AUMID/icon, and fixes `Startup\GameVault.lnk` icons that pointed
+ * inside `app.asar` (unreadable by Explorer).
  */
 export function repairWindowsAppShortcuts(
   options: RepairWindowsShortcutsOptions,
 ): RepairWindowsShortcutsResult {
   const result: RepairWindowsShortcutsResult = {
     removedStaleElectronLnk: false,
+    removedStaleStartupLnk: false,
     updatedStartMenuLnk: false,
     updatedStartupLnk: false,
   };
@@ -664,21 +668,39 @@ export function repairWindowsAppShortcuts(
   try {
     if (exists(startupLnk)) {
       const info = options.readShortcutLink(startupLnk);
-      const targetMatches = normalizeWinPath(info.target || '') === normalizedExe;
-      const badIcon = !info.icon || /\.asar[\\/]/i.test(info.icon);
-      if (
-        targetMatches &&
-        (badIcon || info.appUserModelId !== options.appUserModelId)
-      ) {
-        options.writeShortcutLink(startupLnk, 'update', {
-          target: options.exePath,
-          cwd: path.dirname(options.exePath),
-          args: info.args || '--hidden',
-          icon: options.exePath,
-          iconIndex: 0,
-          appUserModelId: options.appUserModelId,
-        });
-        result.updatedStartupLnk = true;
+      const isDevElectronTarget = /[\\/]electron\.exe$/i.test(info.target || '');
+      if (isDevElectronTarget) {
+        if (options.appStartupEnabled === false) {
+          unlink(startupLnk);
+          result.removedStaleStartupLnk = true;
+        } else {
+          options.writeShortcutLink(startupLnk, 'replace', {
+            target: options.exePath,
+            cwd: path.dirname(options.exePath),
+            args: '--hidden',
+            icon: options.exePath,
+            iconIndex: 0,
+            appUserModelId: options.appUserModelId,
+          });
+          result.updatedStartupLnk = true;
+        }
+      } else {
+        const targetMatches = normalizeWinPath(info.target || '') === normalizedExe;
+        const badIcon = !info.icon || /\.asar[\\/]/i.test(info.icon);
+        if (
+          targetMatches &&
+          (badIcon || info.appUserModelId !== options.appUserModelId)
+        ) {
+          options.writeShortcutLink(startupLnk, 'update', {
+            target: options.exePath,
+            cwd: path.dirname(options.exePath),
+            args: info.args || '--hidden',
+            icon: options.exePath,
+            iconIndex: 0,
+            appUserModelId: options.appUserModelId,
+          });
+          result.updatedStartupLnk = true;
+        }
       }
     }
   } catch (err) {
@@ -844,10 +866,17 @@ export async function togglePlaytimeWatch(enable: boolean): Promise<boolean> {
   try {
     if (enable) {
       const logPath = getPlaytimeWatchLogPath();
+      const psExePath = path.join(
+        process.env.SystemRoot || 'C:\\Windows',
+        'System32',
+        'WindowsPowerShell',
+        'v1.0',
+        'powershell.exe',
+      );
       const psCmd = `
         $ws = New-Object -ComObject WScript.Shell
         $link = $ws.CreateShortcut('${escLocal(lnkPath)}')
-        $link.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+        $link.TargetPath = '${escLocal(psExePath)}'
         $link.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${escLocal(scriptPath)}" -LogPath "${escLocal(logPath)}"'
         $link.WorkingDirectory = '${escLocal(path.dirname(scriptPath))}'
         $link.Description = 'GameVault Playtime Watchdog - dem gio cho ngam'

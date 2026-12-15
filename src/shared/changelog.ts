@@ -14,6 +14,19 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.55',
+    date: '2026-12-15',
+    summary: 'Sửa lỗi đo công suất card đồ họa AMD thế hệ mới (RDNA 4 / Radeon RX 9070 XT) và bảo vệ shortcut khởi động Windows.',
+    improvements: [
+      'Bổ sung đọc cảm biến công suất, tải GPU và nhiệt độ trực tiếp qua AMD ADLX (amdadlx64.dll) với ưu tiên Total Board Power và GPU rời, giữ ADL2 (atiadlxx.dll) làm dự phòng.',
+      'Cập nhật bảng ước tính TDP dự phòng cho các dòng card mới như AMD Radeon RX 9070 XT / 9070 / 9060 và NVIDIA RTX 50-series.',
+    ],
+    fixes: [
+      'Khắc phục tình trạng card AMD Radeon RX 9070 XT hiển thị 0.0 W ("Chưa có cảm biến") trong mục Điện năng.',
+      'Chỉ sửa/tạo shortcut Windows Startup và Playtime Watch khi chạy bản cài đặt chính thức (packaged), tránh ghi đè khi chạy bản dev.',
+    ],
+  },
+  {
     version: '1.0.54',
     date: '2026-12-14',
     summary: 'Nhắn tin riêng ngay trong GameVault để rủ bạn chơi mà không cần liên kết Discord.',

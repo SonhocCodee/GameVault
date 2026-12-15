@@ -587,7 +587,7 @@ function resolveAppIcon(): Electron.NativeImage | undefined {
   return undefined;
 }
 
-function repairPackagedWindowsShortcuts(): void {
+function repairPackagedWindowsShortcuts(appStartupEnabled?: boolean): void {
   if (process.platform !== 'win32' || !app.isPackaged) return;
   const appDataDir = process.env.APPDATA || '';
   if (!appDataDir) return;
@@ -596,6 +596,7 @@ function repairPackagedWindowsShortcuts(): void {
       appDataDir,
       exePath: app.getPath('exe'),
       appUserModelId: WINDOWS_APP_USER_MODEL_ID,
+      appStartupEnabled,
       readShortcutLink: (shortcutPath) => shell.readShortcutLink(shortcutPath),
       writeShortcutLink: (shortcutPath, operation, options) =>
         shell.writeShortcutLink(shortcutPath, operation, options),
@@ -1404,10 +1405,10 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     if (patch.highlightCaptureEnabled !== undefined) {
       updateHighlightCaptureConfig(updated);
     }
-    if (patch.appStartupEnabled !== undefined) {
+    if (patch.appStartupEnabled !== undefined && app.isPackaged) {
       toggleAppStartup(updated.appStartupEnabled, getAppStartupLaunchInfo()).catch(() => {});
     }
-    if (patch.playtimeWatchEnabled !== undefined) {
+    if (patch.playtimeWatchEnabled !== undefined && app.isPackaged) {
       togglePlaytimeWatch(updated.playtimeWatchEnabled).catch(() => {});
     }
     const ptWatch = getPlaytimeWatchImporter();
@@ -1484,6 +1485,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   });
 
   ipcMain.handle('settings:toggleAppStartup', async (_event, enable: boolean) => {
+    if (!app.isPackaged) return false;
     return toggleAppStartup(enable, getAppStartupLaunchInfo());
   });
 
@@ -1492,6 +1494,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   });
 
   ipcMain.handle('settings:togglePlaytimeWatch', async (_event, enable: boolean) => {
+    if (!app.isPackaged) return false;
     return togglePlaytimeWatch(enable);
   });
 
@@ -1935,7 +1938,7 @@ app.whenReady().then(() => {
   // Settings must be known before the window exists: auto-start launches
   // with --hidden and the window then opens straight into the tray
   const appSettings = loadAppSettings();
-  if (applyDefaultAppStartup(getAppStartupLaunchInfo())) {
+  if (app.isPackaged && applyDefaultAppStartup(getAppStartupLaunchInfo())) {
     appSettings.appStartupEnabled = true;
   }
   if (applyDefaultFpsPublicSharing()) {
@@ -1957,7 +1960,7 @@ app.whenReady().then(() => {
 
   // Repair Windows Start Menu / Startup shortcuts before creating the window
   // so taskbar icon resolution never falls back to a stale Electron.lnk
-  repairPackagedWindowsShortcuts();
+  repairPackagedWindowsShortcuts(appSettings.appStartupEnabled);
 
   createTray();
   lifecycle.initStartup(startHidden);
@@ -2029,12 +2032,13 @@ app.whenReady().then(() => {
     }
   );
 
-  // Re-ensure the Startup shortcut exists (e.g. after a folder cleanup)
-  if (appSettings.appStartupEnabled) {
+  // Re-ensure the Startup shortcut exists (e.g. after a folder cleanup) — packaged only,
+  // so dev runs never hijack Windows Startup with electron.exe
+  if (app.isPackaged && appSettings.appStartupEnabled) {
     toggleAppStartup(true, getAppStartupLaunchInfo())
       .then((ok) => {
         console.log(`[main] Startup shortcut ensured: ${ok}`);
-        if (ok) repairPackagedWindowsShortcuts();
+        if (ok) repairPackagedWindowsShortcuts(appSettings.appStartupEnabled);
       })
       .catch((err) => console.warn('[main] Startup ensure failed:', err));
   }
@@ -2042,7 +2046,7 @@ app.whenReady().then(() => {
   // Playtime watchdog: keep the Startup shortcut fresh and the background
   // counter running (its mutex dedupes instances) — it counts playtime
   // even while GameVault is closed and this importer syncs the log on launch
-  if (appSettings.playtimeWatchEnabled) {
+  if (app.isPackaged && appSettings.playtimeWatchEnabled) {
     ensurePlaytimeWatch();
   }
   const ptWatch = getPlaytimeWatchImporter();

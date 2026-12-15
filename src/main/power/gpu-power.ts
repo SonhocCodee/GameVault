@@ -34,6 +34,33 @@ interface NvmlContext {
   nvmlDeviceGetTemperature: any;
 }
 
+interface AdlxGpuEntry {
+  handle: any;
+  release: any;
+  name: string | null;
+  isDiscrete: boolean;
+}
+
+interface AdlxContext {
+  lib: any;
+  koffi: any;
+  ADLXTerminate: any;
+  perfHandle: any;
+  perfRelease: any;
+  GetCurrentGPUMetrics: any;
+  gpuListHandle: any;
+  gpuListRelease: any;
+  gpus: AdlxGpuEntry[];
+  metricsProtos: {
+    release: any;
+    usage: any;
+    temp: any;
+    hotspotTemp: any;
+    power: any;
+    totalBoardPower: any;
+  };
+}
+
 interface AdlContext {
   lib: any;
   koffi: any;
@@ -177,6 +204,9 @@ export class GpuPowerMonitor {
 
   private nvmlChecked = false;
   private nvml: NvmlContext | null = null;
+
+  private adlxChecked = false;
+  private adlx: AdlxContext | null = null;
 
   private adlChecked = false;
   private adl: AdlContext | null = null;
@@ -378,6 +408,242 @@ export class GpuPowerMonitor {
     return this.inFlightSmi;
   }
 
+  private initAdlx(): AdlxContext | null {
+    if (this.adlxChecked) return this.adlx;
+    this.adlxChecked = true;
+    if (process.platform !== 'win32') return null;
+    if (this.gpuNameHint && /nvidia/i.test(this.gpuNameHint) && !/amd|radeon/i.test(this.gpuNameHint)) {
+      return null;
+    }
+
+    let koffi: any;
+    try {
+      koffi = require('koffi');
+    } catch {
+      return null;
+    }
+
+    const sysRoot = process.env['SystemRoot'] || 'C:\\Windows';
+    const candidates = ['amdadlx64.dll', path.join(sysRoot, 'System32', 'amdadlx64.dll')];
+
+    for (const dllPath of candidates) {
+      let lib: any = null;
+      let initialized = false;
+      let ADLXTerminate: any = null;
+      let gpuListHandle: any = null;
+      let gpuListRelease: any = null;
+      let perfHandle: any = null;
+      let perfRelease: any = null;
+      const gpus: AdlxGpuEntry[] = [];
+
+      try {
+        lib = koffi.load(dllPath);
+        const ADLXInitialize = lib.func('int __cdecl ADLXInitialize(uint64 version, _Out_ void **ppSystem)');
+        ADLXTerminate = lib.func('int __cdecl ADLXTerminate()');
+
+        const sysOut: any[] = [null];
+        const ver = 1n << 48n; // ADLX 1.0.0.0 — accepted by all ADLX 1.x / 2.x drivers
+        let rc = ADLXInitialize(ver, sysOut);
+        if (rc !== 0 || !sysOut[0]) {
+          try {
+            const ADLXInitIncompat = lib.func(
+              'int __cdecl ADLXInitializeWithIncompatibleDriver(uint64 version, _Out_ void **ppSystem)',
+            );
+            rc = ADLXInitIncompat(ver, sysOut);
+          } catch {}
+        }
+        if (rc !== 0 || !sysOut[0]) {
+          try { lib.unload?.(); } catch {}
+          continue;
+        }
+        initialized = true;
+
+        const sys = sysOut[0];
+        const sysVtbl = koffi.decode(koffi.decode(sys, 'void *'), koffi.array('void *', 12));
+        const GetGPUs = koffi.decode(sysVtbl[1], koffi.proto('int __stdcall GV_ADLX_GetGPUs(void *pThis, _Out_ void **ppGPUs)'));
+        const GetPerf = koffi.decode(
+          sysVtbl[9],
+          koffi.proto('int __stdcall GV_ADLX_GetPerf(void *pThis, _Out_ void **ppPerf)'),
+        );
+
+        const gpusOut: any[] = [null];
+        const perfOut: any[] = [null];
+        if (GetGPUs(sys, gpusOut) !== 0 || !gpusOut[0] || GetPerf(sys, perfOut) !== 0 || !perfOut[0]) {
+          throw new Error('ADLX GetGPUs/GetPerf failed');
+        }
+
+        gpuListHandle = gpusOut[0];
+        const gpuListVtbl = koffi.decode(koffi.decode(gpuListHandle, 'void *'), koffi.array('void *', 13));
+        gpuListRelease = koffi.decode(gpuListVtbl[1], koffi.proto('long __stdcall GV_ADLX_ListRelease(void *pThis)'));
+        const ListSize = koffi.decode(gpuListVtbl[3], koffi.proto('uint32 __stdcall GV_ADLX_ListSize(void *pThis)'));
+        const ListAt = koffi.decode(
+          gpuListVtbl[11],
+          koffi.proto('int __stdcall GV_ADLX_ListAt(void *pThis, uint32 loc, _Out_ void **ppItem)'),
+        );
+
+        perfHandle = perfOut[0];
+        const perfVtbl = koffi.decode(koffi.decode(perfHandle, 'void *'), koffi.array('void *', 20));
+        perfRelease = koffi.decode(perfVtbl[1], koffi.proto('long __stdcall GV_ADLX_PerfRelease(void *pThis)'));
+        const GetCurrentGPUMetrics = koffi.decode(
+          perfVtbl[18],
+          koffi.proto('int __stdcall GV_ADLX_GetCurrentGPUMetrics(void *pThis, void *pGPU, _Out_ void **ppMetrics)'),
+        );
+
+        const count = Math.min(16, Number(ListSize(gpuListHandle)) || 0);
+        for (let i = 0; i < count; i++) {
+          const gpuOut: any[] = [null];
+          if (ListAt(gpuListHandle, i, gpuOut) !== 0 || !gpuOut[0]) continue;
+          const hGpu = gpuOut[0];
+          const gpuVtbl = koffi.decode(koffi.decode(hGpu, 'void *'), koffi.array('void *', 10));
+          const gpuRelease = koffi.decode(gpuVtbl[1], koffi.proto('long __stdcall GV_ADLX_GpuRelease(void *pThis)'));
+          const gpuTypeFn = koffi.decode(gpuVtbl[5], koffi.proto('int __stdcall GV_ADLX_GpuType(void *pThis, _Out_ int *type)'));
+          const gpuNameFn = koffi.decode(
+            gpuVtbl[7],
+            koffi.proto('int __stdcall GV_ADLX_GpuName(void *pThis, _Out_ const char **name)'),
+          );
+
+          const typeOut = [0];
+          const nameOut: any[] = [null];
+          const isDiscrete = gpuTypeFn(hGpu, typeOut) === 0 && typeOut[0] === 2;
+          const name = gpuNameFn(hGpu, nameOut) === 0 && typeof nameOut[0] === 'string' && nameOut[0].trim()
+            ? nameOut[0].trim()
+            : null;
+          gpus.push({ handle: hGpu, release: gpuRelease, name, isDiscrete });
+        }
+
+        if (gpus.length === 0) {
+          throw new Error('ADLX found no GPUs');
+        }
+
+        this.adlx = {
+          lib,
+          koffi,
+          ADLXTerminate,
+          perfHandle,
+          perfRelease,
+          GetCurrentGPUMetrics,
+          gpuListHandle,
+          gpuListRelease,
+          gpus,
+          metricsProtos: {
+            release: koffi.proto('long __stdcall GV_ADLX_MRelease(void *pThis)'),
+            usage: koffi.proto('int __stdcall GV_ADLX_MUsage(void *pThis, _Out_ double *data)'),
+            temp: koffi.proto('int __stdcall GV_ADLX_MTemp(void *pThis, _Out_ double *data)'),
+            hotspotTemp: koffi.proto('int __stdcall GV_ADLX_MHotspot(void *pThis, _Out_ double *data)'),
+            power: koffi.proto('int __stdcall GV_ADLX_MPower(void *pThis, _Out_ double *data)'),
+            totalBoardPower: koffi.proto('int __stdcall GV_ADLX_MTbp(void *pThis, _Out_ double *data)'),
+          },
+        };
+        return this.adlx;
+      } catch {
+        for (const g of gpus) {
+          try { g.release(g.handle); } catch {}
+        }
+        if (perfHandle && perfRelease) {
+          try { perfRelease(perfHandle); } catch {}
+        }
+        if (gpuListHandle && gpuListRelease) {
+          try { gpuListRelease(gpuListHandle); } catch {}
+        }
+        if (initialized && ADLXTerminate) {
+          try { ADLXTerminate(); } catch {}
+        }
+        if (lib) {
+          try { lib.unload?.(); } catch {}
+        }
+      }
+    }
+
+    return null;
+  }
+
+  private sampleAdlx(): GpuPowerReading | null {
+    const adlx = this.initAdlx();
+    if (!adlx) return null;
+
+    let best: (GpuPowerReading & { isDiscrete: boolean }) | null = null;
+    try {
+      for (const gpu of adlx.gpus) {
+        const mOut: any[] = [null];
+        if (adlx.GetCurrentGPUMetrics(adlx.perfHandle, gpu.handle, mOut) !== 0 || !mOut[0]) {
+          continue;
+        }
+        const m = mOut[0];
+        let mRelease: any = null;
+        try {
+          const mVtbl = adlx.koffi.decode(adlx.koffi.decode(m, 'void *'), adlx.koffi.array('void *', 12));
+          mRelease = adlx.koffi.decode(mVtbl[1], adlx.metricsProtos.release);
+          const mUsage = adlx.koffi.decode(mVtbl[4], adlx.metricsProtos.usage);
+          const mTemp = adlx.koffi.decode(mVtbl[7], adlx.metricsProtos.temp);
+          const mHotspot = adlx.koffi.decode(mVtbl[8], adlx.metricsProtos.hotspotTemp);
+          const mPower = adlx.koffi.decode(mVtbl[9], adlx.metricsProtos.power);
+          const mTbp = adlx.koffi.decode(mVtbl[10], adlx.metricsProtos.totalBoardPower);
+
+          let watts: number | null = null;
+          const tbpOut = [0];
+          if (mTbp(m, tbpOut) === 0 && Number.isFinite(tbpOut[0]) && tbpOut[0] >= 0 && tbpOut[0] < 2000) {
+            watts = tbpOut[0];
+          }
+          if (watts === null || watts === 0) {
+            const pwrOut = [0];
+            if (mPower(m, pwrOut) === 0 && Number.isFinite(pwrOut[0]) && pwrOut[0] > 0 && pwrOut[0] < 2000) {
+              watts = pwrOut[0];
+            }
+          }
+
+          let loadPct: number | null = null;
+          const usageOut = [0];
+          if (mUsage(m, usageOut) === 0 && Number.isFinite(usageOut[0])) {
+            loadPct = clampNumber(Math.round(usageOut[0]), 0, 100, 0);
+          }
+
+          let tempC: number | null = null;
+          const tempOut = [0];
+          if (mTemp(m, tempOut) === 0 && Number.isFinite(tempOut[0]) && tempOut[0] > 0 && tempOut[0] < 150) {
+            tempC = Math.round(tempOut[0]);
+          } else if (mHotspot(m, tempOut) === 0 && Number.isFinite(tempOut[0]) && tempOut[0] > 0 && tempOut[0] < 150) {
+            tempC = Math.round(tempOut[0]);
+          }
+
+          if (watts === null) continue;
+          if (watts === 0 && loadPct === null && tempC === null) continue;
+
+          const candidate = {
+            watts: Math.round(watts * 10) / 10,
+            source: 'adlx' as const,
+            loadPct,
+            tempC,
+            name: gpu.name || this.gpuNameHint,
+            isDiscrete: gpu.isDiscrete,
+          };
+
+          if (
+            !best ||
+            (candidate.isDiscrete && !best.isDiscrete) ||
+            (candidate.isDiscrete === best.isDiscrete && candidate.watts > best.watts)
+          ) {
+            best = candidate;
+          }
+        } finally {
+          if (mRelease) {
+            try { mRelease(m); } catch {}
+          }
+        }
+      }
+    } catch {
+      return null;
+    }
+
+    if (!best) return null;
+    return {
+      watts: best.watts,
+      source: best.source,
+      loadPct: best.loadPct,
+      tempC: best.tempC,
+      name: best.name,
+    };
+  }
+
   private initAdl(): AdlContext | null {
     if (this.adlChecked) return this.adl;
     this.adlChecked = true;
@@ -465,7 +731,7 @@ export class GpuPowerMonitor {
         return null;
       }
 
-      const count = Math.min(16, numPtr[0]);
+      const count = Math.min(64, numPtr[0]);
       const outputSize = adl.koffi.sizeof(adl.pmLogOutputType);
       let best: GpuPowerReading | null = null;
 
@@ -719,7 +985,11 @@ export class GpuPowerMonitor {
     const smi = await this.sampleNvidiaSmi();
     if (smi) return smi;
 
-    // 3. AMD ADL / ADLX (user-mode DLL)
+    // 3. AMD ADLX (amdadlx64.dll — required for RDNA 4 / RX 9070 series & modern Adrenalin)
+    const adlx = this.sampleAdlx();
+    if (adlx) return adlx;
+
+    // 4. AMD ADL2 fallback (atiadlxx.dll)
     const adl = this.sampleAdl();
     if (adl) return adl;
 
@@ -771,11 +1041,16 @@ export class GpuPowerMonitor {
 
   private estimateGpuTdpFromName(name: string | null): number {
     if (!name) return 0;
+    if (/5090/i.test(name)) return 550;
     if (/4090|7900\s*xtx/i.test(name)) return 400;
+    if (/5080/i.test(name)) return 360;
     if (/4080|3090|7900\s*xt|6900|6950/i.test(name)) return 320;
+    if (/9070\s*xt|5070\s*ti/i.test(name)) return 300;
     if (/4070\s*ti|3080|7800|6800/i.test(name)) return 260;
+    if (/9070|5070/i.test(name)) return 230;
     if (/4070|3070|7700|6700/i.test(name)) return 200;
-    if (/4060|3060|7600|6600|arc\s*a7/i.test(name)) return 150;
+    if (/9060\s*xt|5060\s*ti/i.test(name)) return 180;
+    if (/9060|5060|4060|3060|7600|6600|arc\s*a7/i.test(name)) return 150;
     if (/3050|1660|1650|6500|6400/i.test(name)) return 90;
     if (/radeon\(tm\)\s*graphics|uhd\s*graphics|iris|vega/i.test(name)) return 15;
     return 0;
@@ -791,6 +1066,18 @@ export class GpuPowerMonitor {
       } catch {}
       this.nvml = null;
       this.nvmlChecked = false;
+    }
+
+    if (this.adlx) {
+      for (const g of this.adlx.gpus) {
+        try { g.release(g.handle); } catch {}
+      }
+      try { this.adlx.perfRelease(this.adlx.perfHandle); } catch {}
+      try { this.adlx.gpuListRelease(this.adlx.gpuListHandle); } catch {}
+      try { this.adlx.ADLXTerminate(); } catch {}
+      try { this.adlx.lib.unload?.(); } catch {}
+      this.adlx = null;
+      this.adlxChecked = false;
     }
 
     if (this.adl) {

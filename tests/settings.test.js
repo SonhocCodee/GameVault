@@ -238,6 +238,7 @@ describe('Settings & Customizable Screenshot Hotkey Suite', () => {
 
     assert.deepEqual(first, {
       removedStaleElectronLnk: true,
+      removedStaleStartupLnk: false,
       updatedStartMenuLnk: true,
       updatedStartupLnk: true,
     });
@@ -281,6 +282,7 @@ describe('Settings & Customizable Screenshot Hotkey Suite', () => {
     });
     assert.deepEqual(second, {
       removedStaleElectronLnk: false,
+      removedStaleStartupLnk: false,
       updatedStartMenuLnk: false,
       updatedStartupLnk: false,
     });
@@ -304,6 +306,49 @@ describe('Settings & Customizable Screenshot Hotkey Suite', () => {
     });
     assert.equal(third.removedStaleElectronLnk, false);
     assert.equal(links.has(electronLnk), true);
+
+    // Hijacked Startup\GameVault.lnk pointing to dev electron.exe is replaced when startup is enabled
+    links.set(startupLnk, {
+      target: 'C:\\repo\\node_modules\\electron\\dist\\electron.exe',
+      args: 'C:\\repo --hidden',
+      icon: 'C:\\repo\\assets\\icon.ico',
+    });
+    const repairedHijack = repairWindowsAppShortcuts({
+      appDataDir,
+      exePath,
+      appUserModelId: 'com.gamevault.app',
+      appStartupEnabled: true,
+      existsSync: (p) => links.has(p),
+      unlinkSync: (p) => links.delete(p),
+      readShortcutLink: (p) => links.get(p),
+      writeShortcutLink: (p, op, opts) => {
+        links.set(p, { ...opts });
+        return true;
+      },
+    });
+    assert.equal(repairedHijack.updatedStartupLnk, true);
+    assert.equal(links.get(startupLnk).target, exePath);
+    assert.equal(links.get(startupLnk).args, '--hidden');
+
+    // Hijacked Startup\GameVault.lnk is removed when startup is disabled in Prod
+    links.set(startupLnk, {
+      target: 'C:\\repo\\node_modules\\electron\\dist\\electron.exe',
+      args: 'C:\\repo --hidden',
+    });
+    const removedHijack = repairWindowsAppShortcuts({
+      appDataDir,
+      exePath,
+      appUserModelId: 'com.gamevault.app',
+      appStartupEnabled: false,
+      existsSync: (p) => links.has(p),
+      unlinkSync: (p) => links.delete(p),
+      readShortcutLink: (p) => links.get(p),
+      writeShortcutLink: () => {
+        throw new Error('Should unlink rather than rewrite when startup disabled');
+      },
+    });
+    assert.equal(removedHijack.removedStaleStartupLnk, true);
+    assert.equal(links.has(startupLnk), false);
   });
 
   it('defaults powerConfig to 80 Plus Silver (0.88, enabled) & fanLedEnabled true on fresh DB', () => {
