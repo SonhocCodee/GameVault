@@ -1,3 +1,4 @@
+import { downloadTranslation } from './translation.ts';
 import { Router } from './router.ts';
 import { checkApiRateLimit } from './request-limits.ts';
 import { servePublicCommunityCache } from './public-cache.ts';
@@ -67,6 +68,8 @@ registerCommentStickerRoutes(router);
 registerDiscoveryRoutes(router);
 registerReleaseCalendarRoutes(router);
 registerPowerRoutes(router);
+
+router.get('/api/patches/poe2/27404403', downloadTranslation);
 
 // Health checks
 router.get('/health', handleHealth);

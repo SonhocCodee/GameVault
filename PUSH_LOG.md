@@ -6,6 +6,31 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-15 21:51] — Máy: MacPro — Branch: dev → main (v1.0.56)
+
+### Tóm tắt công việc
+- Phát hành **GameVault v1.0.56** tích hợp trình cài đặt & gỡ **Việt hóa Path of Exile 2** (Steam build `27404403`) trực tiếp trong ứng dụng:
+  - **Worker Signed URL qua GitHub Private Repo (`worker/src/translation.ts`, `worker/src/index.ts`, `worker/src/types.ts`, `wrangler.toml`)**: thêm route `GET /api/patches/poe2/27404403` xác thực người dùng (`requireUser`), rate limit (`EXPENSIVE_RATE_LIMITER`), dùng secret `PATCH_GH_TOKEN` + `PATCH_GH_REPO` (`SonhocCodee/VietHoa`) lấy Signed URL tạm thời (`.githubusercontent.com`), cache `assetId` 5 phút trong bộ nhớ.
+  - **Electron Main & Loader (`src/main/poe2-patch.ts`, `src/main/cloud-db.ts`, `src/main/main.ts`, `src/preload/preload.ts`, `src/shared/types.ts`)**: tải stream từ Signed URL kèm tiến trình `poe2:patch-progress`, kiểm tra `PathOfExileSteam.exe`, kiểm tra game đang chạy, kiểm tra tối thiểu 350 MB dung lượng trống, kiểm tra SHA-256 trước/sau khi vá `_.index.bin` + ghi `LibGGPK3/0.bundle.bin`, tự dọn file tạm `_.index.GameVault-27404403.*.tmp` và phục hồi trạng thái cài dở nếu bị gián đoạn, hỗ trợ gỡ hoàn nguyên byte-exact từ bản sao gốc.
+  - **UI tab Việt hóa (`src/renderer/components/VietnamesePatch.tsx`, `src/renderer/components/GameDetail.tsx`, `src/renderer/community/GameHub.tsx`)**: hiển thị tab `Việt hóa` cho PoE 2 (Steam ID `2694490`) trên trang chi tiết game & trang cộng đồng desktop kèm thanh tiến trình tải/cài.
+  - **Triển khai Cloudflare Worker & D1**: đã áp dụng D1 migrations `0037_shop_missions_rebalance.sql` & `0038_shop_missions_v2.sql` lên `game-vault-d1`, nạp secrets `PATCH_GH_TOKEN` & `PATCH_GH_REPO`, deploy `game-vault-worker` (`6ed415ec-6ec0-4cfe-8298-385a86c51d39`), làm sạch `PENDING_PUSH.md`.
+
+### File chính đã thay đổi
+- `package.json`, `package-lock.json`, `src/shared/changelog.ts`, `PENDING_PUSH.md`, `PUSH_LOG.md`
+- `src/main/poe2-patch.ts`, `src/main/cloud-db.ts`, `src/main/main.ts`, `src/preload/preload.ts`, `src/shared/types.ts`
+- `src/renderer/components/VietnamesePatch.tsx`, `src/renderer/components/GameDetail.tsx`, `src/renderer/community/GameHub.tsx`
+- `worker/src/translation.ts`, `worker/src/index.ts`, `worker/src/types.ts`, `wrangler.toml`, `tests/poe2-patch-worker.test.js`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS (exit 0)
+- `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `npm run build`: PASS (exit 0)
+- `npm test`: 1058/1059 PASS (1 fail ở `tests/community.test.js:1269` do thay đổi WIP chưa commit ở `worker/src/routes/discovery.ts`, không thuộc phạm vi `v1.0.56`; `tests/poe2-patch-worker.test.js` 5/5 PASS).
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã đẩy `dev`, `main` và tag `v1.0.56` kích hoạt GitHub Actions phát hành Windows Installer.
+- Các file local `HANDOFF_POE2_LAUNCHER.md`, `scripts/pack-poe2-patch.mjs`, `scripts/test-poe2-patch.mjs` và các thay đổi WIP khác trong working tree được giữ lại cục bộ, không commit lên repo.
+
 ## [2026-12-15 19:48] — Máy: MacPro — Branch: dev → main (v1.0.55)
 
 ### Tóm tắt công việc

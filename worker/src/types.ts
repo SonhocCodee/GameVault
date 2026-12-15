@@ -75,6 +75,8 @@ export interface RateLimiter {
 }
 
 export interface Env {
+  PATCH_GH_TOKEN?: string;
+  PATCH_GH_REPO?: string;
   CHAT_DB?: D1Database;
   CHAT_LIVE?: Env['COMMUNITY_LIVE'];
   DB: D1Database;

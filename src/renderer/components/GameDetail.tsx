@@ -1,3 +1,4 @@
+import { VietnamesePatch, hasVietnamesePatch } from './VietnamesePatch.tsx';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { PerformancePanel } from '../community/PerformancePanel.tsx';
 import { FrameLimitPanel } from './FrameLimitPanel.tsx';
@@ -36,6 +37,7 @@ import {
   HardDrive,
   LayoutGrid,
   Cloud,
+  Languages,
   DownloadCloud,
   CheckSquare,
   Square,
@@ -101,7 +103,7 @@ export const GameDetail: React.FC<GameDetailProps> = ({
   const [syncingF6, setSyncingF6] = useState<boolean>(false);
 
   // Active detail tab
-  const [activeTab, setActiveTab] = useState<'overview' | 'saves'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'saves' | 'vietnamese'>('overview');
   const [saveProgress, setSaveProgress] = useState<SaveProgressInspection | null>(null);
   const [saveProgressDismissed, setSaveProgressDismissed] = useState<boolean>(false);
   const [applyingSaveProgress, setApplyingSaveProgress] = useState<boolean>(false);
@@ -1097,7 +1099,7 @@ const filteredMedia = useMemo(() => {
           )}
 
         {/* Detail View Tab Bar */}
-        <nav aria-label="Tab chi tiết game" className="mt-8 flex items-center gap-2 border-b border-amd-border pb-3">
+        <nav aria-label="Tab chi tiết game" className="mt-8 flex flex-wrap items-center gap-2 border-b border-amd-border pb-3">
           <button
             type="button"
             aria-pressed={activeTab === 'overview'}
@@ -1124,8 +1126,15 @@ const filteredMedia = useMemo(() => {
             <HardDrive className="h-4 w-4" />
             <span>Lưu trữ Save</span>
           </button>
+          {hasVietnamesePatch(game.title, game.steam_id) && (
+            <button type="button" aria-pressed={activeTab === 'vietnamese'} onClick={() => setActiveTab('vietnamese')}
+              className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${activeTab === 'vietnamese' ? 'bg-amd-red text-white' : 'border border-amd-border bg-amd-card text-amd-muted hover:text-white'}`}>
+              <Languages size={16} /> Việt hóa
+            </button>
+          )}
         </nav>
 
+        {activeTab === 'vietnamese' && hasVietnamesePatch(game.title, game.steam_id) && <VietnamesePatch />}
         {activeTab === 'saves' && (
           <div className="mt-6">
             <SaveVaultSection gameId={game.id} />

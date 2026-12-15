@@ -44,6 +44,8 @@ DISCORD_CLIENT_ID = "1580151810977701962"
 # - DISCORD_BOT_TOKEN: optional Discord Bot Token for private DM delivery of targeted game invites & stream requests (falls back to DISCORD_WEBHOOK_URL if unset)
 # - DISCORD_CLIENT_SECRET: optional Discord OAuth2 Client Secret for 1-click Discord account linking
 # - RELEASE_NOTIFY_SECRET: random >=32-char Bearer secret used by GitHub Release workflow to push update announcements
+# - PATCH_GH_TOKEN: Fine-grained PAT (Contents: Read-only) for the private patch assets repository
+# - PATCH_GH_REPO: Private patch repository slug in "owner/repo" format (e.g. "SonhocCodee/game-vault-patches")
 # For local `wrangler dev`, place development secrets in `.dev.vars` (gitignored).
 
 # Serve Web Admin Dashboard (/admin) from built static assets

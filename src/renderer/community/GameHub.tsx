@@ -1,6 +1,8 @@
+import { VietnamesePatch, hasVietnamesePatch } from "../components/VietnamesePatch.tsx";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GraphicsConfigBlock } from "./GraphicsConfigBlock.tsx";
 import {
+  Languages,
   ArrowLeft,
   Bell,
   BookmarkPlus,
@@ -76,7 +78,7 @@ const emptyPage = <T,>(): Page<T> => ({
   nextOffset: 0,
 });
 
-type HubTab = "overview" | "reviews" | "posts" | "players" | "specs" | "interest";
+type HubTab = "vietnamese" | "overview" | "reviews" | "posts" | "players" | "specs" | "interest";
 
 export function GameHub({
   api,
@@ -105,6 +107,7 @@ export function GameHub({
   onToast?: (msg: string) => void;
   webReadOnly?: boolean;
 }) {
+  const showVietnamese = !webReadOnly && hasVietnamesePatch(game.title, game.steamId);
   const [hubTab, setHubTab] = useState<HubTab>("overview");
   const [steamRequirements, setRequirements] = useState<SteamRequirements | null>(
     null,
@@ -811,12 +814,16 @@ export function GameHub({
           <Cpu size={15} />
           {upcoming ? 'Cấu hình' : `Cấu hình & FPS (${reports.items.length})`}
         </button>
+        {showVietnamese && <button type="button" role="tab" aria-pressed={hubTab === "vietnamese"} onClick={() => setHubTab("vietnamese")}>
+          <Languages size={15} /> Việt hóa
+        </button>}
         {upcoming && <button type="button" role="tab" aria-pressed={hubTab === "interest"} onClick={() => setHubTab("interest")}>
           <Bell size={15} />
           Quan tâm{interest?.interested ? ' · Đang theo dõi' : ''}
         </button>}
       </div>
 
+      {showVietnamese && hubTab === "vietnamese" && <VietnamesePatch />}
       {upcoming && hubTab === "interest" && (
         <section className="gv-card gv-stack" aria-label="Thông báo phát hành">
           <div className="gv-top">

@@ -14,6 +14,19 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.56',
+    date: '2026-12-15',
+    summary: 'Tích hợp trình cài đặt và gỡ Việt hóa Path of Exile 2 trực tiếp ngay trong GameVault.',
+    features: [
+      'Thêm tab Việt hóa trong trang chi tiết Path of Exile 2 (Thư viện & Cộng đồng) với thanh tiến trình tải và cài đặt tự động.',
+      'Tự động sao lưu dữ liệu gốc (_.index.bin), kiểm tra checksum toàn vẹn, kiểm tra dung lượng đĩa và cho phép gỡ về bản gốc Steam chỉ với 1 nút bấm.',
+    ],
+    improvements: [
+      'Tải gói Việt hóa qua đường dẫn tạm thời được xác thực từ máy chủ GameVault, không chia sẻ file thủ công và tự phục hồi nếu cài đặt bị gián đoạn.',
+    ],
+    fixes: [],
+  },
+  {
     version: '1.0.55',
     date: '2026-12-15',
     summary: 'Sửa lỗi đo công suất card đồ họa AMD thế hệ mới (RDNA 4 / Radeon RX 9070 XT) và bảo vệ shortcut khởi động Windows.',

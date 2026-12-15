@@ -1,3 +1,5 @@
+import { managePatch } from './poe2-patch.js';
+import { loadPoe2Patch } from './cloud-db.js';
 import { app, BrowserWindow, ipcMain, shell, dialog, Tray, Menu, powerMonitor, nativeImage, screen, Notification } from 'electron';
 import { getCurrentSession } from './auth.js';
 import path from 'node:path';
@@ -1496,6 +1498,38 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   ipcMain.handle('settings:togglePlaytimeWatch', async (_event, enable: boolean) => {
     if (!app.isPackaged) return false;
     return togglePlaytimeWatch(enable);
+  });
+
+  let selectedPoe2Dir = '';
+  ipcMain.handle('poe2:patch', async (event, action, requestedDir) => {
+    try {
+      if(action === 'inspect') {
+        const result = await showOpenDialogWithOptionalParent({
+          title: 'Chọn thư mục Path of Exile 2 (Steam, GGG hoặc Epic)',
+          properties: ['openDirectory'],
+        });
+        if (result.canceled || !result.filePaths[0]) return null;
+        selectedPoe2Dir = result.filePaths[0];
+      } else if (!selectedPoe2Dir || requestedDir !== selectedPoe2Dir || !['install','remove'].includes(action)) {
+        return {error: 'Vui lòng chọn lại thư mục game.'};
+      }
+      const dir = selectedPoe2Dir;
+      const emitProgress = (progress: import('../shared/types.js').Poe2PatchProgress) => {
+        if (!event.sender.isDestroyed()) {
+          event.sender.send('poe2:patch-progress', progress);
+        }
+      };
+      const installed = await managePatch(
+        dir,
+        action,
+        () => loadPoe2Patch(emitProgress),
+        undefined,
+        emitProgress,
+      );
+      return {dir,installed};
+    } catch(e) {
+      return {error: e instanceof Error ? e.message : 'Không xử lý được gói Việt hóa.'};
+    }
   });
 
   ipcMain.handle('settings:browseFolder', async (_event, defaultPath?: string) => {

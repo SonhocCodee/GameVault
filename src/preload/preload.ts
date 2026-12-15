@@ -428,6 +428,12 @@ const electronAPI: ElectronAPI = {
   applyGoogleDriveDesktop: (customPath?: string): Promise<{ ok: boolean; settings: AppSettings; error?: string }> => {
     return ipcRenderer.invoke('gdriveDesktop:apply', customPath);
   },
+  poe2Patch: (action, dir) => ipcRenderer.invoke('poe2:patch', action, dir),
+  onPoe2PatchProgress: (cb) => {
+    const listener = (_event: Electron.IpcRendererEvent, progress: any) => cb(progress);
+    ipcRenderer.on('poe2:patch-progress', listener);
+    return () => ipcRenderer.removeListener('poe2:patch-progress', listener);
+  },
   openExternalUrl: (url: string): Promise<boolean> => {
     return ipcRenderer.invoke('shell:openExternal', url);
   },

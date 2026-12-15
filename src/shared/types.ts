@@ -817,6 +817,13 @@ export interface CommunityLiveNotifyEvent {
   gameTitle?: string;
 }
 
+export interface Poe2PatchProgress {
+  stage: 'downloading' | 'verifying' | 'patching';
+  loaded: number;
+  total: number;
+  percent: number;
+}
+
 export interface ElectronAPI {
   consumeShopInvite?(): Promise<string | null>;
   onShopInviteReady?(listener: () => void): () => void;
@@ -902,6 +909,8 @@ export interface ElectronAPI {
   getSettings?(): Promise<AppSettings>;
   saveSettings?(settings: AppSettingsPatch): Promise<AppSettings>;
   testStorageConnection?(settings?: Partial<AppSettings>): Promise<{ ok: boolean; error?: string }>;
+  poe2Patch(action: 'inspect' | 'install' | 'remove', dir: string): Promise<null | {error:string} | {dir:string; installed:boolean}>;
+  onPoe2PatchProgress?(cb: (progress: Poe2PatchProgress) => void): () => void;
   browseFolder?(defaultPath?: string): Promise<string | null>;
   toggleAppStartup?(enable: boolean): Promise<boolean>;
   getPlaytimeWatchStatus?(): Promise<PlaytimeWatchStatus>;
