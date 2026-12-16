@@ -14,6 +14,22 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.58',
+    date: '2026-12-16',
+    summary: 'Tự động nhận diện Path of Exile 2 đã Việt hóa ngay khi mở tab Việt hóa và sửa thông báo tin nhắn kèm âm thanh mới.',
+    features: [
+      'Tự động quét và nhận diện thư mục Path of Exile 2 đã cài Việt hóa ngay khi mở tab Việt hóa, hiển thị sẵn trạng thái và nút "Cập nhật Việt hóa" / "Gỡ Việt hóa" mà không cần chọn lại thư mục.',
+      'Thêm âm thanh thông báo pop-chime kiểu Discord cho tin nhắn riêng.',
+    ],
+    improvements: [
+      'Hỗ trợ manifest Việt hóa động từ máy chủ để các bản dịch mới về sau tự nhận diện và nâng cấp mà không cần cập nhật app.',
+    ],
+    fixes: [
+      'Khắc phục lỗi mất nhận diện game đã Việt hóa khi mở lại tab Việt hóa khiến không bấm cập nhật được.',
+      'Sửa lỗi mất thông báo tin nhắn Windows khi thu gọn GameVault xuống khay hệ thống (System Tray) và khi có tin nhắn đến lúc offline; bấm vào thông báo sẽ mở thẳng đúng cuộc trò chuyện.',
+    ],
+  },
+  {
     version: '1.0.57',
     date: '2026-12-16',
     summary: 'Tự động nâng cấp Việt hóa Path of Exile 2 lên bản mới khi game đã tắt và cập nhật bản dịch Quest EN.',

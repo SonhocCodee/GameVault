@@ -49,12 +49,6 @@ export function useInbox(uid: string, active?: string) {
       try {
         const inbox = await request<Thread[]>(uid, 'inbox');
         if (disposed) return;
-        for (const row of inbox) {
-          if (previous && row.unread && row.sender !== uid && row.id > (previous.get(row.peer) || 0)
-            && !(activeRef.current === row.peer && document.hasFocus() && !document.hidden)) {
-            void window.electronAPI?.notifyChat?.(uid, row.peer, row.person.nickname).catch(() => {});
-          }
-        }
         previous = new Map(inbox.map(row => [row.peer, row.id]));
         lastSync = Date.now();
         setThreads(inbox);

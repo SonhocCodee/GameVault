@@ -6,6 +6,30 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-16 15:41] — Máy: CNTT-PM6 — Branch: dev -> main (v1.0.58)
+
+### Tóm tắt công việc
+- Gộp tính năng tự nhận diện Path of Exile 2 đã Việt hóa + manifest động từ Worker (`6fc88c1`) cùng bản sửa thông báo tin nhắn riêng + âm thanh kiểu Discord, phát hành `v1.0.58`:
+  - **Thông báo chat chạy nền ở Main process (`src/main/chat-notifications.ts`)**: giữ kết nối WebSocket `/api/community/chat/live` cả khi thu gọn app xuống System Tray, lưu `lastNotified` vào `chat-notifications.json` để báo tin nhắn đến lúc offline và không báo trùng, click thông báo tự mở đúng cuộc trò chuyện.
+  - **Âm thanh pop-chime kiểu Discord (`src/main/chat-sound.ts`)**: tổng hợp WAV 44.1 kHz 16-bit mono 3 nốt và phát qua Win32 `PlaySoundW` (`winmm.dll` qua `koffi`).
+  - **Phát hành `v1.0.58`**: nâng version trong `package.json` / `package-lock.json`, cập nhật `src/shared/changelog.ts`, push `dev`, `main` và tag `v1.0.58`.
+
+### File chính đã thay đổi
+- `PUSH_LOG.md`, `PENDING_PUSH.md`, `package.json`, `package-lock.json`, `src/shared/changelog.ts`
+- `src/main/chat-notifications.ts`, `src/main/chat-sound.ts`, `src/main/main.ts`
+- `src/preload/preload.ts`, `src/shared/types.ts`
+- `src/renderer/chat/chat.ts`, `src/renderer/chat/ChatDock.tsx`
+- `tests/chat-notifications.test.js`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS (exit 0)
+- `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `npm test`: **1073 pass, 0 fail, 4 skipped** (1077 tests)
+- `npm run build`: PASS (Electron + Vite build)
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã push `dev`, `main` và tag `v1.0.58`; GitHub Actions `.github/workflows/release.yml` sẽ tự deploy Worker (`/manifest` & `/latest`) và build/publish bộ cài Windows `v1.0.58`.
+
 ## [2026-12-16 15:34] — Máy: MacPro — Branch: dev (chưa tạo release v1.0.58)
 
 ### Tóm tắt công việc

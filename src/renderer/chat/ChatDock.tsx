@@ -63,6 +63,24 @@ export function ChatDock({ uid }: { uid: string }) {
     refresh.current();
   }), [uid, refresh]);
 
+  useEffect(() => {
+    let cancelled = false;
+    void window.electronAPI?.consumePendingChatOpen?.(uid).then((peer) => {
+      if (cancelled || !peer) return;
+      setPerson({ uid: peer, nickname: 'Người chơi' });
+      setOpen(true);
+      refresh.current();
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [uid, refresh]);
+
+  useEffect(() => {
+    void window.electronAPI?.setActiveChatPeer?.(uid, open ? (person?.uid ?? null) : null)?.catch(() => {});
+    return () => {
+      void window.electronAPI?.setActiveChatPeer?.(uid, null)?.catch(() => {});
+    };
+  }, [uid, open, person?.uid]);
+
   useEffect(() => { if (open && offline) refresh.current(); }, [open, offline, refresh]);
   const query = filter.trim();
   const [people, setPeople] = useState<Person[]>([]);

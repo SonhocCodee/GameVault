@@ -48,6 +48,16 @@ import {
   updateCommunityNotificationsConfig,
 } from './community-notifications.js';
 import {
+  clearActiveChatPeer,
+  consumePendingChatOpen,
+  notifyChatMessage,
+  setActiveChatPeer,
+  startChatNotifications,
+  stopChatNotifications,
+  syncChatNotificationConnection,
+} from './chat-notifications.js';
+import { disposeChatSound } from './chat-sound.js';
+import {
   beginHighlightSession,
   consumeLatestHighlightPrompt,
   finishHighlightSession,
@@ -784,6 +794,7 @@ function createWindow(startHidden: boolean = false): BrowserWindow {
   });
 
   win.on('closed', () => {
+    clearActiveChatPeer();
     lifecycle.handleWindowClosed(win);
     syncPowerSamplingCadence();
   });
@@ -864,25 +875,14 @@ async function resolveShopThemeVideo(videoPath: string): Promise<string | null> 
 
 // Register all IPC handlers
 function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
-  const recentChats = new Set<string>();
   ipcMain.handle('chat:notify', (_event, uid: string, peer: string, name: string) => {
-    if (!uid || getCurrentSession()?.user.uid !== uid || !Notification.isSupported() ||
-        typeof peer !== 'string' || typeof name !== 'string') return;
-    const key = JSON.stringify([uid, peer]);
-    if (recentChats.has(key)) return;
-    recentChats.add(key);
-    setTimeout(() => recentChats.delete(key), 10_000);
-    const toast = new Notification({
-      title: 'GameVault · Tin nhắn mới',
-      body: name.replace(/[\r\n]/g, ' ').slice(0, 64) + ' đã nhắn tin cho bạn.',
-    });
-    toast.on('click', () => {
-      if (getCurrentSession()?.user.uid !== uid) return;
-      lifecycle.showMainWindow();
-      const win = lifecycle.getWindow() as BrowserWindow | null;
-      if (win && !win.isDestroyed()) win.webContents.send('chat:open', uid, peer);
-    });
-    toast.show();
+    notifyChatMessage(uid, peer, name);
+  });
+  ipcMain.handle('chat:setActivePeer', (_event, uid: string, peer: string | null) => {
+    setActiveChatPeer(uid, peer);
+  });
+  ipcMain.handle('chat:consumePendingOpen', (_event, uid: string) => {
+    return consumePendingChatOpen(uid);
   });
   ipcMain.handle('community:request', (_event, path, method, body) => communityRequest(path, method, body));
   ipcMain.handle('shop:pending-play', () => shopPlayPending());
@@ -1619,6 +1619,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     try {
       const profile = await changeAccount(() => login({ onCallbackReceived: () => lifecycle.showMainWindow() }));
       syncCommunityNotificationConnection();
+      syncChatNotificationConnection();
       return profile;
     } finally {
       lifecycle.showMainWindow();
@@ -1628,6 +1629,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   ipcMain.handle('auth:logout', async () => {
     await changeAccount(() => logout());
     syncCommunityNotificationConnection();
+    syncChatNotificationConnection();
     return true;
   });
 
@@ -2076,6 +2078,10 @@ app.whenReady().then(() => {
       },
     },
   );
+  startChatNotifications(
+    () => lifecycle.getWindow() as BrowserWindow | null,
+    () => lifecycle.showMainWindow(),
+  );
   startHighlightCapture(
     () => lifecycle.getWindow() as BrowserWindow | null,
     () => lifecycle.showMainWindow(),
@@ -2214,6 +2220,7 @@ app.whenReady().then(() => {
       syncNowPlayingState();
     }
     syncCommunityNotificationConnection({ forceReconnect: true });
+    syncChatNotificationConnection({ forceReconnect: true });
     notifyBackgroundUpdateStateChanged();
   });
   setInterval(() => {
@@ -2449,6 +2456,8 @@ app.on('will-quit', () => {
   lifecycle.setForceQuit(true);
   quietMode.dispose();
   stopCommunityNotifications();
+  stopChatNotifications();
+  disposeChatSound();
   overlayManager?.destroy();
   try {
     getPowerService().getMonitorManager().detachWindowPowerHook();
@@ -2477,6 +2486,8 @@ app.on('window-all-closed', () => {
   getTracker().stop();
   getPlaytimeWatchImporter().stop();
   stopCommunityNotifications();
+  stopChatNotifications();
+  disposeChatSound();
   closeDb();
   if (process.platform !== 'darwin') {
     app.quit();

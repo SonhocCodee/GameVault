@@ -77,6 +77,8 @@ const electronAPI: ElectronAPI = {
   },
   communityRequest: (path, method, body) => ipcRenderer.invoke('community:request', path, method, body),
   notifyChat: (uid, peer, name) => ipcRenderer.invoke('chat:notify', uid, peer, name),
+  setActiveChatPeer: (uid, peer) => ipcRenderer.invoke('chat:setActivePeer', uid, peer),
+  consumePendingChatOpen: (uid) => ipcRenderer.invoke('chat:consumePendingOpen', uid),
   onChatOpen: (callback) => {
     const handler = (_event: Electron.IpcRendererEvent, uid: string, peer: string) => callback(uid, peer);
     ipcRenderer.on('chat:open', handler);
