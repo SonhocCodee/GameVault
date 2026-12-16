@@ -490,7 +490,7 @@ async function queryWindowsRegistryValue(keyPath: string, valueName: string): Pr
   return null;
 }
 
-async function resolveSteamRoot(overrideRoot?: string | null): Promise<string | null> {
+export async function resolveSteamRoot(overrideRoot?: string | null): Promise<string | null> {
   if (overrideRoot !== undefined) {
     return overrideRoot && fs.existsSync(overrideRoot) ? overrideRoot : null;
   }

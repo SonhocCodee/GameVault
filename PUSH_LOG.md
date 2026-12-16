@@ -6,6 +6,40 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-16 15:00] — Máy: MacPro — Branch: dev → main (v1.0.57)
+
+### Tóm tắt công việc
+- Phát hành **GameVault v1.0.57** nâng cấp tự động **Việt hóa Path of Exile 2** lên bản mới (`v2` — Quest EN, giữ tên nhiệm vụ/vật phẩm/địa danh tiếng Anh và giữ hướng dẫn tiếng Việt) và tự động hóa quy trình phát hành:
+  - **Cơ chế nâng cấp đa phiên bản & tự động chạy ngầm (`src/main/poe2-patch.ts`, `src/main/poe2-auto-upgrade.ts`, `src/main/main.ts`, `src/main/local-game-scanner.ts`)**:
+    - Phân loại trạng thái `clean`, `current`, `outdated` (gồm cả trạng thái rách `v1+v2`), `recoverable`; tái tạo index `v2` (`659B...94B1`, `143.382.016` B) + bundle (`52C8...056E`, `18.734.641` B) từ `_.index.GameVault-27404403.bak` gốc (`5D46...C7A4`).
+    - Tự kiểm tra khi khởi động (`+45s`), định kỳ mỗi 30 phút và sau khi kết thúc phiên chơi (`+60s`); nếu PoE 2 đang chạy thì hoãn và chờ chơi xong, chỉ nâng cấp máy đã cài `v1` và hiển thị thông báo Windows khi xong.
+  - **Worker & Loader (`worker/src/translation.ts`, `worker/src/index.ts`, `src/main/cloud-db.ts`)**:
+    - Giữ nguyên route `/api/patches/poe2/27404403` cho client `v1.0.56` và thêm route `/api/patches/poe2/27404403/v2` (`poe2-27404403-v2`, asset `poe2-27404403-v2.bin`, `83.444.725` B).
+  - **UI & IPC (`src/renderer/components/VietnamesePatch.tsx`, `src/preload/preload.ts`, `src/shared/types.ts`, `src/shared/changelog.ts`)**:
+    - Hỗ trợ trạng thái `outdated`, nút **Cập nhật Việt hóa**, cập nhật dung lượng `79,6 MiB`, sự kiện `poe2:patch-updated`.
+  - **Quy trình phát hành gộp (`scripts/release.mjs`, `.github/workflows/release.yml`, `package.json`)**:
+    - Thêm `npm run release` tự xác minh & upload `.bin` lên GitHub Release private `SonhocCodee/VietHoa` (bỏ qua nếu đã có), kiểm tra an toàn git/tag/`PUSH_LOG.md`, push `dev`, fast-forward `main` và push tag `v*`.
+    - Cập nhật `.github/workflows/release.yml` chạy job `deploy-worker` (D1 migrations + `npm run deploy:worker` + verify `/api/health` và `/api/patches/poe2/...`) trước `build-windows`.
+
+### File chính đã thay đổi
+- `package.json`, `package-lock.json`, `src/shared/changelog.ts`, `PENDING_PUSH.md`, `PUSH_LOG.md`
+- `src/main/poe2-patch.ts`, `src/main/poe2-auto-upgrade.ts`, `src/main/cloud-db.ts`, `src/main/local-game-scanner.ts`, `src/main/main.ts`
+- `src/preload/preload.ts`, `src/shared/types.ts`, `src/renderer/components/VietnamesePatch.tsx`
+- `worker/src/translation.ts`, `worker/src/index.ts`
+- `scripts/release.mjs`, `.github/workflows/release.yml`
+- `tests/poe2-patch-classify.test.js`, `tests/poe2-patch-worker.test.js`, `tests/release-script.test.js`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS (exit 0)
+- `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `npm run build`: PASS (exit 0)
+- `npm test`: **1069/1069 PASS** (177 suites, 0 failed, 0 skipped; khi tách tạm 4 file WIP discovery/covers + `tests/worker-discovery-igdb.test.js` không thuộc `v1.0.57`).
+- E2E nâng cấp PoE2 v1 → v2 trên bản sao sạch (`test-poe2-v2-upgrade.mjs`) & `node scripts/release.mjs --dry-run --patch ...QuestEN-Gemini.zip`: PASS.
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã nạp secret `CLOUDFLARE_API_TOKEN` trên GitHub Actions `SonhocCodee/GameVault`; sau khi tag `v1.0.57` chạy xong, Worker (kèm D1 migration `0039` từ `dev`) và Windows Installer sẽ tự động lên production.
+- Lưu ý: giữ nguyên các file local `HANDOFF_POE2_LAUNCHER.md`, `scripts/pack-poe2-patch.mjs`, `scripts/test-poe2-patch.mjs` và nhóm WIP discovery/covers ở working tree cục bộ (không commit vào `v1.0.57`).
+
 ## [2026-12-15 21:51] — Máy: MacPro — Branch: dev → main (v1.0.56)
 
 ### Tóm tắt công việc

@@ -13,7 +13,78 @@ permissions:
   contents: write
 
 jobs:
+  deploy-worker:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check Cloudflare secret
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN secret is not set. Add it in GitHub Repo Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Typecheck Worker
+        run: npx tsc --noEmit -p worker/tsconfig.json
+
+      - name: Apply remote D1 migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx wrangler d1 migrations apply game-vault-d1 --remote
+
+      - name: Deploy Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npm run deploy:worker
+
+      - name: Verify production Worker API
+        run: |
+          node -e "
+            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            async function check() {
+              const healthRes = await fetch('https://api.gametracking.id.vn/api/health');
+              if (healthRes.status !== 200) throw new Error('health status ' + healthRes.status);
+              const healthJson = await healthRes.json();
+              if (healthJson?.status !== 'ok') throw new Error('health body ' + JSON.stringify(healthJson));
+              const v1Res = await fetch('https://api.gametracking.id.vn/api/patches/poe2/27404403');
+              if (v1Res.status !== 401) throw new Error('poe2 v1 expected 401, got ' + v1Res.status);
+              const v2Res = await fetch('https://api.gametracking.id.vn/api/patches/poe2/27404403/v2');
+              if (v2Res.status !== 401) throw new Error('poe2 v2 expected 401, got ' + v2Res.status);
+            }
+            (async () => {
+              let lastErr;
+              for (let i = 1; i <= 5; i++) {
+                try {
+                  await check();
+                  console.log('Verified production Worker API (health=200, poe2 v1/v2=401)');
+                  return;
+                } catch (err) {
+                  lastErr = err;
+                  console.warn('Attempt ' + i + ' failed:', err.message);
+                  if (i < 5) await sleep(5000);
+                }
+              }
+              throw lastErr;
+            })();
+          "
+
   build-windows:
+    needs: deploy-worker
     runs-on: windows-latest
     steps:
       - name: Checkout repository

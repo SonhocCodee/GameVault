@@ -159,3 +159,82 @@ test('PoE2 patch route returns signed URL and caches release asset lookup', asyn
   assert.equal(releaseCalls, 1);
   assert.equal(assetCalls, 2);
 });
+
+test('PoE2 v2 patch route returns 401 when unauthenticated', async () => {
+  const { env } = await makeFixture();
+  const res = await worker.fetch(
+    new Request('https://example.com/api/patches/poe2/27404403/v2'),
+    env,
+  );
+  assert.equal(res.status, 401);
+});
+
+test('PoE2 v2 patch route returns 503 when asset size mismatches', async () => {
+  const { env, token } = await makeFixture();
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/releases/tags/poe2-27404403-v2')) {
+      return new Response(
+        JSON.stringify({
+          assets: [{ id: 223344, name: 'poe2-27404403-v2.bin', size: 88198211 }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    throw new Error(`Unexpected URL: ${u}`);
+  };
+
+  const res = await worker.fetch(
+    new Request('https://example.com/api/patches/poe2/27404403/v2', {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+    env,
+  );
+  assert.equal(res.status, 503);
+});
+
+test('PoE2 v2 patch route returns signed URL for v2 tag/asset/size', async () => {
+  const { env, token } = await makeFixture();
+  let releaseCalls = 0;
+
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.includes('/releases/tags/poe2-27404403-v2')) {
+      releaseCalls++;
+      assert.equal(init?.headers?.Authorization, 'Bearer ghp_test_secret_token');
+      return new Response(
+        JSON.stringify({
+          assets: [{ id: 556677, name: 'poe2-27404403-v2.bin', size: 83444725 }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    if (u.includes('/releases/assets/556677')) {
+      assert.equal(init?.redirect, 'manual');
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: 'https://release-assets.githubusercontent.com/github-production-release-asset/signed-v2?sig=xyz',
+        },
+      });
+    }
+    throw new Error(`Unexpected URL: ${u}`);
+  };
+
+  const res = await worker.fetch(
+    new Request('https://example.com/api/patches/poe2/27404403/v2', {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+    env,
+  );
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('Cache-Control'), 'private, no-store, no-transform');
+  const body = await res.json();
+  assert.deepEqual(body, {
+    url: 'https://release-assets.githubusercontent.com/github-production-release-asset/signed-v2?sig=xyz',
+    size: 83444725,
+    build: '27404403',
+    version: 'v2',
+  });
+  assert.equal(releaseCalls, 1);
+});

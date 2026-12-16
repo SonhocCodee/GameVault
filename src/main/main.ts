@@ -1,5 +1,6 @@
 import { managePatch } from './poe2-patch.js';
 import { loadPoe2Patch } from './cloud-db.js';
+import { forgetPoe2Dir, rememberPoe2Dir, runPoe2AutoUpgrade } from './poe2-auto-upgrade.js';
 import { app, BrowserWindow, ipcMain, shell, dialog, Tray, Menu, powerMonitor, nativeImage, screen, Notification } from 'electron';
 import { getCurrentSession } from './auth.js';
 import path from 'node:path';
@@ -1516,7 +1517,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
         });
         if (result.canceled || !result.filePaths[0]) return null;
         selectedPoe2Dir = result.filePaths[0];
-      } else if (!selectedPoe2Dir || requestedDir !== selectedPoe2Dir || !['install','remove'].includes(action)) {
+      } else if (!selectedPoe2Dir || requestedDir !== selectedPoe2Dir || !['install','remove','upgrade'].includes(action)) {
         return {error: 'Vui lòng chọn lại thư mục game.'};
       }
       const dir = selectedPoe2Dir;
@@ -1525,14 +1526,19 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
           event.sender.send('poe2:patch-progress', progress);
         }
       };
-      const installed = await managePatch(
+      const state = await managePatch(
         dir,
         action,
-        () => loadPoe2Patch(emitProgress),
+        (ver) => loadPoe2Patch(ver, emitProgress),
         undefined,
         emitProgress,
       );
-      return {dir,installed};
+      if (state !== 'clean') {
+        await rememberPoe2Dir(dir).catch(() => {});
+      } else if (action === 'remove') {
+        await forgetPoe2Dir(dir).catch(() => {});
+      }
+      return {dir, installed: state !== 'clean', outdated: state === 'outdated'};
     } catch(e) {
       return {error: e instanceof Error ? e.message : 'Không xử lý được gói Việt hóa.'};
     }
@@ -2133,6 +2139,16 @@ app.whenReady().then(() => {
     } catch {}
   }, 6 * 60 * 60 * 1000);
 
+  const notifyPoe2Updated = (dir: string) => {
+    lifecycle.safeSend('poe2:patch-updated', { dir });
+  };
+  setTimeout(() => {
+    void runPoe2AutoUpgrade('startup', notifyPoe2Updated).catch(() => {});
+  }, 45_000);
+  setInterval(() => {
+    void runPoe2AutoUpgrade('interval', notifyPoe2Updated).catch(() => {});
+  }, 30 * 60 * 1000);
+
   // Start AMD Adrenalin Live Auto-Sync Watcher
   const amdWatcher = getAMDWatcher();
   amdWatcher.shouldDeferCoverEnrich = () => quietMode.isActive();
@@ -2325,6 +2341,11 @@ app.whenReady().then(() => {
         pendingPostSessionWorkCount = Math.max(0, pendingPostSessionWorkCount - 1);
         lastSessionEndedAt = Date.now();
         notifyBackgroundUpdateStateChanged();
+        setTimeout(() => {
+          void runPoe2AutoUpgrade('session-end', (dir) => {
+            lifecycle.safeSend('poe2:patch-updated', { dir });
+          }).catch(() => {});
+        }, 60_000);
       }
     })();
     if (!result.discarded && result.gameId) {

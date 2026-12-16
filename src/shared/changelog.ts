@@ -14,6 +14,19 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.57',
+    date: '2026-12-16',
+    summary: 'Tự động nâng cấp Việt hóa Path of Exile 2 lên bản mới khi game đã tắt và cập nhật bản dịch Quest EN.',
+    features: [
+      'Tự động phát hiện và nâng cấp gói Việt hóa Path of Exile 2 đang dùng bản cũ (v1) lên bản mới (v2) ở chế độ nền; nếu game đang chạy sẽ tự đợi chơi xong (hoặc cập nhật ở lần mở máy sau).',
+      'Thêm nút "Cập nhật Việt hóa" trong tab Việt hóa để kiểm tra và nâng cấp thủ công bất cứ lúc nào.',
+    ],
+    improvements: [
+      'Cập nhật bản dịch Path of Exile 2 mới (79,6 MiB): Giữ tên nhiệm vụ bằng tiếng Anh để dễ tìm hướng dẫn. Giữ tên vật phẩm và địa danh tiếng Anh để tiện tra cứu và giao dịch. Hướng dẫn nhiệm vụ vẫn bằng tiếng Việt.',
+    ],
+    fixes: [],
+  },
+  {
     version: '1.0.56',
     date: '2026-12-15',
     summary: 'Tích hợp trình cài đặt và gỡ Việt hóa Path of Exile 2 trực tiếp ngay trong GameVault.',

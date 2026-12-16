@@ -436,6 +436,11 @@ const electronAPI: ElectronAPI = {
     ipcRenderer.on('poe2:patch-progress', listener);
     return () => ipcRenderer.removeListener('poe2:patch-progress', listener);
   },
+  onPoe2PatchUpdated: (cb) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: any) => cb(payload);
+    ipcRenderer.on('poe2:patch-updated', listener);
+    return () => ipcRenderer.removeListener('poe2:patch-updated', listener);
+  },
   openExternalUrl: (url: string): Promise<boolean> => {
     return ipcRenderer.invoke('shell:openExternal', url);
   },

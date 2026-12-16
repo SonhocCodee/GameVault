@@ -44,6 +44,7 @@ import type {
   AdminUpdateCoverPayload,
   ReviewSyncResult,
   Poe2PatchProgress,
+  Poe2PatchVersion,
 } from '../shared/types.js';
 
 function toUtcIso(raw?: string | null): string {
@@ -1851,8 +1852,6 @@ export async function syncSingleGamePerformanceToCommunity(
     maxUploads: 1,
   });
 }
-const POE2_PATCH_SIZE = 88198211;
-
 function isAllowedSignedPatchUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
@@ -1863,11 +1862,17 @@ function isAllowedSignedPatchUrl(rawUrl: string): boolean {
 }
 
 /** Only the main process receives the authenticated patch bytes. */
-export async function loadPoe2Patch(onProgress?: (progress: Poe2PatchProgress) => void): Promise<Buffer> {
+export async function loadPoe2Patch(
+  ver: Poe2PatchVersion,
+  onProgress?: (progress: Poe2PatchProgress) => void,
+): Promise<Buffer> {
   const uid = getCurrentSession()?.user.uid;
   if (!uid) throw Error('Đăng nhập GameVault trước khi cài Việt hóa.');
 
-  const res = await apiFetch('/api/patches/poe2/27404403', {
+  const endpoint = ver.id === 'v1' ? '/api/patches/poe2/27404403' : '/api/patches/poe2/27404403/v2';
+  const expectedSize = ver.payloadSize;
+
+  const res = await apiFetch(endpoint, {
     redirect: 'error',
     signal: AbortSignal.timeout(30000),
   }, true);
@@ -1882,7 +1887,7 @@ export async function loadPoe2Patch(onProgress?: (progress: Poe2PatchProgress) =
   } catch {
     throw Error('Phản hồi từ máy chủ bản dịch không hợp lệ.');
   }
-  if (meta?.size !== POE2_PATCH_SIZE || typeof meta?.url !== 'string' || !isAllowedSignedPatchUrl(meta.url)) {
+  if (meta?.size !== expectedSize || typeof meta?.url !== 'string' || !isAllowedSignedPatchUrl(meta.url)) {
     throw Error('Nguồn tải bản dịch không hợp lệ.');
   }
   if (getCurrentSession()?.user.uid !== uid) throw Error('Tài khoản đã thay đổi.');
@@ -1895,7 +1900,7 @@ export async function loadPoe2Patch(onProgress?: (progress: Poe2PatchProgress) =
   if (!dlRes.ok) throw Error('Không tải được dữ liệu bản dịch (' + dlRes.status + '). Hãy thử lại.');
 
   const contentLengthHeader = dlRes.headers.get('content-length');
-  if (contentLengthHeader !== null && Number(contentLengthHeader) !== POE2_PATCH_SIZE) {
+  if (contentLengthHeader !== null && Number(contentLengthHeader) !== expectedSize) {
     throw Error('Dung lượng bản dịch không khớp.');
   }
 
@@ -1905,32 +1910,32 @@ export async function loadPoe2Patch(onProgress?: (progress: Poe2PatchProgress) =
     const chunks: Buffer[] = [];
     let loaded = 0;
     let lastPercent = -1;
-    onProgress?.({ stage: 'downloading', loaded: 0, total: POE2_PATCH_SIZE, percent: 0 });
+    onProgress?.({ stage: 'downloading', loaded: 0, total: expectedSize, percent: 0 });
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
       if (!value || value.byteLength === 0) continue;
       loaded += value.byteLength;
-      if (loaded > POE2_PATCH_SIZE) {
+      if (loaded > expectedSize) {
         await reader.cancel().catch(() => {});
         throw Error('Dung lượng bản dịch vượt mức dự kiến.');
       }
       chunks.push(Buffer.from(value));
-      const percent = Math.min(100, Math.floor((loaded / POE2_PATCH_SIZE) * 100));
-      if (percent > lastPercent || loaded === POE2_PATCH_SIZE) {
+      const percent = Math.min(100, Math.floor((loaded / expectedSize) * 100));
+      if (percent > lastPercent || loaded === expectedSize) {
         lastPercent = percent;
-        onProgress?.({ stage: 'downloading', loaded, total: POE2_PATCH_SIZE, percent });
+        onProgress?.({ stage: 'downloading', loaded, total: expectedSize, percent });
       }
     }
     buf = Buffer.concat(chunks);
   } else {
-    onProgress?.({ stage: 'downloading', loaded: 0, total: POE2_PATCH_SIZE, percent: 0 });
+    onProgress?.({ stage: 'downloading', loaded: 0, total: expectedSize, percent: 0 });
     buf = Buffer.from(await dlRes.arrayBuffer());
-    onProgress?.({ stage: 'downloading', loaded: buf.length, total: POE2_PATCH_SIZE, percent: 100 });
+    onProgress?.({ stage: 'downloading', loaded: buf.length, total: expectedSize, percent: 100 });
   }
 
-  if (buf.length !== POE2_PATCH_SIZE) throw Error('Tải chưa đủ dữ liệu. Hãy thử lại.');
+  if (buf.length !== expectedSize) throw Error('Tải chưa đủ dữ liệu. Hãy thử lại.');
   if (getCurrentSession()?.user.uid !== uid) throw Error('Tài khoản đã thay đổi.');
-  onProgress?.({ stage: 'verifying', loaded: POE2_PATCH_SIZE, total: POE2_PATCH_SIZE, percent: 100 });
+  onProgress?.({ stage: 'verifying', loaded: expectedSize, total: expectedSize, percent: 100 });
   return buf;
 }
