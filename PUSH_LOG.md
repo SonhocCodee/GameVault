@@ -6,6 +6,20 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-16 15:07] — Máy: MacPro — Branch: dev → main (v1.0.57 hotfix migration 0039)
+
+### Tóm tắt công việc
+- Sửa lỗi SQL trong `worker/migrations/0039_blocked_game_keys.sql`: bỏ cột `updated_at = datetime('now')` khi cập nhật bảng `community_library` (do `community_library` trong `worker/schema.sql` và D1 remote không có cột `updated_at`, gây lỗi `SQLITE_ERROR [code: 7500]` ở bước `Apply remote D1 migrations` của workflow `v1.0.57`) và kích hoạt lại tag `v1.0.57`.
+
+### File chính đã thay đổi
+- `worker/migrations/0039_blocked_game_keys.sql`, `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- Chạy thử `worker/schema.sql` + dữ liệu mẫu `t_tft` + `worker/migrations/0039_blocked_game_keys.sql` trên `node:sqlite` (`:memory:`): PASS (`MIGRATION_0039_LOCAL_SQLITE_OK`).
+
+### Bàn giao cho máy kia (Notes / Next)
+- Theo dõi run mới của `Release Windows Installer (Prod)` cho tag `v1.0.57` trên GitHub Actions.
+
 ## [2026-12-16 15:00] — Máy: MacPro — Branch: dev → main (v1.0.57)
 
 ### Tóm tắt công việc

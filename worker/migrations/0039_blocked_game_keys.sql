@@ -31,8 +31,7 @@ WHERE LOWER(game_key) = 't_tft'
 
 UPDATE community_library
 SET game_key = 't_teamfighttactics',
-    title = 'Teamfight Tactics',
-    updated_at = datetime('now')
+    title = 'Teamfight Tactics'
 WHERE LOWER(game_key) = 't_tft';
 
 -- Deduplicate t_tft -> t_teamfighttactics in game_covers
