@@ -14,6 +14,18 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.59',
+    date: '2026-12-16',
+    summary: 'Bổ sung đo tải GPU qua Windows PDH và ước tính công suất theo TDP khi dùng driver AMD Software: PRO Edition.',
+    improvements: [
+      'Đọc % tải GPU trực tiếp qua Windows PDH (pdh.dll) làm fallback khi ADLX/ADL2 không khả dụng trên bản driver AMD PRO Edition hoặc driver tối giản, kết hợp ước tính công suất theo TDP (bao gồm RX 9070 XT) thay vì trả về 0.0 W.',
+      'Thêm log chẩn đoán một lần cho ADLX/ADL2 trong gamevault.log để dễ kiểm tra lỗi cảm biến phần cứng.',
+    ],
+    fixes: [
+      'Khắc phục trường hợp card AMD Radeon RX 9070 XT dùng driver AMD PRO Edition (xanh) vẫn bị 0.0 W trong mục Điện năng.',
+    ],
+  },
+  {
     version: '1.0.58',
     date: '2026-12-16',
     summary: 'Tự động nhận diện Path of Exile 2 đã Việt hóa ngay khi mở tab Việt hóa và sửa thông báo tin nhắn kèm âm thanh mới.',

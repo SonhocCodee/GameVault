@@ -530,6 +530,26 @@ describe('Hardware Sensor Parsers & PowerService 24/7 Loop', () => {
     assert.equal(rdna2.loadPct, 95);
   });
 
+  it('estimates GPU power via Windows PDH / TDP fallback when vendor DLLs are unavailable (e.g. AMD PRO Edition RX 9070 XT)', async () => {
+    const gpu = new GpuPowerMonitor('AMD Radeon RX 9070 XT');
+    gpu['adlxChecked'] = true;
+    gpu['adlChecked'] = true;
+    gpu['igclChecked'] = true;
+    gpu['nvmlChecked'] = true;
+    gpu['pdhGpuChecked'] = true;
+    gpu['sampleNvidiaSmi'] = async () => null;
+    gpu['sampleHwinfoGpu'] = () => null;
+    gpu['samplePdhGpuLoad'] = () => 50;
+
+    const reading = await gpu.sample();
+    assert.equal(reading.source, 'estimated');
+    assert.equal(reading.loadPct, 50);
+    assert.equal(reading.name, 'AMD Radeon RX 9070 XT');
+    // 300W TBP: idle 24W + (300 - 24) * 0.5 = 162W
+    assert.equal(reading.watts, 162);
+    gpu.dispose();
+  });
+
   it('FpsMonitor.getLiveMetrics tails PresentMon CSV incrementally, handles partial lines, and never locks file', () => {
     const fps = new FpsMonitor();
     const csvPath = path.join(tempDir, 'live.csv');

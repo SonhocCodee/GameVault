@@ -6,6 +6,28 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-16 20:04] — Máy: MacPro — Branch: dev → main (v1.0.59)
+
+### Tóm tắt công việc
+- Phát hành **GameVault v1.0.59** khắc phục triệt để lỗi GPU AMD (đặc biệt **RX 9070 XT** chạy driver **AMD Software: PRO Edition** bản xanh) hiển thị `0.0 W` / `Chưa có cảm biến`:
+  - **Windows PDH GPU Load fallback (`src/main/power/gpu-power.ts`)**: thêm `initPdhGpu()` / `samplePdhGpuLoad()` đọc `\GPU Engine(*)\Utilization Percentage` qua `pdh.dll` (`koffi`, không spawn PowerShell) khi toàn bộ cảm biến công suất phần cứng (`ADLX`, `ADL2`, `HWiNFO`, `LHM`) không khả dụng.
+  - **Ước tính công suất theo TDP + Load (`src/main/power/gpu-power.ts`)**: mở rộng bước fallback số 7 dùng `loadPct` từ PDH (hoặc LHM) kết hợp `estimateGpuTdpFromName()` (có sẵn RX 9070 XT = 300W) để trả về `watts` thực tế (`source: 'estimated'`) thay vì `0.0 W`.
+  - **Log chẩn đoán 1 lần (`src/main/power/gpu-power.ts`)**: ghi `[GpuPower]` vào `gamevault.log` khi `ADLX` hoặc `ADL2` khởi tạo thất bại.
+  - **Unit test (`tests/power-monitor-edid.test.js`)**: thêm test xác minh fallback PDH/TDP cho `AMD Radeon RX 9070 XT`.
+
+### File chính đã thay đổi
+- `package.json`, `package-lock.json`, `src/shared/changelog.ts`, `PUSH_LOG.md`
+- `src/main/power/gpu-power.ts`, `tests/power-monitor-edid.test.js`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS (exit 0)
+- `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `npm run build`: PASS (exit 0)
+- `npm test`: **1083/1084 PASS** (1 lỗi duy nhất ở `tests/community.test.js:1269` do WIP chưa commit trong `worker/src/routes/discovery.ts` có sẵn trên máy, không thuộc đợt push này); toàn bộ `tests/power-monitor-edid.test.js` + `tests/power-overlay-optimization.test.js` **19/19 PASS**.
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã push `dev`, `main` và tag `v1.0.59` kích hoạt GitHub Actions release Windows Installer.
+
 ## [2026-12-16 15:41] — Máy: CNTT-PM6 — Branch: dev -> main (v1.0.58)
 
 ### Tóm tắt công việc

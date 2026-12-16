@@ -91,6 +91,19 @@ interface IgclContext {
   energyCounterType: any;
 }
 
+interface PdhGpuContext {
+  lib: any;
+  koffi: any;
+  queryHandle: any;
+  counterHandle: any;
+  PdhCollectQueryData: any;
+  PdhGetFormattedCounterArrayW: any;
+  PdhCloseQuery: any;
+  itemStruct: any;
+  itemSize: number;
+  primed: boolean;
+}
+
 const NVIDIA_SMI_MIN_INTERVAL_MS = 2000;
 const NVIDIA_SMI_MISSING_BACKOFF_MS = 5 * 60_000;
 
@@ -213,6 +226,12 @@ export class GpuPowerMonitor {
 
   private igclChecked = false;
   private igcl: IgclContext | null = null;
+
+  private pdhGpuChecked = false;
+  private pdhGpu: PdhGpuContext | null = null;
+
+  private loggedAdlxInitFailure = false;
+  private loggedAdlInitFailure = false;
 
   private lastSmiPollAt = 0;
   private smiMissingUntil = 0;
@@ -453,6 +472,10 @@ export class GpuPowerMonitor {
           } catch {}
         }
         if (rc !== 0 || !sysOut[0]) {
+          if (!this.loggedAdlxInitFailure) {
+            this.loggedAdlxInitFailure = true;
+            console.warn(`[GpuPower] ADLX init failed (${dllPath}): rc=${rc}`);
+          }
           try { lib.unload?.(); } catch {}
           continue;
         }
@@ -535,7 +558,11 @@ export class GpuPowerMonitor {
           },
         };
         return this.adlx;
-      } catch {
+      } catch (err) {
+        if (!this.loggedAdlxInitFailure) {
+          this.loggedAdlxInitFailure = true;
+          console.warn(`[GpuPower] ADLX load/init error (${dllPath}):`, err instanceof Error ? err.message : String(err));
+        }
         for (const g of gpus) {
           try { g.release(g.handle); } catch {}
         }
@@ -710,7 +737,12 @@ export class GpuPowerMonitor {
           };
           return this.adl;
         }
-      } catch {}
+      } catch (err) {
+        if (!this.loggedAdlInitFailure) {
+          this.loggedAdlInitFailure = true;
+          console.warn(`[GpuPower] ADL2 load/init error (${dllName}):`, err instanceof Error ? err.message : String(err));
+        }
+      }
       if (mallocCb) {
         try { koffi.unregister(mallocCb); } catch {}
       }
@@ -976,6 +1008,125 @@ export class GpuPowerMonitor {
     };
   }
 
+  private initPdhGpu(): PdhGpuContext | null {
+    if (this.pdhGpuChecked) return this.pdhGpu;
+    this.pdhGpuChecked = true;
+    if (process.platform !== 'win32') return null;
+
+    let koffi: any;
+    try {
+      koffi = require('koffi');
+    } catch {
+      return null;
+    }
+
+    let lib: any = null;
+    let queryHandle: any = null;
+    let PdhCloseQuery: any = null;
+    try {
+      lib = koffi.load('pdh.dll');
+      const PdhOpenQueryW = lib.func('uint32 __stdcall PdhOpenQueryW(void *szDataSource, uintptr dwUserData, _Out_ void **phQuery)');
+      const PdhAddEnglishCounterW = lib.func(
+        'uint32 __stdcall PdhAddEnglishCounterW(void *hQuery, str16 szFullCounterPath, uintptr dwUserData, _Out_ void **phCounter)',
+      );
+      const PdhCollectQueryData = lib.func('uint32 __stdcall PdhCollectQueryData(void *hQuery)');
+      const PdhGetFormattedCounterArrayW = lib.func(
+        'uint32 __stdcall PdhGetFormattedCounterArrayW(void *hCounter, uint32 dwFormat, _Inout_ uint32 *lpdwBufferSize, _Out_ uint32 *lpdwItemCount, void *ItemBuffer)',
+      );
+      PdhCloseQuery = lib.func('uint32 __stdcall PdhCloseQuery(void *hQuery)');
+
+      const qOut: any[] = [null];
+      if (PdhOpenQueryW(null, 0, qOut) !== 0 || !qOut[0]) {
+        try { lib.unload?.(); } catch {}
+        return null;
+      }
+      queryHandle = qOut[0];
+
+      const cOut: any[] = [null];
+      if (PdhAddEnglishCounterW(queryHandle, '\\GPU Engine(*)\\Utilization Percentage', 0, cOut) !== 0 || !cOut[0]) {
+        try { PdhCloseQuery(queryHandle); } catch {}
+        try { lib.unload?.(); } catch {}
+        return null;
+      }
+
+      const itemStruct = koffi.struct('GV_PDH_FMT_COUNTERVALUE_ITEM_W', {
+        szName: 'str16',
+        CStatus: 'uint32',
+        doubleValue: 'double',
+      });
+      const primed = PdhCollectQueryData(queryHandle) === 0;
+
+      this.pdhGpu = {
+        lib,
+        koffi,
+        queryHandle,
+        counterHandle: cOut[0],
+        PdhCollectQueryData,
+        PdhGetFormattedCounterArrayW,
+        PdhCloseQuery,
+        itemStruct,
+        itemSize: koffi.sizeof(itemStruct),
+        primed,
+      };
+      return this.pdhGpu;
+    } catch {
+      if (queryHandle && PdhCloseQuery) {
+        try { PdhCloseQuery(queryHandle); } catch {}
+      }
+      if (lib) {
+        try { lib.unload?.(); } catch {}
+      }
+      return null;
+    }
+  }
+
+  private samplePdhGpuLoad(): number | null {
+    const pdh = this.initPdhGpu();
+    if (!pdh) return null;
+
+    const PDH_FMT_DOUBLE = 0x00000200;
+    const PDH_MORE_DATA = 0x800007d2;
+    try {
+      if (pdh.PdhCollectQueryData(pdh.queryHandle) !== 0) return null;
+      if (!pdh.primed) {
+        pdh.primed = true;
+        return null;
+      }
+
+      const bufSize = [0];
+      const itemCount = [0];
+      let rc = pdh.PdhGetFormattedCounterArrayW(pdh.counterHandle, PDH_FMT_DOUBLE, bufSize, itemCount, null);
+      if (rc !== PDH_MORE_DATA || bufSize[0] <= 0 || itemCount[0] <= 0) {
+        return null;
+      }
+
+      const buf = Buffer.alloc(bufSize[0]);
+      rc = pdh.PdhGetFormattedCounterArrayW(pdh.counterHandle, PDH_FMT_DOUBLE, bufSize, itemCount, buf);
+      if (rc !== 0) return null;
+
+      // Aggregate per (luid, engtype) like Windows Task Manager and take the highest active engine
+      const byLuidEngine = new Map<string, number>();
+      const n = Math.min(2048, itemCount[0]);
+      for (let i = 0; i < n; i++) {
+        const item = pdh.koffi.decode(buf, i * pdh.itemSize, pdh.itemStruct);
+        if (item.CStatus !== 0 || !Number.isFinite(item.doubleValue) || item.doubleValue <= 0) continue;
+        const name = String(item.szName || '');
+        const luidMatch = name.match(/luid_0x[0-9a-f]+_0x[0-9a-f]+/i)?.[0] || 'gpu0';
+        const engMatch = name.match(/engtype_([a-z0-9_]+)/i)?.[1] || 'other';
+        const key = `${luidMatch}:${engMatch}`;
+        byLuidEngine.set(key, (byLuidEngine.get(key) ?? 0) + item.doubleValue);
+      }
+
+      let maxPct = 0;
+      for (const pct of byLuidEngine.values()) {
+        if (pct > maxPct) maxPct = pct;
+      }
+      return clampNumber(Math.round(maxPct), 0, 100, 0);
+    } catch {
+      return null;
+    }
+  }
+
   public async sample(): Promise<GpuPowerReading> {
     // 1. NVIDIA NVML (direct user-mode DLL)
     const nvml = this.sampleNvml();
@@ -1014,20 +1165,20 @@ export class GpuPowerMonitor {
       };
     }
 
-    // 7. Clean fallback when no GPU power telemetry source is available
-    if (lhm && lhm.gpuLoadPct !== null) {
-      const estTdp = this.estimateGpuTdpFromName(this.gpuNameHint);
-      if (estTdp > 0) {
-        const idle = Math.max(5, estTdp * 0.08);
-        const estW = idle + (estTdp - idle) * (lhm.gpuLoadPct / 100);
-        return {
-          watts: Math.round(estW * 10) / 10,
-          source: 'estimated',
-          loadPct: lhm.gpuLoadPct,
-          tempC: lhm.gpuTempC !== null ? Math.round(lhm.gpuTempC) : null,
-          name: this.gpuNameHint,
-        };
-      }
+    // 7. Clean fallback when no GPU power telemetry source is available (e.g. AMD PRO Edition)
+    const estTdp = this.estimateGpuTdpFromName(this.gpuNameHint);
+    if (estTdp > 0) {
+      const loadPct = lhm?.gpuLoadPct ?? this.samplePdhGpuLoad();
+      const effectiveLoad = loadPct ?? 0;
+      const idle = Math.max(5, estTdp * 0.08);
+      const estW = idle + (estTdp - idle) * (effectiveLoad / 100);
+      return {
+        watts: Math.round(estW * 10) / 10,
+        source: 'estimated',
+        loadPct,
+        tempC: lhm?.gpuTempC !== null && lhm?.gpuTempC !== undefined ? Math.round(lhm.gpuTempC) : null,
+        name: this.gpuNameHint,
+      };
     }
 
     return {
@@ -1109,6 +1260,19 @@ export class GpuPowerMonitor {
       } catch {}
       this.igcl = null;
       this.igclChecked = false;
+    }
+
+    if (this.pdhGpu) {
+      try {
+        if (this.pdhGpu.queryHandle) {
+          this.pdhGpu.PdhCloseQuery(this.pdhGpu.queryHandle);
+        }
+      } catch {}
+      try {
+        this.pdhGpu.lib.unload?.();
+      } catch {}
+      this.pdhGpu = null;
+      this.pdhGpuChecked = false;
     }
   }
 }
