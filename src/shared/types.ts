@@ -825,13 +825,20 @@ export interface Poe2PatchProgress {
 }
 
 export interface Poe2PatchVersion {
-  id: 'v1' | 'v2';
+  id: string;
   patched: string;
   patchedSize: number;
   bundle: string;
   delta: string;
   deltaSize: number;
   payloadSize: number;
+  endpoint?: string;
+}
+
+export interface Poe2PatchManifest {
+  latest: Poe2PatchVersion;
+  knownPatched: string[];
+  knownBundles: string[];
 }
 
 export type Poe2PatchState = 'clean' | 'current' | 'outdated';
@@ -922,7 +929,14 @@ export interface ElectronAPI {
   getSettings?(): Promise<AppSettings>;
   saveSettings?(settings: AppSettingsPatch): Promise<AppSettings>;
   testStorageConnection?(settings?: Partial<AppSettings>): Promise<{ ok: boolean; error?: string }>;
-  poe2Patch(action: 'inspect' | 'install' | 'remove' | 'upgrade', dir: string): Promise<null | {error:string} | {dir:string; installed:boolean; outdated?:boolean}>;
+  poe2Patch(
+    action: 'detect' | 'inspect' | 'install' | 'remove' | 'upgrade',
+    dir: string,
+  ): Promise<
+    | null
+    | { error: string; dir?: string }
+    | { dir: string; installed: boolean; outdated?: boolean; versionId?: string; payloadSize?: number }
+  >;
   onPoe2PatchProgress?(cb: (progress: Poe2PatchProgress) => void): () => void;
   onPoe2PatchUpdated?(cb: (payload: { dir: string }) => void): () => void;
   browseFolder?(defaultPath?: string): Promise<string | null>;

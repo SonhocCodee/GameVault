@@ -136,3 +136,41 @@ test('classifyPoe2State rejects missing backup, foreign mods, and unknown hashes
     /không khớp bản hỗ trợ/,
   );
 });
+
+test('classifyPoe2State detects outdated when server manifest advertises newer v3 without app update', () => {
+  const v3 = {
+    id: 'v3',
+    patched: 'A'.repeat(64),
+    patchedSize: v2.patchedSize,
+    bundle: 'B'.repeat(64),
+    delta: 'C'.repeat(64),
+    deltaSize: v2.deltaSize,
+    payloadSize: v2.payloadSize,
+    endpoint: '/api/patches/poe2/27404403/latest',
+  };
+  assert.equal(
+    classifyPoe2State(
+      {
+        indexHash: v2.patched,
+        backupHash: ORIGINAL,
+        viHash: v2.bundle,
+        hasForeignMods: false,
+      },
+      v3,
+      { patched: [v1.patched, v2.patched, v3.patched], bundles: [v1.bundle, v2.bundle, v3.bundle] },
+    ),
+    'outdated',
+  );
+  assert.equal(
+    classifyPoe2State(
+      {
+        indexHash: v3.patched,
+        backupHash: ORIGINAL,
+        viHash: v3.bundle,
+        hasForeignMods: false,
+      },
+      v3,
+    ),
+    'current',
+  );
+});

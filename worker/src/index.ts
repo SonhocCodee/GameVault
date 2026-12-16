@@ -1,4 +1,9 @@
-import { downloadTranslation, downloadTranslationV2 } from './translation.ts';
+import {
+  downloadTranslation,
+  downloadTranslationLatest,
+  downloadTranslationV2,
+  getTranslationManifest,
+} from './translation.ts';
 import { Router } from './router.ts';
 import { checkApiRateLimit } from './request-limits.ts';
 import { servePublicCommunityCache } from './public-cache.ts';
@@ -71,6 +76,8 @@ registerPowerRoutes(router);
 
 router.get('/api/patches/poe2/27404403', downloadTranslation);
 router.get('/api/patches/poe2/27404403/v2', downloadTranslationV2);
+router.get('/api/patches/poe2/27404403/latest', downloadTranslationLatest);
+router.get('/api/patches/poe2/27404403/manifest', getTranslationManifest);
 
 // Health checks
 router.get('/health', handleHealth);

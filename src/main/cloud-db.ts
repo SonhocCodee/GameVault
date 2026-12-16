@@ -43,6 +43,7 @@ import type {
   AdminCoversResponse,
   AdminUpdateCoverPayload,
   ReviewSyncResult,
+  Poe2PatchManifest,
   Poe2PatchProgress,
   Poe2PatchVersion,
 } from '../shared/types.js';
@@ -1861,6 +1862,88 @@ function isAllowedSignedPatchUrl(rawUrl: string): boolean {
   }
 }
 
+const HEX64_RE = /^[A-F0-9]{64}$/;
+
+export async function fetchPoe2PatchManifest(): Promise<Poe2PatchManifest | null> {
+  try {
+    const uid = getCurrentSession()?.user.uid;
+    if (!uid) return null;
+
+    const res = await apiFetch(
+      '/api/patches/poe2/27404403/manifest',
+      {
+        redirect: 'error',
+        signal: AbortSignal.timeout(10000),
+      },
+      true,
+    );
+    if (!res.ok) return null;
+
+    const data = (await res.json()) as {
+      latest?: Record<string, unknown>;
+      knownPatched?: unknown;
+      knownBundles?: unknown;
+    };
+    const latest = data?.latest;
+    if (!latest || typeof latest !== 'object') return null;
+
+    const id = typeof latest.id === 'string' ? latest.id.trim() : '';
+    const patched = typeof latest.patched === 'string' ? latest.patched.trim().toUpperCase() : '';
+    const bundle = typeof latest.bundle === 'string' ? latest.bundle.trim().toUpperCase() : '';
+    const delta = typeof latest.delta === 'string' ? latest.delta.trim().toUpperCase() : '';
+    const patchedSize = Number(latest.patchedSize);
+    const deltaSize = Number(latest.deltaSize);
+    const payloadSize = Number(latest.payloadSize);
+    const endpoint = typeof latest.endpoint === 'string' ? latest.endpoint.trim() : '';
+
+    if (
+      !id ||
+      !HEX64_RE.test(patched) ||
+      !HEX64_RE.test(bundle) ||
+      !HEX64_RE.test(delta) ||
+      !Number.isSafeInteger(patchedSize) ||
+      patchedSize <= 0 ||
+      !Number.isSafeInteger(deltaSize) ||
+      deltaSize <= 0 ||
+      !Number.isSafeInteger(payloadSize) ||
+      payloadSize <= deltaSize ||
+      !endpoint.startsWith('/api/patches/poe2/')
+    ) {
+      return null;
+    }
+
+    const knownPatched = Array.isArray(data.knownPatched)
+      ? data.knownPatched
+          .filter((v): v is string => typeof v === 'string')
+          .map((v) => v.trim().toUpperCase())
+          .filter((v) => HEX64_RE.test(v))
+      : [];
+    const knownBundles = Array.isArray(data.knownBundles)
+      ? data.knownBundles
+          .filter((v): v is string => typeof v === 'string')
+          .map((v) => v.trim().toUpperCase())
+          .filter((v) => HEX64_RE.test(v))
+      : [];
+
+    return {
+      latest: {
+        id,
+        patched,
+        patchedSize,
+        bundle,
+        delta,
+        deltaSize,
+        payloadSize,
+        endpoint,
+      },
+      knownPatched,
+      knownBundles,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Only the main process receives the authenticated patch bytes. */
 export async function loadPoe2Patch(
   ver: Poe2PatchVersion,
@@ -1869,7 +1952,12 @@ export async function loadPoe2Patch(
   const uid = getCurrentSession()?.user.uid;
   if (!uid) throw Error('Đăng nhập GameVault trước khi cài Việt hóa.');
 
-  const endpoint = ver.id === 'v1' ? '/api/patches/poe2/27404403' : '/api/patches/poe2/27404403/v2';
+  const endpoint =
+    typeof ver.endpoint === 'string' && ver.endpoint.startsWith('/api/patches/poe2/')
+      ? ver.endpoint
+      : ver.id === 'v1'
+        ? '/api/patches/poe2/27404403'
+        : '/api/patches/poe2/27404403/v2';
   const expectedSize = ver.payloadSize;
 
   const res = await apiFetch(endpoint, {

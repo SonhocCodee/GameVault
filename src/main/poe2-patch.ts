@@ -116,26 +116,33 @@ export interface Poe2StateInputs {
 
 export type InternalPoe2State = Poe2PatchState | 'recoverable';
 
-export function classifyPoe2State(input: Poe2StateInputs): InternalPoe2State {
+export function classifyPoe2State(
+  input: Poe2StateInputs,
+  targetVer: Poe2PatchVersion = CURRENT_POE2_VERSION,
+  extraKnown?: { patched?: string[]; bundles?: string[] },
+): InternalPoe2State {
   const { indexHash, backupHash, viHash, hasForeignMods } = input;
+  const knownPatched = new Set<string>([...KNOWN_PATCHED, targetVer.patched, ...(extraKnown?.patched || [])]);
+  const knownBundles = new Set<string>([...KNOWN_BUNDLES, targetVer.bundle, ...(extraKnown?.bundles || [])]);
+
   if (hasForeignMods) {
     throw Error(MISMATCH_ERROR);
   }
   if (indexHash === ORIGINAL) {
     if (backupHash === null && viHash === null) return 'clean';
     const backupValid = backupHash === null || backupHash === ORIGINAL;
-    const viValid = viHash === null || KNOWN_BUNDLES.has(viHash);
+    const viValid = viHash === null || knownBundles.has(viHash);
     if (backupValid && viValid) return 'recoverable';
     throw Error(MISMATCH_ERROR);
   }
-  if (KNOWN_PATCHED.has(indexHash)) {
+  if (knownPatched.has(indexHash)) {
     if (backupHash === null) {
       throw Error('Đã có bản Việt hóa cài ngoài GameVault. Không ghi đè vì thiếu bản sao gốc.');
     }
-    if (backupHash !== ORIGINAL || viHash === null || !KNOWN_BUNDLES.has(viHash)) {
+    if (backupHash !== ORIGINAL || viHash === null || !knownBundles.has(viHash)) {
       throw Error(MISMATCH_ERROR);
     }
-    if (indexHash === CURRENT_POE2_VERSION.patched && viHash === CURRENT_POE2_VERSION.bundle) {
+    if (indexHash === targetVer.patched && viHash === targetVer.bundle) {
       return 'current';
     }
     return 'outdated';
@@ -143,7 +150,7 @@ export function classifyPoe2State(input: Poe2StateInputs): InternalPoe2State {
   throw Error(MISMATCH_ERROR);
 }
 
-export type PatchAction = 'inspect' | 'install' | 'remove' | 'upgrade';
+export type PatchAction = 'detect' | 'inspect' | 'install' | 'remove' | 'upgrade';
 
 let busy = false;
 
@@ -164,6 +171,8 @@ export async function managePatch(
   load: (ver: Poe2PatchVersion) => Promise<Buffer>,
   closed = ensureClosed,
   onProgress?: (progress: Poe2PatchProgress) => void,
+  targetVer: Poe2PatchVersion = CURRENT_POE2_VERSION,
+  extraKnown?: { patched?: string[]; bundles?: string[] },
 ): Promise<Poe2PatchState> {
   if (busy) throw Error('Đang xử lý một bản dịch.');
   busy = true;
@@ -201,7 +210,8 @@ export async function managePatch(
 
     const src = await fs.readFile(index);
     const indexHash = sha(src);
-    if (indexHash !== ORIGINAL && !KNOWN_PATCHED.has(indexHash)) {
+    const knownPatched = new Set<string>([...KNOWN_PATCHED, targetVer.patched, ...(extraKnown?.patched || [])]);
+    if (indexHash !== ORIGINAL && !knownPatched.has(indexHash)) {
       throw Error(MISMATCH_ERROR);
     }
 
@@ -209,15 +219,19 @@ export async function managePatch(
     const backupHash = backupBuf ? sha(backupBuf) : null;
     const viHash = hasVi ? sha(await fs.readFile(vi)) : null;
 
-    const internalState = classifyPoe2State({
-      indexHash,
-      backupHash,
-      viHash,
-      hasForeignMods,
-    });
+    const internalState = classifyPoe2State(
+      {
+        indexHash,
+        backupHash,
+        viHash,
+        hasForeignMods,
+      },
+      targetVer,
+      extraKnown,
+    );
     const publicState: Poe2PatchState = internalState === 'recoverable' ? 'clean' : internalState;
 
-    if (action === 'inspect') return publicState;
+    if (action === 'inspect' || action === 'detect') return publicState;
     if (!isActionAllowed(publicState, action)) {
       throw Error('Trạng thái đã thay đổi. Hãy chọn lại thư mục.');
     }
@@ -238,7 +252,7 @@ export async function managePatch(
       if (hasBackup) await fs.rm(backup, { force: true });
     }
 
-    const ver = CURRENT_POE2_VERSION;
+    const ver = targetVer;
     const payload = await load(ver);
     if (payload.length !== ver.payloadSize) {
       throw Error('Dữ liệu Việt hóa tải về không đầy đủ.');

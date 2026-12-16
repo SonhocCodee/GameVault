@@ -6,6 +6,30 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-16 15:34] — Máy: MacPro — Branch: dev (chưa tạo release v1.0.58)
+
+### Tóm tắt công việc
+- Đẩy code lên nhánh `dev` (chưa bump version, chưa push `main`, chưa tạo tag/phát hành update):
+  - **Tự nhận diện ngay khi mở tab Việt hóa (`src/main/poe2-auto-upgrade.ts`, `src/main/main.ts`, `src/renderer/components/VietnamesePatch.tsx`)**: thêm action `detect` tự quét `poe2-patch.json`, thư viện local và `libraryfolders.vdf` khi mở tab; hiển thị sẵn thư mục + trạng thái (`Cài Việt hóa` / `Cập nhật Việt hóa` / `Kiểm tra cập nhật` + `Gỡ Việt hóa`), đổi nút thành **Đổi thư mục**.
+  - **Manifest động từ Worker (`worker/src/translation.ts`, `worker/src/index.ts`, `src/main/cloud-db.ts`, `src/main/poe2-patch.ts`, `src/shared/types.ts`)**: thêm `/api/patches/poe2/27404403/manifest` và `/api/patches/poe2/27404403/latest` để các đợt Việt hóa sau không cần phát hành bản app mới vẫn tự nhận bản mới và nâng cấp được.
+
+### File chính đã thay đổi
+- `PUSH_LOG.md`, `src/shared/types.ts`
+- `src/main/poe2-patch.ts`, `src/main/cloud-db.ts`, `src/main/poe2-auto-upgrade.ts`, `src/main/main.ts`
+- `src/renderer/components/VietnamesePatch.tsx`
+- `worker/src/translation.ts`, `worker/src/index.ts`
+- `tests/poe2-patch-classify.test.js`, `tests/poe2-patch-worker.test.js`
+
+### Kiểm tra (Verify)
+- `tests/poe2-patch-classify.test.js`, `tests/poe2-patch-worker.test.js`, `tests/release-script.test.js`: **18/18 PASS**.
+- `npx tsc --noEmit`: PASS (exit 0)
+- `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `npm run build`: PASS (exit 0)
+- `git diff --check`: PASS (exit 0)
+
+### Bàn giao cho máy kia (Notes / Next)
+- Code đã ở trên nhánh `dev`; khi nào sẵn sàng phát hành `v1.0.58` mới bump version, cập nhật `src/shared/changelog.ts`, push `main` và tag `v1.0.58` (lúc đó `deploy-worker` trong Actions cũng sẽ tự đẩy `/manifest` & `/latest` lên production).
+
 ## [2026-12-16 15:07] — Máy: MacPro — Branch: dev → main (v1.0.57 hotfix migration 0039)
 
 ### Tóm tắt công việc

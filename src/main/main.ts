@@ -1,6 +1,12 @@
 import { managePatch } from './poe2-patch.js';
 import { loadPoe2Patch } from './cloud-db.js';
-import { forgetPoe2Dir, rememberPoe2Dir, runPoe2AutoUpgrade } from './poe2-auto-upgrade.js';
+import {
+  detectPoe2PatchStatus,
+  forgetPoe2Dir,
+  rememberPoe2Dir,
+  resolveTargetManifest,
+  runPoe2AutoUpgrade,
+} from './poe2-auto-upgrade.js';
 import { app, BrowserWindow, ipcMain, shell, dialog, Tray, Menu, powerMonitor, nativeImage, screen, Notification } from 'electron';
 import { getCurrentSession } from './auth.js';
 import path from 'node:path';
@@ -1510,7 +1516,22 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   let selectedPoe2Dir = '';
   ipcMain.handle('poe2:patch', async (event, action, requestedDir) => {
     try {
-      if(action === 'inspect') {
+      if (action === 'detect') {
+        const detected = await detectPoe2PatchStatus();
+        if (!detected) return null;
+        selectedPoe2Dir = detected.dir;
+        if ('error' in detected) {
+          return { dir: detected.dir, error: detected.error };
+        }
+        return {
+          dir: detected.dir,
+          installed: detected.state !== 'clean',
+          outdated: detected.state === 'outdated',
+          versionId: detected.targetVer.id,
+          payloadSize: detected.targetVer.payloadSize,
+        };
+      }
+      if (action === 'inspect') {
         const result = await showOpenDialogWithOptionalParent({
           title: 'Chọn thư mục Path of Exile 2 (Steam, GGG hoặc Epic)',
           properties: ['openDirectory'],
@@ -1526,19 +1547,28 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
           event.sender.send('poe2:patch-progress', progress);
         }
       };
+      const { targetVer, extraKnown } = await resolveTargetManifest();
       const state = await managePatch(
         dir,
         action,
         (ver) => loadPoe2Patch(ver, emitProgress),
         undefined,
         emitProgress,
+        targetVer,
+        extraKnown,
       );
       if (state !== 'clean') {
         await rememberPoe2Dir(dir).catch(() => {});
       } else if (action === 'remove') {
         await forgetPoe2Dir(dir).catch(() => {});
       }
-      return {dir, installed: state !== 'clean', outdated: state === 'outdated'};
+      return {
+        dir,
+        installed: state !== 'clean',
+        outdated: state === 'outdated',
+        versionId: targetVer.id,
+        payloadSize: targetVer.payloadSize,
+      };
     } catch(e) {
       return {error: e instanceof Error ? e.message : 'Không xử lý được gói Việt hóa.'};
     }

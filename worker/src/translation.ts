@@ -9,6 +9,12 @@ interface TranslationAssetSpec {
   assetName: string;
   expectedSize: number;
   build: string;
+  patched: string;
+  patchedSize: number;
+  bundle: string;
+  delta: string;
+  deltaSize: number;
+  endpoint: string;
 }
 
 const POE2_SPECS: Record<'v1' | 'v2', TranslationAssetSpec> = {
@@ -18,6 +24,12 @@ const POE2_SPECS: Record<'v1' | 'v2', TranslationAssetSpec> = {
     assetName: 'poe2-27404403.bin',
     expectedSize: 88198211,
     build: '27404403',
+    patched: 'E9A045396525C93ABBF0CF171F88A80605E9295A971699CE7EC1AED98FCD951A',
+    patchedSize: 143382025,
+    bundle: 'BEBB5AB9F07B4EB47ED5774BC81E0F1B3EC78BC10B425660729446A5C12948DC',
+    delta: '538E2559E067A71E7A904EBEF540C0BAC56CAA45F29EE8CE0773FB990BC33C84',
+    deltaSize: 63884991,
+    endpoint: '/api/patches/poe2/27404403',
   },
   v2: {
     version: 'v2',
@@ -25,9 +37,16 @@ const POE2_SPECS: Record<'v1' | 'v2', TranslationAssetSpec> = {
     assetName: 'poe2-27404403-v2.bin',
     expectedSize: 83444725,
     build: '27404403',
+    patched: '659B53C5794FE27FC4C610CFE12F48E28BE818A1B8C378DB2D0BDBD8992C94B1',
+    patchedSize: 143382016,
+    bundle: '52C8B48305954EB6A85DA4E0371FCC1B140F305EA4881532243025CC1DB8056E',
+    delta: '3C0D8CB357533D1E523D8B6BAB46B361BC9C5BA9DF52F662735DCDDFDDD9681E',
+    deltaSize: 64710084,
+    endpoint: '/api/patches/poe2/27404403/latest',
   },
 };
 
+const LATEST_SPEC = POE2_SPECS.v2;
 const ASSET_CACHE_TTL_MS = 5 * 60 * 1000;
 const REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
@@ -163,3 +182,36 @@ function makeTranslationHandler(versionKey: 'v1' | 'v2'): RouteHandler {
 
 export const downloadTranslation: RouteHandler = makeTranslationHandler('v1');
 export const downloadTranslationV2: RouteHandler = makeTranslationHandler('v2');
+export const downloadTranslationLatest: RouteHandler = downloadTranslationV2;
+
+export const getTranslationManifest: RouteHandler = async (request, env, _ctx) => {
+  try {
+    await requireUser(request, env);
+    const specs = Object.values(POE2_SPECS);
+    const body = {
+      latest: {
+        id: LATEST_SPEC.version,
+        patched: LATEST_SPEC.patched,
+        patchedSize: LATEST_SPEC.patchedSize,
+        bundle: LATEST_SPEC.bundle,
+        delta: LATEST_SPEC.delta,
+        deltaSize: LATEST_SPEC.deltaSize,
+        payloadSize: LATEST_SPEC.expectedSize,
+        endpoint: LATEST_SPEC.endpoint,
+      },
+      knownPatched: specs.map((s) => s.patched),
+      knownBundles: specs.map((s) => s.bundle),
+    };
+
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'private, no-store, no-transform',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+  } catch (err) {
+    return communityFailure(err);
+  }
+};

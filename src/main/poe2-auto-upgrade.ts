@@ -2,11 +2,17 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { app, Notification } from 'electron';
+import type { Poe2PatchState, Poe2PatchVersion } from '../shared/types.js';
 import { getAuthStatus } from './auth.js';
-import { loadPoe2Patch } from './cloud-db.js';
+import { fetchPoe2PatchManifest, loadPoe2Patch } from './cloud-db.js';
 import { getGames } from './db.js';
 import { parseVdfText, resolveSteamRoot } from './local-game-scanner.js';
-import { ensureClosed, isPoe2PatchBusy, managePatch } from './poe2-patch.js';
+import {
+  CURRENT_POE2_VERSION,
+  ensureClosed,
+  isPoe2PatchBusy,
+  managePatch,
+} from './poe2-patch.js';
 
 const STORAGE_FILE = 'poe2-patch.json';
 const POE2_STEAM_ID = 2694490;
@@ -77,11 +83,10 @@ function isExistingDir(dirPath: string): boolean {
   }
 }
 
-async function collectCandidatePoe2Dirs(): Promise<string[]> {
-  const candidates: string[] = [];
-
-  // 1. Saved directories from previous installs/upgrades
-  candidates.push(...(await readSavedDirs()));
+async function collectCandidatePoe2Dirs(): Promise<{ dirs: string[]; savedSet: Set<string> }> {
+  const savedDirs = await readSavedDirs();
+  const savedSet = new Set(savedDirs.map((d) => path.resolve(d).toLowerCase()));
+  const candidates: string[] = [...savedDirs];
 
   // 2. Tracked games in local DB
   try {
@@ -137,7 +142,75 @@ async function collectCandidatePoe2Dirs(): Promise<string[]> {
     }
   } catch {}
 
-  return dedupeDirs(candidates).filter(isExistingDir);
+  return {
+    dirs: dedupeDirs(candidates).filter(isExistingDir),
+    savedSet,
+  };
+}
+
+export interface ResolvedPoe2Manifest {
+  targetVer: Poe2PatchVersion;
+  extraKnown?: { patched?: string[]; bundles?: string[] };
+}
+
+export async function resolveTargetManifest(): Promise<ResolvedPoe2Manifest> {
+  const manifest = await fetchPoe2PatchManifest().catch(() => null);
+  if (!manifest) {
+    return { targetVer: CURRENT_POE2_VERSION };
+  }
+  return {
+    targetVer: manifest.latest,
+    extraKnown: {
+      patched: manifest.knownPatched,
+      bundles: manifest.knownBundles,
+    },
+  };
+}
+
+export type DetectPoe2Result =
+  | { dir: string; state: Poe2PatchState; targetVer: Poe2PatchVersion }
+  | { dir: string; error: string }
+  | null;
+
+export async function detectPoe2PatchStatus(): Promise<DetectPoe2Result> {
+  if (isPoe2PatchBusy()) return null;
+  const { targetVer, extraKnown } = await resolveTargetManifest();
+  const { dirs, savedSet } = await collectCandidatePoe2Dirs();
+
+  let firstClean: { dir: string; state: Poe2PatchState; targetVer: Poe2PatchVersion } | null = null;
+  let firstError: { dir: string; error: string } | null = null;
+
+  for (const dir of dirs) {
+    try {
+      const state = await managePatch(
+        dir,
+        'inspect',
+        (ver) => loadPoe2Patch(ver),
+        undefined,
+        undefined,
+        targetVer,
+        extraKnown,
+      );
+      if (state === 'current' || state === 'outdated') {
+        await rememberPoe2Dir(dir).catch(() => {});
+        return { dir, state, targetVer };
+      }
+      if (!firstClean) {
+        firstClean = { dir, state, targetVer };
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      const isLikelyPoe2Dir =
+        savedSet.has(dir.toLowerCase()) ||
+        /path of exile 2/i.test(path.basename(dir)) ||
+        msg.includes('thiếu bản sao gốc');
+      if (isLikelyPoe2Dir && msg && !firstError) {
+        firstError = { dir, error: msg };
+      }
+    }
+  }
+
+  return firstClean || firstError || null;
 }
 
 export function isPoe2AutoUpgradePending(): boolean {
@@ -153,11 +226,20 @@ export async function runPoe2AutoUpgrade(
 
   upgradeRunning = true;
   try {
-    const dirs = await collectCandidatePoe2Dirs();
+    const { targetVer, extraKnown } = await resolveTargetManifest();
+    const { dirs } = await collectCandidatePoe2Dirs();
     for (const dir of dirs) {
-      let state: 'clean' | 'current' | 'outdated';
+      let state: Poe2PatchState;
       try {
-        state = await managePatch(dir, 'inspect', (ver) => loadPoe2Patch(ver));
+        state = await managePatch(
+          dir,
+          'inspect',
+          (ver) => loadPoe2Patch(ver),
+          undefined,
+          undefined,
+          targetVer,
+          extraKnown,
+        );
       } catch (err) {
         console.debug(
           `[poe2-auto-upgrade] Skipping ${dir} (${reason}):`,
@@ -184,7 +266,15 @@ export async function runPoe2AutoUpgrade(
       }
 
       try {
-        const nextState = await managePatch(dir, 'upgrade', (ver) => loadPoe2Patch(ver));
+        const nextState = await managePatch(
+          dir,
+          'upgrade',
+          (ver) => loadPoe2Patch(ver),
+          undefined,
+          undefined,
+          targetVer,
+          extraKnown,
+        );
         if (nextState === 'current') {
           upgradePending = false;
           await rememberPoe2Dir(dir).catch(() => {});
