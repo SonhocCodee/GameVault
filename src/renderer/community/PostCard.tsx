@@ -41,6 +41,12 @@ import {
   scoreTierClass,
 } from "./CommunityWidgets.tsx";
 import {
+  applyLiveCommentCreatedToPage,
+  applyLiveCommentDeletedFromPage,
+  mergeCommentPages,
+} from "./live-feed.ts";
+import { useLivePostBus } from "./live-post-context.ts";
+import {
   CommentBody,
   CommentSelectedStickers,
   CommentStickerPicker,
@@ -83,6 +89,7 @@ export function PostCard({
     shopLook: postLook,
   });
   const stickerPacks = useCommentStickerPacks(api);
+  const livePostBus = useLivePostBus();
   const [comments, setComments] = useState<Page<CommunityComment>>({
     items: [],
     hasMore: false,
@@ -149,11 +156,11 @@ export function PostCard({
       const next = await api.request<Page<CommunityComment>>(
         `/posts/${post.id}/comments?offset=${more ? comments.nextOffset : 0}`,
       );
-      setComments(
+      setComments((prev) =>
         more
           ? {
               ...next,
-              items: [...comments.items, ...next.items],
+              items: mergeCommentPages(prev.items, next.items),
             }
           : next,
       );
@@ -165,6 +172,27 @@ export function PostCard({
   useEffect(() => {
     if (commentsOpen) void loadComments();
   }, [commentsOpen, post.id]);
+
+  useEffect(() => {
+    if (!commentsOpen || !livePostBus) return;
+    return livePostBus.subscribe(post.id, (event) => {
+      if (event.type === "comment-created") {
+        setComments((prev) =>
+          applyLiveCommentCreatedToPage(prev, event.comment),
+        );
+      } else if (event.type === "comment-deleted") {
+        setComments((prev) =>
+          applyLiveCommentDeletedFromPage(prev, event.commentId),
+        );
+        setReplyTarget((current) =>
+          current &&
+          (current.id === event.commentId || current.rootId === event.commentId)
+            ? null
+            : current,
+        );
+      }
+    });
+  }, [commentsOpen, livePostBus, post.id]);
 
   useEffect(() => {
     setRevealed(false);
@@ -206,12 +234,25 @@ export function PostCard({
 
   const deleteComment = (commentId: string) =>
     void run(async () => {
-      await api.request(`/comments/${commentId}`, "DELETE");
+      const res = await api.request<{
+        deletedCount?: number;
+        commentsCount?: number;
+      }>(`/comments/${commentId}`, "DELETE");
       if (replyTarget?.id === commentId || replyTarget?.rootId === commentId) {
         setReplyTarget(null);
       }
-      await loadComments();
-      onChanged();
+      if (typeof res?.commentsCount === "number" && livePostBus) {
+        livePostBus.emit({
+          type: "comment-deleted",
+          postId: post.id,
+          commentId,
+          deletedCount: res.deletedCount,
+          commentsCount: res.commentsCount,
+        });
+      } else {
+        await loadComments();
+        onChanged();
+      }
     });
 
   const reportComment = (commentId: string) =>
@@ -410,11 +451,24 @@ export function PostCard({
             aria-label={post.liked ? "Bỏ tim" : "Thả tim"}
             onClick={() =>
               void run(async () => {
-                await api.request(
+                const res = await api.request<{
+                  likes?: number;
+                  liked?: boolean;
+                }>(
                   `/posts/${post.id}/like`,
                   post.liked ? "DELETE" : "PUT",
                 );
-                onChanged();
+                if (typeof res?.likes === "number" && livePostBus && me?.uid) {
+                  livePostBus.emit({
+                    type: "post-like",
+                    postId: post.id,
+                    likes: res.likes,
+                    actorUid: me.uid,
+                    liked: res.liked ?? !post.liked,
+                  });
+                } else {
+                  onChanged();
+                }
               })
             }
           >
@@ -582,7 +636,11 @@ export function PostCard({
                                 autoFocus
                                 onSubmit={(payload) =>
                                   void run(async () => {
-                                    await api.request(
+                                    const res = await api.request<{
+                                      id: string;
+                                      comment?: CommunityComment;
+                                      commentsCount?: number;
+                                    }>(
                                       `/posts/${post.id}/comments`,
                                       "POST",
                                       {
@@ -595,8 +653,17 @@ export function PostCard({
                                     setReplyStickers([]);
                                     setReplyStickerLimitError("");
                                     setReplyStickerOpen(false);
-                                    await loadComments();
-                                    onChanged();
+                                    if (res?.comment && livePostBus) {
+                                      livePostBus.emit({
+                                        type: "comment-created",
+                                        postId: post.id,
+                                        comment: res.comment,
+                                        commentsCount: res.commentsCount,
+                                      });
+                                    } else {
+                                      await loadComments();
+                                      onChanged();
+                                    }
                                   })
                                 }
                               />
@@ -636,15 +703,28 @@ export function PostCard({
               placeholder="Viết bình luận của bạn..."
               onSubmit={(payload) =>
                 void run(async () => {
-                  await api.request(`/posts/${post.id}/comments`, "POST", {
+                  const res = await api.request<{
+                    id: string;
+                    comment?: CommunityComment;
+                    commentsCount?: number;
+                  }>(`/posts/${post.id}/comments`, "POST", {
                     body: payload,
                   });
                   setText("");
                   setSelectedStickers([]);
                   setStickerLimitError("");
                   setStickerPickerOpen(false);
-                  await loadComments();
-                  onChanged();
+                  if (res?.comment && livePostBus) {
+                    livePostBus.emit({
+                      type: "comment-created",
+                      postId: post.id,
+                      comment: res.comment,
+                      commentsCount: res.commentsCount,
+                    });
+                  } else {
+                    await loadComments();
+                    onChanged();
+                  }
                 })
               }
             />

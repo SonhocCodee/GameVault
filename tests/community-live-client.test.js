@@ -2,7 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRankingCache } from "../src/renderer/community/ranking-cache.ts";
 import { createTabCache } from "../src/renderer/community/tab-cache.ts";
-import { mergeFeedPosts, subscribeToFeed } from "../src/renderer/community/live-feed.ts";
+import {
+  applyLiveCommentCreatedToPage,
+  applyLiveCommentDeletedFromPage,
+  createLivePostBus,
+  mergeCommentPages,
+  mergeFeedPosts,
+  patchPostWithLiveEvent,
+  subscribeToFeed,
+} from "../src/renderer/community/live-feed.ts";
 import {
   groupNowPlayingByGame,
   groupRecentPlayingByGame,
@@ -144,11 +152,17 @@ test("subscribeToFeed dispatches now-playing snapshots and post-created events o
 
   const posts = [];
   const deletedPosts = [];
+  const postLikes = [];
+  const commentsCreated = [];
+  const commentsDeleted = [];
   const notifyUids = [];
   const snapshots = [];
   const unsubscribe = subscribeToFeed("https://example.com", {
     onPost: (id) => posts.push(id),
     onPostDeleted: (id) => deletedPosts.push(id),
+    onPostLike: (evt) => postLikes.push(evt),
+    onCommentCreated: (evt) => commentsCreated.push(evt),
+    onCommentDeleted: (evt) => commentsDeleted.push(evt),
     onNotify: (uid) => notifyUids.push(uid),
     onNowPlaying: (snap) => snapshots.push(snap),
   });
@@ -180,6 +194,50 @@ test("subscribeToFeed dispatches now-playing snapshots and post-created events o
   });
   sockets[0].onmessage({
     data: JSON.stringify({
+      type: "post-like",
+      postId: "11111111-1111-4111-8111-111111111111",
+      likes: 7,
+      actorUid: "bob",
+      liked: true,
+    }),
+  });
+  sockets[0].onmessage({
+    data: JSON.stringify({
+      type: "comment-created",
+      postId: "11111111-1111-4111-8111-111111111111",
+      commentsCount: 3,
+      comment: {
+        id: "c-1",
+        postId: "11111111-1111-4111-8111-111111111111",
+        parentId: null,
+        uid: "bob",
+        nickname: "Bob",
+        body: "Nice!",
+        createdAt: "2026-12-16 15:00:00",
+      },
+    }),
+  });
+  sockets[0].onmessage({
+    data: JSON.stringify({
+      type: "comment-deleted",
+      postId: "11111111-1111-4111-8111-111111111111",
+      commentId: "c-1",
+      deletedCount: 1,
+      commentsCount: 2,
+    }),
+  });
+  // Malformed post-like should be ignored safely
+  sockets[0].onmessage({
+    data: JSON.stringify({
+      type: "post-like",
+      postId: "not-a-uuid",
+      likes: -1,
+      actorUid: "",
+      liked: true,
+    }),
+  });
+  sockets[0].onmessage({
+    data: JSON.stringify({
       type: "notify",
       uid: "u-target",
     }),
@@ -189,6 +247,27 @@ test("subscribeToFeed dispatches now-playing snapshots and post-created events o
   assert.equal(snapshots[0].totalPlayers, 1);
   assert.deepEqual(posts, ["11111111-1111-4111-8111-111111111111"]);
   assert.deepEqual(deletedPosts, ["22222222-2222-4222-8222-222222222222"]);
+  assert.deepEqual(postLikes, [
+    {
+      type: "post-like",
+      postId: "11111111-1111-4111-8111-111111111111",
+      likes: 7,
+      actorUid: "bob",
+      liked: true,
+    },
+  ]);
+  assert.equal(commentsCreated.length, 1);
+  assert.equal(commentsCreated[0].comment.id, "c-1");
+  assert.equal(commentsCreated[0].commentsCount, 3);
+  assert.deepEqual(commentsDeleted, [
+    {
+      type: "comment-deleted",
+      postId: "11111111-1111-4111-8111-111111111111",
+      commentId: "c-1",
+      deletedCount: 1,
+      commentsCount: 2,
+    },
+  ]);
   assert.deepEqual(notifyUids, ["u-target"]);
 
   unsubscribe();
@@ -413,4 +492,90 @@ test("groupRecentPlayingByGame enforces 24h cutoff, omits live pairs, and sorts 
   assert.equal(groups[0].gameKey, "t_fortnite");
   assert.equal(groups[0].bannerUrl, "/api/images/fn-banner.jpg");
   assert.equal(groups[1].gameKey, "1091500");
+});
+
+test("live post bus and state helpers patch likes and comments idempotently without refetching", () => {
+  const bus = createLivePostBus();
+  const postEvents = [];
+  const allEvents = [];
+  const unsubPost = bus.subscribe("p1", (e) => postEvents.push(e));
+  const unsubAll = bus.subscribeAll((e) => allEvents.push(e));
+
+  const likeEvt = { type: "post-like", postId: "p1", likes: 5, actorUid: "me", liked: true };
+  bus.emit(likeEvt);
+  bus.emit({ type: "post-like", postId: "p2", likes: 1, actorUid: "other", liked: true });
+  assert.equal(postEvents.length, 1);
+  assert.equal(allEvents.length, 2);
+  unsubPost();
+  unsubAll();
+
+  const basePost = {
+    id: "p1",
+    uid: "alice",
+    nickname: "Alice",
+    gameKey: "814380",
+    title: "Sekiro",
+    kind: "thought",
+    body: "hi",
+    spoiler: false,
+    edited: false,
+    createdAt: "2026-12-16 12:00:00",
+    images: [],
+    likes: 4,
+    comments: 1,
+    liked: false,
+    saved: false,
+  };
+
+  // Other viewer gets updated likes count without changing their own liked state
+  const afterOtherLike = patchPostWithLiveEvent(basePost, likeEvt, "alice");
+  assert.equal(afterOtherLike.likes, 5);
+  assert.equal(afterOtherLike.liked, false);
+
+  // Actor viewer gets both likes and liked updated
+  const afterSelfLike = patchPostWithLiveEvent(basePost, likeEvt, "me");
+  assert.equal(afterSelfLike.likes, 5);
+  assert.equal(afterSelfLike.liked, true);
+  assert.equal(patchPostWithLiveEvent(afterSelfLike, likeEvt, "me"), afterSelfLike);
+
+  // Comment created & deleted counters
+  const c1 = { id: "c1", postId: "p1", parentId: null, uid: "bob", nickname: "Bob", body: "One", createdAt: "2026-12-16 12:01:00" };
+  const c2 = { id: "c2", postId: "p1", parentId: "c1", uid: "alice", nickname: "Alice", body: "Reply", createdAt: "2026-12-16 12:02:00" };
+  const afterComment = patchPostWithLiveEvent(afterSelfLike, {
+    type: "comment-created",
+    postId: "p1",
+    comment: c1,
+    commentsCount: 2,
+  });
+  assert.equal(afterComment.comments, 2);
+  const afterDelete = patchPostWithLiveEvent(afterComment, {
+    type: "comment-deleted",
+    postId: "p1",
+    commentId: "c1",
+    deletedCount: 2,
+    commentsCount: 0,
+  });
+  assert.equal(afterDelete.comments, 0);
+
+  // Page comment insertion + dedupe + cascade deletion + pagination merge
+  let page = { items: [c1], hasMore: false, nextOffset: 1 };
+  assert.equal(applyLiveCommentCreatedToPage(page, c1), page);
+  page = applyLiveCommentCreatedToPage(page, c2);
+  assert.deepEqual(page.items.map((c) => c.id), ["c1", "c2"]);
+  assert.equal(page.nextOffset, 2);
+
+  // When hasMore=true, top-level comments wait for pagination, replies to loaded parents insert immediately
+  const paged = { items: [c1], hasMore: true, nextOffset: 1 };
+  const c3 = { id: "c3", postId: "p1", parentId: null, uid: "bob", nickname: "Bob", body: "Later", createdAt: "2026-12-16 12:03:00" };
+  assert.equal(applyLiveCommentCreatedToPage(paged, c3), paged);
+  assert.equal(applyLiveCommentCreatedToPage(paged, c2).items.length, 2);
+
+  const afterDelPage = applyLiveCommentDeletedFromPage(page, "c1");
+  assert.deepEqual(afterDelPage.items, []);
+  assert.equal(afterDelPage.nextOffset, 0);
+
+  assert.deepEqual(
+    mergeCommentPages([c1], [c1, c2]).map((c) => c.id),
+    ["c1", "c2"],
+  );
 });

@@ -16,7 +16,11 @@ import {
   canonicalNonSteamGameTitleSql,
 } from "../../../src/shared/game-identity.ts";
 import { isNonGameEntry } from "../../../src/shared/non-game-filter.ts";
-import type { NowPlayingPlayer } from "../../../src/shared/community-live.ts";
+import {
+  COMMUNITY_POST_ID,
+  type CommunityBroadcastEvent,
+  type NowPlayingPlayer,
+} from "../../../src/shared/community-live.ts";
 import type { GameClassification } from "../../../src/shared/types.ts";
 import {
   buildDiscordDirectMessagePayload,
@@ -57,6 +61,7 @@ import {
   deleteCommunityImagesFromCloud,
 } from "./images.ts";
 import {
+  broadcastCommunityLiveEvents,
   broadcastCommunityNotify,
   broadcastCommunityPost,
   broadcastCommunityPostDeleted,
@@ -165,25 +170,27 @@ async function notify(
   postId: string,
   kind: string,
   executionCtx?: any,
-) {
-  if (uid === actor) return;
+  options?: { deferBroadcast?: boolean },
+): Promise<boolean> {
+  if (uid === actor) return false;
   const blocked = await env.DB.prepare(
     "SELECT 1 FROM community_blocks WHERE (uid=? AND blocked_uid=?) OR (uid=? AND blocked_uid=?)",
   )
     .bind(uid, actor, actor, uid)
     .first();
-  if (blocked) return;
+  if (blocked) return false;
   await env.DB.prepare(
     `INSERT INTO community_notifications(id,uid,actor_uid,post_id,kind) VALUES (?,?,?,?,?)
     ON CONFLICT(uid,actor_uid,post_id,kind) DO UPDATE SET is_read=0,created_at=datetime('now')`,
   )
     .bind(crypto.randomUUID(), uid, actor, postId, kind)
     .run();
-  if (env.COMMUNITY_LIVE) {
+  if (env.COMMUNITY_LIVE && !options?.deferBroadcast) {
     const ping = broadcastCommunityNotify(env, uid);
     if (executionCtx?.waitUntil) executionCtx.waitUntil(ping);
     else await ping;
   }
+  return true;
 }
 async function deletePost(env: Env, id: string) {
   const images =
@@ -337,11 +344,48 @@ async function deleteReportedContent(
     )
       .bind(target.id, target.id)
       .run();
-    await env.DB.prepare(
+    const countBeforeRow = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM community_comments WHERE id=? OR parent_id=?",
+    )
+      .bind(target.id, target.id)
+      .first<{ n: number }>();
+    const delRes = await env.DB.prepare(
       "DELETE FROM community_comments WHERE id=? OR parent_id=?",
     )
       .bind(target.id, target.id)
       .run();
+    const deletedCount = Math.max(
+      Number(delRes.meta?.changes || 0),
+      Number(countBeforeRow?.n || 0),
+    );
+    if (
+      env.COMMUNITY_LIVE &&
+      deletedCount > 0 &&
+      typeof target.post_id === "string" &&
+      COMMUNITY_POST_ID.test(target.post_id)
+    ) {
+      const countRow = await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM community_comments WHERE post_id=? AND hidden=0",
+      )
+        .bind(target.post_id)
+        .first<{ n: number }>();
+      const commentsCount = Number(countRow?.n || 0);
+      const announce = broadcastCommunityLiveEvents(
+        env,
+        [
+          {
+            type: "comment-deleted",
+            postId: target.post_id,
+            commentId: target.id,
+            deletedCount,
+            commentsCount,
+          },
+        ],
+        "deleted comment",
+      );
+      if (executionCtx?.waitUntil) executionCtx.waitUntil(announce);
+      else await announce;
+    }
     return;
   }
   if (targetType === "review") {
@@ -2886,20 +2930,63 @@ async function handleNowPlayingActivityAction(
         const id = text(ctx.params?.id, 100, true);
         const p = await postFor(env, id, user.uid);
         const table = action === "like" ? "community_likes" : "community_saved";
-        if (method === "PUT") {
-          const result = await env.DB.prepare(
-            `INSERT OR IGNORE INTO ${table}(uid,post_id) VALUES (?,?)`,
-          )
-            .bind(user.uid, id)
-            .run();
-          if (action === "like" && (result.meta?.changes || 0) > 0)
-            await notify(env, p.uid, user.uid, id, "like", ctx.executionCtx);
-        } else
-          await env.DB.prepare(`DELETE FROM ${table} WHERE uid=? AND post_id=?`)
-            .bind(user.uid, id)
-            .run();
+        const result =
+          method === "PUT"
+            ? await env.DB.prepare(
+                `INSERT OR IGNORE INTO ${table}(uid,post_id) VALUES (?,?)`,
+              )
+                .bind(user.uid, id)
+                .run()
+            : await env.DB.prepare(
+                `DELETE FROM ${table} WHERE uid=? AND post_id=?`,
+              )
+                .bind(user.uid, id)
+                .run();
+        if (action !== "like") {
+          return jsonResponse({
+            success: true,
+          });
+        }
+        const changed = (result.meta?.changes || 0) > 0;
+        const countRow = await env.DB.prepare(
+          "SELECT COUNT(*) AS n FROM community_likes WHERE post_id=?",
+        )
+          .bind(id)
+          .first<{ n: number }>();
+        const likes = Number(countRow?.n || 0);
+        if (changed) {
+          const shouldNotify =
+            method === "PUT"
+              ? await notify(env, p.uid, user.uid, id, "like", ctx.executionCtx, {
+                  deferBroadcast: true,
+                })
+              : false;
+          if (env.COMMUNITY_LIVE) {
+            const events: CommunityBroadcastEvent[] = [
+              {
+                type: "post-like",
+                postId: id,
+                likes,
+                actorUid: user.uid,
+                liked: method === "PUT",
+              },
+            ];
+            if (shouldNotify) {
+              events.push({ type: "notify", uid: p.uid });
+            }
+            const announce = broadcastCommunityLiveEvents(
+              env,
+              events,
+              "post like update",
+            );
+            if (ctx.executionCtx) ctx.executionCtx.waitUntil(announce);
+            else await announce;
+          }
+        }
         return jsonResponse({
           success: true,
+          likes,
+          liked: method === "PUT",
         });
       });
   add("GET", "/posts/:id/comments", async (request, env, ctx) => {
@@ -2964,13 +3051,82 @@ async function handleNowPlayingActivityAction(
       "INSERT INTO community_comments(id,uid,post_id,parent_id,body) VALUES (?,?,?,?,?)",
     ).bind(id, user.uid, p.id, effectiveParentId, body);
     await insertShopComment(env, insert, { id, uid: user.uid, postId: p.id, postAuthor: p.uid, body });
-    await notify(env, p.uid, user.uid, p.id, "comment", ctx.executionCtx);
-    if (parentAuthorUid && parentAuthorUid !== p.uid) {
-      await notify(env, parentAuthorUid, user.uid, p.id, "comment", ctx.executionCtx);
+    const [commentMeta, looks, countRow] = await Promise.all([
+      env.DB.prepare(
+        `SELECT c.created_at,p.nickname,COALESCE('/community/profile-presets/avatars/'||p.avatar_preset||'.svg',u.photo_url) AS avatar_url
+        FROM community_comments c LEFT JOIN community_profiles p ON p.uid=c.uid LEFT JOIN users u ON u.uid=c.uid
+        WHERE c.id=?`,
+      )
+        .bind(id)
+        .first<{ created_at: string; nickname: string | null; avatar_url: string | null }>(),
+      shopLooks(env, [user.uid], true),
+      env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM community_comments WHERE post_id=? AND hidden=0",
+      )
+        .bind(p.id)
+        .first<{ n: number }>(),
+    ]);
+    const commentsCount = Number(countRow?.n || 1);
+    const comment = {
+      id,
+      postId: p.id,
+      parentId: effectiveParentId,
+      uid: user.uid,
+      nickname: safeName(commentMeta?.nickname),
+      avatarUrl: communityAvatar(request, commentMeta?.avatar_url, env),
+      ...(looks.has(user.uid) ? { shopLook: looks.get(user.uid) } : {}),
+      body,
+      createdAt:
+        commentMeta?.created_at ||
+        new Date().toISOString().replace("T", " ").slice(0, 19),
+    };
+    const notifyPostAuthor = await notify(
+      env,
+      p.uid,
+      user.uid,
+      p.id,
+      "comment",
+      ctx.executionCtx,
+      { deferBroadcast: true },
+    );
+    const notifyParentAuthor =
+      parentAuthorUid && parentAuthorUid !== p.uid
+        ? await notify(
+            env,
+            parentAuthorUid,
+            user.uid,
+            p.id,
+            "comment",
+            ctx.executionCtx,
+            { deferBroadcast: true },
+          )
+        : false;
+    if (env.COMMUNITY_LIVE) {
+      const events: CommunityBroadcastEvent[] = [
+        {
+          type: "comment-created",
+          postId: p.id,
+          comment,
+          commentsCount,
+        },
+      ];
+      if (notifyPostAuthor) events.push({ type: "notify", uid: p.uid });
+      if (notifyParentAuthor && parentAuthorUid) {
+        events.push({ type: "notify", uid: parentAuthorUid });
+      }
+      const announce = broadcastCommunityLiveEvents(
+        env,
+        events,
+        "comment created",
+      );
+      if (ctx.executionCtx) ctx.executionCtx.waitUntil(announce);
+      else await announce;
     }
     return jsonResponse(
       {
         id,
+        comment,
+        commentsCount,
       },
       201,
     );
@@ -2979,18 +3135,56 @@ async function handleNowPlayingActivityAction(
     const user = await requireUser(request, env, true);
     const id = text(ctx.params?.id, 100, true);
     const c = await env.DB.prepare(
-      "SELECT uid FROM community_comments WHERE id=?",
+      `SELECT uid, post_id,
+        (SELECT COUNT(*) FROM community_comments r WHERE r.parent_id=community_comments.id) AS reply_count
+      FROM community_comments WHERE id=?`,
     )
       .bind(id)
-      .first<any>();
+      .first<{ uid: string; post_id: string; reply_count: number }>();
     if (!c) throw new CommunityError("Comment not found", 404);
     if (c.uid !== user.uid)
       throw new CommunityError("Only the author can delete this comment", 403);
-    await env.DB.prepare("DELETE FROM community_comments WHERE id=? OR parent_id=?")
+    const delRes = await env.DB.prepare(
+      "DELETE FROM community_comments WHERE id=? OR parent_id=?",
+    )
       .bind(id, id)
       .run();
+    const deletedCount =
+      (delRes.meta?.changes || 0) > 0
+        ? Math.max(Number(delRes.meta?.changes || 0), 1 + Number(c.reply_count || 0))
+        : 0;
+    const countRow = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM community_comments WHERE post_id=? AND hidden=0",
+    )
+      .bind(c.post_id)
+      .first<{ n: number }>();
+    const commentsCount = Number(countRow?.n || 0);
+    if (
+      env.COMMUNITY_LIVE &&
+      deletedCount > 0 &&
+      COMMUNITY_POST_ID.test(c.post_id)
+    ) {
+      const announce = broadcastCommunityLiveEvents(
+        env,
+        [
+          {
+            type: "comment-deleted",
+            postId: c.post_id,
+            commentId: id,
+            deletedCount,
+            commentsCount,
+          },
+        ],
+        "comment deleted",
+      );
+      if (ctx.executionCtx) ctx.executionCtx.waitUntil(announce);
+      else await announce;
+    }
     return jsonResponse({
       success: true,
+      postId: c.post_id,
+      deletedCount,
+      commentsCount,
     });
   });
   add("POST", "/uploads", async (request, env) => {

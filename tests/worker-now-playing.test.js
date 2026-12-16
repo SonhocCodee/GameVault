@@ -397,3 +397,116 @@ test('CommunityLive DO /broadcast delivers post-deleted and notify events with z
     { type: 'notify', uid: 'alice' },
   ]);
 });
+
+test('CommunityLive DO /broadcast delivers post-like, comment-created, comment-deleted, and batches with zero storage writes', async () => {
+  const { live, storageMap, sockets } = createLiveDoHarness();
+  const frames = [];
+  sockets.push({
+    send(msg) {
+      frames.push(JSON.parse(msg));
+    },
+  });
+
+  const initialWrites = storageMap.size;
+  const postId = '33333333-3333-4333-8333-333333333333';
+
+  const batchRes = await live.fetch(
+    new Request('https://community-live.internal/broadcast', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        events: [
+          { type: 'post-like', postId, likes: 4, actorUid: 'bob', liked: true },
+          { type: 'notify', uid: 'alice' },
+        ],
+      }),
+    }),
+  );
+  assert.equal(batchRes.status, 204);
+
+  const commentRes = await live.fetch(
+    new Request('https://community-live.internal/broadcast', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'comment-created',
+        postId,
+        commentsCount: 1,
+        comment: {
+          id: 'cmt-1',
+          postId,
+          parentId: null,
+          uid: 'bob',
+          nickname: 'Bob',
+          avatarUrl: null,
+          shopLook: { frame: 'frame-neon', name: 'name-gold' },
+          body: 'Hay quá!',
+          createdAt: '2026-12-16 15:00:00',
+        },
+      }),
+    }),
+  );
+  assert.equal(commentRes.status, 204);
+
+  const delRes = await live.fetch(
+    new Request('https://community-live.internal/broadcast', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'comment-deleted',
+        postId,
+        commentId: 'cmt-1',
+        deletedCount: 2,
+        commentsCount: 0,
+      }),
+    }),
+  );
+  assert.equal(delRes.status, 204);
+
+  const badRes = await live.fetch(
+    new Request('https://community-live.internal/broadcast', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'post-like', postId: 'bad', likes: -1 }),
+    }),
+  );
+  assert.equal(badRes.status, 400);
+
+  const emptyBatchRes = await live.fetch(
+    new Request('https://community-live.internal/broadcast', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ events: [] }),
+    }),
+  );
+  assert.equal(emptyBatchRes.status, 400);
+
+  assert.equal(storageMap.size, initialWrites);
+  assert.deepEqual(frames, [
+    { type: 'post-like', postId, likes: 4, actorUid: 'bob', liked: true },
+    { type: 'notify', uid: 'alice' },
+    {
+      type: 'comment-created',
+      postId,
+      commentsCount: 1,
+      comment: {
+        id: 'cmt-1',
+        postId,
+        parentId: null,
+        uid: 'bob',
+        nickname: 'Bob',
+        avatarUrl: null,
+        shopLook: { frame: 'frame-neon', name: 'name-gold' },
+        body: 'Hay quá!',
+        createdAt: '2026-12-16 15:00:00',
+      },
+    },
+    {
+      type: 'comment-deleted',
+      postId,
+      commentId: 'cmt-1',
+      deletedCount: 2,
+      commentsCount: 0,
+    },
+  ]);
+});

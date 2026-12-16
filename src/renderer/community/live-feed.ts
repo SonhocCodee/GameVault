@@ -1,17 +1,161 @@
 import {
   COMMUNITY_LIVE_PATH,
   COMMUNITY_POST_ID,
+  type CommunityCommentCreated,
+  type CommunityCommentDeleted,
+  type CommunityLivePostEvent,
   type CommunityNowPlayingSnapshot,
+  type CommunityPostLikeUpdated,
   type NowPlayingPlayer,
 } from "../../shared/community-live.ts";
-import type { CommunityPost } from "../../shared/community.ts";
+import type { CommunityComment, CommunityPost, Page } from "../../shared/community.ts";
 import type { CommunityLiveNotifyEvent } from "../../shared/types.ts";
 
 export interface LiveFeedHandlers {
   onPost?: (postId: string) => void;
   onPostDeleted?: (postId: string) => void;
+  onPostLike?: (event: CommunityPostLikeUpdated) => void;
+  onCommentCreated?: (event: CommunityCommentCreated) => void;
+  onCommentDeleted?: (event: CommunityCommentDeleted) => void;
   onNotify?: (uid: string, event?: CommunityLiveNotifyEvent) => void;
   onNowPlaying?: (snapshot: CommunityNowPlayingSnapshot) => void;
+}
+
+export interface LivePostBus {
+  emit: (event: CommunityLivePostEvent) => void;
+  subscribe: (postId: string, fn: (event: CommunityLivePostEvent) => void) => () => void;
+  subscribeAll: (fn: (event: CommunityLivePostEvent) => void) => () => void;
+}
+
+export function createLivePostBus(): LivePostBus {
+  const byPost = new Map<string, Set<(event: CommunityLivePostEvent) => void>>();
+  const allListeners = new Set<(event: CommunityLivePostEvent) => void>();
+
+  return {
+    emit(event) {
+      for (const listener of allListeners) {
+        listener(event);
+      }
+      const postListeners = byPost.get(event.postId);
+      if (postListeners) {
+        for (const listener of postListeners) {
+          listener(event);
+        }
+      }
+    },
+    subscribe(postId, fn) {
+      let set = byPost.get(postId);
+      if (!set) {
+        set = new Set();
+        byPost.set(postId, set);
+      }
+      set.add(fn);
+      return () => {
+        set.delete(fn);
+        if (set.size === 0) {
+          byPost.delete(postId);
+        }
+      };
+    },
+    subscribeAll(fn) {
+      allListeners.add(fn);
+      return () => {
+        allListeners.delete(fn);
+      };
+    },
+  };
+}
+
+export function patchPostWithLiveEvent(
+  post: CommunityPost,
+  event: CommunityLivePostEvent,
+  viewerUid?: string | null,
+): CommunityPost {
+  if (post.id !== event.postId) return post;
+  if (event.type === "post-like") {
+    const nextLiked =
+      viewerUid && event.actorUid === viewerUid ? event.liked : post.liked;
+    if (post.likes === event.likes && post.liked === nextLiked) return post;
+    return {
+      ...post,
+      likes: event.likes,
+      liked: nextLiked,
+    };
+  }
+  if (event.type === "comment-created") {
+    const nextComments =
+      typeof event.commentsCount === "number"
+        ? event.commentsCount
+        : post.comments + 1;
+    if (post.comments === nextComments) return post;
+    return {
+      ...post,
+      comments: nextComments,
+    };
+  }
+  if (event.type === "comment-deleted") {
+    const nextComments =
+      typeof event.commentsCount === "number"
+        ? event.commentsCount
+        : Math.max(0, post.comments - (event.deletedCount ?? 1));
+    if (post.comments === nextComments) return post;
+    return {
+      ...post,
+      comments: nextComments,
+    };
+  }
+  return post;
+}
+
+export function applyLiveCommentCreatedToPage(
+  page: Page<CommunityComment>,
+  comment: CommunityComment,
+): Page<CommunityComment> {
+  if (page.items.some((item) => item.id === comment.id)) {
+    return page;
+  }
+  const replyParentLoaded =
+    Boolean(comment.parentId) &&
+    page.items.some((item) => item.id === comment.parentId);
+  if (page.hasMore && !replyParentLoaded) {
+    return page;
+  }
+  return {
+    ...page,
+    items: [...page.items, comment],
+    nextOffset: page.nextOffset + 1,
+  };
+}
+
+export function applyLiveCommentDeletedFromPage(
+  page: Page<CommunityComment>,
+  commentId: string,
+): Page<CommunityComment> {
+  const nextItems = page.items.filter(
+    (item) => item.id !== commentId && item.parentId !== commentId,
+  );
+  const removed = page.items.length - nextItems.length;
+  if (removed === 0) return page;
+  return {
+    ...page,
+    items: nextItems,
+    nextOffset: Math.max(0, page.nextOffset - removed),
+  };
+}
+
+export function mergeCommentPages(
+  prevItems: CommunityComment[],
+  nextItems: CommunityComment[],
+): CommunityComment[] {
+  const seen = new Set(prevItems.map((item) => item.id));
+  const merged = [...prevItems];
+  for (const item of nextItems) {
+    if (!seen.has(item.id)) {
+      seen.add(item.id);
+      merged.push(item);
+    }
+  }
+  return merged;
 }
 
 export function mergeFeedPosts(...lists: CommunityPost[][]): CommunityPost[] {
@@ -87,6 +231,85 @@ export function subscribeToFeed(
       if (event?.type === "post-deleted" && typeof event.postId === "string" && COMMUNITY_POST_ID.test(event.postId)) {
         retryDelay = 1000;
         handlers.onPostDeleted?.(event.postId);
+        return;
+      }
+      if (
+        event?.type === "post-like" &&
+        typeof event.postId === "string" &&
+        COMMUNITY_POST_ID.test(event.postId) &&
+        Number.isSafeInteger(event.likes) &&
+        event.likes >= 0 &&
+        typeof event.actorUid === "string" &&
+        event.actorUid.trim() &&
+        typeof event.liked === "boolean"
+      ) {
+        retryDelay = 1000;
+        handlers.onPostLike?.({
+          type: "post-like",
+          postId: event.postId,
+          likes: event.likes,
+          actorUid: event.actorUid.trim(),
+          liked: event.liked,
+        });
+        return;
+      }
+      if (
+        event?.type === "comment-created" &&
+        typeof event.postId === "string" &&
+        COMMUNITY_POST_ID.test(event.postId) &&
+        event.comment &&
+        typeof event.comment === "object" &&
+        typeof event.comment.id === "string" &&
+        event.comment.id.trim() &&
+        event.comment.postId === event.postId &&
+        typeof event.comment.uid === "string" &&
+        event.comment.uid.trim() &&
+        typeof event.comment.nickname === "string" &&
+        typeof event.comment.body === "string" &&
+        typeof event.comment.createdAt === "string"
+      ) {
+        retryDelay = 1000;
+        const commentsCount =
+          typeof event.commentsCount === "number" &&
+          Number.isSafeInteger(event.commentsCount) &&
+          event.commentsCount >= 0
+            ? event.commentsCount
+            : undefined;
+        handlers.onCommentCreated?.({
+          type: "comment-created",
+          postId: event.postId,
+          comment: event.comment as CommunityComment,
+          ...(commentsCount !== undefined ? { commentsCount } : {}),
+        });
+        return;
+      }
+      if (
+        event?.type === "comment-deleted" &&
+        typeof event.postId === "string" &&
+        COMMUNITY_POST_ID.test(event.postId) &&
+        typeof event.commentId === "string" &&
+        event.commentId.trim()
+      ) {
+        retryDelay = 1000;
+        const deletedCount =
+          typeof event.deletedCount === "number" &&
+          Number.isSafeInteger(event.deletedCount) &&
+          event.deletedCount >= 0
+            ? event.deletedCount
+            : undefined;
+        const commentsCount =
+          typeof event.commentsCount === "number" &&
+          Number.isSafeInteger(event.commentsCount) &&
+          event.commentsCount >= 0
+            ? event.commentsCount
+            : undefined;
+        handlers.onCommentDeleted?.({
+          type: "comment-deleted",
+          postId: event.postId,
+          commentId: event.commentId.trim(),
+          ...(deletedCount !== undefined ? { deletedCount } : {}),
+          ...(commentsCount !== undefined ? { commentsCount } : {}),
+        });
         return;
       }
       if (event?.type === "notify" && typeof event.uid === "string" && event.uid.trim()) {

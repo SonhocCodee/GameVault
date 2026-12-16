@@ -82,7 +82,13 @@ import { GameHub } from "./GameHub.tsx";
 import { PostCard } from "./PostCard.tsx";
 import { PostComposer } from "./PostComposer.tsx";
 import { loadCommunityIdentity } from "./identity.ts";
-import { mergeFeedPosts, subscribeToFeed } from "./live-feed.ts";
+import {
+  createLivePostBus,
+  mergeFeedPosts,
+  patchPostWithLiveEvent,
+  subscribeToFeed,
+} from "./live-feed.ts";
+import { LivePostBusContext } from "./live-post-context.ts";
 import {
   groupNowPlayingByGame,
   groupRecentPlayingByGame,
@@ -426,6 +432,12 @@ export function CommunityHub({
   meUidRef.current = me?.uid;
   const meRef = useRef<PublicProfile | null>(me);
   meRef.current = me;
+  const blockedUidsRef = useRef<Set<string>>(new Set());
+  blockedUidsRef.current = useMemo(
+    () => new Set(blocked.map((b) => b.uid)),
+    [blocked],
+  );
+  const livePostBus = useMemo(() => createLivePostBus(), []);
   const routeRef = useRef<Route>(route);
   routeRef.current = route;
   const savedScrollYRef = useRef<number | null>(null);
@@ -894,6 +906,64 @@ export function CommunityHub({
   const liveFeedActive = Boolean(api.publicBase);
 
   useEffect(() => {
+    return livePostBus.subscribeAll((event) => {
+      if (event.type === "post-deleted") {
+        setFeed((previous) =>
+          previous.items.some((post) => post.id === event.postId)
+            ? { ...previous, items: previous.items.filter((post) => post.id !== event.postId) }
+            : previous,
+        );
+        setProfilePosts((previous) =>
+          previous.items.some((post) => post.id === event.postId)
+            ? { ...previous, items: previous.items.filter((post) => post.id !== event.postId) }
+            : previous,
+        );
+        setProfileReviews((previous) =>
+          previous.items.some((post) => post.id === event.postId)
+            ? { ...previous, items: previous.items.filter((post) => post.id !== event.postId) }
+            : previous,
+        );
+        setSinglePost((previous) => (previous?.id === event.postId ? null : previous));
+        return;
+      }
+
+      const viewerUid = meUidRef.current;
+      if (
+        (event.type === "post-like" && viewerUid && event.actorUid === viewerUid) ||
+        (event.type === "comment-created" && viewerUid && event.comment.uid === viewerUid)
+      ) {
+        tabCache.invalidate("shop:me");
+      }
+
+      const patchList = (items: CommunityPost[]) => {
+        let changed = false;
+        const next = items.map((post) => {
+          const updated = patchPostWithLiveEvent(post, event, viewerUid);
+          if (updated !== post) changed = true;
+          return updated;
+        });
+        return changed ? next : items;
+      };
+
+      setFeed((previous) => {
+        const items = patchList(previous.items);
+        return items === previous.items ? previous : { ...previous, items };
+      });
+      setProfilePosts((previous) => {
+        const items = patchList(previous.items);
+        return items === previous.items ? previous : { ...previous, items };
+      });
+      setProfileReviews((previous) => {
+        const items = patchList(previous.items);
+        return items === previous.items ? previous : { ...previous, items };
+      });
+      setSinglePost((previous) =>
+        previous ? patchPostWithLiveEvent(previous, event, viewerUid) : previous,
+      );
+    });
+  }, [livePostBus, tabCache]);
+
+  useEffect(() => {
     if (!liveFeedActive || !api.publicBase) return;
     return subscribeToFeed(api.publicBase, {
       onPost: (postId) => {
@@ -903,17 +973,17 @@ export function CommunityHub({
         }
       },
       onPostDeleted: (postId) => {
-        setFeed((previous) =>
-          previous.items.some((post) => post.id === postId)
-            ? { ...previous, items: previous.items.filter((post) => post.id !== postId) }
-            : previous,
-        );
-        setProfilePosts((previous) =>
-          previous.items.some((post) => post.id === postId)
-            ? { ...previous, items: previous.items.filter((post) => post.id !== postId) }
-            : previous,
-        );
-        setSinglePost((previous) => (previous?.id === postId ? null : previous));
+        livePostBus.emit({ type: "post-deleted", postId });
+      },
+      onPostLike: (event) => {
+        livePostBus.emit(event);
+      },
+      onCommentCreated: (event) => {
+        if (blockedUidsRef.current.has(event.comment.uid)) return;
+        livePostBus.emit(event);
+      },
+      onCommentDeleted: (event) => {
+        livePostBus.emit(event);
       },
       onNotify: (uid, notifyEvent) => {
         if (!meUidRef.current || uid !== meUidRef.current) return;
@@ -1836,6 +1906,7 @@ export function CommunityHub({
   };
 
   return (
+    <LivePostBusContext.Provider value={livePostBus}>
     <div className="gv-community">
       {onBackToLibrary && <div className="gv-library-return"><button type="button" className="gv-link" onClick={onBackToLibrary}>
         <ArrowLeft size={15} /> Quay lại thư viện
@@ -4741,5 +4812,6 @@ export function CommunityHub({
         </div>
       )}
     </div>
+    </LivePostBusContext.Provider>
   );
 }

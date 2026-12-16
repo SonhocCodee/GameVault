@@ -56,6 +56,8 @@ import {
   qualifyCommunityUrl,
 } from "./client.ts";
 import { GamePlayers } from "./GamePlayers.tsx";
+import { patchPostWithLiveEvent } from "./live-feed.ts";
+import { useLivePostBus } from "./live-post-context.ts";
 import { PostCard } from "./PostCard.tsx";
 import { PostComposer } from "./PostComposer.tsx";
 import { AuthorChip, useProfileHover } from "./ProfileHover.tsx";
@@ -185,6 +187,32 @@ export function GameHub({
   const [failedCoverUrls, setFailedCoverUrls] = useState<string[]>([]);
   const loadSequence = useRef(0);
   const autoSyncedPerfKeys = useRef<Set<string>>(new Set());
+  const livePostBus = useLivePostBus();
+  const meUidRef = useRef<string | undefined>(me?.uid);
+  meUidRef.current = me?.uid;
+
+  useEffect(() => {
+    if (!livePostBus) return;
+    return livePostBus.subscribeAll((event) => {
+      if (event.type === "post-deleted") {
+        setPosts((previous) =>
+          previous.items.some((post) => post.id === event.postId)
+            ? { ...previous, items: previous.items.filter((post) => post.id !== event.postId) }
+            : previous,
+        );
+        return;
+      }
+      setPosts((previous) => {
+        let changed = false;
+        const items = previous.items.map((post) => {
+          const updated = patchPostWithLiveEvent(post, event, meUidRef.current);
+          if (updated !== post) changed = true;
+          return updated;
+        });
+        return changed ? { ...previous, items } : previous;
+      });
+    });
+  }, [livePostBus]);
 
   const resolvedSteamId = requirements?.steamId || game.steamId;
   const coverCandidates = useMemo(

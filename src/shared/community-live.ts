@@ -1,3 +1,4 @@
+import type { CommunityComment } from "./community.ts";
 import type { ShopLook } from "./shop.ts";
 import type { GameClassification } from "./types.ts";
 import {
@@ -16,6 +17,42 @@ export interface CommunityPostDeleted {
   type: "post-deleted";
   postId: string;
 }
+
+export interface CommunityPostLikeUpdated {
+  type: "post-like";
+  postId: string;
+  likes: number;
+  actorUid: string;
+  liked: boolean;
+}
+
+export interface CommunityCommentCreated {
+  type: "comment-created";
+  postId: string;
+  comment: CommunityComment;
+  commentsCount?: number;
+}
+
+export interface CommunityCommentDeleted {
+  type: "comment-deleted";
+  postId: string;
+  commentId: string;
+  deletedCount?: number;
+  commentsCount?: number;
+}
+
+export type CommunityLivePostEvent =
+  | CommunityPostDeleted
+  | CommunityPostLikeUpdated
+  | CommunityCommentCreated
+  | CommunityCommentDeleted;
+
+export type CommunityBroadcastEvent =
+  | CommunityPostDeleted
+  | CommunityNotifyPing
+  | CommunityPostLikeUpdated
+  | CommunityCommentCreated
+  | CommunityCommentDeleted;
 
 export interface CommunityNotifyPing {
   type: "notify";
@@ -110,6 +147,9 @@ export interface CommunityNowPlayingSnapshot {
 export type CommunityLiveEvent =
   | CommunityPostCreated
   | CommunityPostDeleted
+  | CommunityPostLikeUpdated
+  | CommunityCommentCreated
+  | CommunityCommentDeleted
   | CommunityNotifyPing
   | CommunityNowPlayingSnapshot
   | CommunityAppUpdateAnnouncement;

@@ -9,6 +9,8 @@ import type {
   PublicProfile,
 } from "../../shared/community.ts";
 import { communityError, formatRelativeTime } from "./client.ts";
+import { patchPostWithLiveEvent } from "./live-feed.ts";
+import { useLivePostBus } from "./live-post-context.ts";
 import { PostCard } from "./PostCard.tsx";
 import { CommentBody, useCommentStickerPacks } from "./CommentStickerContent.tsx";
 
@@ -43,6 +45,37 @@ export function ProfileActivity({
     comments: false,
   });
   const source = useRef({ api, uid: me.uid });
+  const livePostBus = useLivePostBus();
+
+  useEffect(() => {
+    if (!livePostBus) return;
+    return livePostBus.subscribeAll((event) => {
+      if (event.type === "post-deleted") {
+        setPosts((previous) =>
+          previous.items.some((post) => post.id === event.postId)
+            ? { ...previous, items: previous.items.filter((post) => post.id !== event.postId) }
+            : previous,
+        );
+        setReviews((previous) =>
+          previous.items.some((post) => post.id === event.postId)
+            ? { ...previous, items: previous.items.filter((post) => post.id !== event.postId) }
+            : previous,
+        );
+        return;
+      }
+      const patch = (previous: Page<CommunityPost>): Page<CommunityPost> => {
+        let changed = false;
+        const items = previous.items.map((post) => {
+          const updated = patchPostWithLiveEvent(post, event, me.uid);
+          if (updated !== post) changed = true;
+          return updated;
+        });
+        return changed ? { ...previous, items } : previous;
+      };
+      setPosts(patch);
+      setReviews(patch);
+    });
+  }, [livePostBus, me.uid]);
 
   const load = async (more = false) => {
     const ticket = ++sequence.current;

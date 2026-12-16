@@ -6,6 +6,38 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-16 22:42] — Máy: MacPro — Branch: dev
+
+### Tóm tắt công việc
+- Bổ sung **thả tim & bình luận realtime qua WebSocket `/api/community/live`** theo kiến trúc push-payload (không làm client refetch hàng loạt, không lưu thêm vào DO storage, gần như 0 tăng D1 row read/write):
+  - **Shared event types (`src/shared/community-live.ts`)**: thêm `CommunityPostLikeUpdated` (`post-like`), `CommunityCommentCreated` (`comment-created`), `CommunityCommentDeleted` (`comment-deleted`), `CommunityLivePostEvent`, `CommunityBroadcastEvent`.
+  - **Durable Object `CommunityLive` (`worker/src/community-live.ts`)**: thêm `normalizeBroadcastEvent()` kiểm tra chặt chẽ payload, hỗ trợ batch `{ events }` trên `POST /broadcast` và helper `broadcastCommunityLiveEvents()` để gộp sự kiện tim/bình luận + `notify` thành **1 lần gọi DO duy nhất** (0 storage write).
+  - **Community API (`worker/src/routes/community.ts`)**:
+    - `PUT/DELETE /posts/:id/like`: trả về `{ success: true, likes, liked }` và broadcast `post-like` (gộp chung `notify` nếu cần).
+    - `POST /posts/:id/comments`: trả về `{ id, comment, commentsCount }` và broadcast `comment-created` kèm đầy đủ object bình luận + `notify` trong 1 batch.
+    - `DELETE /comments/:id` & `deleteReportedContent` (comment): tính `deletedCount` (gồm cả reply cascade) + `commentsCount` mới và broadcast `comment-deleted`.
+  - **Client realtime bus & UI (`src/renderer/community/live-feed.ts`, `live-post-context.ts`, `CommunityHub.tsx`, `PostCard.tsx`, `GameHub.tsx`, `ProfileActivity.tsx`)**:
+    - `subscribeToFeed` xử lý `post-like`, `comment-created`, `comment-deleted`.
+    - `createLivePostBus()`, `patchPostWithLiveEvent()`, `applyLiveCommentCreatedToPage()`, `applyLiveCommentDeletedFromPage()`, `mergeCommentPages()` cập nhật state trong RAM ngay lập tức (idempotent, chống trùng với người vừa thao tác, tôn trọng tài khoản đã chặn và phân trang bình luận).
+  - **Unit test**: bổ sung test cho DO `/broadcast`, Worker API routes và client helpers.
+
+### File chính đã thay đổi
+- `PUSH_LOG.md`, `src/shared/community-live.ts`
+- `worker/src/community-live.ts`, `worker/src/routes/community.ts`
+- `src/renderer/community/live-feed.ts`, `src/renderer/community/live-post-context.ts`
+- `src/renderer/community/CommunityHub.tsx`, `src/renderer/community/PostCard.tsx`, `src/renderer/community/GameHub.tsx`, `src/renderer/community/ProfileActivity.tsx`
+- `tests/community-live-client.test.js`, `tests/worker-now-playing.test.js`, `tests/community.test.js`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS (exit 0)
+- `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `npm run build`: PASS (exit 0)
+- `npm run build:community`: PASS (exit 0)
+- `$env:ELECTRON_RUN_AS_NODE='1'; npx electron --test tests/community-live-client.test.js tests/worker-now-playing.test.js tests/community.test.js`: **65/66 PASS** (`community-live-client.test.js` 10/10 PASS, `worker-now-playing.test.js` 4/4 PASS, test mới `likes and comments emit batched push-payload live events and return inline state` PASS; 1 lỗi duy nhất ở `tests/community.test.js:1269` do WIP chưa commit trong `worker/src/routes/discovery.ts` có sẵn trên máy).
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã push lên nhánh `dev` (chưa bump version, chưa deploy Worker, chưa merge `main`). Khi deploy Worker/community-web bản web sẽ có realtime ngay; app desktop sẽ có khi phát hành bản cập nhật tiếp theo (`v1.0.60`).
+
 ## [2026-12-16 20:04] — Máy: MacPro — Branch: dev → main (v1.0.59)
 
 ### Tóm tắt công việc

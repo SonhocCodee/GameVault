@@ -1742,3 +1742,132 @@ test("steam-top places Call of Duty titles in online even when cached as single-
     configureSteamDiscovery();
   }
 });
+
+test("likes and comments emit batched push-payload live events and return inline state", async () => {
+  const f = await fixture();
+  const broadcasts = [];
+  f.env.COMMUNITY_LIVE = {
+    idFromName: (name) => name,
+    get: () => ({
+      async fetch(request) {
+        const path = new URL(request.url).pathname;
+        if (path === "/publish") {
+          await request.text();
+          return new Response(null, { status: 204 });
+        }
+        assert.equal(path, "/broadcast");
+        assert.equal(request.method, "POST");
+        broadcasts.push(await request.json());
+        return new Response(null, { status: 204 });
+      },
+    }),
+  };
+
+  const created = await f.call("/posts", "POST", post, "alice");
+  assert.equal(created.status, 201);
+  const { id: postId } = await created.json();
+
+  // First like by bob -> 1 batched /broadcast with post-like + notify
+  const likeRes = await f.call(`/posts/${postId}/like`, "PUT", undefined, "bob");
+  assert.equal(likeRes.status, 200);
+  assert.deepEqual(await likeRes.json(), { success: true, likes: 1, liked: true });
+  assert.equal(broadcasts.length, 1);
+  assert.deepEqual(broadcasts[0], {
+    events: [
+      { type: "post-like", postId, likes: 1, actorUid: "bob", liked: true },
+      { type: "notify", uid: "alice" },
+    ],
+  });
+
+  // Duplicate like by bob -> no new broadcast
+  const dupLikeRes = await f.call(`/posts/${postId}/like`, "PUT", undefined, "bob");
+  assert.equal(dupLikeRes.status, 200);
+  assert.deepEqual(await dupLikeRes.json(), { success: true, likes: 1, liked: true });
+  assert.equal(broadcasts.length, 1);
+
+  // Save is private -> no broadcast
+  const saveRes = await f.call(`/posts/${postId}/save`, "PUT", undefined, "bob");
+  assert.equal(saveRes.status, 200);
+  assert.deepEqual(await saveRes.json(), { success: true });
+  assert.equal(broadcasts.length, 1);
+
+  // Unlike by bob -> 1 broadcast with liked: false
+  const unlikeRes = await f.call(`/posts/${postId}/like`, "DELETE", undefined, "bob");
+  assert.equal(unlikeRes.status, 200);
+  assert.deepEqual(await unlikeRes.json(), { success: true, likes: 0, liked: false });
+  assert.equal(broadcasts.length, 2);
+  assert.deepEqual(broadcasts[1], {
+    type: "post-like",
+    postId,
+    likes: 0,
+    actorUid: "bob",
+    liked: false,
+  });
+
+  // Root comment by bob -> returns full comment + commentsCount and batches comment-created + notify
+  const c1Res = await f.call(
+    `/posts/${postId}/comments`,
+    "POST",
+    { body: "First comment" },
+    "bob",
+  );
+  assert.equal(c1Res.status, 201);
+  const c1Json = await c1Res.json();
+  assert.equal(c1Json.commentsCount, 1);
+  assert.equal(c1Json.comment.id, c1Json.id);
+  assert.equal(c1Json.comment.postId, postId);
+  assert.equal(c1Json.comment.parentId, null);
+  assert.equal(c1Json.comment.uid, "bob");
+  assert.equal(c1Json.comment.body, "First comment");
+  assert.equal(broadcasts.length, 3);
+  assert.equal(broadcasts[2].events.length, 2);
+  assert.deepEqual(broadcasts[2].events[0], {
+    type: "comment-created",
+    postId,
+    comment: c1Json.comment,
+    commentsCount: 1,
+  });
+  assert.deepEqual(broadcasts[2].events[1], { type: "notify", uid: "alice" });
+
+  // Reply by alice to bob's comment -> notifies bob and increments commentsCount to 2
+  const c2Res = await f.call(
+    `/posts/${postId}/comments`,
+    "POST",
+    { body: "Reply from author", parentId: c1Json.id },
+    "alice",
+  );
+  assert.equal(c2Res.status, 201);
+  const c2Json = await c2Res.json();
+  assert.equal(c2Json.commentsCount, 2);
+  assert.equal(c2Json.comment.parentId, c1Json.id);
+  assert.equal(broadcasts.length, 4);
+  assert.deepEqual(broadcasts[3], {
+    events: [
+      {
+        type: "comment-created",
+        postId,
+        comment: c2Json.comment,
+        commentsCount: 2,
+      },
+      { type: "notify", uid: "bob" },
+    ],
+  });
+
+  // Deleting bob's root comment cascades reply -> deletedCount: 2, commentsCount: 0
+  const delRes = await f.call(`/comments/${c1Json.id}`, "DELETE", undefined, "bob");
+  assert.equal(delRes.status, 200);
+  assert.deepEqual(await delRes.json(), {
+    success: true,
+    postId,
+    deletedCount: 2,
+    commentsCount: 0,
+  });
+  assert.equal(broadcasts.length, 5);
+  assert.deepEqual(broadcasts[4], {
+    type: "comment-deleted",
+    postId,
+    commentId: c1Json.id,
+    deletedCount: 2,
+    commentsCount: 0,
+  });
+});

@@ -9,13 +9,15 @@ import {
   compareSemver,
   normalizeAppVersion,
   type CommunityAppUpdateAnnouncement,
+  type CommunityBroadcastEvent,
   type CommunityNotifyPing,
   type CommunityNowPlayingSnapshot,
   type CommunityPostCreated,
-  type CommunityPostDeleted,
   type NowPlayingPlayer,
   type RecentPlayingPlayer,
 } from "../../src/shared/community-live.ts";
+import type { CommunityComment } from "../../src/shared/community.ts";
+import type { ShopLook } from "../../src/shared/shop.ts";
 import { normalizeGameClassification } from "../../src/shared/game-classification.ts";
 import type { Env, RouteHandler } from "./types.ts";
 import { base64UrlEncode } from "./auth.ts";
@@ -63,6 +65,157 @@ function isSameShopLook(a?: NowPlayingPlayer["shopLook"], b?: NowPlayingPlayer["
     (a?.avatar ?? null) === (b?.avatar ?? null) &&
     (a?.banner ?? null) === (b?.banner ?? null)
   );
+}
+
+const MAX_BROADCAST_BATCH = 6;
+
+function normalizeNonNegInt(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+function normalizeTrimmedText(value: unknown, maxLen: number): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > maxLen) return null;
+  return trimmed;
+}
+
+function normalizeBroadcastShopLook(raw: unknown): ShopLook | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const src = raw as Record<string, unknown>;
+  const look: ShopLook = {};
+  for (const slot of ["avatar", "frame", "banner", "name"] as const) {
+    const val = src[slot];
+    if (typeof val === "string" && val.trim() && val.trim().length <= 120) {
+      look[slot] = val.trim();
+    }
+  }
+  return Object.keys(look).length > 0 ? look : undefined;
+}
+
+function normalizeBroadcastComment(raw: unknown, expectedPostId: string): CommunityComment | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const c = raw as Record<string, unknown>;
+  const id = normalizeTrimmedText(c.id, 100);
+  const postId = normalizeTrimmedText(c.postId, 100);
+  const uid = normalizeTrimmedText(c.uid, 160);
+  const nickname = normalizeTrimmedText(c.nickname, 80);
+  const body = typeof c.body === "string" && c.body.trim().length > 0 && c.body.length <= 2000 ? c.body : null;
+  const createdAt = normalizeTrimmedText(c.createdAt, 64);
+  if (!id || !postId || postId !== expectedPostId || !uid || !nickname || !body || !createdAt) {
+    return null;
+  }
+  let parentId: string | null | undefined;
+  if (c.parentId === null) parentId = null;
+  else if (c.parentId !== undefined) {
+    const cleanParent = normalizeTrimmedText(c.parentId, 100);
+    if (!cleanParent) return null;
+    parentId = cleanParent;
+  }
+  let avatarUrl: string | null | undefined;
+  if (c.avatarUrl === null) avatarUrl = null;
+  else if (c.avatarUrl !== undefined) {
+    if (typeof c.avatarUrl !== "string" || c.avatarUrl.length > 512) return null;
+    avatarUrl = c.avatarUrl;
+  }
+  const shopLook = normalizeBroadcastShopLook(c.shopLook);
+  const vipTier =
+    c.vipTier === null
+      ? null
+      : typeof c.vipTier === "number" && Number.isSafeInteger(c.vipTier) && c.vipTier >= 0
+        ? c.vipTier
+        : undefined;
+  return {
+    id,
+    postId,
+    ...(parentId !== undefined ? { parentId } : {}),
+    uid,
+    nickname,
+    ...(avatarUrl !== undefined ? { avatarUrl } : {}),
+    ...(shopLook ? { shopLook } : {}),
+    ...(vipTier !== undefined ? { vipTier } : {}),
+    body,
+    createdAt,
+  };
+}
+
+export function normalizeBroadcastEvent(raw: unknown): CommunityBroadcastEvent | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const incoming = raw as Record<string, unknown>;
+  if (
+    incoming.type === "post-deleted" &&
+    typeof incoming.postId === "string" &&
+    COMMUNITY_POST_ID.test(incoming.postId)
+  ) {
+    return { type: "post-deleted", postId: incoming.postId };
+  }
+  if (incoming.type === "notify") {
+    const uid = normalizeTrimmedText(incoming.uid, 160);
+    if (!uid) return null;
+    const kind = typeof incoming.kind === "string" ? incoming.kind.trim().slice(0, 40) : "";
+    const gameKey = typeof incoming.gameKey === "string" ? incoming.gameKey.trim().slice(0, 100) : "";
+    const gameTitle = typeof incoming.gameTitle === "string" ? incoming.gameTitle.trim().slice(0, 160) : "";
+    return {
+      type: "notify",
+      uid,
+      ...(kind ? { kind } : {}),
+      ...(gameKey ? { gameKey } : {}),
+      ...(gameTitle ? { gameTitle } : {}),
+    };
+  }
+  if (
+    incoming.type === "post-like" &&
+    typeof incoming.postId === "string" &&
+    COMMUNITY_POST_ID.test(incoming.postId) &&
+    typeof incoming.liked === "boolean"
+  ) {
+    const likes = normalizeNonNegInt(incoming.likes);
+    const actorUid = normalizeTrimmedText(incoming.actorUid, 160);
+    if (likes === undefined || !actorUid) return null;
+    return {
+      type: "post-like",
+      postId: incoming.postId,
+      likes,
+      actorUid,
+      liked: incoming.liked,
+    };
+  }
+  if (
+    incoming.type === "comment-created" &&
+    typeof incoming.postId === "string" &&
+    COMMUNITY_POST_ID.test(incoming.postId)
+  ) {
+    const comment = normalizeBroadcastComment(incoming.comment, incoming.postId);
+    if (!comment) return null;
+    const commentsCount = normalizeNonNegInt(incoming.commentsCount);
+    if (incoming.commentsCount !== undefined && commentsCount === undefined) return null;
+    return {
+      type: "comment-created",
+      postId: incoming.postId,
+      comment,
+      ...(commentsCount !== undefined ? { commentsCount } : {}),
+    };
+  }
+  if (
+    incoming.type === "comment-deleted" &&
+    typeof incoming.postId === "string" &&
+    COMMUNITY_POST_ID.test(incoming.postId)
+  ) {
+    const commentId = normalizeTrimmedText(incoming.commentId, 100);
+    if (!commentId) return null;
+    const deletedCount = normalizeNonNegInt(incoming.deletedCount);
+    if (incoming.deletedCount !== undefined && deletedCount === undefined) return null;
+    const commentsCount = normalizeNonNegInt(incoming.commentsCount);
+    if (incoming.commentsCount !== undefined && commentsCount === undefined) return null;
+    return {
+      type: "comment-deleted",
+      postId: incoming.postId,
+      commentId,
+      ...(deletedCount !== undefined ? { deletedCount } : {}),
+      ...(commentsCount !== undefined ? { commentsCount } : {}),
+    };
+  }
+  return null;
 }
 
 export class CommunityLive {
@@ -280,39 +433,38 @@ export class CommunityLive {
     }
 
     if (request.method === "POST" && url.pathname === "/broadcast") {
-      let incoming: Partial<CommunityPostDeleted | CommunityNotifyPing>;
+      let incoming: unknown;
       try {
-        incoming = (await request.json()) as Partial<CommunityPostDeleted | CommunityNotifyPing>;
+        incoming = await request.json();
       } catch {
         return errorResponse("Invalid broadcast payload", 400);
       }
-      let event: CommunityPostDeleted | CommunityNotifyPing | null = null;
+      const events: CommunityBroadcastEvent[] = [];
       if (
-        incoming?.type === "post-deleted" &&
-        typeof incoming.postId === "string" &&
-        COMMUNITY_POST_ID.test(incoming.postId)
+        incoming &&
+        typeof incoming === "object" &&
+        !Array.isArray(incoming) &&
+        Array.isArray((incoming as { events?: unknown }).events)
       ) {
-        event = { type: "post-deleted", postId: incoming.postId };
-      } else if (
-        incoming?.type === "notify" &&
-        typeof incoming.uid === "string" &&
-        incoming.uid.trim().length > 0 &&
-        incoming.uid.trim().length <= 160
-      ) {
-        const kind = typeof incoming.kind === "string" ? incoming.kind.trim().slice(0, 40) : "";
-        const gameKey = typeof incoming.gameKey === "string" ? incoming.gameKey.trim().slice(0, 100) : "";
-        const gameTitle = typeof incoming.gameTitle === "string" ? incoming.gameTitle.trim().slice(0, 160) : "";
-        event = {
-          type: "notify",
-          uid: incoming.uid.trim(),
-          ...(kind ? { kind } : {}),
-          ...(gameKey ? { gameKey } : {}),
-          ...(gameTitle ? { gameTitle } : {}),
-        };
+        const rawList = (incoming as { events: unknown[] }).events;
+        if (rawList.length === 0 || rawList.length > MAX_BROADCAST_BATCH) {
+          return errorResponse("Invalid broadcast payload", 400);
+        }
+        for (const item of rawList) {
+          const event = normalizeBroadcastEvent(item);
+          if (!event) return errorResponse("Invalid broadcast payload", 400);
+          events.push(event);
+        }
+      } else {
+        const event = normalizeBroadcastEvent(incoming);
+        if (!event) return errorResponse("Invalid broadcast payload", 400);
+        events.push(event);
       }
-      if (!event) return errorResponse("Invalid broadcast payload", 400);
-      const message = JSON.stringify(event);
-      for (const socket of this.state.getWebSockets()) send(socket, message);
+      const sockets = this.state.getWebSockets();
+      for (const event of events) {
+        const message = JSON.stringify(event);
+        for (const socket of sockets) send(socket, message);
+      }
       return new Response(null, { status: 204 });
     }
 
@@ -597,23 +749,32 @@ export async function broadcastCommunityPost(env: Env, postId: string) {
   }
 }
 
-async function broadcastLiveEvent(
+export async function broadcastCommunityLiveEvents(
   env: Env,
-  payload: CommunityPostDeleted | CommunityNotifyPing,
-  label: string,
+  events: readonly CommunityBroadcastEvent[],
+  label = "live events",
 ): Promise<void> {
   const hub = liveHub(env);
-  if (!hub) return;
+  if (!hub || events.length === 0) return;
   try {
+    const body = events.length === 1 ? events[0] : { events };
     const response = await hub.fetch(new Request("https://community-live.internal/broadcast", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(body),
     }));
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
   } catch (error) {
     console.warn(`[community-live] Could not broadcast ${label}`, error);
   }
+}
+
+async function broadcastLiveEvent(
+  env: Env,
+  payload: CommunityBroadcastEvent,
+  label: string,
+): Promise<void> {
+  await broadcastCommunityLiveEvents(env, [payload], label);
 }
 
 export async function broadcastCommunityPostDeleted(env: Env, postId: string): Promise<void> {
