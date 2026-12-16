@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import {
   AlertTriangle,
   ArrowLeft,
-  Bell,
   Bookmark,
   CalendarClock,
   CalendarDays,
@@ -234,6 +233,7 @@ export function CommunityHub({
   initialGame,
   profileRequest = 0,
   notificationRequest = 0,
+  onUnreadCountChange,
   discoverRequest = 0,
   shopRequest = 0,
   highlightPrompt,
@@ -250,6 +250,7 @@ export function CommunityHub({
   initialGame?: PublicGame | null;
   profileRequest?: number;
   notificationRequest?: number;
+  onUnreadCountChange?: (count: number) => void;
   discoverRequest?: number;
   shopRequest?: number;
   highlightPrompt?: { key: number; payload: import("../../shared/types.js").HighlightPromptPayload } | null;
@@ -377,7 +378,13 @@ export function CommunityHub({
     [nowPlaying.recentPlayers, nowPlaying.players],
   );
 
-  const [profile, setProfile] = useState<PublicProfile | null>(null);
+  const [publicProfile, setProfile] = useState<PublicProfile | null>(null);
+  const profile = useMemo(
+    () => import.meta.env.DEV && me?.uid && publicProfile?.uid === me.uid
+      ? { ...publicProfile, shopLook: me.shopLook }
+      : publicProfile,
+    [publicProfile, me?.uid, me?.shopLook],
+  );
   const [profilePosts, setProfilePosts] = useState<Page<CommunityPost>>(empty());
   const [profilePostsLoading, setProfilePostsLoading] = useState(false);
   const [profileReviews, setProfileReviews] = useState<Page<CommunityPost>>(empty());
@@ -1545,6 +1552,9 @@ export function CommunityHub({
     () => notifications.items.filter((n) => !n.read).length,
     [notifications.items],
   );
+  useEffect(() => {
+    onUnreadCountChange?.(unreadCount);
+  }, [onUnreadCountChange, unreadCount]);
 
   const onGame = (g: PublicGame) => {
     if (!hasCommunityRoute(routeRef.current)) {
@@ -1846,12 +1856,11 @@ export function CommunityHub({
             : ([
                 ["feed", "Bảng tin", MessageCircle],
                 ["now-playing", "Đang chơi", Radio],
+                ["monthly", "Game tháng này", CalendarDays],
                 ["discover", "Top game", Compass],
                 ["players", "Top người chơi", Trophy],
                 ["releases", "Sắp ra mắt", CalendarClock],
                 ["profile", "Hồ sơ", UserRound],
-                ["notifications", "Thông báo", Bell],
-                ["monthly", "Game tháng này", CalendarDays],
                 ...(catalogPending || shopCatalog.length ? [["shop", "Cửa hàng", ShoppingBag]] : []),
                 ...(me?.isAdmin ? [["moderation", "Quản trị", Shield]] : []),
               ] as const)
@@ -1879,12 +1888,6 @@ export function CommunityHub({
                   aria-hidden={!nowPlaying.totalPlayers} title={String(nowPlaying.totalPlayers)}>
                   <span className="gv-live-dot" />
                   {nowPlaying.totalPlayers > 99 ? "99+" : nowPlaying.totalPlayers}
-                </span>
-              )}
-              {id === "notifications" && (
-                <span className="gv-pill gv-pill-accent gv-nav-count"
-                  aria-hidden={!unreadCount} title={String(unreadCount)}>
-                  {unreadCount > 99 ? "99+" : unreadCount}
                 </span>
               )}
             </button>

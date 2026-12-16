@@ -376,11 +376,11 @@ export default function App() {
   };
 
   const handleDelete = async (gameKey: string) => {
-    if (!window.confirm(`Xóa "${gameKey}" khỏi Master Catalog?`)) return;
+    if (!window.confirm(`Xóa "${gameKey}" khỏi Master Catalog & Server (bao gồm Community, thư viện đồng bộ) và chặn tự động tạo lại?`)) return;
     try {
       await deleteAdminCover(gameKey);
       if (selectedKey === gameKey) setSelectedKey(null);
-      setBannerMsg({ type: 'ok', text: `🗑️ Đã xóa "${gameKey}" khỏi Master Catalog.` });
+      setBannerMsg({ type: 'ok', text: `🗑️ Đã xóa "${gameKey}" khỏi toàn Server và thêm vào danh sách chặn.` });
       await loadCovers(query, filter);
     } catch (err: any) {
       setBannerMsg({ type: 'err', text: err?.message || 'Lỗi xóa game' });

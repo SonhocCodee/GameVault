@@ -345,3 +345,9 @@ CREATE TABLE IF NOT EXISTS release_calendar_interests (
   PRIMARY KEY (igdb_id, uid)
 );
 CREATE INDEX IF NOT EXISTS idx_release_calendar_interests_uid ON release_calendar_interests (uid);
+
+CREATE TABLE IF NOT EXISTS blocked_game_keys (
+  game_key TEXT PRIMARY KEY,
+  reason TEXT,
+  blocked_at TEXT NOT NULL DEFAULT (datetime('now'))
+);

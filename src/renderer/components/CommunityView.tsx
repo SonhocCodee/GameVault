@@ -41,6 +41,7 @@ interface CommunityViewProps {
   searchRequest?: CommunitySearchRequest;
   profileRequest?: number;
   notificationRequest?: number;
+  onUnreadCountChange?: (count: number) => void;
   discoverRequest?: number;
   shopRequest?: number;
   highlightPrompt?: { key: number; payload: import('../../shared/types.js').HighlightPromptPayload } | null;

@@ -81,6 +81,7 @@ import {
   uploadCustomCover,
   setCoverFromScreenshot,
   autoEnrichAllGameCovers,
+  recoverGameCard,
   warmUpAppCatalog,
   searchWebImages,
   getGoogleConfig,
@@ -1053,9 +1054,14 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     return setCoverFromScreenshot(gameId, type, screenshotPath);
   });
 
+  ipcMain.handle('covers:recover', async (_event, id: number, failedUrl: string | null) => {
+    const updated = await recoverGameCard(id, failedUrl);
+    if (updated) lifecycle.safeSend('game:updated', updated);
+  });
+
   // Manual re-scan: enrich games missing covers + repair dead Steam CDN URLs
-  ipcMain.handle('covers:enrich', async () => {
-    return autoEnrichAllGameCovers(undefined, { includeRepaired: true });
+  ipcMain.handle('covers:enrich', async (_event, failedUrls: string[] = []) => {
+    return autoEnrichAllGameCovers(undefined, { includeRepaired: true, failedUrls: new Set(failedUrls) });
   });
 
   // Web image search (Google Custom Search) for the cover picker

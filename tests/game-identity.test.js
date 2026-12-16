@@ -29,3 +29,13 @@ test("FC Online aliases converge on t_fconline", () => {
   assert.equal(canonicalNonSteamGameKeyFromTitle("FIFA Online 4"), "t_fconline");
   assert.equal(canonicalNonSteamGameKey("t_easportsfconline"), "t_fconline");
 });
+
+test("Teamfight Tactics and TFT aliases converge on t_teamfighttactics", () => {
+  assert.equal(canonicalNonSteamGameKeyFromTitle("Teamfight Tactics"), "t_teamfighttactics");
+  assert.equal(canonicalNonSteamGameKeyFromTitle("Team Fight Tactics"), "t_teamfighttactics");
+  assert.equal(canonicalNonSteamGameKeyFromTitle("TFT"), "t_teamfighttactics");
+  assert.equal(canonicalNonSteamGameKeyFromTitle("Đấu Trường Chân Lý"), "t_teamfighttactics");
+  assert.equal(canonicalNonSteamGameKeyFromTitle("DTCL"), "t_teamfighttactics");
+  assert.equal(canonicalNonSteamGameKey("t_tft"), "t_teamfighttactics");
+  assert.equal(canonicalNonSteamGameTitle("t_tft", "TFT"), "Teamfight Tactics");
+});

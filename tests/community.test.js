@@ -1654,3 +1654,91 @@ test("Steam requirements expose hashed fallbackCoverUrl and GameHub cover candid
     configureSteamDiscovery();
   }
 });
+
+test("steam-top places Call of Duty titles in online even when cached as single-player", async () => {
+  const f = await fixture();
+  const now = Math.floor(Date.now() / 1000);
+  f.d1.sqlite
+    .prepare(
+      "INSERT INTO community_steam_cache(key,value,expires_at) VALUES (?,?,?)",
+    )
+    .run(
+      "steam-app-meta:1938090",
+      JSON.stringify({
+        title: "Call of Duty®",
+        isOffline: true,
+        isGame: true,
+        coverUrl:
+          "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1938090/header.jpg",
+      }),
+      now + 86400,
+    );
+
+  configureSteamDiscovery(async (url) => {
+    const target = String(url);
+    if (target.includes("GetGamesByConcurrentPlayers")) {
+      return new Response(
+        JSON.stringify({
+          response: {
+            ranks: [
+              { rank: 1, appid: 1938090, concurrent_in_game: 66600, peak_in_game: 80000 },
+              { rank: 2, appid: 311210, concurrent_in_game: 12000, peak_in_game: 15000 },
+              { rank: 3, appid: 1245620, concurrent_in_game: 45000, peak_in_game: 55000 },
+            ],
+          },
+        }),
+      );
+    }
+    if (target.includes("appids=311210")) {
+      return new Response(
+        JSON.stringify({
+          311210: {
+            success: true,
+            data: {
+              type: "game",
+              name: "Call of Duty®: Black Ops III",
+              is_free: false,
+              categories: [{ id: 2 }, { id: 1 }, { id: 36 }],
+              header_image:
+                "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/311210/header.jpg",
+            },
+          },
+        }),
+      );
+    }
+    if (target.includes("appids=1245620")) {
+      return new Response(
+        JSON.stringify({
+          1245620: {
+            success: true,
+            data: {
+              type: "game",
+              name: "ELDEN RING",
+              is_free: false,
+              categories: [{ id: 2 }, { id: 36 }, { id: 38 }],
+              header_image:
+                "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1245620/header.jpg",
+            },
+          },
+        }),
+      );
+    }
+    throw new Error(`Unexpected Steam URL: ${target}`);
+  });
+
+  try {
+    const res = await f.call("/steam-top");
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    const onlineIds = (data.online || []).map((g) => g.steamId);
+    const offlineIds = (data.offline || []).map((g) => g.steamId);
+
+    assert.ok(onlineIds.includes(1938090), "Call of Duty® must be in online");
+    assert.ok(onlineIds.includes(311210), "Call of Duty®: Black Ops III must be in online");
+    assert.ok(!offlineIds.includes(1938090), "Call of Duty® must not be in offline");
+    assert.ok(!offlineIds.includes(311210), "Call of Duty®: Black Ops III must not be in offline");
+    assert.ok(offlineIds.includes(1245620), "ELDEN RING must remain in offline");
+  } finally {
+    configureSteamDiscovery();
+  }
+});

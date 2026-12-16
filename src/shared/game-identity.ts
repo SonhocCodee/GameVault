@@ -64,6 +64,23 @@ export const NON_STEAM_GAME_IDENTITIES: readonly NonSteamGameIdentity[] = [
     titleAliases: ["Fortnite", "Fortnite Battle Royale"],
     keyAliases: ["t_fortnitebattleroyale"],
   },
+  {
+    gameKey: "t_teamfighttactics",
+    title: "Teamfight Tactics",
+    titleAliases: [
+      "Teamfight Tactics",
+      "Team Fight Tactics",
+      "TFT",
+      "Đấu Trường Chân Lý",
+      "DTCL",
+    ],
+    keyAliases: [
+      "t_tft",
+      "t_teamfighttactics",
+      "t_dtcl",
+      "t_dautruongchanly",
+    ],
+  },
 ];
 
 function legacyTitleToken(value: string): string {

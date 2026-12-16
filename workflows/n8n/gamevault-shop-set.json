@@ -1,0 +1,813 @@
+{
+  "name": "GameVault - Draft game shop set",
+  "nodes": [
+    {
+      "id": "60000000-0000-4000-8000-000000000001",
+      "name": "Choose game and assets",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.4,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "authentication": "basicAuth",
+        "formTitle": "GameVault · Tạo bộ trang bị",
+        "formDescription": "Chọn game hoặc dán link Steam. Tải file đã làm để giữ lại, hoặc chọn món cần render. Tải bản nháp từ execution trong n8n.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Game có sẵn",
+              "fieldName": "game",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Nhập link hoặc App ID"
+                  },
+                  {
+                    "option": "Final Fantasy VII Rebirth"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Link hoặc App ID Steam",
+              "fieldName": "steam",
+              "fieldType": "text"
+            },
+            {
+              "fieldLabel": "Chế độ",
+              "fieldName": "mode",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Bản nháp / nhập file"
+                  },
+                  {
+                    "option": "AI: chỉ tạo các món còn thiếu"
+                  },
+                  {
+                    "option": "AI: render lại avatar"
+                  },
+                  {
+                    "option": "AI: render lại khung"
+                  },
+                  {
+                    "option": "AI: render lại video"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Avatar có sẵn",
+              "fieldName": "avatarFile",
+              "fieldType": "file",
+              "multipleFiles": false,
+              "acceptFileTypes": ".png,.webp,.jpg,.jpeg"
+            },
+            {
+              "fieldLabel": "Khung PNG hoặc WebP có alpha",
+              "fieldName": "frameFile",
+              "fieldType": "file",
+              "multipleFiles": false,
+              "acceptFileTypes": ".png,.webp"
+            },
+            {
+              "fieldLabel": "Video có sẵn",
+              "fieldName": "videoFile",
+              "fieldType": "file",
+              "multipleFiles": false,
+              "acceptFileTypes": ".mp4,.webm,.mov"
+            }
+          ]
+        },
+        "responseMode": "onReceived",
+        "options": {
+          "buttonLabel": "Tạo bản nháp",
+          "appendAttribution": false
+        }
+      },
+      "webhookId": "883cca4d-0db3-4be5-a967-4c58e7bc4f91"
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000002",
+      "name": "Normalize Steam App ID",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const item = $input.first();\nconst form = item.json;\nconst preset = form.game === 'Final Fantasy VII Rebirth';\nconst input = String(form.steam ?? '').trim();\nconst match = input.match(/^(\\d{1,10})$/) ?? input.match(/^https?:\\/\\/store\\.steampowered\\.com\\/app\\/(\\d{1,10})(?:[/?#]|$)/i);\nconst appId = preset ? 2909400 : Number(match?.[1]);\nif (!Number.isSafeInteger(appId) || appId <= 0 || appId > 2147483647) throw new Error('Enter a Steam app link or a valid App ID.');\nreturn [{json:{appId,mode:form.mode}}];"
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000003",
+      "name": "Read Steam title",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "url": "=https://store.steampowered.com/api/appdetails?appids={{ $json.appId }}&filters=basic&l=english",
+        "options": {
+          "timeout": 15000
+        }
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000004",
+      "name": "Build draft brief",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const {appId, mode} = $('Normalize Steam App ID').first().json;\nconst steamTitle = $input.first().json[String(appId)]?.data?.name;\nconst title = appId === 2909400 ? 'Final Fantasy VII Rebirth' : steamTitle;\nif (!title) throw new Error('Steam did not return a game title for this App ID.');\nconst slug = title.normalize('NFKD').toLowerCase().replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,33).replace(/-$/,'');\nconst id = appId === 2909400 ? 'ff7-rebirth' : ((slug || 'steam') + '-' + appId);\nconst sourceUrl = 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/' + appId + '/library_hero.jpg';\nconst colors = ['#13131d','#211c26','#30242f','#95e7c4','#634452','#c6b2ba','#faf2f3'];\nconst preset = appId === 2909400;\nconst items = {\n  avatar:{name:preset ? 'Kiếm sĩ hoàng hôn' : 'Avatar',price:90,description:'Chân dung minh họa theo màu và không khí của game.'},\n  frame:{name:preset ? 'Thép Mako' : 'Khung avatar',price:150,description:'Khung avatar với tâm và nền trong suốt.'},\n  banner:{name:preset ? 'Chân trời Rebirth' : 'Nền hồ sơ',price:180,description:'Ảnh ngang từ Steam.'},\n  theme:{name:preset ? 'Hoàng hôn Rebirth' : 'Nền ứng dụng',price:400,description:'Nền ứng dụng chuyển động nhẹ từ ảnh ngang của game.'}\n};\nconst visual = preset ? 'Use a crimson sunset, dark brushed steel and a restrained pale Mako-green rim light.' : 'Use one coherent palette and a single signature material inspired by the setting.';\nconst style = 'Create original companion artwork for a game collectible set inspired by the mood of ' + title + '. ' + visual;\nconst prompts = {\n  avatar:style + ' Square cinematic portrait, center the original character inside a circle-safe crop, distinct silhouette readable at 32px. No logo, no lettering, no border.',\n  frame:style + ' Square RGBA image of a perfectly centered thin circular avatar ring. The central opening occupies 84 percent of the diameter. Use true alpha both outside and through the center. Restrained detail and clear edges at 32px. No figure, lettering, logo or cast shadow.',\n  video:'Animate only the existing Steam reference image. Keep composition and silhouettes stable. Slow shallow camera movement; a little drifting haze and soft changing light, almost still. Return close to the first framing. One uninterrupted shot. No additions, cuts, lettering or sound.'\n};\nconst files = $('Choose game and assets').first().binary ?? {};\nconst target = {'AI: render lại avatar':'avatar','AI: render lại khung':'frame','AI: render lại video':'video'}[mode];\nconst all = mode === 'AI: chỉ tạo các món còn thiếu';\nconst render = Object.fromEntries(['avatar','frame','video'].map(kind => [kind, target === kind || (all && !files[kind + 'File'])]));\nreturn [{json:{draft:{id,title,steamAppId:appId,sourceUrl,colors,items},prompts,render}}];"
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000005",
+      "name": "Download Steam artwork",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "url": "={{ $json.draft.sourceUrl }}",
+        "options": {
+          "timeout": 35000,
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "hero"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000006",
+      "name": "Need avatar",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition-5",
+              "leftValue": "={{ $('Build draft brief').first().json.render.avatar }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000007",
+      "name": "Render avatar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        -180
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/images/generations",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: 'gpt-image-2.5-flare', prompt: $('Build draft brief').first().json.prompts.avatar, size: '1024x1024', quality: 'medium', background: 'opaque', output_format: 'png', n: 1 } }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "Configure Generic Credential Type → Header Auth (Authorization: Bearer OPENAI_API_KEY).",
+      "notesInFlow": true
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000008",
+      "name": "Need frame",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition-7",
+              "leftValue": "={{ $('Build draft brief').first().json.render.frame }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000009",
+      "name": "Render frame",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        -180
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/images/generations",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: 'gpt-image-2.5-flare', prompt: $('Build draft brief').first().json.prompts.frame, size: '1024x1024', quality: 'medium', background: 'transparent', output_format: 'png', n: 1 } }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "Select the same OpenAI Header Auth credential used by Render avatar.",
+      "notesInFlow": true
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000010",
+      "name": "Need video",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition-9",
+              "leftValue": "={{ $('Build draft brief').first().json.render.video }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000011",
+      "name": "Submit Runway clip",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        -180
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dev.runwayml.com/v1/image_to_video",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Runway-Version",
+              "value": "2024-11-06"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: 'gen4_turbo', promptImage: $('Build draft brief').first().json.draft.sourceUrl, promptText: $('Build draft brief').first().json.prompts.video, ratio: '1280:720', duration: 5 } }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "Configure Generic Credential Type → Header Auth (Authorization: Bearer RUNWAY_API_KEY).",
+      "notesInFlow": true
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000012",
+      "name": "Record video deadline",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        -180
+      ],
+      "parameters": {
+        "jsCode": "const response = $input.first().json;\nreturn [{json:{id:typeof response.id === 'string' ? response.id : '', deadline:Date.now()+12*60*1000}}];"
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000013",
+      "name": "Runway task accepted",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        -180
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition-12",
+              "leftValue": "={{ Boolean($json.id) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000014",
+      "name": "Wait for Runway",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2860,
+        -250
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 10,
+        "unit": "seconds"
+      },
+      "webhookId": "166ecfa9-ed91-4541-8c5c-cce975e62034"
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000015",
+      "name": "Read Runway task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3080,
+        -250
+      ],
+      "parameters": {
+        "url": "=https://api.dev.runwayml.com/v1/tasks/{{ encodeURIComponent($('Record video deadline').first().json.id) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Runway-Version",
+              "value": "2024-11-06"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "Select the same Runway Header Auth credential used by Submit Runway clip.",
+      "notesInFlow": true
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000016",
+      "name": "Runway still working",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3300,
+        -250
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition-15",
+              "leftValue": "={{ ['RUNNING','PENDING','THROTTLED'].includes($json.status) && Date.now() < $('Record video deadline').first().json.deadline }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000017",
+      "name": "Runway delivered",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3520,
+        -150
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition-16",
+              "leftValue": "={{ $json.status === 'SUCCEEDED' && /^https:\\/\\//.test($json.output?.[0] ?? '') }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000018",
+      "name": "Download Runway clip",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3740,
+        -250
+      ],
+      "parameters": {
+        "url": "={{ $json.output[0] }}",
+        "options": {
+          "timeout": 35000,
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "video"
+            }
+          }
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000019",
+      "name": "Assemble review files",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3970,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const brief = $('Build draft brief').first().json;\nconst form = $('Choose game and assets').first();\nconst {draft, prompts, render} = brief;\nconst hero = $('Download Steam artwork').first().binary?.hero;\nif (!hero || !hero.mimeType.startsWith('image/')) throw new Error('Steam did not return a valid hero image.');\nconst binary = {hero:{...hero,fileName:'hero.jpg'}};\nconst errors = {};\nconst extensions = {'image/png':'png','image/webp':'webp','image/jpeg':'jpg','video/mp4':'mp4','video/webm':'webm','video/quicktime':'mov'};\nfor (const kind of ['avatar','frame','video']) {\n  const upload = form.binary?.[kind + 'File'];\n  if (upload && extensions[upload.mimeType]) binary[kind] = {...upload,fileName:kind + '.' + extensions[upload.mimeType]};\n}\nfor (const [kind, nodeName] of [['avatar','Render avatar'],['frame','Render frame']]) {\n  if (!render[kind]) continue;\n  const data = $(nodeName).isExecuted && $(nodeName).first().json.data?.[0]?.b64_json;\n  if (data) binary[kind] = await this.helpers.prepareBinaryData(Buffer.from(data,'base64'),kind + '.png','image/png');\n  else errors[kind] = 'Image API did not return an image. Check the credential and node output.';\n}\nif (render.video) {\n  const result = $('Download Runway clip').isExecuted && $('Download Runway clip').first().binary?.video;\n  if (result) {\n    const ext = extensions[result.mimeType] ?? 'mp4';\n    binary.video = {...result,fileName:'video.' + ext};\n  } else errors.video = 'Runway did not return a clip within the render window. Check the credential and task output.';\n}\nconst report = {\n  files:Object.fromEntries(Object.entries(binary).map(([kind, file]) => [kind, file.fileName])),\n  missing:['avatar','frame','video'].filter(kind => !binary[kind]),\n  errors\n};\nconst escape = (value) => String(value).replace(/[&<>\"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));\nconst preview = `<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>${escape(draft.title)} · GameVault draft</title><style>body{background:#161522;color:#faf3f6;font:16px system-ui;max-width:900px;padding:24px;margin:auto}img,video{display:block;max-width:100%;border-radius:10px}.avatar{position:relative;width:96px;height:96px}.avatar img{position:absolute;width:100%;height:100%;border-radius:50%;object-fit:cover}.avatar img+img{inset:-6px;width:108px;height:108px;border-radius:0}pre{white-space:pre-wrap}</style></head><body><h1>${escape(draft.title)}</h1><h2>Avatar and frame</h2><div class=\"avatar\">${binary.avatar ? '<img src=\"' + binary.avatar.fileName + '\" alt=\"Avatar\">' : ''}${binary.frame ? '<img src=\"' + binary.frame.fileName + '\" alt=\"Frame\">' : ''}</div><h2>Steam artwork</h2><img src=\"hero.jpg\" alt=\"Steam artwork\"><h2>Wallpaper clip</h2>${binary.video ? '<video muted loop playsinline controls src=\"' + binary.video.fileName + '\"></video>' : '<p>Awaiting video. The packager can also animate the original artwork.</p>'}<h2>Render report</h2><pre>${escape(JSON.stringify(report,null,2))}</pre></body></html>`;\nbinary.draft = await this.helpers.prepareBinaryData(Buffer.from(JSON.stringify(draft,null,2)), 'draft.json','application/json');\nbinary.brief = await this.helpers.prepareBinaryData(Buffer.from(JSON.stringify({prompts,...report},null,2)), 'render-brief.json','application/json');\nbinary.preview = await this.helpers.prepareBinaryData(Buffer.from(preview), 'review.html','text/html');\nreturn [{json:{draft,report},binary}];"
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000020",
+      "name": "Downloadable draft ZIP",
+      "type": "n8n-nodes-base.compression",
+      "typeVersion": 1.1,
+      "position": [
+        4200,
+        0
+      ],
+      "parameters": {
+        "operation": "compress",
+        "binaryPropertyName": "={{ Object.keys($binary).join(',') }}",
+        "outputFormat": "zip",
+        "fileName": "={{ $json.draft.id + '-draft.zip' }}",
+        "binaryPropertyOutput": "data"
+      }
+    }
+  ],
+  "connections": {
+    "Choose game and assets": {
+      "main": [
+        [
+          {
+            "node": "Normalize Steam App ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Steam App ID": {
+      "main": [
+        [
+          {
+            "node": "Read Steam title",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Steam title": {
+      "main": [
+        [
+          {
+            "node": "Build draft brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build draft brief": {
+      "main": [
+        [
+          {
+            "node": "Download Steam artwork",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Steam artwork": {
+      "main": [
+        [
+          {
+            "node": "Need avatar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Need avatar": {
+      "main": [
+        [
+          {
+            "node": "Render avatar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Need frame",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render avatar": {
+      "main": [
+        [
+          {
+            "node": "Need frame",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Need frame": {
+      "main": [
+        [
+          {
+            "node": "Render frame",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Need video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render frame": {
+      "main": [
+        [
+          {
+            "node": "Need video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Need video": {
+      "main": [
+        [
+          {
+            "node": "Submit Runway clip",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Assemble review files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Submit Runway clip": {
+      "main": [
+        [
+          {
+            "node": "Record video deadline",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record video deadline": {
+      "main": [
+        [
+          {
+            "node": "Runway task accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Runway task accepted": {
+      "main": [
+        [
+          {
+            "node": "Wait for Runway",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Assemble review files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for Runway": {
+      "main": [
+        [
+          {
+            "node": "Read Runway task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Runway task": {
+      "main": [
+        [
+          {
+            "node": "Runway still working",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Runway still working": {
+      "main": [
+        [
+          {
+            "node": "Wait for Runway",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Runway delivered",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Runway delivered": {
+      "main": [
+        [
+          {
+            "node": "Download Runway clip",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Assemble review files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Runway clip": {
+      "main": [
+        [
+          {
+            "node": "Assemble review files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assemble review files": {
+      "main": [
+        [
+          {
+            "node": "Downloadable draft ZIP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "executionTimeout": 1200
+  }
+}

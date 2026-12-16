@@ -4,6 +4,7 @@ import {
   LogIn,
   LogOut,
   Cpu,
+  HelpCircle,
   ChevronDown,
   Loader2,
   User,
@@ -31,6 +32,7 @@ import { getShopTheme, setShopTheme } from '../shop-theme.js';
 import { useThemeMotionPaused } from '../use-theme-motion.ts';
 
 interface AuthBadgeProps {
+  onOpenFeatureTour?: () => void;
   onOpenSettingsModal?: () => void;
   onChanged?: (status: AuthStatus) => void;
   onOpenAdminModal?: () => void;
@@ -48,6 +50,7 @@ interface AuthBadgeProps {
  * browser via OAuth loopback), avatar + dropdown when logged in.
  */
 export const AuthBadge: React.FC<AuthBadgeProps> = ({
+  onOpenFeatureTour,
   onChanged,
   onOpenAdminModal,
   onOpenProfile,
@@ -284,6 +287,10 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-amd-text hover:bg-amd-dark">
                 <Settings className="h-3.5 w-3.5" /> Cài đặt
               </button>}
+              {onOpenFeatureTour && <button type="button" onClick={() => { setMenuOpen(false); onOpenFeatureTour(); }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-amd-text hover:bg-amd-dark">
+                <HelpCircle className="h-3.5 w-3.5" /> Hướng dẫn sử dụng
+              </button>}
               {!profile && <button data-navbar-sign-in onClick={handleLogin} disabled={busy}
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-amd-text hover:bg-amd-dark disabled:opacity-50">
                 <LogIn className="h-3.5 w-3.5" /> {busy ? 'Đang đăng nhập…' : 'Đăng nhập Google'}
@@ -434,49 +441,54 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({
               )}
               {profile && <>
               <div className="my-1 border-t border-amd-border/60 pt-1">
-                <div className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-amd-muted">
-                  <Palette className="h-3 w-3" />
-                  Đổi nhanh theme
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShopTheme(profile.uid, null);
-                    setActiveTheme(null);
-                  }}
-                  className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs text-amd-text transition hover:bg-amd-dark"
-                >
-                  <span className="flex items-center gap-2 truncate">
-                    <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/25 bg-[#14151a]" />
-                    <span className="truncate">Mặc định</span>
-                  </span>
-                  {activeTheme === null && <Check className="h-3.5 w-3.5 shrink-0 text-sky-400" />}
-                </button>
-                {SHOP_ITEMS.filter((item) => item.category === 'theme' && ownedThemes.includes(item.id)).map((t) => {
-                  const id = t.id;
-                  const selected = activeTheme === id;
-                  return (
+                <details className="group/themes">
+                  <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wider text-amd-muted hover:bg-amd-dark">
+                    <Palette className="h-3 w-3" />
+                    Đổi nhanh theme
+                    <ChevronDown className="ml-auto h-3.5 w-3.5 group-open/themes:rotate-180" />
+                  </summary>
+                  <div className="max-h-[min(12rem,30vh)] overflow-y-auto overscroll-contain">
                     <button
-                      key={id}
-                      aria-pressed={selected}
                       type="button"
                       onClick={() => {
-                        setShopTheme(profile.uid, id);
-                        setActiveTheme(id);
+                        setShopTheme(profile.uid, null);
+                        setActiveTheme(null);
                       }}
                       className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs text-amd-text transition hover:bg-amd-dark"
                     >
                       <span className="flex items-center gap-2 truncate">
-                        <span
-                          className="h-2.5 w-2.5 shrink-0 rounded-full border"
-                          style={{ backgroundColor: t.colors[3], borderColor: t.colors[4] }}
-                        />
-                        <span className="truncate">{t.name}</span>
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/25 bg-[#14151a]" />
+                        <span className="truncate">Mặc định</span>
                       </span>
-                      {selected && <Check className="h-3.5 w-3.5 shrink-0 text-sky-400" />}
+                      {activeTheme === null && <Check className="h-3.5 w-3.5 shrink-0 text-sky-400" />}
                     </button>
-                  );
-                })}
+                    {SHOP_ITEMS.filter((item) => item.category === 'theme' && ownedThemes.includes(item.id)).map((t) => {
+                      const id = t.id;
+                      const selected = activeTheme === id;
+                      return (
+                        <button
+                          key={id}
+                          aria-pressed={selected}
+                          type="button"
+                          onClick={() => {
+                            setShopTheme(profile.uid, id);
+                            setActiveTheme(id);
+                          }}
+                          className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs text-amd-text transition hover:bg-amd-dark"
+                        >
+                          <span className="flex items-center gap-2 truncate">
+                            <span
+                              className="h-2.5 w-2.5 shrink-0 rounded-full border"
+                              style={{ backgroundColor: t.colors[3], borderColor: t.colors[4] }}
+                            />
+                            <span className="truncate">{t.name}</span>
+                          </span>
+                          {selected && <Check className="h-3.5 w-3.5 shrink-0 text-sky-400" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </details>
                 <button
                   type="button"
                   aria-pressed={motionPaused}

@@ -36,6 +36,8 @@ lerna-debug.log*
 .env.development.local
 .env.test.local
 .env.production.local
+.env.cloudflare
+.env.cloudflare.*
 .dev.vars
 .dev.vars.*
 cloud-config.json

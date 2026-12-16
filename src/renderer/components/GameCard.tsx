@@ -102,6 +102,20 @@ export const formatDisplayUrl = (
   return finalUrl;
 };
 
+const failedCovers = new Map<number, string>();
+const lastRecovery = new Map<number, number>();
+const recoveryLanes = [Promise.resolve(), Promise.resolve(), Promise.resolve()];
+let nextLane = 0;
+
+function requestCover(id: number, url: string | null) {
+  const recover = window.electronAPI?.recoverCover;
+  if (!recover || Date.now() - (lastRecovery.get(id) ?? 0) < 60_000) return;
+  lastRecovery.set(id, Date.now());
+  const lane = nextLane++ % recoveryLanes.length;
+  recoveryLanes[lane] = recoveryLanes[lane].then(() => recover(id, url)).catch(() => {});
+}
+export const getFailedCoverUrls = () => Array.from(failedCovers.values());
+
 export const GameCard: React.FC<GameCardProps> = React.memo(({
   game,
   onSelect,
@@ -111,12 +125,21 @@ export const GameCard: React.FC<GameCardProps> = React.memo(({
   isSelected = false,
   onToggleSelect,
 }) => {
-  const [imageError, setImageError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const statusMeta = getStatusMeta(game.status);
   const coverSrc = formatDisplayUrl(game.cover_url, { thumb: true, width: 400 });
+  const sources = [coverSrc];
+  if (coverSrc && /^https:\/\/shared\.(fastly|akamai|cloudflare)\.steamstatic\.com\/store_item_assets\/steam\/apps\/\d+\//i.test(coverSrc)) {
+    for (const host of ['shared.akamai.steamstatic.com', 'shared.cloudflare.steamstatic.com']) {
+      const alternate: URL = new URL(coverSrc);
+      alternate.hostname = host;
+      if (alternate.href !== coverSrc) sources.push(alternate.href);
+    }
+  }
   useEffect(() => {
-    setImageError(false);
-  }, [coverSrc]);
+    setAttempt(0);
+    if (!coverSrc) requestCover(game.id, game.cover_url ?? null);
+  }, [coverSrc, game.id, game.cover_url]);
   const hasFps = game.fps_avg != null && game.fps_avg > 0;
   const displayPlaytime = formatCardPlaytime(game.playtime_minutes, hasFps);
 
@@ -150,13 +173,19 @@ export const GameCard: React.FC<GameCardProps> = React.memo(({
       )}
       {/* 2:3 Vertical Poster Container */}
       <div className="relative aspect-[2/3] w-full overflow-hidden bg-amd-dark">
-        {coverSrc && !imageError ? (
+        {sources[attempt] ? (
           <img
-            src={coverSrc}
+            src={sources[attempt]}
             alt={game.title}
             loading="lazy"
             decoding="async"
-            onError={() => setImageError(true)}
+            onLoad={() => failedCovers.delete(game.id)}
+            onError={() => {
+              setAttempt(attempt + 1);
+              if (sources[attempt + 1]) return;
+              if (game.cover_url) failedCovers.set(game.id, game.cover_url);
+              requestCover(game.id, game.cover_url ?? null);
+            }}
             className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
           />
         ) : (

@@ -148,8 +148,10 @@ const electronAPI: ElectronAPI = {
   setCoverFromScreenshot: (gameId: number, type: 'poster' | 'banner', screenshotPath: string): Promise<string> => {
     return ipcRenderer.invoke('covers:setFromScreenshot', gameId, type, screenshotPath);
   },
-  enrichCovers: (): Promise<number> => {
-    return ipcRenderer.invoke('covers:enrich');
+  recoverCover: (id: number, failedUrl: string | null): Promise<void> =>
+    ipcRenderer.invoke('covers:recover', id, failedUrl),
+  enrichCovers: (failedUrls?: string[]): Promise<number> => {
+    return ipcRenderer.invoke('covers:enrich', failedUrls);
   },
   searchWebImages: (gameTitle: string, kind: 'poster' | 'banner'): Promise<WebImageCandidate[]> => {
     return ipcRenderer.invoke('covers:searchWebImages', gameTitle, kind);

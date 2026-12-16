@@ -292,7 +292,7 @@ describe('Wishlist ("Chờ chơi") Suite', () => {
   it('tracker auto-registers brand-new running games as playing (never backlog)', async () => {
     const tracker = new PlaytimeTracker(getDb(), { autoDetectNewGames: true });
     try {
-      const game = tracker.autoRegisterNewGame('brandnewgame.exe', 'C:\\Games\\Brand New Game\\brandnewgame.exe');
+      const game = tracker.autoRegisterNewGame('eldenring.exe', 'C:\\Games\\Elden Ring\\eldenring.exe');
       assert.ok(game);
       assert.equal(game.status, 'playing');
       assert.equal(fs.existsSync(path.join(DEFAULT_MEDIA_ROOT, game.title)), true);

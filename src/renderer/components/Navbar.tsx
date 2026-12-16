@@ -17,7 +17,7 @@ import {
   Loader2,
   Bug,
   MessageSquareText,
-  HelpCircle,
+  Bell,
   ShoppingBag,
   Coins,
 } from 'lucide-react';
@@ -82,6 +82,8 @@ export interface NavbarProps {
   onOpenSettingsModal?: () => void;
   onOpenAdminModal?: () => void;
   onOpenBugAndUpdateModal?: (tab?: 'bugs' | 'updates') => void;
+  onOpenNotifications: () => void;
+  unreadCount: number;
   onOpenFeatureTour?: () => void;
   hasUpdateBadge?: boolean;
   onOpenCommunity?: () => void;
@@ -140,6 +142,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenSettingsModal,
   onOpenAdminModal,
   onOpenBugAndUpdateModal,
+  onOpenNotifications,
+  unreadCount,
   onOpenFeatureTour,
   hasUpdateBadge = false,
   onOpenCommunity,
@@ -907,21 +911,27 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
           </div>
 
-          {onOpenFeatureTour && (
+          <div className="relative shrink-0">
             <button
               type="button"
-              onClick={onOpenFeatureTour}
+              onClick={onOpenNotifications}
               className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-2 py-1.5 text-xs font-semibold text-amd-muted transition-all hover:border-amd-red hover:bg-amd-card-hover hover:text-white shrink-0 whitespace-nowrap"
-              title="Xem lại hướng dẫn sử dụng các tính năng chính"
+              title="Thông báo"
+              aria-label={unreadCount ? `Thông báo, ${unreadCount} chưa đọc` : 'Thông báo'}
             >
-              <HelpCircle className="h-3.5 w-3.5 text-amber-400" />
-              <span className="hidden min-[1720px]:inline">Hướng dẫn</span>
+              <Bell className="h-4 w-4 text-amber-400" />
             </button>
-          )}
+            {unreadCount > 0 && (
+              <span className="pointer-events-none absolute -right-1 -top-1 rounded-full bg-amd-red px-1 text-[10px] font-bold leading-4 text-white">
+                {unreadCount > 99 ? '99+' : unreadCount}
+              </span>
+            )}
+          </div>
 
           {/* Google login / avatar */}
           <div className="shrink-0">
               <AuthBadge
+                onOpenFeatureTour={onOpenFeatureTour}
                 onOpenSettingsModal={onOpenSettingsModal}
                 onOpenAdminModal={onOpenAdminModal}
                 onChanged={onAuthChanged}

@@ -16,7 +16,11 @@ import {
   normalizePlaytimeTotal,
 } from '../../../src/shared/playtime.ts';
 import { isNonGameEntry, isNonGameKey } from '../../../src/shared/non-game-filter.ts';
-import { canonicalNonSteamGameKeySql } from '../../../src/shared/game-identity.ts';
+import {
+  canonicalNonSteamGameKey,
+  canonicalNonSteamGameKeySql,
+  canonicalNonSteamGameTitle,
+} from '../../../src/shared/game-identity.ts';
 
 const VALID_STATUSES = new Set<GameLibraryStatus>([
   'playing',
@@ -551,6 +555,17 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
     }
   }
 
+  const blockedGameKeys = new Set<string>();
+  try {
+    const blockedRows = await env.DB.prepare('SELECT game_key FROM blocked_game_keys LIMIT 500')
+      .all<{ game_key: string }>();
+    for (const row of blockedRows.results || []) {
+      if (row.game_key) blockedGameKeys.add(String(row.game_key).toLowerCase());
+    }
+  } catch {
+    // Non-fatal if migration not yet applied
+  }
+
   const libStmts: any[] = [];
   for (const item of items) {
     if (!item || typeof item.gameKey !== 'string' || !item.gameKey.trim()) {
@@ -558,20 +573,26 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
     }
 
     const rawGameKey = item.gameKey.trim();
-    const title = typeof item.title === 'string' && item.title.trim() ? item.title.trim() : 'Unknown Game';
+    const rawTitle = typeof item.title === 'string' && item.title.trim() ? item.title.trim() : 'Unknown Game';
     const rawSteamId = item.steamId != null && !isNaN(Number(item.steamId)) ? Number(item.steamId) : null;
     const resolvedCatalogSteamId =
       rawSteamId && rawSteamId > 0
         ? rawSteamId
         : rawGameKey.startsWith('t_')
-          ? steamIdByLowerTitle.get(title.toLowerCase()) ?? null
+          ? steamIdByLowerTitle.get(rawTitle.toLowerCase()) ?? null
           : null;
     const steamId = resolvedCatalogSteamId;
+    const canonicalKey = rawGameKey.startsWith('t_')
+      ? canonicalNonSteamGameKey(rawGameKey)
+      : rawGameKey;
     const gameKey =
       rawGameKey.startsWith('t_') && steamId && steamId > 0 && steamId < 2147483647
         ? (existingByKey.has(String(steamId)) ? String(steamId) : `s_${steamId}`)
-        : rawGameKey;
-    if (isNonGameEntry({ gameKey, title, steamId })) {
+        : canonicalKey;
+    const title = gameKey.startsWith('t_')
+      ? canonicalNonSteamGameTitle(gameKey, rawTitle)
+      : rawTitle;
+    if (isNonGameEntry({ gameKey, title, steamId }) || blockedGameKeys.has(gameKey.toLowerCase())) {
       continue;
     }
     const coverUrl = isValidStoredCoverUrl(item.coverUrl) ? item.coverUrl.trim() : null;

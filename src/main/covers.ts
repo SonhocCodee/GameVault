@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import type { SteamCoversResult } from '../shared/types.ts';
-import { updateGame, getDb } from './db.ts';
+import { getGameById, updateGame, getDb } from './db.ts';
 import { normalizeForMatch, resolveFolderAlias, levenshteinDistance } from './media.ts';
 import { optimizeAndSaveCover } from './thumbnails.ts';
 import { getCloudGameCover, cacheCloudGameCover, uploadCloudGameCover, lookupCloudIgdbCover } from './cloud-db.ts';
@@ -2037,11 +2037,38 @@ export function setCoverFromScreenshot(
   return screenshotPath;
 }
 
-/**
- * Per-game web cover resolution shared by the enrich loop and the repair
- * pass: cloud catalog lookup (single source of truth) → folder AppID detection
- * → curated non-Steam map → Steam dictionary → live search → cloud ingestion & caching.
- */
+// A cached cover may predate Steam ID detection on this device.
+async function lookupLibraryCover(title: string, steamId: number | null) {
+  const titleKey = canonicalNonSteamGameKeyFromTitle(title);
+  const primary = await getCloudGameCover(steamId ? String(steamId) : titleKey);
+  if (!primary || primary.found) return primary;
+  const alternateKey = steamId ? titleKey : resolveSteamAppId(title);
+  if (!alternateKey || alternateKey === 't_') return null;
+  const alternate = await getCloudGameCover(String(alternateKey));
+  if (steamId && alternate?.steamId && Number(alternate.steamId) !== steamId) return null;
+  return alternate;
+}
+
+export async function recoverLibraryCover(title: string, steamId?: number | null, failedUrl?: string | null) {
+  const id = steamId && steamId > 0 && !isKnownNonSteamTitle(title) ? steamId : null;
+  const cloud = await lookupLibraryCover(title, id);
+  if (!cloud?.found) return null;
+  return [cloud.coverUrl, cloud.bannerUrl].find(url => url && url !== failedUrl) || null;
+}
+
+export async function recoverGameCard(id: number, failedUrl: string | null) {
+  const db = getDb();
+  const game = getGameById(id);
+  if (!game || (game.cover_url ?? null) !== failedUrl) return;
+  const url = await recoverLibraryCover(game.title, game.steam_id, failedUrl);
+  if (!url || getDb() !== db) return;
+  const current = getGameById(id);
+  if (!current || current.title !== game.title || current.steam_id !== game.steam_id ||
+      current.cover_url !== game.cover_url) return;
+  return updateGame(id, { cover_url: url });
+}
+
+/** Full resolution shared by the background enrichment and repair passes. */
 export async function resolveWebCoversForGame(
   db: any,
   g: any,
@@ -2091,9 +2118,9 @@ export async function resolveWebCoversForGame(
 
   const gameKey = detectedAppId && detectedAppId > 0 ? String(detectedAppId) : `t_${normTitle}`;
 
-  // 2b. Check if the centralized cloud already has this game's covers!
+  // A cover may have been cached before the Steam ID was known, or vice versa.
   try {
-    const cloudCover = await getCloudGameCover(gameKey);
+    const cloudCover = await lookupLibraryCover(g.title, detectedAppId);
     if (cloudCover && cloudCover.found && (cloudCover.coverUrl || cloudCover.bannerUrl)) {
       const coverHealthy =
         !cloudCover.coverUrl ||
@@ -2294,7 +2321,7 @@ export async function migrateExternalCoversToCloud(targetDb?: any): Promise<numb
  */
 export async function autoEnrichAllGameCovers(
   targetDb?: any,
-  opts: LiveResolveOptions & { includeRepaired?: boolean } = {}
+  opts: LiveResolveOptions & { includeRepaired?: boolean; failedUrls?: ReadonlySet<string> } = {}
 ): Promise<number> {
   let db = targetDb;
   if (!db) {
@@ -2335,7 +2362,7 @@ export async function autoEnrichAllGameCovers(
       const isCoverHttp = g.cover_url && (g.cover_url.startsWith('http://') || g.cover_url.startsWith('https://'));
       const isCoverMissingOrNonCanonical = !isCoverHttp || hasStaleNonSteamId;
 
-      if (!isCoverMissingOrNonCanonical) {
+      if (!isCoverMissingOrNonCanonical && !opts.failedUrls?.has(g.cover_url)) {
         continue;
       }
 
@@ -2343,6 +2370,7 @@ export async function autoEnrichAllGameCovers(
       if (throttleMs > 0 && !opts.shouldPause?.()) await sleep(throttleMs);
 
       const targetPoster = poster || banner;
+      if (isCoverHttp && targetPoster === g.cover_url && !hasStaleNonSteamId) continue;
       const targetBanner = banner || poster;
 
       if (targetPoster) {

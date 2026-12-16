@@ -319,7 +319,7 @@ export const USER_GAME_DIR_REGEX = /(?:^[a-zA-Z]:\\(?:games?|gaming|tro choi|my 
 
 /** Common installer / updater / tool executables to skip even within game folders */
 export const INSTALLER_OR_TOOL_EXE_REGEX =
-  /(?:^|[._-])(?:unins\d*|setup|installer?|updater?|crashpad_handler|crashreporter|crashreportclient.*|crashhandler.*|unitycrashhandler.*|bssndrpt\d*|bugsplat.*|vc_redist.*|dxsetup|easyanticheat.*|start_protected_game|eac_eos|battleye.*|belauncher.*|beservice.*|ubisoftanticheat.*|bootstrappackagedgame.*)(?:[._-]|\.exe$)|linkneverdie|^_{1,3}\s*start\s*game/i;
+  /(?:^|[._-])(?:unins\d*|setup|installer?|updater?|crashpad_handler|crashreporter|crashreportclient.*|crashhandler.*|unitycrashhandler.*|bssndrpt\d*|bugsplat.*|vc_redist.*|dxsetup|easyanticheat.*|start_protected_game|eac_eos|battleye.*|belauncher.*|beservice.*|ubisoftanticheat.*|bootstrappackagedgame.*|heartbeat.*|telemetry.*|webview.*|subprocess.*)(?:[._-]|\.exe$)|_game_live\.exe$|linkneverdie|^_{1,3}\s*start\s*game/i;
 
 /** Known game launchers, client frontends, IDEs, remote tools, browsers and utilities that are NOT games */
 export const KNOWN_LAUNCHER_OR_CLIENT_REGEX = /^(?:leagueclient.*|riot\s*client.*|riotclient.*|fconline[_-]?launcher.*|garenamessenger.*|googledrive.*|steam|steamwebhelper|steamservice|epicgameslauncher|epicwebhelper|galaxyclient.*|ea|eadesktop|ealauncher|eabackgroundservice|link2ea|battle\.net.*|agent|upc|ubisoftconnect.*|ubisoftgamelauncher.*|ubisoftanticheat.*|garena.*|onedrive.*|dropbox.*|ultraviewer.*|antigravity.*|cursor.*|windsurf.*|code(?:-insiders)?|claude.*|mremoteng.*|putty.*|winscp.*|filezilla.*|postman.*|insomnia.*|figma.*|notion.*|obsidian.*|docker.*|ollama.*|tailscale.*|gamevault.*|java|javaw|node|python|pythonw|dotnet|wscript|cscript|bash|zsh|dash|fish|mintty|git|ssh|scp|curl|wget|cmake|msbuild|cargo|rustc|gcc|clang|esbuild|adb|powershell|pwsh|cmd)\.exe$/i;
@@ -933,6 +933,9 @@ export class PlaytimeTracker {
 
       // Check if user previously deleted or dismissed this game (including canonical non-Steam aliases)
       const canonicalIdentity = findNonSteamIdentityByTitle(cleanTitle);
+      const curatedOrResolvedSteamId =
+        CURATED_STEAM_APP_IDS[cleanTitle.toLowerCase().trim()] ?? resolveSteamAppId(cleanTitle);
+
       try {
         const deleted = detectedSteamId > 0
           ? this.db
@@ -972,6 +975,13 @@ export class PlaytimeTracker {
           (normTarget.length >= 3 && normalizeForMatch(row.title) === normTarget) ||
           (canonicalIdentity !== null && findNonSteamIdentityByTitle(row.title)?.gameKey === canonicalIdentity.gameKey)
         );
+      }
+
+      // For brand-new games not yet in the user's library, require a verified game identity
+      // (Discord Detectable, known non-Steam alias, or Steam title/AppID match)
+      // so random helper/launcher/obfuscated executables inside game folders are never auto-registered.
+      if (!existing && !discordMatch && !canonicalIdentity && (!curatedOrResolvedSteamId || curatedOrResolvedSteamId <= 0) && detectedSteamId <= 0) {
+        return null;
       }
 
       if (existing) {

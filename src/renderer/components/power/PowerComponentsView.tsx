@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ChevronDown, Cpu, ExternalLink, Gpu, RefreshCw } from 'lucide-react';
+import { Cpu, ExternalLink, Gpu, RefreshCw } from 'lucide-react';
 import {
-  GPU_POWER_PROFILES,
   lookupCpuPowerSpec,
   lookupGpuPowerProfile,
   type PowerHardwareInventory,
@@ -203,24 +202,6 @@ export function PowerComponentsView({
         ) : (
           <p className="px-4 py-5 text-xs text-amd-muted sm:px-5">Chưa nhận diện được CPU hoặc GPU.</p>
         )}
-
-        <details className="group border-t border-amd-border bg-amd-dark/30">
-          <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-xs font-semibold text-amd-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400 sm:px-5 [&::-webkit-details-marker]:hidden">
-            <ChevronDown className="size-3.5 text-amd-muted group-open:rotate-180" aria-hidden="true" />
-            Đối chiếu các bản RX 7800 XT
-          </summary>
-          <ul className="divide-y divide-amd-border/70 border-t border-amd-border/70">
-            {GPU_POWER_PROFILES.map((profile) => (
-              <li key={profile.pciId} className="grid gap-2 px-4 py-3 sm:grid-cols-2 sm:gap-4 sm:px-5">
-                <div>
-                  <p className="text-xs font-semibold text-amd-text">{profile.name}</p>
-                  {profile.sku && <p className="mt-1 font-mono text-[11px] text-amd-muted">{profile.sku}</p>}
-                </div>
-                <GpuPowerSpec profile={profile} />
-              </li>
-            ))}
-          </ul>
-        </details>
       </section>
     </div>
   );

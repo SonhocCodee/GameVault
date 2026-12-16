@@ -68,6 +68,16 @@ describe('M5 Power UI & Overlay Settings Suite', () => {
   });
 
   describe('PowerStatsView pure formatting & chart helpers', () => {
+    it('aligns local calendar dates to Monday and includes leap days', () => {
+      const feb = powerStatsMod.powerCalendarMonth(2024, 1);
+      assert.equal(feb.offset, 3);
+      assert.equal(feb.keys.length, 29);
+      assert.equal(feb.keys[28], '2024-02-29');
+      assert.equal(powerStatsMod.powerCalendarMonth(2024, 0).offset, 0);
+      assert.equal(powerStatsMod.powerCalendarMonth(2026, 1).offset, 6);
+      assert.equal(powerStatsMod.powerCalendarMonth(2026, 1).keys.length, 28);
+    });
+
     it('formats watts, kWh, VND, and tracked hours cleanly', () => {
       assert.equal(powerStatsMod.formatWatts(0), '0.0 W');
       assert.equal(powerStatsMod.formatWatts(42.34), '42.3 W');

@@ -440,6 +440,18 @@ export function validatePerformanceReport(input: any): PerformanceReport {
     notes: text(input.notes, 800),
   };
 }
+const STEAM_TOP_FORCE_ONLINE_APP_IDS = new Set<number>([
+  1938090, // Call of Duty® (HQ / Warzone)
+]);
+const STEAM_TOP_FORCE_ONLINE_TITLE_RE = /\bcall\s+of\s+duty\b/i;
+
+export function isSteamTopForceOnline(appid: number, title: string): boolean {
+  return (
+    STEAM_TOP_FORCE_ONLINE_APP_IDS.has(appid) ||
+    STEAM_TOP_FORCE_ONLINE_TITLE_RE.test(title)
+  );
+}
+
 export function registerDiscoveryRoutes(router: Router) {
   const add = (method: string, path: string, handler: RouteHandler) =>
     router.add(method as any, `/api/community${path}`, async (r, e, c) => {
@@ -560,7 +572,7 @@ export function registerDiscoveryRoutes(router: Router) {
     await discoveryRate(request, env);
     const data = await cached<SteamTopResponse>(
       env,
-      "steam-top-modes:v4",
+      "steam-top-modes:v5",
       async () => {
         let rawRanks: any[] = [];
         try {
@@ -658,6 +670,10 @@ export function registerDiscoveryRoutes(router: Router) {
                   : [],
               );
               const isGame = d.type === "game";
+              const title =
+                typeof d.name === "string" && d.name.trim()
+                  ? d.name.trim().slice(0, 160)
+                  : String(appid);
               const isOffline =
                 isGame &&
                 catIds.has(2) &&
@@ -665,11 +681,8 @@ export function registerDiscoveryRoutes(router: Router) {
                 !(
                   d.is_free === true &&
                   (catIds.has(1) || catIds.has(36) || catIds.has(38))
-                );
-              const title =
-                typeof d.name === "string" && d.name.trim()
-                  ? d.name.trim().slice(0, 160)
-                  : String(appid);
+                ) &&
+                !isSteamTopForceOnline(appid, title);
               const coverUrl =
                 publicUrl(d.header_image) ||
                 `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appid}/header.jpg`;
@@ -710,7 +723,9 @@ export function registerDiscoveryRoutes(router: Router) {
               ? meta.isGame
               : Boolean(meta.coverUrl && meta.title !== String(r.appid));
           if (!isValidGame) continue;
-          const target = meta.isOffline ? offline : online;
+          const isOffline =
+            meta.isOffline && !isSteamTopForceOnline(r.appid, meta.title);
+          const target = isOffline ? offline : online;
           if (target.length >= STEAM_TOP_MAX) continue;
           target.push({
             rank: target.length + 1,

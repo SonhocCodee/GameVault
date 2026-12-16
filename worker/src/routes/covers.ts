@@ -1252,6 +1252,10 @@ export const handleAdminUpdateCover: RouteHandler = async (request, env, ctx) =>
       updated_at = datetime('now')
   `).bind(cleanKey, title, steamId, coverUrl, bannerUrl).run();
 
+  try {
+    await env.DB.prepare('DELETE FROM blocked_game_keys WHERE game_key = ?').bind(cleanKey).run();
+  } catch {}
+
   const syncStats = await propagateCoverAcrossTables(env, {
     gameKey: cleanKey,
     title,
@@ -1334,6 +1338,10 @@ export const handleAdminUploadCover: RouteHandler = async (request, env, ctx) =>
       updated_at = datetime('now')
   `).bind(cleanKey, titleParam, steamId, nextCoverUrl, nextBannerUrl).run();
 
+  try {
+    await env.DB.prepare('DELETE FROM blocked_game_keys WHERE game_key = ?').bind(cleanKey).run();
+  } catch {}
+
   const syncStats = await propagateCoverAcrossTables(env, {
     gameKey: cleanKey,
     title: titleParam,
@@ -1376,6 +1384,14 @@ async function discoverGamesIntoCatalog(env: Env): Promise<{ discovered: number;
     GROUP BY lower(game_key)
   `).all<any>();
 
+  const blockedSet = new Set<string>();
+  try {
+    const blockedRows = await env.DB.prepare('SELECT game_key FROM blocked_game_keys').all<{ game_key: string }>();
+    for (const b of blockedRows.results || []) {
+      if (b.game_key) blockedSet.add(String(b.game_key).toLowerCase());
+    }
+  } catch {}
+
   let inserted = 0;
   for (const row of discoveredRows.results || []) {
     const rawKey = sanitizeGameKey(row.game_key);
@@ -1386,6 +1402,9 @@ async function discoverGamesIntoCatalog(env: Env): Promise<{ discovered: number;
       continue;
     }
     const cleanKey = canonicalNonSteamGameKey(rawKey);
+    if (blockedSet.has(rawKey.toLowerCase()) || blockedSet.has(cleanKey.toLowerCase())) {
+      continue;
+    }
     const cleanTitle = (row.title || cleanKey).trim();
 
     const existing = await env.DB.prepare('SELECT game_key FROM game_covers WHERE game_key = ?')
@@ -2101,8 +2120,26 @@ export const handleAdminDeleteCover: RouteHandler = async (request, env, ctx) =>
     return errorResponse('gameKey parameter is required', 400);
   }
   const cleanKey = sanitizeGameKey(gameKeyParam);
+  const lowerKey = cleanKey.toLowerCase();
 
-  await env.DB.prepare('DELETE FROM game_covers WHERE game_key = ?').bind(cleanKey).run();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM game_covers WHERE LOWER(game_key) = ?').bind(lowerKey),
+    env.DB.prepare('DELETE FROM community_library WHERE LOWER(game_key) = ?').bind(lowerKey),
+    env.DB.prepare('DELETE FROM community_performance WHERE LOWER(game_key) = ?').bind(lowerKey),
+    env.DB.prepare('DELETE FROM game_metadata WHERE LOWER(game_key) = ?').bind(lowerKey),
+    env.DB.prepare('DELETE FROM community_picks WHERE LOWER(game_key) = ?').bind(lowerKey),
+    env.DB.prepare('DELETE FROM community_votes WHERE LOWER(game_key) = ?').bind(lowerKey),
+    env.DB.prepare('DELETE FROM ratings WHERE LOWER(game_key) = ?').bind(lowerKey),
+    env.DB.prepare(
+      "UPDATE user_library SET is_deleted = 1, server_updated_at = datetime('now') WHERE LOWER(game_key) = ? AND is_deleted = 0"
+    ).bind(lowerKey),
+  ]);
+
+  try {
+    await env.DB.prepare(
+      "INSERT OR REPLACE INTO blocked_game_keys (game_key, reason, blocked_at) VALUES (?, 'admin_deleted', datetime('now'))"
+    ).bind(lowerKey).run();
+  } catch {}
 
   return jsonResponse({
     success: true,

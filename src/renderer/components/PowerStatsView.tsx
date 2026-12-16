@@ -3,6 +3,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   Calendar,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Coins,
   Component,
@@ -206,6 +208,101 @@ function formatPcUsageHours(hours: number | null): string {
   if (hours === null) return 'Chưa có dữ liệu';
   if (hours > 0 && hours < 1 / 60) return 'Dưới 1 phút';
   return formatTrackedHours(hours);
+}
+
+export function powerCalendarMonth(year: number, month: number) {
+  const first = new Date(year, month, 1, 12);
+  const count = new Date(year, month + 1, 0).getDate();
+  return {
+    offset: (first.getDay() + 6) % 7,
+    keys: Array.from({ length: count }, (_, i) =>
+      PC_USAGE_DAY_KEY.format(new Date(year, month, i + 1, 12))),
+  };
+}
+
+function PowerCalendar({ series }: { series: readonly PowerTimeBucketPoint[] }) {
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [month, setMonth] = useState<Date | null>(null);
+  const [preview, setPreview] = useState('');
+  const open = month !== null;
+  useEffect(() => {
+    if (!open) return;
+    function dismiss(event: PointerEvent) {
+      if (!root.current?.contains(event.target as Node)) setMonth(null);
+    }
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [open]);
+
+  function panel(date: Date) {
+    const year = date.getFullYear();
+    const index = date.getMonth();
+    const { keys, offset } = powerCalendarMonth(year, index);
+    const today = PC_USAGE_DAY_KEY.format(new Date());
+    const byDay = new Map(series.map(point => [point.periodKey, point]));
+    const selected = preview || (keys.includes(today) ? today : [...keys].reverse().find(key => byDay.has(key)) || keys[0]);
+    const point = byDay.get(selected);
+    function move(delta: number) {
+      setPreview('');
+      setMonth(new Date(year, index + delta, 1));
+    }
+    const arrow = 'rounded-md p-2 hover:bg-amd-dark disabled:opacity-30';
+    return (
+      <section aria-label="Điện năng theo ngày" className="absolute right-0 top-full z-50 mt-2 w-80 rounded-xl border border-amd-border bg-amd-card p-3 text-xs text-amd-text shadow-2xl">
+        <div className="mb-2 flex items-center justify-between">
+          <button type="button" className={arrow} aria-label="Tháng trước" disabled={!series.length || keys[0] <= series[0].periodKey} onClick={() => move(-1)}><ChevronLeft size={16} /></button>
+          <strong>Tháng {index + 1} / {year}</strong>
+          <button type="button" className={arrow} aria-label="Tháng sau" disabled={keys[keys.length - 1] >= today} onClick={() => move(1)}><ChevronRight size={16} /></button>
+        </div>
+        <div className="grid grid-cols-7 gap-1 text-center tabular-nums">
+          {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map(label =>
+            <span key={label} className="pb-1 text-amd-muted">{label}</span>)}
+          {keys.map((key, i) => (
+            <button key={key} type="button" disabled={key > today}
+              style={i === 0 ? { gridColumnStart: offset + 1 } : undefined}
+              aria-label={key.split('-').reverse().join('/')}
+              aria-current={key === today ? 'date' : undefined}
+              onMouseEnter={() => setPreview(key)} onFocus={() => setPreview(key)} onClick={() => setPreview(key)}
+              className={`h-8 rounded-md focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-25 ${
+                selected === key ? 'bg-emerald-600 font-bold text-white'
+                  : byDay.has(key) ? 'bg-emerald-500/15 font-bold' : 'text-amd-muted'
+              }`}
+            >{i + 1}</button>
+          ))}
+        </div>
+        <div aria-live="polite" className="mt-3 rounded-lg bg-amd-dark p-3 tabular-nums">
+          <div className="flex justify-between text-amd-muted">
+            <span>{selected.split('-').reverse().join('/')}</span>
+            {point && <span>Đã đo {formatPcUsageHours(point.trackedHours)}</span>}
+          </div>
+          <div className="mt-1 flex justify-between text-sm font-bold">
+            {point ? <><span>{formatKwh(point.totalKwh)}</span><span>{formatVnd(point.totalCostVnd)}</span></> : 'Chưa có dữ liệu'}
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <div ref={root} className="relative" onBlur={event => {
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setMonth(null);
+    }} onKeyDown={event => {
+      if (open && event.key === 'Escape') {
+        event.stopPropagation();
+        setMonth(null);
+        trigger.current?.focus();
+      }
+    }}>
+      <button ref={trigger} type="button" aria-expanded={open} title="Lịch điện năng theo ngày"
+        aria-label="Lịch điện năng theo ngày"
+        className="flex h-8 w-9 items-center justify-center rounded-lg border border-amd-border bg-amd-card text-amd-text hover:border-emerald-500 aria-expanded:bg-emerald-600 aria-expanded:text-white"
+        onClick={() => { setPreview(''); setMonth(open ? null : new Date()); }}>
+        <Calendar size={16} />
+      </button>
+      {month && panel(month)}
+    </div>
+  );
 }
 
 function DailyPcUsage({ series }: { series: readonly PowerTimeBucketPoint[] }) {
@@ -1162,6 +1259,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
               );
             })}
           </div>
+          <PowerCalendar series={dashboard?.dailySeries ?? []} />
 
           <button
             type="button"

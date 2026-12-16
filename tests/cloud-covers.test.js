@@ -21,7 +21,7 @@ import { configureAuth, persistSession, clearSession } from '../src/main/auth.ts
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { resolveWebCoversForGame, autoEnrichAllGameCovers, migrateExternalCoversToCloud } from '../src/main/covers.ts';
+import { recoverLibraryCover, resolveWebCoversForGame, autoEnrichAllGameCovers, migrateExternalCoversToCloud } from '../src/main/covers.ts';
 
 describe('Central Cloud Game Covers & Image Persistence Architecture', () => {
   let env;
@@ -328,6 +328,29 @@ describe('Central Cloud Game Covers & Image Persistence Architecture', () => {
 
       assert.ok(result.poster);
       assert.ok(result.poster.includes('/api/images/cover_814380_poster'));
+    });
+
+    test('manual retry recovers a broken URL from a title-only cloud entry', async () => {
+      const seeded = await worker.fetch(new Request('http://localhost/api/covers/cache', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeader(adminToken) },
+        body: JSON.stringify({
+          gameKey: 't_examplegame', title: 'Example Game',
+          sourcePosterUrl: 'https://external-art.test/example.png',
+        }),
+      }), env);
+      assert.equal(seeded.status, 200);
+      const game = createGame({ title: 'Example Game', steam_id: 123456 });
+      const broken = 'https://old.test/broken.jpg';
+      const automatic = await recoverLibraryCover('Example Game', 123456, broken);
+      assert.match(automatic, /api\/images\/cover_t_examplegame_poster/);
+      assert.equal(await recoverLibraryCover('Example Game', null, null), automatic);
+      assert.notEqual(await recoverLibraryCover('Example Game', 123456, automatic), automatic);
+      updateGame(game.id, { cover_url: broken });
+      await autoEnrichAllGameCovers(undefined, { throttleMs: 0 });
+      assert.equal(getGameById(game.id).cover_url, broken);
+      await autoEnrichAllGameCovers(undefined, { throttleMs: 0, failedUrls: new Set([broken]) });
+      assert.match(getGameById(game.id).cover_url, /api\/images\/cover_t_examplegame_poster/);
     });
 
     test('2.3: autoEnrichAllGameCovers enriches missing covers by storing permanently in cloud', async () => {

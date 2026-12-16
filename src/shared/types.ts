@@ -870,7 +870,8 @@ export interface ElectronAPI {
   ): Promise<SteamCoversResult>;
   uploadCustomCover(gameId: number, type: 'poster' | 'banner'): Promise<string | null>;
   setCoverFromScreenshot?(gameId: number, type: 'poster' | 'banner', screenshotPath: string): Promise<string>;
-  enrichCovers?(): Promise<number>;
+  enrichCovers?(failedUrls?: string[]): Promise<number>;
+  recoverCover?(id: number, failedUrl: string | null): Promise<void>;
   searchWebImages?(gameTitle: string, kind: 'poster' | 'banner'): Promise<WebImageCandidate[]>;
   getGoogleConfig?(): Promise<GoogleConfig>;
   setGoogleConfig?(apiKey: string, cseId: string): Promise<GoogleConfig>;

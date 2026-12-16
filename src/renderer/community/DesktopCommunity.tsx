@@ -20,6 +20,7 @@ export function DesktopCommunity({
   initialGame,
   profileRequest,
   notificationRequest,
+  onUnreadCountChange,
   discoverRequest,
   shopRequest,
   highlightPrompt,
@@ -32,6 +33,7 @@ export function DesktopCommunity({
   initialGame?: PublicGame | null;
   profileRequest?: number;
   notificationRequest?: number;
+  onUnreadCountChange?: (count: number) => void;
   discoverRequest?: number;
   shopRequest?: number;
   highlightPrompt?: { key: number; payload: import("../../shared/types.js").HighlightPromptPayload } | null;
@@ -112,6 +114,7 @@ export function DesktopCommunity({
         initialGame={initialGame}
         profileRequest={profileRequest}
         notificationRequest={notificationRequest}
+        onUnreadCountChange={onUnreadCountChange}
         discoverRequest={discoverRequest}
         shopRequest={shopRequest}
         highlightPrompt={highlightPrompt}

@@ -28,7 +28,7 @@ import {
 } from './community/discord-prompt.js';
 import { Navbar } from './components/Navbar.js';
 import { ChatDock } from './chat/ChatDock.tsx';
-import { GameCard, formatDisplayUrl } from './components/GameCard.js';
+import { GameCard, formatDisplayUrl, getFailedCoverUrls } from './components/GameCard.js';
 import { SyncModal } from './components/SyncModal.js';
 import { WishlistModal } from './components/WishlistModal.js';
 import { SettingsModal, type SettingsTab } from './components/SettingsModal.js';
@@ -195,6 +195,17 @@ export default function App() {
   const [notificationRequest, setNotificationRequest] = useState(0);
   const [discoverRequest, setDiscoverRequest] = useState(0);
   const [shopRequest, setShopRequest] = useState(0);
+  const [unreadCount, setUnreadCount] = useState(0);
+  useEffect(() => setUnreadCount(0), [authStatus?.profile?.uid]);
+  const showNotifications = useCallback(() => {
+    setCommunitySearch(undefined);
+    setProfileRequest(0);
+    setDiscoverRequest(0);
+    setShopRequest(0);
+    setCommunityGame(null);
+    setNotificationRequest((request) => request + 1);
+    setView('community');
+  }, []);
   const openShop = useCallback((tab?: 'store' | 'owned' | 'quests' | 'invite' | 'history') => {
     if (tab) {
       try {
@@ -452,12 +463,12 @@ export default function App() {
     try {
       showToast('🔍 Đang tìm nạp ảnh bìa cho các game còn thiếu...');
       if (window.electronAPI?.enrichCovers) {
-        const count = await window.electronAPI.enrichCovers();
+        const count = await window.electronAPI.enrichCovers(getFailedCoverUrls());
         await fetchGames();
         if (count > 0) {
           showToast(`✅ Đã tìm nạp thành công ảnh bìa cho ${count} game!`);
         } else {
-          showToast('✨ Toàn bộ game đã có ảnh bìa đầy đủ.');
+          showToast('Không tìm thấy ảnh bìa mới.');
         }
       }
     } catch (err: any) {
@@ -1298,12 +1309,7 @@ export default function App() {
     };
 
     const openCommunityNotifications = () => {
-      setCommunitySearch(undefined);
-      setProfileRequest(0);
-      setDiscoverRequest(0);
-      setCommunityGame(null);
-      setNotificationRequest((request) => request + 1);
-      setView('community');
+      showNotifications();
       checkClickedInviteContext();
     };
 
@@ -1359,7 +1365,7 @@ export default function App() {
       if (unsubLiveNotify) unsubLiveNotify();
       if (unsubHighlight) unsubHighlight();
     };
-  }, [fetchGames, showToast, communityModalRequest]);
+  }, [fetchGames, showToast, communityModalRequest, showNotifications]);
 
   // Global ESC key handling for library return
   useEffect(() => {
@@ -1871,6 +1877,8 @@ export default function App() {
           setBugModalTab(tab);
           setBugModalOpen(true);
         }}
+        onOpenNotifications={showNotifications}
+        unreadCount={unreadCount}
         onOpenFeatureTour={() => {
           setTourCanSkip(true);
           setFeatureTourOpen(true);
@@ -1928,6 +1936,7 @@ export default function App() {
             initialGame={communityGame}
             profileRequest={profileRequest}
             notificationRequest={notificationRequest}
+            onUnreadCountChange={setUnreadCount}
             discoverRequest={discoverRequest}
             shopRequest={shopRequest}
             highlightPrompt={highlightPrompt}
