@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Download, Languages, FolderOpen, RefreshCw, Trash2 } from 'lucide-react';
 import type { Poe2PatchProgress } from '../../shared/types';
 
-const DEFAULT_PAYLOAD_SIZE = 83444725;
+const DEFAULT_PAYLOAD_SIZE = 43954166;
 
 export function hasVietnamesePatch(title: string, steamId?: number | string | null) {
   if (steamId && Number(steamId) > 0) return String(steamId) === '2694490';
@@ -31,6 +31,7 @@ export function VietnamesePatch() {
   const [payloadSize, setPayloadSize] = useState(DEFAULT_PAYLOAD_SIZE);
   const [detecting, setDetecting] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [diagnostic, setDiagnostic] = useState('');
   const [message, setMessage] = useState('');
   const [progress, setProgress] = useState<Poe2PatchProgress | null>(null);
 
@@ -48,6 +49,7 @@ export function VietnamesePatch() {
       if (dir.trim().toLowerCase() === payload.dir.trim().toLowerCase()) {
         setInstalled(true);
         setOutdated(false);
+        setDiagnostic('');
         setMessage('Đã cập nhật Việt hóa lên bản mới.');
       }
     });
@@ -63,6 +65,7 @@ export function VietnamesePatch() {
           if (response.dir) setDir(response.dir);
           setInstalled(false);
           setOutdated(false);
+          setDiagnostic(response.diagnostic || '');
           setMessage(response.error);
           return;
         }
@@ -78,7 +81,7 @@ export function VietnamesePatch() {
             ? 'Đang dùng bản Việt hóa cũ. Bấm "Cập nhật Việt hóa" hoặc đợi GameVault tự cập nhật khi bạn thoát game.'
             : response.installed
               ? 'Đã cài Việt hóa (bản mới nhất).'
-              : 'Đúng phiên bản. Sẵn sàng cài đặt.',
+              : 'Dữ liệu gốc khớp với gói Việt hóa.',
         );
       } catch {
         // Silent fallback: user can still pick folder manually
@@ -93,6 +96,7 @@ export function VietnamesePatch() {
   }, []);
 
   async function run(action: 'detect' | 'inspect' | 'install' | 'remove' | 'upgrade') {
+    setDiagnostic('');
     setBusy(true);
     setMessage('');
     setProgress(null);
@@ -114,6 +118,7 @@ export function VietnamesePatch() {
           setInstalled(false);
           setOutdated(false);
         }
+        setDiagnostic(response.diagnostic || '');
         setMessage(response.error);
         return;
       }
@@ -130,14 +135,14 @@ export function VietnamesePatch() {
             ? 'Có bản Việt hóa mới! Bấm "Cập nhật Việt hóa" để nâng cấp.'
             : response.installed
               ? 'Đã cài Việt hóa (bản mới nhất).'
-              : 'Đúng phiên bản. Sẵn sàng cài đặt.',
+              : 'Dữ liệu gốc khớp với gói Việt hóa.',
         );
       } else if (action === 'upgrade') {
         setMessage('Đã cập nhật Việt hóa lên bản mới.');
       } else {
         setMessage(
           response.installed
-            ? 'Đã cài và kiểm tra dữ liệu. Bạn có thể mở game.'
+            ? 'Đã cài và kiểm tra tệp Việt hóa.'
             : 'Đã khôi phục dữ liệu gốc.',
         );
       }
@@ -152,9 +157,13 @@ export function VietnamesePatch() {
   return (
     <section aria-label="Việt hóa Path of Exile 2" className="my-5 rounded-2xl border border-amd-border bg-amd-card p-6 text-white">
       <h3 className="flex items-center gap-2 text-lg font-bold"><Languages size={21}/> Path of Exile 2 · Tiếng Việt</h3>
-      <p className="mt-1 text-sm text-amd-muted">Windows · Steam 27404403 / GGG 1.0.0.4.3 · {formatMiB(payloadSize)} MiB</p>
-      <p className="mt-4 text-sm leading-6">Gồm kỹ năng, trang bị, nhiệm vụ và hội thoại. Đã thay thế 96,8% số chuỗi được kiểm kê. Một số đoạn vẫn còn tiếng Anh hoặc cần hiệu đính.</p>
-      <p className="mt-3 text-sm text-amber-300">Thoát game trước khi cài. GameVault tự cập nhật bản dịch khi game đã tắt. GGG và Epic đang thử nghiệm. Chỉ cài nếu dữ liệu gốc khớp. Gỡ Việt hóa trước khi cập nhật game.</p>
+      <p className="mt-1 text-sm text-amd-muted">Windows · Steam · Tự chọn gói theo dữ liệu game · {formatMiB(payloadSize)} MiB</p>
+      <p className="mt-4 text-sm leading-6">Gồm kỹ năng, trang bị, nhiệm vụ và hội thoại. Nội dung mới hoặc đã thay đổi có thể còn tiếng Anh.</p>
+      <div className="mt-3 space-y-1 text-sm text-amber-300">
+        <p><strong>GGG Launcher chưa được hỗ trợ.</strong> Khi khởi động, launcher tự xác minh tệp game và xóa bản Việt hóa.</p>
+        <p><strong>Epic Games</strong> chưa được kiểm thử thực tế.</p>
+      </div>
+      <p className="mt-3 text-sm">Thoát game trước khi cài. GameVault tự cập nhật bản dịch khi game đã tắt. Gỡ Việt hóa trước khi cập nhật game.</p>
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <button
           disabled={busy || detecting}
@@ -230,6 +239,51 @@ export function VietnamesePatch() {
               : message}
         </p>
       )}
+      {diagnostic && <PatchReport key={diagnostic} text={diagnostic} />}
     </section>
+  );
+}
+
+function PatchReport({ text }: { text: string }) {
+  const [status, setStatus] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
+
+  async function send() {
+    if (sending || sent) return;
+    setSending(true);
+    setStatus('Đang gửi…');
+    try {
+      const result = await window.electronAPI.submitBugReport?.({
+        title: '[PoE2 Việt hóa] ' + text.split('\n')[1].slice(5, 100),
+        category: 'updater', severity: 'medium', description: text, includeLogs: false,
+      });
+      setSent(Boolean(result?.ok));
+      setStatus(result?.ok ? 'Đã gửi báo lỗi cho admin.' : result?.error || 'Chưa gửi được báo lỗi.');
+    } catch {
+      setStatus('Không kết nối được máy chủ. Bạn có thể sao chép thông tin lỗi.');
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <details className="mt-3 rounded-lg border border-amd-border p-3 text-sm">
+      <summary className="cursor-pointer font-medium">Xem thông tin lỗi và báo cho admin</summary>
+      <pre className="my-3 select-text whitespace-pre-wrap break-all text-xs">{text}</pre>
+      <p className="text-amd-muted">Khi xác nhận, admin sẽ nhận nội dung trên cùng thông tin tài khoản, phiên bản GameVault và hệ điều hành. Không đính kèm log hay tệp game.</p>
+      <div className="mt-3 flex flex-wrap gap-3">
+        <button type="button" className="rounded border border-amd-border px-3 py-2" onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(text);
+            setStatus('Đã sao chép thông tin lỗi.');
+          } catch { setStatus('Hãy chọn nội dung phía trên và nhấn Ctrl + C.'); }
+        }}>Sao chép thông tin lỗi</button>
+        <button type="button" disabled={sending || sent} className="rounded bg-amd-red px-3 py-2 disabled:opacity-50" onClick={send}>
+          {sent ? 'Đã gửi' : 'Xác nhận gửi báo lỗi'}
+        </button>
+      </div>
+      <p role="status" className="mt-2">{status}</p>
+    </details>
   );
 }

@@ -10,11 +10,12 @@ import {
 const v1 = POE2_VERSIONS.find((v) => v.id === 'v1');
 const v2 = POE2_VERSIONS.find((v) => v.id === 'v2');
 
-test('CURRENT_POE2_VERSION points to v2', () => {
+const v3 = POE2_VERSIONS.find((v) => v.id === 'v3');
+test('CURRENT_POE2_VERSION points to v3', () => {
   assert.ok(v1);
   assert.ok(v2);
-  assert.equal(CURRENT_POE2_VERSION.id, 'v2');
-  assert.equal(CURRENT_POE2_VERSION.patched, v2.patched);
+  assert.equal(CURRENT_POE2_VERSION.id, 'v3');
+  assert.equal(CURRENT_POE2_VERSION.patched, v3.patched);
 });
 
 test('classifyPoe2State identifies clean and recoverable states', () => {
@@ -49,53 +50,20 @@ test('classifyPoe2State identifies clean and recoverable states', () => {
   );
 });
 
-test('classifyPoe2State identifies current, outdated, and torn v1/v2 states', () => {
-  assert.equal(
-    classifyPoe2State({
-      indexHash: v2.patched,
-      backupHash: ORIGINAL,
-      viHash: v2.bundle,
-      hasForeignMods: false,
-    }),
-    'current',
-  );
-
-  assert.equal(
-    classifyPoe2State({
-      indexHash: v1.patched,
-      backupHash: ORIGINAL,
-      viHash: v1.bundle,
-      hasForeignMods: false,
-    }),
-    'outdated',
-  );
-
-  // Torn state: index v1 + bundle v2 (or index v2 + bundle v1)
-  assert.equal(
-    classifyPoe2State({
-      indexHash: v1.patched,
-      backupHash: ORIGINAL,
-      viHash: v2.bundle,
-      hasForeignMods: false,
-    }),
-    'outdated',
-  );
-  assert.equal(
-    classifyPoe2State({
-      indexHash: v2.patched,
-      backupHash: ORIGINAL,
-      viHash: v1.bundle,
-      hasForeignMods: false,
-    }),
-    'outdated',
-  );
+test('only patched indexes for this build can be restored or upgraded', () => {
+  const current = { indexHash: v3.patched, backupHash: ORIGINAL, viHash: v3.bundle, hasForeignMods: false };
+  assert.equal(classifyPoe2State(current), 'current');
+  for (const old of [v1, v2]) {
+    assert.throws(() => classifyPoe2State({ ...current, indexHash: old.patched }));
+    assert.equal(classifyPoe2State({ ...current, viHash: old.bundle }), 'outdated');
+  }
 });
 
 test('classifyPoe2State rejects missing backup, foreign mods, and unknown hashes', () => {
   assert.throws(
     () =>
       classifyPoe2State({
-        indexHash: v1.patched,
+        indexHash: v3.patched,
         backupHash: null,
         viHash: v1.bundle,
         hasForeignMods: false,
@@ -128,7 +96,7 @@ test('classifyPoe2State rejects missing backup, foreign mods, and unknown hashes
   assert.throws(
     () =>
       classifyPoe2State({
-        indexHash: v1.patched,
+        indexHash: v3.patched,
         backupHash: 'BADBACKUP',
         viHash: v1.bundle,
         hasForeignMods: false,
@@ -137,30 +105,17 @@ test('classifyPoe2State rejects missing backup, foreign mods, and unknown hashes
   );
 });
 
-test('classifyPoe2State detects outdated when server manifest advertises newer v3 without app update', () => {
-  const v3 = {
-    id: 'v3',
+test('classifyPoe2State detects outdated when server manifest advertises newer v4 without app update', () => {
+  const v4 = {
+    id: 'v4',
     patched: 'A'.repeat(64),
-    patchedSize: v2.patchedSize,
+    patchedSize: v3.patchedSize,
     bundle: 'B'.repeat(64),
     delta: 'C'.repeat(64),
-    deltaSize: v2.deltaSize,
-    payloadSize: v2.payloadSize,
-    endpoint: '/api/patches/poe2/27404403/latest',
+    deltaSize: v3.deltaSize,
+    payloadSize: v3.payloadSize,
+    endpoint: '/api/patches/poe2/27434897/latest',
   };
-  assert.equal(
-    classifyPoe2State(
-      {
-        indexHash: v2.patched,
-        backupHash: ORIGINAL,
-        viHash: v2.bundle,
-        hasForeignMods: false,
-      },
-      v3,
-      { patched: [v1.patched, v2.patched, v3.patched], bundles: [v1.bundle, v2.bundle, v3.bundle] },
-    ),
-    'outdated',
-  );
   assert.equal(
     classifyPoe2State(
       {
@@ -169,7 +124,20 @@ test('classifyPoe2State detects outdated when server manifest advertises newer v
         viHash: v3.bundle,
         hasForeignMods: false,
       },
-      v3,
+      v4,
+      { patched: [v3.patched, v4.patched], bundles: [v3.bundle, v4.bundle] },
+    ),
+    'outdated',
+  );
+  assert.equal(
+    classifyPoe2State(
+      {
+        indexHash: v4.patched,
+        backupHash: ORIGINAL,
+        viHash: v4.bundle,
+        hasForeignMods: false,
+      },
+      v4,
     ),
     'current',
   );

@@ -6,6 +6,25 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-17 09:49] — Máy: MacPro — Branch: dev
+
+### GameVault v1.0.62
+- Việt hóa PoE 2 v3 cho Steam 27434897. Giữ tiếng Anh ở phần mới và bảng mappins đổi cấu trúc. Đã thử đến màn hình đăng nhập.
+- App tra danh sách gói theo SHA256 index, giữ backup riêng từng build, kiểm tra lại hash trước khi gỡ. Giữ API cũ cho app trước 1.0.62.
+- Lần sau thêm gói vào cuối POE2_SPECS trong worker/src/translation.ts, dùng npm run release -- --patch-only --patch <file.bin> rồi triển khai Worker. Không cần tag app nếu định dạng gói giữ nguyên.
+
+## [2026-12-17 08:37] — Máy: MacPro — Branch: dev
+
+### GameVault v1.0.61
+- Sửa thông báo Việt hóa PoE 2. Chỉ Steam đã được kiểm thử. GGG Launcher tự xác minh và xóa bản dịch. Epic chưa kiểm thử thực tế.
+- Giữ nguyên cơ chế kiểm tra tệp và gói dịch.
+
+## [2026-12-17 08:33] — Máy: MacPro — Branch: dev
+
+### GameVault v1.0.60
+- Đồng bộ dev tới bd8206a. Bổ sung log lỗi Việt hóa PoE 2, sao chép và gửi chẩn đoán có xác nhận qua mục Báo lỗi hiện có.
+- Kiểm thử Epic giả lập cho lỗi thiếu index, sai hash và mod khác. Chưa thử Epic thật. Giữ nguyên gói dịch.
+
 ## [2026-12-16 22:42] — Máy: MacPro — Branch: dev
 
 ### Tóm tắt công việc

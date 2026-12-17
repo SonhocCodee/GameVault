@@ -1069,8 +1069,15 @@ export const handleAdminMe: RouteHandler = async (request, env) => {
   if (auth.error) return auth.error;
 
   if (new URL(request.url).searchParams.get('summary') === '1') {
-    const users = await adminUserCount(env);
-    return jsonResponse({ user: auth.user, isAdmin: true, usersCount: users?.total ?? 0 });
+    const [users, growth] = await Promise.all([
+      adminUserCount(env),
+      env.DB.prepare('SELECT day, added, removed FROM admin_user_growth ORDER BY day')
+        .all().catch(() => null),
+    ]);
+    return jsonResponse({
+      user: auth.user, isAdmin: true, usersCount: users?.total ?? 0,
+      growth: growth?.results, today: new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10),
+    });
   }
   const stats = await collectAdminStats(env);
   return jsonResponse({

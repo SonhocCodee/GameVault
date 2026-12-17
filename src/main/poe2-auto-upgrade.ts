@@ -12,6 +12,7 @@ import {
   ensureClosed,
   isPoe2PatchBusy,
   managePatch,
+  patchDiagnostic,
 } from './poe2-patch.js';
 
 const STORAGE_FILE = 'poe2-patch.json';
@@ -150,7 +151,7 @@ async function collectCandidatePoe2Dirs(): Promise<{ dirs: string[]; savedSet: S
 
 export interface ResolvedPoe2Manifest {
   targetVer: Poe2PatchVersion;
-  extraKnown?: { patched?: string[]; bundles?: string[] };
+  extraKnown?: { versions: Poe2PatchVersion[] };
 }
 
 export async function resolveTargetManifest(): Promise<ResolvedPoe2Manifest> {
@@ -161,15 +162,14 @@ export async function resolveTargetManifest(): Promise<ResolvedPoe2Manifest> {
   return {
     targetVer: manifest.latest,
     extraKnown: {
-      patched: manifest.knownPatched,
-      bundles: manifest.knownBundles,
+      versions: manifest.versions,
     },
   };
 }
 
 export type DetectPoe2Result =
   | { dir: string; state: Poe2PatchState; targetVer: Poe2PatchVersion }
-  | { dir: string; error: string }
+  | { dir: string; error: string; diagnostic?: string }
   | null;
 
 export async function detectPoe2PatchStatus(): Promise<DetectPoe2Result> {
@@ -178,10 +178,11 @@ export async function detectPoe2PatchStatus(): Promise<DetectPoe2Result> {
   const { dirs, savedSet } = await collectCandidatePoe2Dirs();
 
   let firstClean: { dir: string; state: Poe2PatchState; targetVer: Poe2PatchVersion } | null = null;
-  let firstError: { dir: string; error: string } | null = null;
+  let firstError: { dir: string; error: string; diagnostic?: string } | null = null;
 
   for (const dir of dirs) {
     try {
+      let selected = targetVer;
       const state = await managePatch(
         dir,
         'inspect',
@@ -190,13 +191,14 @@ export async function detectPoe2PatchStatus(): Promise<DetectPoe2Result> {
         undefined,
         targetVer,
         extraKnown,
+        ver => { selected = ver; },
       );
       if (state === 'current' || state === 'outdated') {
         await rememberPoe2Dir(dir).catch(() => {});
-        return { dir, state, targetVer };
+        return { dir, state, targetVer: selected };
       }
       if (!firstClean) {
-        firstClean = { dir, state, targetVer };
+        firstClean = { dir, state, targetVer: selected };
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
@@ -205,7 +207,7 @@ export async function detectPoe2PatchStatus(): Promise<DetectPoe2Result> {
         /path of exile 2/i.test(path.basename(dir)) ||
         msg.includes('thiếu bản sao gốc');
       if (isLikelyPoe2Dir && msg && !firstError) {
-        firstError = { dir, error: msg };
+        firstError = { dir, error: msg, diagnostic: patchDiagnostic(err) };
       }
     }
   }

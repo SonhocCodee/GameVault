@@ -1,3 +1,4 @@
+import { parsePoe2Catalog } from './poe2-catalog.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -1863,7 +1864,6 @@ function isAllowedSignedPatchUrl(rawUrl: string): boolean {
   }
 }
 
-const HEX64_RE = /^[A-F0-9]{64}$/;
 
 export async function fetchPoe2PatchManifest(): Promise<Poe2PatchManifest | null> {
   try {
@@ -1871,7 +1871,7 @@ export async function fetchPoe2PatchManifest(): Promise<Poe2PatchManifest | null
     if (!uid) return null;
 
     const res = await apiFetch(
-      '/api/patches/poe2/27404403/manifest',
+      '/api/patches/poe2/catalog',
       {
         redirect: 'error',
         signal: AbortSignal.timeout(10000),
@@ -1880,65 +1880,13 @@ export async function fetchPoe2PatchManifest(): Promise<Poe2PatchManifest | null
     );
     if (!res.ok) return null;
 
-    const data = (await res.json()) as {
-      latest?: Record<string, unknown>;
-      knownPatched?: unknown;
-      knownBundles?: unknown;
-    };
-    const latest = data?.latest;
-    if (!latest || typeof latest !== 'object') return null;
-
-    const id = typeof latest.id === 'string' ? latest.id.trim() : '';
-    const patched = typeof latest.patched === 'string' ? latest.patched.trim().toUpperCase() : '';
-    const bundle = typeof latest.bundle === 'string' ? latest.bundle.trim().toUpperCase() : '';
-    const delta = typeof latest.delta === 'string' ? latest.delta.trim().toUpperCase() : '';
-    const patchedSize = Number(latest.patchedSize);
-    const deltaSize = Number(latest.deltaSize);
-    const payloadSize = Number(latest.payloadSize);
-    const endpoint = typeof latest.endpoint === 'string' ? latest.endpoint.trim() : '';
-
-    if (
-      !id ||
-      !HEX64_RE.test(patched) ||
-      !HEX64_RE.test(bundle) ||
-      !HEX64_RE.test(delta) ||
-      !Number.isSafeInteger(patchedSize) ||
-      patchedSize <= 0 ||
-      !Number.isSafeInteger(deltaSize) ||
-      deltaSize <= 0 ||
-      !Number.isSafeInteger(payloadSize) ||
-      payloadSize <= deltaSize ||
-      !endpoint.startsWith('/api/patches/poe2/')
-    ) {
-      return null;
-    }
-
-    const knownPatched = Array.isArray(data.knownPatched)
-      ? data.knownPatched
-          .filter((v): v is string => typeof v === 'string')
-          .map((v) => v.trim().toUpperCase())
-          .filter((v) => HEX64_RE.test(v))
-      : [];
-    const knownBundles = Array.isArray(data.knownBundles)
-      ? data.knownBundles
-          .filter((v): v is string => typeof v === 'string')
-          .map((v) => v.trim().toUpperCase())
-          .filter((v) => HEX64_RE.test(v))
-      : [];
-
+    const versions = parsePoe2Catalog((await res.json() as { versions?: unknown }).versions);
+    if (!versions) return null;
     return {
-      latest: {
-        id,
-        patched,
-        patchedSize,
-        bundle,
-        delta,
-        deltaSize,
-        payloadSize,
-        endpoint,
-      },
-      knownPatched,
-      knownBundles,
+      versions,
+      latest: versions[versions.length - 1],
+      knownPatched: versions.map(v => v.patched),
+      knownBundles: versions.map(v => v.bundle),
     };
   } catch {
     return null;

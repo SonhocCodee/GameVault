@@ -2,6 +2,10 @@ import {
   downloadTranslation,
   downloadTranslationLatest,
   downloadTranslationV2,
+  downloadTranslationV3,
+  translationRoutes,
+  getTranslationCatalog,
+  getTranslationManifestV3,
   getTranslationManifest,
 } from './translation.ts';
 import { Router } from './router.ts';
@@ -74,6 +78,10 @@ registerDiscoveryRoutes(router);
 registerReleaseCalendarRoutes(router);
 registerPowerRoutes(router);
 
+router.get('/api/patches/poe2/catalog', getTranslationCatalog);
+for (const { endpoint, handler } of translationRoutes) router.get(endpoint, handler);
+router.get('/api/patches/poe2/27434897/latest', downloadTranslationV3);
+router.get('/api/patches/poe2/27434897/manifest', getTranslationManifestV3);
 router.get('/api/patches/poe2/27404403', downloadTranslation);
 router.get('/api/patches/poe2/27404403/v2', downloadTranslationV2);
 router.get('/api/patches/poe2/27404403/latest', downloadTranslationLatest);

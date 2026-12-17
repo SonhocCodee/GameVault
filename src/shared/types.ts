@@ -825,6 +825,8 @@ export interface Poe2PatchProgress {
 }
 
 export interface Poe2PatchVersion {
+  build?: string;
+  original?: string;
   id: string;
   patched: string;
   patchedSize: number;
@@ -836,6 +838,7 @@ export interface Poe2PatchVersion {
 }
 
 export interface Poe2PatchManifest {
+  versions: Poe2PatchVersion[];
   latest: Poe2PatchVersion;
   knownPatched: string[];
   knownBundles: string[];
@@ -936,7 +939,7 @@ export interface ElectronAPI {
     dir: string,
   ): Promise<
     | null
-    | { error: string; dir?: string }
+    | { error: string; dir?: string; diagnostic?: string }
     | { dir: string; installed: boolean; outdated?: boolean; versionId?: string; payloadSize?: number }
   >;
   onPoe2PatchProgress?(cb: (progress: Poe2PatchProgress) => void): () => void;

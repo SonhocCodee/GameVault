@@ -30,6 +30,8 @@ export function parseArgs(argv) {
       opts.help = true;
     } else if (arg === '--dry-run') {
       opts.dryRun = true;
+    } else if (arg === '--patch-only') {
+      opts.patchOnly = true;
     } else if (arg === '--skip-patch') {
       opts.skipPatch = true;
     } else if (arg === '--skip-checks') {
@@ -108,7 +110,12 @@ function parseTranslationSpecs(source) {
     if (!version || !tag || !assetName || !Number.isInteger(expectedSize) || expectedSize <= 0 || !build) {
       throw new Error(`POE2_SPECS entry '${match[1]}' thieu truong bat buoc.`);
     }
-    specs.push({ version, tag, assetName, expectedSize, build });
+    const delta = strField('delta');
+    const bundle = strField('bundle');
+    const deltaSize = numField('deltaSize');
+    if (![delta, bundle, strField('original'), strField('patched')].every(h => /^[A-F0-9]{64}$/.test(h)) ||
+        !(deltaSize > 0 && deltaSize < expectedSize)) throw Error('Invalid Worker patch metadata');
+    specs.push({ version, tag, assetName, expectedSize, build, delta, bundle, deltaSize, payloadSize: expectedSize });
   }
   if (specs.length === 0) throw new Error('POE2_SPECS khong co entry nao.');
   return specs;
@@ -169,13 +176,10 @@ export function parseLatestPoe2Spec(repoRoot) {
   const latestSpec = specs[specs.length - 1];
   const versions = parsePoe2PatchVersions(patcherSrc);
   const matchingVersion = versions.find((v) => v.id === latestSpec.version);
-  if (!matchingVersion) {
-    throw new Error(`Khong tim thay version '${latestSpec.version}' trong POE2_VERSIONS.`);
-  }
-  if (latestSpec.expectedSize !== matchingVersion.payloadSize) {
-    throw new Error(
-      `Kich thuoc khong khop giua translation.ts (${latestSpec.expectedSize}) va poe2-patch.ts (${matchingVersion.payloadSize}).`,
-    );
+  // New game builds can be shipped by the Worker alone.
+  if (!matchingVersion) return latestSpec;
+  if (['payloadSize', 'bundle', 'delta', 'deltaSize'].some(key => latestSpec[key] !== matchingVersion[key])) {
+    throw Error('Worker and embedded patch metadata disagree');
   }
 
   return {
@@ -410,6 +414,7 @@ Options:
   --patch <path>   File .bin hoac .zip chua asset PoE2 moi nhat
   --repo <o/r>     Repo GitHub Release rieng cho ban Viet hoa (mac dinh: ${DEFAULT_PATCH_REPO})
   --skip-patch     Bo qua buoc kiem tra/upload Viet hoa
+  --patch-only     Upload patch asset only, without publishing the desktop app
   --skip-checks    Bo qua npx tsc truoc khi push
   --no-main        Khong tu dong fast-forward nhanh main tu dev
   --dry-run        Kiem tra toan bo ma khong upload, khong tao release, khong git push
@@ -461,6 +466,8 @@ async function main() {
   } else {
     console.log('[patch] Bo qua buoc Viet hoa theo co --skip-patch.');
   }
+
+  if (opts.patchOnly) return;
 
   // 3. Git working tree, PUSH_LOG, and tag checks
   const trackedDirty = runGit(repoRoot, ['status', '--porcelain', '--untracked-files=no']);

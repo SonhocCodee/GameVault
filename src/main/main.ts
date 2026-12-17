@@ -1,4 +1,4 @@
-import { managePatch } from './poe2-patch.js';
+import { managePatch, patchDiagnostic } from './poe2-patch.js';
 import { loadPoe2Patch } from './cloud-db.js';
 import {
   detectPoe2PatchStatus,
@@ -1491,7 +1491,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
         if (!detected) return null;
         selectedPoe2Dir = detected.dir;
         if ('error' in detected) {
-          return { dir: detected.dir, error: detected.error };
+          return detected;
         }
         return {
           dir: detected.dir,
@@ -1518,6 +1518,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
         }
       };
       const { targetVer, extraKnown } = await resolveTargetManifest();
+      let selected = targetVer;
       const state = await managePatch(
         dir,
         action,
@@ -1526,6 +1527,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
         emitProgress,
         targetVer,
         extraKnown,
+        ver => { selected = ver; },
       );
       if (state !== 'clean') {
         await rememberPoe2Dir(dir).catch(() => {});
@@ -1536,11 +1538,11 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
         dir,
         installed: state !== 'clean',
         outdated: state === 'outdated',
-        versionId: targetVer.id,
-        payloadSize: targetVer.payloadSize,
+        versionId: selected.id,
+        payloadSize: selected.payloadSize,
       };
     } catch(e) {
-      return {error: e instanceof Error ? e.message : 'Không xử lý được gói Việt hóa.'};
+      return { diagnostic: patchDiagnostic(e), error: e instanceof Error ? e.message : 'Không xử lý được gói Việt hóa.' };
     }
   });
 

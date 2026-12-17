@@ -1,3 +1,4 @@
+import { selectPoe2Version } from './poe2-catalog.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -5,11 +6,14 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { Poe2PatchProgress, Poe2PatchState, Poe2PatchVersion } from '../shared/types.js';
 
-export const ORIGINAL = '5D467C0D5931F7C1703657437953725F7F6EC0F40A424E2B371F60562202C7A4';
+export const ORIGINAL = '9602BED98E9179312EDC077A0920D33FC4BB345CAF34CA7CFB77F8A6D275F983';
+const LEGACY_ORIGINAL = '5D467C0D5931F7C1703657437953725F7F6EC0F40A424E2B371F60562202C7A4';
 
 export const POE2_VERSIONS: Poe2PatchVersion[] = [
   {
     id: 'v1',
+    build: '27404403',
+    original: LEGACY_ORIGINAL,
     patched: 'E9A045396525C93ABBF0CF171F88A80605E9295A971699CE7EC1AED98FCD951A',
     patchedSize: 143382025,
     bundle: 'BEBB5AB9F07B4EB47ED5774BC81E0F1B3EC78BC10B425660729446A5C12948DC',
@@ -19,6 +23,8 @@ export const POE2_VERSIONS: Poe2PatchVersion[] = [
   },
   {
     id: 'v2',
+    build: '27404403',
+    original: LEGACY_ORIGINAL,
     patched: '659B53C5794FE27FC4C610CFE12F48E28BE818A1B8C378DB2D0BDBD8992C94B1',
     patchedSize: 143382016,
     bundle: '52C8B48305954EB6A85DA4E0371FCC1B140F305EA4881532243025CC1DB8056E',
@@ -26,13 +32,24 @@ export const POE2_VERSIONS: Poe2PatchVersion[] = [
     deltaSize: 64710084,
     payloadSize: 83444725,
   },
+  {
+    id: 'v3',
+    build: '27434897',
+    original: ORIGINAL,
+    patched: '1D4D6F282DC44A4AC72BC83E6BDA364323E0C22AE8483A9BDFFCE666AFABD7CE',
+    patchedSize: 142928837,
+    bundle: 'F70DD20BB569E344C70283AE084B056B6024196AEF264BD9DFAA75AB2E511B49',
+    delta: 'CD2A4A7390D146D029D5F582965ACFA10B0A15346833550B93023E31F81F1A68',
+    deltaSize: 25291238,
+    payloadSize: 43954166,
+    endpoint: '/api/patches/poe2/27434897/latest',
+  },
 ];
 
-export const CURRENT_POE2_VERSION: Poe2PatchVersion = POE2_VERSIONS[1];
+export const CURRENT_POE2_VERSION: Poe2PatchVersion = POE2_VERSIONS[2];
 
-const KNOWN_PATCHED = new Set(POE2_VERSIONS.map((v) => v.patched));
 const KNOWN_BUNDLES = new Set(POE2_VERSIONS.map((v) => v.bundle));
-const TEMP_PREFIX = '_.index.GameVault-27404403.';
+const TEMP_PREFIX = '_.index.GameVault-27434897.';
 const MIN_FREE_BYTES = 350 * 1024 * 1024;
 const MISMATCH_ERROR = 'Dữ liệu game không khớp bản hỗ trợ hoặc đã có mod khác. Không ghi đè.';
 
@@ -121,16 +138,17 @@ export function classifyPoe2State(
   targetVer: Poe2PatchVersion = CURRENT_POE2_VERSION,
   extraKnown?: { patched?: string[]; bundles?: string[] },
 ): InternalPoe2State {
+  const original = targetVer.original ?? ORIGINAL;
   const { indexHash, backupHash, viHash, hasForeignMods } = input;
-  const knownPatched = new Set<string>([...KNOWN_PATCHED, targetVer.patched, ...(extraKnown?.patched || [])]);
+  const knownPatched = new Set<string>([targetVer.patched, ...(extraKnown?.patched || [])]);
   const knownBundles = new Set<string>([...KNOWN_BUNDLES, targetVer.bundle, ...(extraKnown?.bundles || [])]);
 
   if (hasForeignMods) {
     throw Error(MISMATCH_ERROR);
   }
-  if (indexHash === ORIGINAL) {
+  if (indexHash === original) {
     if (backupHash === null && viHash === null) return 'clean';
-    const backupValid = backupHash === null || backupHash === ORIGINAL;
+    const backupValid = backupHash === null || backupHash === original;
     const viValid = viHash === null || knownBundles.has(viHash);
     if (backupValid && viValid) return 'recoverable';
     throw Error(MISMATCH_ERROR);
@@ -139,7 +157,7 @@ export function classifyPoe2State(
     if (backupHash === null) {
       throw Error('Đã có bản Việt hóa cài ngoài GameVault. Không ghi đè vì thiếu bản sao gốc.');
     }
-    if (backupHash !== ORIGINAL || viHash === null || !knownBundles.has(viHash)) {
+    if (backupHash !== original || viHash === null || !knownBundles.has(viHash)) {
       throw Error(MISMATCH_ERROR);
     }
     if (indexHash === targetVer.patched && viHash === targetVer.bundle) {
@@ -165,6 +183,21 @@ function isActionAllowed(state: Poe2PatchState, action: PatchAction): boolean {
   return false;
 }
 
+// Read only the last game tag, never include client log lines in reports.
+async function lastClientTag(dir: string) {
+  const file = await fs.open(path.join(dir, 'logs', 'Client.txt'), 'r');
+  try {
+    const { size } = await file.stat();
+    const buf = Buffer.alloc(Math.min(size, 2 ** 20));
+    await file.read(buf, 0, buf.length, size - buf.length);
+    return [...buf.toString().matchAll(/poe2_production\/tags\/(\d[\d.a-z]{1,30})\s/gi)].pop()?.[1];
+  } finally { await file.close(); }
+}
+
+export function patchDiagnostic(error: unknown): string | undefined {
+  return error instanceof Error ? (error as Error & { diagnostic?: string }).diagnostic : undefined;
+}
+
 export async function managePatch(
   dir: string,
   action: PatchAction,
@@ -172,15 +205,16 @@ export async function managePatch(
   closed = ensureClosed,
   onProgress?: (progress: Poe2PatchProgress) => void,
   targetVer: Poe2PatchVersion = CURRENT_POE2_VERSION,
-  extraKnown?: { patched?: string[]; bundles?: string[] },
+  extraKnown?: { patched?: string[]; bundles?: string[]; versions?: Poe2PatchVersion[] },
+  onSelected?: (version: Poe2PatchVersion) => void,
 ): Promise<Poe2PatchState> {
   if (busy) throw Error('Đang xử lý một bản dịch.');
+  const details = [`Thao tác: ${action}`, `Việt hóa đích: ${targetVer.id}`];
   busy = true;
   try {
     const root = path.join(dir, 'Bundles2');
     const mods = path.join(root, 'LibGGPK3');
     const index = path.join(root, '_.index.bin');
-    const backup = path.join(root, '_.index.GameVault-27404403.bak');
     const vi = path.join(mods, '0.bundle.bin');
 
     // Executable names identify candidates only. The exact index digest gates all platforms.
@@ -195,30 +229,61 @@ export async function managePatch(
     const hasClient = (
       await Promise.all(candidates.map((name) => stat(path.join(dir, name))))
     ).some((file) => file?.isFile());
-    if (!hasClient || !(await stat(root))?.isDirectory() || !(await stat(index))?.isFile()) {
+    const platform = epic || candidates.some(name => /Epic|EGS/i.test(name)) ? 'Epic'
+      : candidates.some(name => /Steam/i.test(name)) ? 'Steam' : hasClient ? 'GGG (dự đoán)' : 'Không rõ';
+    details.push(`Nền tảng: ${platform}`);
+    const hasRoot = (await stat(root))?.isDirectory();
+    const hasIndex = hasRoot && (await stat(index))?.isFile();
+    if (!hasClient || !hasIndex) {
+      details.push('Thiếu: ' + [!hasClient && 'EXE', !hasRoot && 'Bundles2', !hasIndex && '_.index.bin'].filter(Boolean).join(', '));
       throw Error('Chọn thư mục Path of Exile 2 chứa file chạy game và thư mục Bundles2.');
     }
 
     const modFolder = await stat(mods);
+    const src = await fs.readFile(index);
+    const indexHash = sha(src);
+    const versions = extraKnown?.versions ?? POE2_VERSIONS;
+    const match = selectPoe2Version(versions, indexHash);
+    if (match) {
+      targetVer = match.target;
+      extraKnown = match;
+      details[1] = 'Việt hóa đích: ' + targetVer.id + ' · Build: ' + targetVer.build;
+      onSelected?.(targetVer);
+    }
+    const original = targetVer.original ?? ORIGINAL;
+    const backupFor = (build: string) => path.join(root, '_.index.GameVault-' + build + '.bak');
+    const backup = backupFor(targetVer.build ?? '27434897');
     const hasBackup = await stat(backup);
     const hasVi = await stat(vi);
     const modEntries = modFolder ? await fs.readdir(mods) : [];
     const hasForeignMods = modEntries.some((entry) => entry !== '0.bundle.bin');
+    details.push(`Backup: ${hasBackup ? 'có' : 'không'} · Bundle VH: ${hasVi ? 'có' : 'không'}`);
+    details.push('SHA256 index: ' + indexHash, 'SHA256 gốc hỗ trợ: ' + original,
+      'Index: ' + (indexHash === original ? 'gốc' : [targetVer, ...POE2_VERSIONS].find(v => v.patched === indexHash)?.id || 'chưa xác định'));
     if (hasForeignMods) {
-      throw Error(MISMATCH_ERROR);
+      throw Error('Phát hiện tệp mod khác trong LibGGPK3. Không ghi đè.');
     }
 
-    const src = await fs.readFile(index);
-    const indexHash = sha(src);
-    const knownPatched = new Set<string>([...KNOWN_PATCHED, targetVer.patched, ...(extraKnown?.patched || [])]);
-    if (indexHash !== ORIGINAL && !knownPatched.has(indexHash)) {
-      throw Error(MISMATCH_ERROR);
+    const knownPatched = new Set<string>([targetVer.patched, ...(extraKnown?.patched || [])]);
+    if (indexHash !== original && !knownPatched.has(indexHash)) {
+      throw Error('Index game không khớp bản hỗ trợ. Game có thể vừa cập nhật hoặc đã bị chỉnh sửa. Không ghi đè.');
     }
 
     const backupBuf = hasBackup ? await fs.readFile(backup) : null;
     const backupHash = backupBuf ? sha(backupBuf) : null;
     const viHash = hasVi ? sha(await fs.readFile(vi)) : null;
+    if (backupHash) details.push('SHA256 backup: ' + backupHash);
+    if (viHash) details.push('SHA256 bundle VH: ' + viHash);
 
+    if (backupHash && backupHash !== original) {
+      throw Error('Bản sao lưu không khớp dữ liệu gốc. Không ghi đè.');
+    }
+    if (viHash && !KNOWN_BUNDLES.has(viHash) && viHash !== targetVer.bundle && !extraKnown?.bundles?.includes(viHash)) {
+      throw Error('Tệp Việt hóa 0.bundle.bin không khớp bản hỗ trợ. Không ghi đè.');
+    }
+    if (indexHash !== original && backupHash && !viHash) {
+      throw Error('Thiếu tệp Việt hóa 0.bundle.bin trong LibGGPK3. Không ghi đè.');
+    }
     const internalState = classifyPoe2State(
       {
         indexHash,
@@ -239,6 +304,9 @@ export async function managePatch(
     await closed();
 
     if (action === 'remove') {
+      await check(index, indexHash);
+      await check(backup, original);
+      if (viHash) await check(vi, viHash);
       await fs.rename(backup, index);
       await fs.unlink(vi);
       return 'clean';
@@ -246,11 +314,6 @@ export async function managePatch(
 
     await cleanupStaleTempFiles(root);
     await ensureFreeSpace(root);
-
-    if (internalState === 'recoverable') {
-      if (hasVi) await fs.rm(vi, { force: true });
-      if (hasBackup) await fs.rm(backup, { force: true });
-    }
 
     const ver = targetVer;
     const payload = await load(ver);
@@ -265,7 +328,7 @@ export async function managePatch(
     onProgress?.({ stage: 'patching', loaded: ver.payloadSize, total: ver.payloadSize, percent: 100 });
 
     if (action === 'upgrade') {
-      if (!backupBuf || sha(backupBuf) !== ORIGINAL) {
+      if (!backupBuf || sha(backupBuf) !== original) {
         throw Error(MISMATCH_ERROR);
       }
       const next = rebuild(backupBuf, payload.subarray(0, ver.deltaSize), ver);
@@ -282,7 +345,7 @@ export async function managePatch(
         if (sha(await fs.readFile(index)) !== indexHash) {
           throw Error('Trạng thái đã thay đổi. Hãy chọn lại thư mục.');
         }
-        await check(backup, ORIGINAL);
+        await check(backup, original);
         await fs.rename(tempVi, vi);
         await fs.rename(tempIndex, index);
         return 'current';
@@ -295,7 +358,20 @@ export async function managePatch(
     // action === 'install'
     const next = rebuild(src, payload.subarray(0, ver.deltaSize), ver);
     await closed();
-    await check(index, ORIGINAL);
+    await check(index, original);
+    // Only remove verified leftovers after rebuilding and rechecking the new game.
+    for (const previous of versions) {
+      if (!previous.build || !previous.original || previous.build === targetVer.build) continue;
+      const old = backupFor(previous.build);
+      if (await stat(old)) {
+        await check(old, previous.original);
+        await fs.unlink(old);
+      }
+    }
+    if (internalState === 'recoverable') {
+      if (viHash) { await check(vi, viHash); await fs.unlink(vi); }
+      if (backupHash) { await check(backup, original); await fs.unlink(backup); }
+    }
     const temp = path.join(root, `${TEMP_PREFIX}${randomUUID()}.tmp`);
     let madeBackup = false;
     let madeVi = false;
@@ -305,7 +381,7 @@ export async function managePatch(
       await check(temp, ver.patched);
       await fs.copyFile(index, backup, fs.constants.COPYFILE_EXCL);
       madeBackup = true;
-      await check(backup, ORIGINAL);
+      await check(backup, original);
       const file = await fs.open(vi, 'wx');
       madeVi = true;
       try {
@@ -314,7 +390,7 @@ export async function managePatch(
         await file.close();
       }
       await check(vi, ver.bundle);
-      await check(index, ORIGINAL);
+      await check(index, original);
       await fs.rename(temp, index);
       return 'current';
     } catch (e) {
@@ -324,6 +400,16 @@ export async function managePatch(
     } finally {
       await fs.rm(temp, { force: true }).catch(() => {});
     }
+  } catch (cause) {
+    const err = cause instanceof Error ? cause : Error('Lỗi trình cài Việt hóa.');
+    const code = (err as NodeJS.ErrnoException).code;
+    const reason = code || /[\\/]|https?:|[\r\n]/i.test(err.message)
+      ? (code || 'Lỗi hệ thống') : err.message.slice(0, 300);
+    const tag = await lastClientTag(dir).catch(() => undefined);
+    const diagnostic = ['PoE 2 · ' + new Date().toISOString(), 'Lỗi: ' + reason,
+      ...details, 'Game chạy gần nhất: ' + (tag || 'không rõ')].join('\n');
+    console.warn('[poe2-patch]', diagnostic);
+    throw Object.assign(err, { diagnostic });
   } finally {
     busy = false;
   }
