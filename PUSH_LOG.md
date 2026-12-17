@@ -6,6 +6,12 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-17 08:37] — Máy: MacPro — Branch: dev
+
+### GameVault v1.0.61
+- Sửa thông báo Việt hóa PoE 2. Chỉ Steam đã được kiểm thử. GGG Launcher tự xác minh và xóa bản dịch. Epic chưa kiểm thử thực tế.
+- Giữ nguyên cơ chế kiểm tra tệp và gói dịch.
+
 ## [2026-12-17 08:33] — Máy: MacPro — Branch: dev
 
 ### GameVault v1.0.60

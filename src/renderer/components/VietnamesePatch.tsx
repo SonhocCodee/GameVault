@@ -81,7 +81,7 @@ export function VietnamesePatch() {
             ? 'Đang dùng bản Việt hóa cũ. Bấm "Cập nhật Việt hóa" hoặc đợi GameVault tự cập nhật khi bạn thoát game.'
             : response.installed
               ? 'Đã cài Việt hóa (bản mới nhất).'
-              : 'Đúng phiên bản. Sẵn sàng cài đặt.',
+              : 'Dữ liệu gốc khớp với gói Việt hóa.',
         );
       } catch {
         // Silent fallback: user can still pick folder manually
@@ -135,14 +135,14 @@ export function VietnamesePatch() {
             ? 'Có bản Việt hóa mới! Bấm "Cập nhật Việt hóa" để nâng cấp.'
             : response.installed
               ? 'Đã cài Việt hóa (bản mới nhất).'
-              : 'Đúng phiên bản. Sẵn sàng cài đặt.',
+              : 'Dữ liệu gốc khớp với gói Việt hóa.',
         );
       } else if (action === 'upgrade') {
         setMessage('Đã cập nhật Việt hóa lên bản mới.');
       } else {
         setMessage(
           response.installed
-            ? 'Đã cài và kiểm tra dữ liệu. Bạn có thể mở game.'
+            ? 'Đã cài và kiểm tra tệp Việt hóa.'
             : 'Đã khôi phục dữ liệu gốc.',
         );
       }
@@ -157,9 +157,13 @@ export function VietnamesePatch() {
   return (
     <section aria-label="Việt hóa Path of Exile 2" className="my-5 rounded-2xl border border-amd-border bg-amd-card p-6 text-white">
       <h3 className="flex items-center gap-2 text-lg font-bold"><Languages size={21}/> Path of Exile 2 · Tiếng Việt</h3>
-      <p className="mt-1 text-sm text-amd-muted">Windows · Steam 27404403 / GGG 1.0.0.4.3 · {formatMiB(payloadSize)} MiB</p>
+      <p className="mt-1 text-sm text-amd-muted">Windows · Chỉ bản Steam đã được kiểm thử (build 27404403) · {formatMiB(payloadSize)} MiB</p>
       <p className="mt-4 text-sm leading-6">Gồm kỹ năng, trang bị, nhiệm vụ và hội thoại. Đã thay thế 96,8% số chuỗi được kiểm kê. Một số đoạn vẫn còn tiếng Anh hoặc cần hiệu đính.</p>
-      <p className="mt-3 text-sm text-amber-300">Thoát game trước khi cài. GameVault tự cập nhật bản dịch khi game đã tắt. GGG và Epic đang thử nghiệm. Chỉ cài nếu dữ liệu gốc khớp. Gỡ Việt hóa trước khi cập nhật game.</p>
+      <div className="mt-3 space-y-1 text-sm text-amber-300">
+        <p><strong>GGG Launcher chưa được hỗ trợ.</strong> Khi khởi động, launcher tự xác minh tệp game và xóa bản Việt hóa.</p>
+        <p><strong>Epic Games</strong> chưa được kiểm thử thực tế.</p>
+      </div>
+      <p className="mt-3 text-sm">Thoát game trước khi cài. GameVault tự cập nhật bản dịch khi game đã tắt. Gỡ Việt hóa trước khi cập nhật game.</p>
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <button
           disabled={busy || detecting}
