@@ -126,6 +126,22 @@ test("admin user list paginates before loading any individual stats", async () =
   assert.equal((await (await get("summary=1")).json()).total,27);
 });
 
+test("admin growth seeds Vietnam dates once and tracks only account changes", async () => {
+  const { d1: { sqlite } } = await fixture();
+  sqlite.exec(`DROP TRIGGER admin_growth_insert;
+    DROP TRIGGER admin_growth_delete;
+    DROP TABLE admin_user_growth;
+    UPDATE users SET created_at='2025-01-01 17:00:00';`);
+  const migration = readFileSync("worker/migrations/0044_admin_user_growth.sql", "utf8");
+  sqlite.exec(migration);
+  sqlite.exec("UPDATE users SET is_online=1; DELETE FROM users WHERE uid='bob'; INSERT INTO users(uid) VALUES ('new')");
+  sqlite.exec(migration);
+  assert.equal(sqlite.prepare("SELECT added FROM admin_user_growth WHERE day='2025-01-02'").get().added, 4);
+  const sums = sqlite.prepare("SELECT SUM(added) AS a, SUM(removed) AS r FROM admin_user_growth").get();
+  assert.equal(sums.a, 5);
+  assert.equal(sums.r, 1);
+});
+
 test("admin search does not discover games or recount unrelated tables", async () => {
   const f = await fixture();
   f.d1.sqlite.exec("INSERT INTO user_library(uid,game_key,title) VALUES ('alice','11','Library only')");
@@ -134,6 +150,7 @@ test("admin search does not discover games or recount unrelated tables", async (
   }), f.env);
   const me = await (await api("me?summary=1")).json();
   assert.equal(me.usersCount, 4);
+  assert.deepEqual(me.growth, [{ day: me.today, added: 4, removed: 0 }]);
   assert.equal(me.stats, undefined);
   const list = await (await api("covers?query=Library&stats=0")).json();
   assert.equal(list.stats, undefined);

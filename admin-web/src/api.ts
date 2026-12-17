@@ -297,7 +297,15 @@ export async function exchangeGoogleIdToken(idToken: string): Promise<{ token: s
   }, false);
 }
 
-export async function getAdminMe(): Promise<{ user: AdminUserInfo; isAdmin: boolean; usersCount?: number }> {
+export interface AdminSummary {
+  user: AdminUserInfo;
+  isAdmin: boolean;
+  usersCount?: number;
+  growth?: { day: string; added: number; removed: number }[];
+  today?: string;
+}
+
+export async function getAdminMe(): Promise<AdminSummary> {
   return apiRequest('/api/admin/me?summary=1', { method: 'GET' }, true);
 }
 

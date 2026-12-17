@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { UserGrowth } from './components/UserGrowth';
 import {
   ShieldCheck,
   Search,
@@ -26,6 +27,7 @@ import {
 import {
   type AdminCoverItem,
   type AdminStats,
+  type AdminSummary,
   type AdminUserInfo,
   type CommunityNowPlayingSnapshot,
   type CoverFilter,
@@ -90,6 +92,7 @@ export default function App() {
   const [covers, setCovers] = useState<AdminCoverItem[]>([]);
   const [total, setTotal] = useState<number>(0);
   const [usersCount, setUsersCount] = useState<number>();
+  const [summary, setSummary] = useState<AdminSummary>();
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -193,6 +196,7 @@ export default function App() {
     usersCache.current = null;
     ++coverRequest.current;
     setStats(null);
+    setSummary(undefined);
     setCovers([]);
     setSelectedKey(null);
     setUser(null);
@@ -208,6 +212,7 @@ export default function App() {
       saveWebUserCache(me.user, Boolean(me.isAdmin));
       setUser(me.user);
       setUsersCount(me.usersCount);
+      setSummary(me);
       setAuthChecking(false);
       void loadCovers('', 'missing');
     } catch (err: any) {
@@ -563,6 +568,7 @@ export default function App() {
       </header>
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 space-y-5">
+        {(adminTab === 'covers' || adminTab === 'users') && summary && <UserGrowth summary={summary} />}
         {adminTab === 'bugs' ? (
           <BugReportsPanel />
         ) : adminTab === 'releases' ? (
