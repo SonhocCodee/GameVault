@@ -12,6 +12,7 @@ import {
   ensureClosed,
   isPoe2PatchBusy,
   managePatch,
+  patchDiagnostic,
 } from './poe2-patch.js';
 
 const STORAGE_FILE = 'poe2-patch.json';
@@ -169,7 +170,7 @@ export async function resolveTargetManifest(): Promise<ResolvedPoe2Manifest> {
 
 export type DetectPoe2Result =
   | { dir: string; state: Poe2PatchState; targetVer: Poe2PatchVersion }
-  | { dir: string; error: string }
+  | { dir: string; error: string; diagnostic?: string }
   | null;
 
 export async function detectPoe2PatchStatus(): Promise<DetectPoe2Result> {
@@ -178,7 +179,7 @@ export async function detectPoe2PatchStatus(): Promise<DetectPoe2Result> {
   const { dirs, savedSet } = await collectCandidatePoe2Dirs();
 
   let firstClean: { dir: string; state: Poe2PatchState; targetVer: Poe2PatchVersion } | null = null;
-  let firstError: { dir: string; error: string } | null = null;
+  let firstError: { dir: string; error: string; diagnostic?: string } | null = null;
 
   for (const dir of dirs) {
     try {
@@ -205,7 +206,7 @@ export async function detectPoe2PatchStatus(): Promise<DetectPoe2Result> {
         /path of exile 2/i.test(path.basename(dir)) ||
         msg.includes('thiếu bản sao gốc');
       if (isLikelyPoe2Dir && msg && !firstError) {
-        firstError = { dir, error: msg };
+        firstError = { dir, error: msg, diagnostic: patchDiagnostic(err) };
       }
     }
   }

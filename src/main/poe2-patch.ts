@@ -165,6 +165,21 @@ function isActionAllowed(state: Poe2PatchState, action: PatchAction): boolean {
   return false;
 }
 
+// Read only the last game tag, never include client log lines in reports.
+async function lastClientTag(dir: string) {
+  const file = await fs.open(path.join(dir, 'logs', 'Client.txt'), 'r');
+  try {
+    const { size } = await file.stat();
+    const buf = Buffer.alloc(Math.min(size, 2 ** 20));
+    await file.read(buf, 0, buf.length, size - buf.length);
+    return [...buf.toString().matchAll(/poe2_production\/tags\/(\d[\d.a-z]{1,30})\s/gi)].pop()?.[1];
+  } finally { await file.close(); }
+}
+
+export function patchDiagnostic(error: unknown): string | undefined {
+  return error instanceof Error ? (error as Error & { diagnostic?: string }).diagnostic : undefined;
+}
+
 export async function managePatch(
   dir: string,
   action: PatchAction,
@@ -175,6 +190,7 @@ export async function managePatch(
   extraKnown?: { patched?: string[]; bundles?: string[] },
 ): Promise<Poe2PatchState> {
   if (busy) throw Error('Đang xử lý một bản dịch.');
+  const details = [`Thao tác: ${action}`, `Việt hóa đích: ${targetVer.id}`];
   busy = true;
   try {
     const root = path.join(dir, 'Bundles2');
@@ -195,7 +211,13 @@ export async function managePatch(
     const hasClient = (
       await Promise.all(candidates.map((name) => stat(path.join(dir, name))))
     ).some((file) => file?.isFile());
-    if (!hasClient || !(await stat(root))?.isDirectory() || !(await stat(index))?.isFile()) {
+    const platform = epic || candidates.some(name => /Epic|EGS/i.test(name)) ? 'Epic'
+      : candidates.some(name => /Steam/i.test(name)) ? 'Steam' : hasClient ? 'GGG (dự đoán)' : 'Không rõ';
+    details.push(`Nền tảng: ${platform}`);
+    const hasRoot = (await stat(root))?.isDirectory();
+    const hasIndex = hasRoot && (await stat(index))?.isFile();
+    if (!hasClient || !hasIndex) {
+      details.push('Thiếu: ' + [!hasClient && 'EXE', !hasRoot && 'Bundles2', !hasIndex && '_.index.bin'].filter(Boolean).join(', '));
       throw Error('Chọn thư mục Path of Exile 2 chứa file chạy game và thư mục Bundles2.');
     }
 
@@ -204,21 +226,35 @@ export async function managePatch(
     const hasVi = await stat(vi);
     const modEntries = modFolder ? await fs.readdir(mods) : [];
     const hasForeignMods = modEntries.some((entry) => entry !== '0.bundle.bin');
-    if (hasForeignMods) {
-      throw Error(MISMATCH_ERROR);
-    }
-
+    details.push(`Backup: ${hasBackup ? 'có' : 'không'} · Bundle VH: ${hasVi ? 'có' : 'không'}`);
     const src = await fs.readFile(index);
     const indexHash = sha(src);
+    details.push('SHA256 index: ' + indexHash, 'SHA256 gốc hỗ trợ: ' + ORIGINAL,
+      'Index: ' + (indexHash === ORIGINAL ? 'gốc' : [targetVer, ...POE2_VERSIONS].find(v => v.patched === indexHash)?.id || 'chưa xác định'));
+    if (hasForeignMods) {
+      throw Error('Phát hiện tệp mod khác trong LibGGPK3. Không ghi đè.');
+    }
+
     const knownPatched = new Set<string>([...KNOWN_PATCHED, targetVer.patched, ...(extraKnown?.patched || [])]);
     if (indexHash !== ORIGINAL && !knownPatched.has(indexHash)) {
-      throw Error(MISMATCH_ERROR);
+      throw Error('Index game không khớp bản hỗ trợ. Game có thể vừa cập nhật hoặc đã bị chỉnh sửa. Không ghi đè.');
     }
 
     const backupBuf = hasBackup ? await fs.readFile(backup) : null;
     const backupHash = backupBuf ? sha(backupBuf) : null;
     const viHash = hasVi ? sha(await fs.readFile(vi)) : null;
+    if (backupHash) details.push('SHA256 backup: ' + backupHash);
+    if (viHash) details.push('SHA256 bundle VH: ' + viHash);
 
+    if (backupHash && backupHash !== ORIGINAL) {
+      throw Error('Bản sao lưu không khớp dữ liệu gốc. Không ghi đè.');
+    }
+    if (viHash && !KNOWN_BUNDLES.has(viHash) && viHash !== targetVer.bundle && !extraKnown?.bundles?.includes(viHash)) {
+      throw Error('Tệp Việt hóa 0.bundle.bin không khớp bản hỗ trợ. Không ghi đè.');
+    }
+    if (indexHash !== ORIGINAL && backupHash && !viHash) {
+      throw Error('Thiếu tệp Việt hóa 0.bundle.bin trong LibGGPK3. Không ghi đè.');
+    }
     const internalState = classifyPoe2State(
       {
         indexHash,
@@ -324,6 +360,16 @@ export async function managePatch(
     } finally {
       await fs.rm(temp, { force: true }).catch(() => {});
     }
+  } catch (cause) {
+    const err = cause instanceof Error ? cause : Error('Lỗi trình cài Việt hóa.');
+    const code = (err as NodeJS.ErrnoException).code;
+    const reason = code || /[\\/]|https?:|[\r\n]/i.test(err.message)
+      ? (code || 'Lỗi hệ thống') : err.message.slice(0, 300);
+    const tag = await lastClientTag(dir).catch(() => undefined);
+    const diagnostic = ['PoE 2 · ' + new Date().toISOString(), 'Lỗi: ' + reason,
+      ...details, 'Game chạy gần nhất: ' + (tag || 'không rõ')].join('\n');
+    console.warn('[poe2-patch]', diagnostic);
+    throw Object.assign(err, { diagnostic });
   } finally {
     busy = false;
   }

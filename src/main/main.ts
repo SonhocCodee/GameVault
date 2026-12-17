@@ -1,4 +1,4 @@
-import { managePatch } from './poe2-patch.js';
+import { managePatch, patchDiagnostic } from './poe2-patch.js';
 import { loadPoe2Patch } from './cloud-db.js';
 import {
   detectPoe2PatchStatus,
@@ -1521,7 +1521,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
         if (!detected) return null;
         selectedPoe2Dir = detected.dir;
         if ('error' in detected) {
-          return { dir: detected.dir, error: detected.error };
+          return detected;
         }
         return {
           dir: detected.dir,
@@ -1570,7 +1570,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
         payloadSize: targetVer.payloadSize,
       };
     } catch(e) {
-      return {error: e instanceof Error ? e.message : 'Không xử lý được gói Việt hóa.'};
+      return { diagnostic: patchDiagnostic(e), error: e instanceof Error ? e.message : 'Không xử lý được gói Việt hóa.' };
     }
   });
 

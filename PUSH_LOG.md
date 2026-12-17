@@ -6,6 +6,12 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-17 08:33] — Máy: MacPro — Branch: dev
+
+### GameVault v1.0.60
+- Đồng bộ dev tới bd8206a. Bổ sung log lỗi Việt hóa PoE 2, sao chép và gửi chẩn đoán có xác nhận qua mục Báo lỗi hiện có.
+- Kiểm thử Epic giả lập cho lỗi thiếu index, sai hash và mod khác. Chưa thử Epic thật. Giữ nguyên gói dịch.
+
 ## [2026-12-16 22:42] — Máy: MacPro — Branch: dev
 
 ### Tóm tắt công việc

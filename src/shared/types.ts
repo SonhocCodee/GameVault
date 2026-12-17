@@ -936,7 +936,7 @@ export interface ElectronAPI {
     dir: string,
   ): Promise<
     | null
-    | { error: string; dir?: string }
+    | { error: string; dir?: string; diagnostic?: string }
     | { dir: string; installed: boolean; outdated?: boolean; versionId?: string; payloadSize?: number }
   >;
   onPoe2PatchProgress?(cb: (progress: Poe2PatchProgress) => void): () => void;

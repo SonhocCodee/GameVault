@@ -31,6 +31,7 @@ export function VietnamesePatch() {
   const [payloadSize, setPayloadSize] = useState(DEFAULT_PAYLOAD_SIZE);
   const [detecting, setDetecting] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [diagnostic, setDiagnostic] = useState('');
   const [message, setMessage] = useState('');
   const [progress, setProgress] = useState<Poe2PatchProgress | null>(null);
 
@@ -48,6 +49,7 @@ export function VietnamesePatch() {
       if (dir.trim().toLowerCase() === payload.dir.trim().toLowerCase()) {
         setInstalled(true);
         setOutdated(false);
+        setDiagnostic('');
         setMessage('Đã cập nhật Việt hóa lên bản mới.');
       }
     });
@@ -63,6 +65,7 @@ export function VietnamesePatch() {
           if (response.dir) setDir(response.dir);
           setInstalled(false);
           setOutdated(false);
+          setDiagnostic(response.diagnostic || '');
           setMessage(response.error);
           return;
         }
@@ -93,6 +96,7 @@ export function VietnamesePatch() {
   }, []);
 
   async function run(action: 'detect' | 'inspect' | 'install' | 'remove' | 'upgrade') {
+    setDiagnostic('');
     setBusy(true);
     setMessage('');
     setProgress(null);
@@ -114,6 +118,7 @@ export function VietnamesePatch() {
           setInstalled(false);
           setOutdated(false);
         }
+        setDiagnostic(response.diagnostic || '');
         setMessage(response.error);
         return;
       }
@@ -230,6 +235,51 @@ export function VietnamesePatch() {
               : message}
         </p>
       )}
+      {diagnostic && <PatchReport key={diagnostic} text={diagnostic} />}
     </section>
+  );
+}
+
+function PatchReport({ text }: { text: string }) {
+  const [status, setStatus] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
+
+  async function send() {
+    if (sending || sent) return;
+    setSending(true);
+    setStatus('Đang gửi…');
+    try {
+      const result = await window.electronAPI.submitBugReport?.({
+        title: '[PoE2 Việt hóa] ' + text.split('\n')[1].slice(5, 100),
+        category: 'updater', severity: 'medium', description: text, includeLogs: false,
+      });
+      setSent(Boolean(result?.ok));
+      setStatus(result?.ok ? 'Đã gửi báo lỗi cho admin.' : result?.error || 'Chưa gửi được báo lỗi.');
+    } catch {
+      setStatus('Không kết nối được máy chủ. Bạn có thể sao chép thông tin lỗi.');
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <details className="mt-3 rounded-lg border border-amd-border p-3 text-sm">
+      <summary className="cursor-pointer font-medium">Xem thông tin lỗi và báo cho admin</summary>
+      <pre className="my-3 select-text whitespace-pre-wrap break-all text-xs">{text}</pre>
+      <p className="text-amd-muted">Khi xác nhận, admin sẽ nhận nội dung trên cùng thông tin tài khoản, phiên bản GameVault và hệ điều hành. Không đính kèm log hay tệp game.</p>
+      <div className="mt-3 flex flex-wrap gap-3">
+        <button type="button" className="rounded border border-amd-border px-3 py-2" onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(text);
+            setStatus('Đã sao chép thông tin lỗi.');
+          } catch { setStatus('Hãy chọn nội dung phía trên và nhấn Ctrl + C.'); }
+        }}>Sao chép thông tin lỗi</button>
+        <button type="button" disabled={sending || sent} className="rounded bg-amd-red px-3 py-2 disabled:opacity-50" onClick={send}>
+          {sent ? 'Đã gửi' : 'Xác nhận gửi báo lỗi'}
+        </button>
+      </div>
+      <p role="status" className="mt-2">{status}</p>
+    </details>
   );
 }
