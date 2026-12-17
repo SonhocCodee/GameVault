@@ -151,7 +151,7 @@ async function collectCandidatePoe2Dirs(): Promise<{ dirs: string[]; savedSet: S
 
 export interface ResolvedPoe2Manifest {
   targetVer: Poe2PatchVersion;
-  extraKnown?: { patched?: string[]; bundles?: string[] };
+  extraKnown?: { versions: Poe2PatchVersion[] };
 }
 
 export async function resolveTargetManifest(): Promise<ResolvedPoe2Manifest> {
@@ -162,8 +162,7 @@ export async function resolveTargetManifest(): Promise<ResolvedPoe2Manifest> {
   return {
     targetVer: manifest.latest,
     extraKnown: {
-      patched: manifest.knownPatched,
-      bundles: manifest.knownBundles,
+      versions: manifest.versions,
     },
   };
 }
@@ -183,6 +182,7 @@ export async function detectPoe2PatchStatus(): Promise<DetectPoe2Result> {
 
   for (const dir of dirs) {
     try {
+      let selected = targetVer;
       const state = await managePatch(
         dir,
         'inspect',
@@ -191,13 +191,14 @@ export async function detectPoe2PatchStatus(): Promise<DetectPoe2Result> {
         undefined,
         targetVer,
         extraKnown,
+        ver => { selected = ver; },
       );
       if (state === 'current' || state === 'outdated') {
         await rememberPoe2Dir(dir).catch(() => {});
-        return { dir, state, targetVer };
+        return { dir, state, targetVer: selected };
       }
       if (!firstClean) {
-        firstClean = { dir, state, targetVer };
+        firstClean = { dir, state, targetVer: selected };
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';

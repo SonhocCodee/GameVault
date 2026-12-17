@@ -825,6 +825,8 @@ export interface Poe2PatchProgress {
 }
 
 export interface Poe2PatchVersion {
+  build?: string;
+  original?: string;
   id: string;
   patched: string;
   patchedSize: number;
@@ -836,6 +838,7 @@ export interface Poe2PatchVersion {
 }
 
 export interface Poe2PatchManifest {
+  versions: Poe2PatchVersion[];
   latest: Poe2PatchVersion;
   knownPatched: string[];
   knownBundles: string[];

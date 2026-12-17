@@ -6,6 +6,13 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-17 09:49] — Máy: MacPro — Branch: dev
+
+### GameVault v1.0.62
+- Việt hóa PoE 2 v3 cho Steam 27434897. Giữ tiếng Anh ở phần mới và bảng mappins đổi cấu trúc. Đã thử đến màn hình đăng nhập.
+- App tra danh sách gói theo SHA256 index, giữ backup riêng từng build, kiểm tra lại hash trước khi gỡ. Giữ API cũ cho app trước 1.0.62.
+- Lần sau thêm gói vào cuối POE2_SPECS trong worker/src/translation.ts, dùng npm run release -- --patch-only --patch <file.bin> rồi triển khai Worker. Không cần tag app nếu định dạng gói giữ nguyên.
+
 ## [2026-12-17 08:37] — Máy: MacPro — Branch: dev
 
 ### GameVault v1.0.61

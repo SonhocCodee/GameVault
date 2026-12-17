@@ -1548,6 +1548,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
         }
       };
       const { targetVer, extraKnown } = await resolveTargetManifest();
+      let selected = targetVer;
       const state = await managePatch(
         dir,
         action,
@@ -1556,6 +1557,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
         emitProgress,
         targetVer,
         extraKnown,
+        ver => { selected = ver; },
       );
       if (state !== 'clean') {
         await rememberPoe2Dir(dir).catch(() => {});
@@ -1566,8 +1568,8 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
         dir,
         installed: state !== 'clean',
         outdated: state === 'outdated',
-        versionId: targetVer.id,
-        payloadSize: targetVer.payloadSize,
+        versionId: selected.id,
+        payloadSize: selected.payloadSize,
       };
     } catch(e) {
       return { diagnostic: patchDiagnostic(e), error: e instanceof Error ? e.message : 'Không xử lý được gói Việt hóa.' };

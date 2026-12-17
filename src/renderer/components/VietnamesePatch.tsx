@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Download, Languages, FolderOpen, RefreshCw, Trash2 } from 'lucide-react';
 import type { Poe2PatchProgress } from '../../shared/types';
 
-const DEFAULT_PAYLOAD_SIZE = 83444725;
+const DEFAULT_PAYLOAD_SIZE = 43954166;
 
 export function hasVietnamesePatch(title: string, steamId?: number | string | null) {
   if (steamId && Number(steamId) > 0) return String(steamId) === '2694490';
@@ -157,8 +157,8 @@ export function VietnamesePatch() {
   return (
     <section aria-label="Việt hóa Path of Exile 2" className="my-5 rounded-2xl border border-amd-border bg-amd-card p-6 text-white">
       <h3 className="flex items-center gap-2 text-lg font-bold"><Languages size={21}/> Path of Exile 2 · Tiếng Việt</h3>
-      <p className="mt-1 text-sm text-amd-muted">Windows · Chỉ bản Steam đã được kiểm thử (build 27404403) · {formatMiB(payloadSize)} MiB</p>
-      <p className="mt-4 text-sm leading-6">Gồm kỹ năng, trang bị, nhiệm vụ và hội thoại. Đã thay thế 96,8% số chuỗi được kiểm kê. Một số đoạn vẫn còn tiếng Anh hoặc cần hiệu đính.</p>
+      <p className="mt-1 text-sm text-amd-muted">Windows · Steam · Tự chọn gói theo dữ liệu game · {formatMiB(payloadSize)} MiB</p>
+      <p className="mt-4 text-sm leading-6">Gồm kỹ năng, trang bị, nhiệm vụ và hội thoại. Nội dung mới hoặc đã thay đổi có thể còn tiếng Anh.</p>
       <div className="mt-3 space-y-1 text-sm text-amber-300">
         <p><strong>GGG Launcher chưa được hỗ trợ.</strong> Khi khởi động, launcher tự xác minh tệp game và xóa bản Việt hóa.</p>
         <p><strong>Epic Games</strong> chưa được kiểm thử thực tế.</p>

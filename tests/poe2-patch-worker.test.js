@@ -296,3 +296,77 @@ test('PoE2 latest route returns signed URL matching v2', async () => {
   assert.equal(body.size, 83444725);
   assert.equal(body.version, 'v2');
 });
+
+test('PoE2 1.0.0c manifest route requires auth and returns latest patch metadata', async () => {
+  const { env, token } = await makeFixture();
+  const unauthRes = await worker.fetch(
+    new Request('https://example.com/api/patches/poe2/27434897/manifest'),
+    env,
+  );
+  assert.equal(unauthRes.status, 401);
+
+  const okRes = await worker.fetch(
+    new Request('https://example.com/api/patches/poe2/27434897/manifest', {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+    env,
+  );
+  assert.equal(okRes.status, 200);
+  const manifest = await okRes.json();
+  assert.equal(manifest.latest?.id, 'v3');
+  assert.equal(manifest.latest?.payloadSize, 43954166);
+  assert.equal(manifest.latest?.endpoint, '/api/patches/poe2/27434897/latest');
+  assert.ok(Array.isArray(manifest.knownPatched) && manifest.knownPatched.length === 1);
+  assert.ok(Array.isArray(manifest.knownBundles) && manifest.knownBundles.length === 1);
+});
+
+test('PoE2 latest route returns signed URL matching v3', async () => {
+  const { env, token } = await makeFixture();
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/releases/tags/poe2-27434897-v3')) {
+      return new Response(
+        JSON.stringify({
+          assets: [{ id: 556677, name: 'poe2-27434897-v3.bin', size: 43954166 }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    if (u.includes('/releases/assets/556677')) {
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: 'https://release-assets.githubusercontent.com/github-production-release-asset/signed-latest?sig=ok',
+        },
+      });
+    }
+    throw new Error(`Unexpected URL: ${u}`);
+  };
+
+  const res = await worker.fetch(
+    new Request('https://example.com/api/patches/poe2/version/v3', {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+    env,
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.size, 43954166);
+  assert.equal(body.version, 'v3');
+});
+
+test('authenticated catalog isolates game builds and selects compatible packages', async () => {
+  const { parsePoe2Catalog, selectPoe2Version } = await import('../src/main/poe2-catalog.ts');
+  const { env, token } = await makeFixture();
+  const url = 'https://example.com/api/patches/poe2/catalog';
+  assert.equal((await worker.fetch(new Request(url), env)).status, 401);
+  const res = await worker.fetch(new Request(url, { headers: { Authorization: 'Bearer ' + token } }), env);
+  const versions = parsePoe2Catalog((await res.json()).versions);
+  const [first, second, third] = versions;
+  assert.equal(selectPoe2Version(versions, first.patched).target.id, second.id);
+  assert.equal(selectPoe2Version(versions, third.original).target.id, third.id);
+  assert.equal(selectPoe2Version(versions, 'unknown'), null);
+  assert.equal(parsePoe2Catalog([{ ...third, endpoint: 'https://example.com' }]), null);
+  assert.equal(parsePoe2Catalog([{ ...third, build: '../invalid' }]), null);
+  assert.equal(parsePoe2Catalog([{ ...third, original: 'unknown' }]), null);
+});

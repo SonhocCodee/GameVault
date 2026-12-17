@@ -4,7 +4,8 @@ import type { RouteHandler } from './types.ts';
 import { errorResponse } from './utils.ts';
 
 interface TranslationAssetSpec {
-  version: 'v1' | 'v2';
+  version: string;
+  original: string;
   tag: string;
   assetName: string;
   expectedSize: number;
@@ -17,13 +18,14 @@ interface TranslationAssetSpec {
   endpoint: string;
 }
 
-const POE2_SPECS: Record<'v1' | 'v2', TranslationAssetSpec> = {
+const POE2_SPECS: Record<string, TranslationAssetSpec> = {
   v1: {
     version: 'v1',
     tag: 'poe2-27404403',
     assetName: 'poe2-27404403.bin',
     expectedSize: 88198211,
     build: '27404403',
+    original: '5D467C0D5931F7C1703657437953725F7F6EC0F40A424E2B371F60562202C7A4',
     patched: 'E9A045396525C93ABBF0CF171F88A80605E9295A971699CE7EC1AED98FCD951A',
     patchedSize: 143382025,
     bundle: 'BEBB5AB9F07B4EB47ED5774BC81E0F1B3EC78BC10B425660729446A5C12948DC',
@@ -37,6 +39,7 @@ const POE2_SPECS: Record<'v1' | 'v2', TranslationAssetSpec> = {
     assetName: 'poe2-27404403-v2.bin',
     expectedSize: 83444725,
     build: '27404403',
+    original: '5D467C0D5931F7C1703657437953725F7F6EC0F40A424E2B371F60562202C7A4',
     patched: '659B53C5794FE27FC4C610CFE12F48E28BE818A1B8C378DB2D0BDBD8992C94B1',
     patchedSize: 143382016,
     bundle: '52C8B48305954EB6A85DA4E0371FCC1B140F305EA4881532243025CC1DB8056E',
@@ -44,9 +47,21 @@ const POE2_SPECS: Record<'v1' | 'v2', TranslationAssetSpec> = {
     deltaSize: 64710084,
     endpoint: '/api/patches/poe2/27404403/latest',
   },
+  v3: {
+    version: 'v3',
+    tag: 'poe2-27434897-v3',
+    assetName: 'poe2-27434897-v3.bin',
+    expectedSize: 43954166,
+    build: '27434897',
+    original: '9602BED98E9179312EDC077A0920D33FC4BB345CAF34CA7CFB77F8A6D275F983',
+    patched: '1D4D6F282DC44A4AC72BC83E6BDA364323E0C22AE8483A9BDFFCE666AFABD7CE',
+    patchedSize: 142928837,
+    bundle: 'F70DD20BB569E344C70283AE084B056B6024196AEF264BD9DFAA75AB2E511B49',
+    delta: 'CD2A4A7390D146D029D5F582965ACFA10B0A15346833550B93023E31F81F1A68',
+    deltaSize: 25291238,
+    endpoint: '/api/patches/poe2/27434897/latest',
+  },
 };
-
-const LATEST_SPEC = POE2_SPECS.v2;
 const ASSET_CACHE_TTL_MS = 5 * 60 * 1000;
 const REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
@@ -121,7 +136,7 @@ async function fetchSignedAssetUrl(repo: string, token: string, assetId: number)
   return { status: assetRes.status };
 }
 
-function makeTranslationHandler(versionKey: 'v1' | 'v2'): RouteHandler {
+function makeTranslationHandler(versionKey: string): RouteHandler {
   const spec = POE2_SPECS[versionKey];
   return async (request, env, _ctx) => {
     try {
@@ -162,8 +177,8 @@ function makeTranslationHandler(versionKey: 'v1' | 'v2'): RouteHandler {
         size: spec.expectedSize,
         build: spec.build,
       };
-      if (spec.version === 'v2') {
-        payload.version = 'v2';
+      if (spec.version !== 'v1') {
+        payload.version = spec.version;
       }
 
       return new Response(JSON.stringify(payload), {
@@ -184,33 +199,61 @@ export const downloadTranslation: RouteHandler = makeTranslationHandler('v1');
 export const downloadTranslationV2: RouteHandler = makeTranslationHandler('v2');
 export const downloadTranslationLatest: RouteHandler = downloadTranslationV2;
 
-export const getTranslationManifest: RouteHandler = async (request, env, _ctx) => {
+export const downloadTranslationV3 = makeTranslationHandler('v3');
+export const getTranslationManifest = manifestFor(POE2_SPECS.v2);
+export const getTranslationManifestV3 = manifestFor(POE2_SPECS.v3);
+
+function manifestFor(latest: TranslationAssetSpec): RouteHandler {
+  return async (request, env, _ctx) => {
+    try {
+      await requireUser(request, env);
+      const specs = Object.values(POE2_SPECS).filter(s => s.build === latest.build);
+      const body = {
+        latest: {
+          id: latest.version,
+          patched: latest.patched,
+          patchedSize: latest.patchedSize,
+          bundle: latest.bundle,
+          delta: latest.delta,
+          deltaSize: latest.deltaSize,
+          payloadSize: latest.expectedSize,
+          endpoint: latest.endpoint,
+        },
+        knownPatched: specs.map((s) => s.patched),
+        knownBundles: specs.map((s) => s.bundle),
+      };
+
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'private, no-store, no-transform',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    } catch (err) {
+      return communityFailure(err);
+    }
+  };
+}
+
+// Append releases in order. Each immutable endpoint matches one payload.
+export const translationRoutes = Object.keys(POE2_SPECS).map(key => ({
+  endpoint: '/api/patches/poe2/version/' + key,
+  handler: makeTranslationHandler(key),
+}));
+
+export const getTranslationCatalog: RouteHandler = async (request, env) => {
   try {
     await requireUser(request, env);
-    const specs = Object.values(POE2_SPECS);
-    const body = {
-      latest: {
-        id: LATEST_SPEC.version,
-        patched: LATEST_SPEC.patched,
-        patchedSize: LATEST_SPEC.patchedSize,
-        bundle: LATEST_SPEC.bundle,
-        delta: LATEST_SPEC.delta,
-        deltaSize: LATEST_SPEC.deltaSize,
-        payloadSize: LATEST_SPEC.expectedSize,
-        endpoint: LATEST_SPEC.endpoint,
-      },
-      knownPatched: specs.map((s) => s.patched),
-      knownBundles: specs.map((s) => s.bundle),
-    };
-
-    return new Response(JSON.stringify(body), {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'private, no-store, no-transform',
-        'X-Content-Type-Options': 'nosniff',
-      },
-    });
+    const versions = Object.values(POE2_SPECS).map(spec => ({
+      id: spec.version, build: spec.build, original: spec.original,
+      patched: spec.patched, patchedSize: spec.patchedSize,
+      bundle: spec.bundle, delta: spec.delta, deltaSize: spec.deltaSize,
+      payloadSize: spec.expectedSize,
+      endpoint: '/api/patches/poe2/version/' + spec.version,
+    }));
+    return Response.json({ versions }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err) {
     return communityFailure(err);
   }
