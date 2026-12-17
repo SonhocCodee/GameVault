@@ -278,7 +278,7 @@ test('monthly rankings and shop catalog edge cache keys normalize viewer-indepen
   const monthlyCurrent = new URL('/api/community/rankings/monthly?month=2099-01&limit=20', origin);
   const monthlySpecCurrent = publicMonthlyRankingCacheKey(monthlyCurrent);
   assert.ok(monthlySpecCurrent);
-  assert.equal(monthlySpecCurrent.ttlSeconds, 60);
+  assert.equal(monthlySpecCurrent.ttlSeconds, 180);
 
   const monthlyPast = new URL('/api/community/rankings/monthly?month=2025-01&limit=20', origin);
   const monthlySpecPast = publicMonthlyRankingCacheKey(monthlyPast);

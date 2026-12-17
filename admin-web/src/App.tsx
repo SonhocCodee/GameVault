@@ -33,7 +33,6 @@ import {
   type NowPlayingWsStatus,
   DASH_TOKEN_STORAGE_KEY,
   TOKEN_STORAGE_KEY,
-  WEB_USER_CACHE_KEY,
   batchIngestCovers,
   consumeTokenFromUrlHash,
   deleteAdminCover,
@@ -43,7 +42,6 @@ import {
   getAdminMe,
   getStoredToken,
   healthCheckCovers,
-  qualifyImageUrl,
   saveWebUserCache,
   setStoredToken,
   subscribeAdminNowPlaying,
@@ -53,7 +51,7 @@ import {
 import { LoginView } from './components/LoginView.tsx';
 import { CoverEditorPanel } from './components/CoverEditorPanel.tsx';
 import { BugReportsPanel } from './components/BugReportsPanel.tsx';
-import { UsersPanel } from './components/UsersPanel.tsx';
+import { UsersPanel, type AdminUsersCache } from './components/UsersPanel.tsx';
 import { NowPlayingPanel } from './components/NowPlayingPanel.tsx';
 import { ServerStatusPanel } from './components/ServerStatusPanel.tsx';
 import { CommentStickerPacksPanel } from './components/CommentStickerPacksPanel.tsx';
@@ -91,12 +89,13 @@ export default function App() {
 
   const [covers, setCovers] = useState<AdminCoverItem[]>([]);
   const [total, setTotal] = useState<number>(0);
+  const [usersCount, setUsersCount] = useState<number>();
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
   const [query, setQuery] = useState<string>('');
-  const [filter, setFilter] = useState<CoverFilter>('all');
+  const [filter, setFilter] = useState<CoverFilter>('missing');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [healthMap, setHealthMap] = useState<Record<string, HealthCheckItem>>({});
 
@@ -136,48 +135,83 @@ export default function App() {
   const [newTitle, setNewTitle] = useState<string>('');
   const [newSteamId, setNewSteamId] = useState<string>('');
 
-  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [catalogOpened, setCatalogOpened] = useState(false);
+  const [coverOffset, setCoverOffset] = useState(0);
+  const [sourceFilter, setSourceFilter] = useState<Exclude<CoverFilter, 'broken'>>('missing');
+  const [draft, setDraft] = useState('');
 
+  const coverRequest = useRef(0);
   const loadCovers = useCallback(
-    async (qText = query, activeFilter = filter) => {
+    async (qText: string, activeFilter: CoverFilter, withStats = false, start = 0) => {
+      const ticket = ++coverRequest.current;
       setLoading(true);
       try {
-        const apiFilter = activeFilter === 'broken' ? 'all' : activeFilter;
+        const apiFilter = activeFilter === 'broken' ? sourceFilter : activeFilter;
         const res = await fetchAdminCovers({
           query: qText.trim(),
           filter: apiFilter,
-          limit: 150,
-          offset: 0,
+          stats: withStats,
+          limit: 20,
+          offset: start,
         });
+        if (ticket !== coverRequest.current) return;
+        setCatalogOpened(true);
+        setSourceFilter(apiFilter);
+        setCoverOffset(start);
         setCovers(res.covers || []);
         setTotal(res.total || 0);
-        if (res.stats) setStats(res.stats);
+        if (res.stats) {
+          setStats(res.stats);
+          setUsersCount(res.stats.usersCount);
+        }
       } catch (err: any) {
-        setBannerMsg({ type: 'err', text: err?.message || 'Không tải được danh sách game' });
+        if (ticket === coverRequest.current) {
+          setBannerMsg({ type: 'err', text: err?.message || 'Không tải được danh sách game' });
+        }
       } finally {
-        setLoading(false);
+        if (ticket === coverRequest.current) setLoading(false);
       }
     },
-    [query, filter]
+    [sourceFilter]
   );
 
+  const usersCache = useRef<AdminUsersCache | null>(null);
+  const verifying = useRef<string | null>(null);
   const verifySession = useCallback(async () => {
+    const token = getStoredToken();
+    if (token && verifying.current === token) return;
+    verifying.current = token;
+    setCatalogOpened(false);
+    setTotal(0);
+    setCoverOffset(0);
+    setQuery('');
+    setDraft('');
+    setFilter('missing');
+    setSourceFilter('missing');
+    setHealthMap({});
+    setLoading(false);
+    usersCache.current = null;
+    ++coverRequest.current;
+    setStats(null);
+    setCovers([]);
+    setSelectedKey(null);
+    setUser(null);
     setAuthChecking(true);
     setAuthError(null);
-    const token = getStoredToken();
     if (!token) {
-      setUser(null);
       setAuthChecking(false);
       return;
     }
     try {
       const me = await getAdminMe();
+      if (getStoredToken() !== token) return;
       saveWebUserCache(me.user, Boolean(me.isAdmin));
       setUser(me.user);
-      setStats(me.stats);
+      setUsersCount(me.usersCount);
       setAuthChecking(false);
-      void loadCovers('', 'all');
+      void loadCovers('', 'missing');
     } catch (err: any) {
+      if (verifying.current !== token) return;
       const status = Number(err?.status || 0);
       if (status === 401) {
         setStoredToken(null);
@@ -187,6 +221,7 @@ export default function App() {
       } else {
         setAuthError(err?.message || 'Không kiểm tra được phiên Admin. Vui lòng thử lại.');
       }
+      verifying.current = null;
       setUser(null);
       setAuthChecking(false);
     }
@@ -199,22 +234,18 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    // A profile cache update is not a login. Re-verifying it ping-pongs writes between tabs.
     const syncFromStorage = (event?: StorageEvent) => {
       if (
         event &&
         event.key &&
         event.key !== TOKEN_STORAGE_KEY &&
-        event.key !== DASH_TOKEN_STORAGE_KEY &&
-        event.key !== WEB_USER_CACHE_KEY
+        event.key !== DASH_TOKEN_STORAGE_KEY
       ) {
         return;
       }
-      const token = getStoredToken();
-      if (!token) {
-        setUser(null);
-      } else {
-        void verifySession();
-      }
+      if (!event) verifying.current = null;
+      void verifySession();
     };
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted) {
@@ -238,17 +269,12 @@ export default function App() {
     );
   }, [user, refreshNowPlaying]);
 
-  const handleSearchChange = (val: string) => {
-    setQuery(val);
-    if (searchTimer.current) clearTimeout(searchTimer.current);
-    searchTimer.current = setTimeout(() => {
-      loadCovers(val, filter);
-    }, 300);
-  };
-
   const handleFilterChange = (next: CoverFilter) => {
+    setSelectedKey(null);
     setFilter(next);
-    loadCovers(query, next);
+    if (next === 'broken') return;
+    setQuery(draft.trim());
+    void loadCovers(draft, next);
   };
 
   const handleDiscover = async () => {
@@ -301,11 +327,30 @@ export default function App() {
 
   const handleBatchIngest = async () => {
     setBusyAction('ingest');
-    try {
-      let totalProcessed = 0;
-      let totalFixed = 0;
-      let totalFailed = 0;
+    let totalProcessed = 0;
+    let totalFixed = 0;
+    let totalFailed = 0;
+    const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const callIngestWithRetry = async (params: Parameters<typeof batchIngestCovers>[0]) => {
+      const delays = [800, 1600];
+      let lastErr: any;
+      for (let attempt = 0; attempt <= delays.length; attempt++) {
+        try {
+          return await batchIngestCovers(params);
+        } catch (err: any) {
+          lastErr = err;
+          const status = err?.status;
+          if ((status === 503 || status === 502 || status === 429) && attempt < delays.length) {
+            await sleep(delays[attempt]);
+            continue;
+          }
+          throw err;
+        }
+      }
+      throw lastErr;
+    };
 
+    try {
       const brokenKeys =
         filter === 'broken'
           ? visibleCovers
@@ -316,33 +361,43 @@ export default function App() {
               .map((c) => c.game_key)
           : [];
 
+      if (filter === 'broken' && !brokenKeys.length) return;
       if (brokenKeys.length > 0) {
-        for (let i = 0; i < brokenKeys.length; i += 4) {
-          const res = await batchIngestCovers({
-            gameKeys: brokenKeys.slice(i, i + 4),
-            forceRefresh: true,
-          });
-          totalProcessed += res.processed;
-          totalFixed += res.fixed;
-          totalFailed += res.failed;
+        for (let i = 0; i < brokenKeys.length; i++) {
+          try {
+            const res = await callIngestWithRetry({
+              gameKeys: [brokenKeys[i]],
+              forceRefresh: true,
+            });
+            totalProcessed += res.processed;
+            totalFixed += res.fixed;
+            totalFailed += res.failed;
+          } catch {
+            totalProcessed += 1;
+            totalFailed += 1;
+          }
           setBannerMsg({
             type: 'ok',
             text: `☁️ Đang tự sửa ảnh lỗi (Steam → IGDB)... Đã quét ${totalProcessed}/${brokenKeys.length} game, sửa được ${totalFixed} game...`,
           });
+          if (i + 1 < brokenKeys.length) {
+            await sleep(150);
+          }
         }
       } else {
         let afterKey: string | undefined;
-        for (let round = 0; round < 40; round++) {
-          const res = await batchIngestCovers({ limit: 4, afterKey });
+        for (let round = 0; round < 60; round++) {
+          const res = await callIngestWithRetry({ limit: 1, afterKey });
           totalProcessed += res.processed;
           totalFixed += res.fixed;
           totalFailed += res.failed;
           setBannerMsg({
             type: 'ok',
-            text: `☁️ Đang Auto-Ingest (Steam → IGDB)... Đã quét ${totalProcessed} game, sửa được ${totalFixed} game...`,
+            text: `☁️ Đang Auto-Ingest (Steam → IGDB)... Đã quét ${totalProcessed} game, lưu Cloud được ${totalFixed} game...`,
           });
           if (!res.hasMore || !res.nextAfterKey || res.processed === 0) break;
           afterKey = res.nextAfterKey;
+          await sleep(150);
         }
       }
 
@@ -354,7 +409,16 @@ export default function App() {
       });
       await loadCovers(query, filter);
     } catch (err: any) {
-      setBannerMsg({ type: 'err', text: err?.message || 'Lỗi Auto-Ingest' });
+      if (totalFixed > 0) {
+        await loadCovers(query, filter).catch(() => {});
+      }
+      setBannerMsg({
+        type: 'err',
+        text:
+          totalProcessed > 0
+            ? `Lỗi tạm thời (${err?.message || 'HTTP 503'}) sau khi quét ${totalProcessed} game (đã lưu ${totalFixed} game lên Cloud). Bạn có thể bấm Auto-Ingest lại để chạy tiếp.`
+            : err?.message || 'Lỗi Auto-Ingest',
+      });
     } finally {
       setBusyAction(null);
     }
@@ -461,11 +525,11 @@ export default function App() {
                 Trang chủ
               </a>
               {adminTab === 'covers' && (
-                <button type="button" onClick={() => loadCovers(query, filter)} disabled={loading} aria-label="Làm mới danh sách ảnh bìa" title="Làm mới danh sách ảnh bìa" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[#363d53] text-[#c6cde0] hover:bg-[#202436] hover:text-white disabled:opacity-60">
+                <button type="button" onClick={() => loadCovers(query, filter, false, coverOffset)} disabled={loading || !catalogOpened} aria-label="Làm mới danh sách ảnh bìa" title="Làm mới danh sách ảnh bìa" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[#363d53] text-[#c6cde0] hover:bg-[#202436] hover:text-white disabled:opacity-60">
                   <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
                 </button>
               )}
-              <button type="button" aria-label="Đăng xuất" title="Đăng xuất" onClick={() => { setStoredToken(null); setUser(null); }} className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#363d53] px-2.5 text-xs font-semibold text-[#c6cde0] hover:border-red-500/40 hover:text-red-300">
+              <button type="button" aria-label="Đăng xuất" title="Đăng xuất" onClick={() => { setStoredToken(null); void verifySession(); }} className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#363d53] px-2.5 text-xs font-semibold text-[#c6cde0] hover:border-red-500/40 hover:text-red-300">
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Đăng xuất</span>
               </button>
@@ -485,7 +549,7 @@ export default function App() {
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  {label}{id === 'users' && stats ? ` (${stats.usersCount})` : ''}
+                  {label}{id === 'users' && usersCount != null ? ` (${usersCount})` : ''}
                   {id === 'now-playing' && nowPlaying.totalPlayers > 0 && (
                     <span className={`rounded-full px-1.5 tabular-nums ${adminTab === id ? 'bg-black/15' : 'bg-emerald-500/15 text-emerald-300'}`}>
                       {nowPlaying.totalPlayers}
@@ -515,7 +579,7 @@ export default function App() {
             onRefresh={() => void refreshNowPlaying()}
           />
         ) : adminTab === 'users' ? (
-          <UsersPanel nowPlayingByUid={nowPlayingByUid} />
+          <UsersPanel nowPlayingByUid={nowPlayingByUid} cache={usersCache} />
         ) : adminTab === 'stickers' ? (
           <CommentStickerPacksPanel />
         ) : adminTab === 'power' ? (
@@ -602,8 +666,8 @@ export default function App() {
           <div className="flex flex-wrap items-center gap-2">
             {(
               [
-                ['all', 'Tất cả'],
                 ['missing', 'Thiếu ảnh'],
+                ['all', 'Tất cả'],
                 ['external', 'Link ngoài'],
                 ['cloud', 'Đã lưu Cloud'],
                 ['broken', 'Lỗi (Health Scan)'],
@@ -611,9 +675,10 @@ export default function App() {
             ).map(([key, label]) => (
               <button
                 key={key}
+                disabled={loading || (key === 'broken' && !covers.some(c => healthMap[c.game_key]))}
                 onClick={() => handleFilterChange(key)}
                 className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  filter === key
+                  catalogOpened && filter === key
                     ? 'bg-amber-500 text-black'
                     : 'bg-[#181c2b] text-[#a5adc2] hover:bg-[#22273a] hover:text-white'
                 }`}
@@ -624,6 +689,11 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button type="button" disabled={loading}
+              className="rounded-lg border border-[#363d53] px-3 py-2 text-xs text-sky-300"
+              onClick={() => void loadCovers(query, filter, true, coverOffset)}>
+              Tải thống kê
+            </button>
             <button
               onClick={handleDiscover}
               disabled={busyAction !== null}
@@ -683,14 +753,17 @@ export default function App() {
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#8e95a5]" />
                 <input
                   type="text"
-                  value={query}
-                  onChange={(e) => handleSearchChange(e.target.value)}
-                  placeholder="Tìm theo tên game, game_key hoặc Steam AppID..."
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) handleFilterChange('all');
+                  }}
+                  placeholder="Nhập tên, mã game hoặc Steam ID rồi nhấn Enter"
                   className="w-full rounded-xl border border-[#262b3d] bg-[#0b0d13] pl-9 pr-3 py-2 text-xs text-white placeholder-[#6f778c] outline-none focus:border-amber-400"
                 />
               </div>
               <span className="text-xs text-[#8e95a5] whitespace-nowrap">
-                Hiển thị <strong className="text-white">{visibleCovers.length}</strong> / {total}
+                {catalogOpened && <>{coverOffset + (covers.length ? 1 : 0)}–{coverOffset + covers.length} / {total}</>}
               </span>
             </div>
 
@@ -698,7 +771,13 @@ export default function App() {
               {loading && covers.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-16 text-[#8e95a5] gap-2">
                   <Loader2 className="h-6 w-6 animate-spin text-amber-400" />
-                  <span className="text-xs">Đang tải Master Catalog...</span>
+                  <span className="text-xs">Đang tải danh sách game...</span>
+                </div>
+              ) : !catalogOpened ? (
+                <div className="py-12 text-center text-sm text-[#adb4c6]">
+                  <button className="rounded-lg bg-amber-500 px-4 py-2 font-semibold text-black"
+                    onClick={() => handleFilterChange('missing')}>Xem game thiếu ảnh</button>
+                  <p className="mt-3">Chọn game để xem ảnh. Dùng “Check ảnh lỗi” để kiểm tra liên kết trên trang đang mở.</p>
                 </div>
               ) : visibleCovers.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-16 text-[#8e95a5] gap-2 text-center">
@@ -712,7 +791,6 @@ export default function App() {
                 visibleCovers.map((item) => {
                   const isSelected = selectedKey === item.game_key;
                   const h = healthMap[item.game_key];
-                  const thumb = qualifyImageUrl(item.cover_url);
                   const isCloudPoster = Boolean(item.cover_url?.startsWith('/api/images/'));
                   const isCloudBanner = Boolean(item.banner_url?.startsWith('/api/images/'));
 
@@ -726,22 +804,6 @@ export default function App() {
                           : 'border-[#262b3d] bg-[#161a26] hover:border-[#3c4460]'
                       }`}
                     >
-                      <div className="h-14 w-10 shrink-0 overflow-hidden rounded-md border border-[#262b3d] bg-[#0b0d13] flex items-center justify-center">
-                        {thumb ? (
-                          <img
-                            src={thumb}
-                            alt=""
-                            loading="lazy"
-                            className="h-full w-full object-cover"
-                            onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).style.display = 'none';
-                            }}
-                          />
-                        ) : (
-                          <span className="text-[9px] text-[#60677a]">No img</span>
-                        )}
-                      </div>
-
                       <div className="flex-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="truncate text-xs font-bold text-white">
@@ -791,6 +853,15 @@ export default function App() {
                 })
               )}
             </div>
+            {total > 20 && <div className="flex justify-end gap-5 border-t border-[#262b3d] p-3 text-xs text-sky-300">
+              {[-20, 20].map(step => <button key={step} className="disabled:opacity-40"
+                disabled={loading || coverOffset + step < 0 || coverOffset + step >= total}
+                onClick={() => {
+                  setSelectedKey(null);
+                  setFilter(sourceFilter);
+                  void loadCovers(query, sourceFilter, false, coverOffset + step);
+                }}>{step < 0 ? 'Trang trước' : 'Trang sau'}</button>)}
+            </div>}
           </div>
 
           {/* Right Column: Sticky Editor */}

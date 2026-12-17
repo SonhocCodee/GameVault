@@ -15,10 +15,8 @@ import {
 } from "lucide-react";
 import type {
   CommunityRequest,
-  GameRanking,
   InviteSuggestedPlayer,
   InviteSuggestionsResponse,
-  Page,
   SendCommunityInviteResponse,
 } from "../../shared/community.ts";
 import { canonicalNonSteamGameKeyFromTitle } from "../../shared/game-identity.ts";
@@ -172,7 +170,6 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const gameSeqRef = useRef(0);
   const playerSeqRef = useRef(0);
 
   useEffect(() => {
@@ -204,39 +201,20 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
 
   useEffect(() => {
     if (!open || !pickingGame) return;
-    const q = gameQuery.trim();
-    const seq = ++gameSeqRef.current;
-    const timer = window.setTimeout(() => {
-      setLoadingGames(true);
-      const params = new URLSearchParams({
-        sort: "players",
-        classification: "all",
-        limit: "8",
+    let active = true;
+    setLoadingGames(true);
+    void request<{ items: InviteGameOption[] }>("/game-suggestions?catalog=1")
+      .then(({ items }) => {
+        if (active) setRemoteGames(items);
+      })
+      .catch(() => {
+        if (active) setRemoteGames([]);
+      })
+      .finally(() => {
+        if (active) setLoadingGames(false);
       });
-      if (q) params.set("q", q);
-      void request<Page<GameRanking>>(`/rankings?${params.toString()}`)
-        .then((res) => {
-          if (seq !== gameSeqRef.current) return;
-          const items = Array.isArray(res?.items) ? res.items : [];
-          setRemoteGames(
-            items.map((item) => ({
-              gameKey: item.gameKey,
-              title: item.title,
-              steamId: item.steamId ?? null,
-              coverUrl: item.coverUrl ?? null,
-              bannerUrl: null,
-            })),
-          );
-        })
-        .catch(() => {
-          if (seq === gameSeqRef.current) setRemoteGames([]);
-        })
-        .finally(() => {
-          if (seq === gameSeqRef.current) setLoadingGames(false);
-        });
-    }, q ? 220 : 0);
-    return () => window.clearTimeout(timer);
-  }, [open, pickingGame, gameQuery, request]);
+    return () => { active = false; };
+  }, [open, pickingGame, request]);
 
   useEffect(() => {
     if (!open) return;
@@ -297,7 +275,7 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
     }
 
     for (const g of remoteGames) {
-      if (!g?.gameKey || !g?.title) continue;
+      if (!g?.gameKey || !g?.title || (q && !g.title.toLowerCase().includes(q))) continue;
       const keyLower = g.gameKey.toLowerCase();
       if (seen.has(keyLower)) continue;
       seen.add(keyLower);

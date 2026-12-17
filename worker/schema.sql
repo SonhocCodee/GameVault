@@ -18,6 +18,21 @@ CREATE TABLE IF NOT EXISTS users (
 );
 CREATE INDEX IF NOT EXISTS idx_users_online_active ON users(is_online, last_active_at DESC);
 
+CREATE INDEX IF NOT EXISTS idx_users_recent
+  ON users(COALESCE(last_active_at, updated_at, created_at) DESC, uid);
+
+CREATE TABLE IF NOT EXISTS admin_user_count (
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  total INTEGER NOT NULL
+);
+INSERT OR REPLACE INTO admin_user_count(id,total) SELECT 1, COUNT(*) FROM users;
+CREATE TRIGGER IF NOT EXISTS admin_user_added AFTER INSERT ON users BEGIN
+  UPDATE admin_user_count SET total=total+1 WHERE id=1;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_user_removed AFTER DELETE ON users BEGIN
+  UPDATE admin_user_count SET total=total-1 WHERE id=1;
+END;
+
 -- 2. Ratings Table (Game Reviews & Metrics)
 CREATE TABLE IF NOT EXISTS ratings (
     id TEXT PRIMARY KEY NOT NULL,
@@ -118,6 +133,8 @@ CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 CREATE INDEX IF NOT EXISTS idx_user_library_uid ON user_library(uid);
 CREATE INDEX IF NOT EXISTS idx_user_library_status ON user_library(uid, status);
 CREATE INDEX IF NOT EXISTS idx_user_library_updated ON user_library(uid, server_updated_at);
+CREATE INDEX IF NOT EXISTS idx_missing_covers_updated ON game_covers(updated_at DESC)
+WHERE cover_url IS NULL OR cover_url = '' OR banner_url IS NULL OR banner_url = '';
 CREATE INDEX IF NOT EXISTS idx_game_covers_updated ON game_covers(updated_at);
 CREATE INDEX IF NOT EXISTS idx_game_covers_normalized_title_steam
     ON game_covers(LOWER(TRIM(title)), steam_id)
@@ -153,6 +170,7 @@ CREATE TABLE IF NOT EXISTS community_library (
  PRIMARY KEY(uid, game_key)
 );
 CREATE INDEX IF NOT EXISTS idx_community_library_game ON community_library(game_key);
+CREATE INDEX IF NOT EXISTS idx_library_player_top ON community_library(uid, playtime_minutes DESC, game_key);
 CREATE TABLE IF NOT EXISTS community_posts (
  id TEXT PRIMARY KEY, uid TEXT NOT NULL, game_key TEXT NOT NULL, game_title TEXT NOT NULL,
  steam_id INTEGER, cover_url TEXT, kind TEXT NOT NULL, body TEXT NOT NULL,
@@ -189,6 +207,7 @@ CREATE TABLE IF NOT EXISTS community_review_meta (
 CREATE TABLE IF NOT EXISTS community_blocks (
  uid TEXT NOT NULL, blocked_uid TEXT NOT NULL, PRIMARY KEY(uid,blocked_uid)
 );
+CREATE INDEX IF NOT EXISTS idx_blocks_incoming ON community_blocks(blocked_uid);
 CREATE TABLE IF NOT EXISTS community_notifications (
  id TEXT PRIMARY KEY, uid TEXT NOT NULL, actor_uid TEXT NOT NULL, post_id TEXT NOT NULL,
  kind TEXT NOT NULL, game_key TEXT, game_title TEXT, payload_json TEXT,
@@ -345,6 +364,40 @@ CREATE TABLE IF NOT EXISTS release_calendar_interests (
   PRIMARY KEY (igdb_id, uid)
 );
 CREATE INDEX IF NOT EXISTS idx_release_calendar_interests_uid ON release_calendar_interests (uid);
+
+-- Bounded chunks keep large rankings below the D1 per-row size limit.
+CREATE TABLE IF NOT EXISTS community_rank_snapshots (
+  kind TEXT NOT NULL,
+  part INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  items TEXT NOT NULL,
+  PRIMARY KEY (kind, part)
+);
+
+CREATE TRIGGER IF NOT EXISTS invalidate_rank_profile_visibility
+AFTER UPDATE OF share_library, suspended ON community_profiles
+WHEN OLD.share_library <> NEW.share_library OR OLD.suspended <> NEW.suspended
+BEGIN
+  DELETE FROM community_rank_snapshots;
+END;
+CREATE TRIGGER IF NOT EXISTS invalidate_rank_profile_delete
+AFTER DELETE ON community_profiles BEGIN
+  DELETE FROM community_rank_snapshots;
+END;
+CREATE TRIGGER IF NOT EXISTS invalidate_rank_review_delete
+AFTER DELETE ON ratings BEGIN
+  DELETE FROM community_rank_snapshots WHERE kind <> 'players';
+END;
+CREATE TRIGGER IF NOT EXISTS invalidate_rank_review_hidden
+AFTER UPDATE OF hidden ON community_review_meta WHEN OLD.hidden <> NEW.hidden
+BEGIN
+  DELETE FROM community_rank_snapshots WHERE kind <> 'players';
+END;
+CREATE TRIGGER IF NOT EXISTS invalidate_rank_review_moderation
+AFTER INSERT ON community_review_meta WHEN NEW.hidden = 1
+BEGIN
+  DELETE FROM community_rank_snapshots WHERE kind <> 'players';
+END;
 
 CREATE TABLE IF NOT EXISTS blocked_game_keys (
   game_key TEXT PRIMARY KEY,

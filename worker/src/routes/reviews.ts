@@ -3,6 +3,9 @@ import { authenticate } from '../auth.ts';
 import { jsonResponse, errorResponse } from '../utils.ts';
 import { communityFailure, ensureProfile, jsonBody, rateLimit, requireUser, safeName, visibleTo } from '../community-common.ts';
 import { deleteCommunityImagesFromCloud } from './images.ts';
+import { canonicalNonSteamGameKey } from '../../../src/shared/game-identity.ts';
+import { isNonGameEntry } from '../../../src/shared/non-game-filter.ts';
+import { isBlockedGameKey } from '../blocked-games.ts';
 
 export const handleGetReviews: RouteHandler = async (request, env, ctx) => {
   const viewerUid = (await authenticate(request, env))?.uid || '';
@@ -94,10 +97,11 @@ export const handleSubmitReview: RouteHandler = async (request, env, ctx) => {
     return errorResponse('Unauthorized', 401);
   }
 
-  const gameKey = ctx.params?.gameKey;
-  if (!gameKey) {
+  const rawGameKey = ctx.params?.gameKey;
+  if (!rawGameKey) {
     return errorResponse('Missing gameKey in path', 400);
   }
+  const gameKey = rawGameKey.startsWith('t_') ? canonicalNonSteamGameKey(rawGameKey) : rawGameKey;
 
   let body: any;
   try {
@@ -119,6 +123,9 @@ export const handleSubmitReview: RouteHandler = async (request, env, ctx) => {
 
   if (!gameTitle || typeof gameTitle !== 'string') {
     return errorResponse('Missing gameTitle in request body', 400);
+  }
+  if (isNonGameEntry({ gameKey, title: gameTitle }) || await isBlockedGameKey(env, rawGameKey, gameKey)) {
+    return errorResponse('This game is not allowed', 400);
   }
 
   const numericScore = Number(score);
@@ -238,10 +245,11 @@ export const handleDeleteReview: RouteHandler = async (request, env, ctx) => {
     return errorResponse('Unauthorized', 401);
   }
 
-  const gameKey = ctx.params?.gameKey;
-  if (!gameKey) {
+  const rawGameKey = ctx.params?.gameKey;
+  if (!rawGameKey) {
     return errorResponse('Missing gameKey in path', 400);
   }
+  const gameKey = rawGameKey.startsWith('t_') ? canonicalNonSteamGameKey(rawGameKey) : rawGameKey;
 
   const result = await env.DB.prepare(
     `DELETE FROM ratings WHERE uid = ? AND game_key = ?`

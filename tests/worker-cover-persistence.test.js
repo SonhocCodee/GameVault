@@ -185,4 +185,57 @@ describe('Cloud cover persistence failures', () => {
     assert.equal(cover.cover_url, null);
     assert.equal(cover.banner_url, null);
   });
+
+  test('admin delete purges sessions and blocks re-sync, cover cache, and now-playing', async () => {
+    const junkKey = 't_customjunkapp';
+    const userToken = await createTestSessionToken({ uid: 'user', email: 'user@gamevault.test' }, env.SESSION_SECRET);
+    await d1.exec(`
+      INSERT INTO game_covers (game_key, title) VALUES ('${junkKey}', 'Custom Junk App');
+      INSERT INTO user_library (uid, game_key, title, status, playtime_minutes) VALUES ('user', '${junkKey}', 'Custom Junk App', 'playing', 60);
+      INSERT INTO user_sessions (uid, game_key, source, start_time, end_time, duration_minutes)
+      VALUES ('user', '${junkKey}', 'tracker', '2026-12-01T10:00:00Z', '2026-12-01T11:00:00Z', 60);
+    `);
+
+    const delRes = await worker.fetch(new Request(`http://localhost/api/admin/covers/${junkKey}`, {
+      method: 'DELETE',
+      headers: authHeader(token),
+    }), env);
+    assert.equal(delRes.status, 200);
+
+    assert.equal(await d1.prepare('SELECT * FROM game_covers WHERE game_key = ?').bind(junkKey).first(), null);
+    assert.equal(await d1.prepare('SELECT * FROM user_sessions WHERE game_key = ?').bind(junkKey).first(), null);
+    assert.ok(await d1.prepare('SELECT * FROM blocked_game_keys WHERE game_key = ?').bind(junkKey).first());
+
+    const syncRes = await worker.fetch(new Request('http://localhost/api/library/sync', {
+      method: 'POST',
+      headers: { ...authHeader(userToken), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        delta: true,
+        items: [{ gameKey: junkKey, title: 'Custom Junk App', status: 'playing', playtimeMinutes: 120 }],
+        sessions: [{ gameKey: junkKey, source: 'tracker', startTime: '2026-12-02T10:00:00Z', endTime: '2026-12-02T11:00:00Z', durationMinutes: 60 }],
+      }),
+    }), env);
+    assert.equal(syncRes.status, 200);
+    const libRow = await d1.prepare('SELECT is_deleted FROM user_library WHERE uid = ? AND game_key = ?').bind('user', junkKey).first();
+    assert.equal(libRow.is_deleted, 1);
+    assert.equal(await d1.prepare('SELECT * FROM user_sessions WHERE game_key = ?').bind(junkKey).first(), null);
+
+    const cacheRes = await worker.fetch(new Request('http://localhost/api/covers/cache', {
+      method: 'POST',
+      headers: { ...authHeader(token), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameKey: junkKey, title: 'Custom Junk App' }),
+    }), env);
+    assert.equal(cacheRes.status, 200);
+    assert.equal(await d1.prepare('SELECT * FROM game_covers WHERE game_key = ?').bind(junkKey).first(), null);
+
+    const npRes = await worker.fetch(new Request('http://localhost/api/community/now-playing', {
+      method: 'PUT',
+      headers: { ...authHeader(userToken), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playing: true, gameKey: junkKey, title: 'Custom Junk App' }),
+    }), env);
+    assert.equal(npRes.status, 200);
+    const npJson = await npRes.json();
+    assert.equal(npJson.playing, false);
+    assert.equal(npJson.filtered, true);
+  });
 });

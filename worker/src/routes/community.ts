@@ -1,6 +1,7 @@
 import { isProfilePreset, profilePresetPath } from "../../../src/shared/profile-presets.ts";
 import type { Env, RouteHandler } from "../types.ts";
-import { queueMetadataRefresh, refreshCatalogMetadata } from "../game-metadata.ts";
+import { refreshCatalogMetadata } from "../game-metadata.ts";
+import { canUsePublicRanks, ensureRankingSnapshot, monthlyGameSnapshot, snapshotReady, snapshotSql } from "../ranking-snapshots.ts";
 import { getMonthlyPlayerRankings, getMonthlyRankings } from "../monthly-rankings.ts";
 import { IDLE_APP_KEYS, IDLE_APP_TITLES } from "../ranking-eligibility.ts";
 import { currentRankingMonth } from "../../../src/shared/monthly.ts";
@@ -16,6 +17,7 @@ import {
   canonicalNonSteamGameTitleSql,
 } from "../../../src/shared/game-identity.ts";
 import { isNonGameEntry } from "../../../src/shared/non-game-filter.ts";
+import { isBlockedGameKey } from "../blocked-games.ts";
 import type { NowPlayingPlayer } from "../../../src/shared/community-live.ts";
 import type { GameClassification } from "../../../src/shared/types.ts";
 import {
@@ -1423,33 +1425,46 @@ export function registerCommunityRoutes(router: Router) {
     };
     const order = Object.hasOwn(orders, sort) ? orders[sort] : undefined;
     if (!order) throw new CommunityError("Invalid player sort");
+    const totals = `SELECT uid,COUNT(*) AS totalGames,
+      SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS completedGames,
+      SUM(MIN(playtime_minutes,${MAX_PLAYTIME_MINUTES})) AS totalMinutes,
+      SUM(MIN(recorded_playtime_minutes,${MAX_PLAYTIME_MINUTES})) AS recordedMinutes
+      FROM community_library WHERE uid IN (
+        SELECT uid FROM community_profiles WHERE share_library=1 AND suspended=0
+      ) GROUP BY uid`;
+    const shared = ctx.executionCtx && await ensureRankingSnapshot(env.DB, "players", totals);
     const rows = (await env.DB.prepare(`
+      WITH totals AS (${shared ? snapshotSql("players") : totals}),
+      leaders AS MATERIALIZED (
+        SELECT * FROM totals t WHERE ${visibleTo("t")}
+        ORDER BY ${order},t.uid ASC LIMIT ? OFFSET ?
+      )
       SELECT p.uid,p.nickname,p.bio,p.banner_game_url,
         COALESCE('/community/profile-presets/avatars/'||p.avatar_preset||'.svg',
-          u.photo_url) AS avatar_url,COUNT(*) AS totalGames,
-        SUM(CASE WHEN l.status='completed' THEN 1 ELSE 0 END) AS completedGames,
-        SUM(MIN(l.playtime_minutes,${MAX_PLAYTIME_MINUTES})) AS totalMinutes,
-        SUM(MIN(l.recorded_playtime_minutes,${MAX_PLAYTIME_MINUTES})) AS recordedMinutes
-      FROM community_profiles p JOIN community_library l ON l.uid=p.uid
+          u.photo_url) AS avatar_url,l.totalGames,l.completedGames,l.totalMinutes,l.recordedMinutes
+      FROM leaders l JOIN community_profiles p ON l.uid=p.uid
       LEFT JOIN users u ON u.uid=p.uid
-      WHERE p.share_library=1 AND p.suspended=0 AND ${visibleTo("p")}
-      GROUP BY p.uid ORDER BY ${order},p.uid ASC LIMIT ? OFFSET ?
+      WHERE p.share_library=1 AND p.suspended=0
+      ORDER BY ${order},p.uid ASC
     `).bind(uid, uid, limit + 1, offset).all<any>()).results || [];
 
     const topGamesByUid = new Map<string, any[]>();
     if (includeTopGames && rows.length > 0) {
       const uids = rows.slice(0, limit).map((r: any) => r.uid);
-      const placeholders = uids.map(() => "?").join(",");
       const gRows = (await env.DB.prepare(`
         SELECT l.uid, l.game_key, l.title, l.steam_id,
           COALESCE(gc.cover_url, l.cover_url) AS cover_url,
           gc.banner_url AS banner_url,
           l.status, l.playtime_minutes, l.recorded_playtime_minutes
-        FROM community_library l
+        FROM json_each(?) AS player
+        CROSS JOIN community_library l ON l.rowid IN (
+          SELECT g.rowid FROM community_library g
+          WHERE g.uid = player.value AND ${notIdleSql("g")}
+          ORDER BY g.playtime_minutes DESC, g.game_key LIMIT 3
+        )
         LEFT JOIN game_covers gc ON gc.game_key = LOWER(l.game_key)
-        WHERE l.uid IN (${placeholders}) AND ${notIdleSql("l")}
-        ORDER BY l.playtime_minutes DESC
-      `).bind(...uids).all<any>()).results || [];
+        ORDER BY l.playtime_minutes DESC, l.game_key
+      `).bind(JSON.stringify(uids)).all<any>()).results || [];
       for (const g of gRows) {
         const list = topGamesByUid.get(g.uid) || [];
         if (list.length < 3) {
@@ -2111,6 +2126,10 @@ async function handleNowPlayingActivityAction(
       steamId,
       { allowRemoteLookup: false },
     );
+    if (await isBlockedGameKey(env, rawGameKey, resolved.gameKey)) {
+      await clearCommunityNowPlaying(env, user.uid);
+      return jsonResponse({ ok: true, playing: false, filtered: true });
+    }
     const displayTitle = canonicalNonSteamGameTitle(resolved.gameKey, title);
     const directCover = publicUrl(b.coverUrl);
     const directBanner = publicUrl(b.bannerUrl);
@@ -3311,11 +3330,65 @@ async function handleNowPlayingActivityAction(
       success: true,
     });
   });
+  const steamTitleMatch = (titleExpr: string) =>
+    `(SELECT CAST(g2.steam_id AS TEXT) FROM game_covers g2
+      WHERE g2.steam_id>0 AND g2.steam_id<2147483647
+        AND LOWER(TRIM(g2.title))=LOWER(TRIM(${titleExpr}))
+      ORDER BY g2.steam_id ASC LIMIT 1)`;
+  const reviewKey = `CASE
+    WHEN r.game_key GLOB 's_[0-9]*' THEN SUBSTR(r.game_key,3)
+    WHEN r.game_key LIKE 't_%' OR r.game_key='2147483647'
+      THEN COALESCE(${steamTitleMatch("r.game_title")},${canonicalNonSteamGameKeySql("r.game_key")})
+    ELSE ${canonicalNonSteamGameKeySql("r.game_key")} END`;
+
+  // A bounded, viewer-safe index for local typeahead. Never aggregate player libraries here.
+  add("GET", "/game-suggestions", async (request, env, ctx) => {
+    const uid = await viewer(request, env);
+    const catalog = ctx.url.searchParams.get("catalog") === "1";
+    const fromRanking = ctx.executionCtx && await canUsePublicRanks(env.DB, uid) && await snapshotReady(env.DB, "games");
+    const sql = fromRanking
+      ? `SELECT gameKey,title,coverUrl,steamId,averageScore,reviewCount FROM (${snapshotSql("games")})
+         WHERE ${catalog ? "1" : "reviewCount>0"}`
+      : `WITH visible AS (
+        SELECT ${reviewKey} AS gameKey, r.uid, r.score, r.game_title, r.cover_url
+        FROM ratings r
+        LEFT JOIN community_profiles p ON p.uid=r.uid
+        LEFT JOIN community_review_meta m ON m.uid=r.uid AND m.game_key=r.game_key
+        WHERE COALESCE(p.suspended,0)=0 AND COALESCE(m.hidden,0)=0 AND ${visibleTo("r")}
+      ), reviews AS (
+        SELECT gameKey, MAX(game_title) AS title, MAX(cover_url) AS coverUrl,
+          AVG(score) AS averageScore, COUNT(DISTINCT uid) AS reviewCount
+        FROM visible GROUP BY gameKey
+      ), games AS (
+        SELECT r.gameKey, COALESCE(c.title,r.title) AS title,
+          COALESCE(c.cover_url,r.coverUrl) AS coverUrl, c.steam_id AS steamId,
+          r.averageScore, r.reviewCount
+        FROM reviews r LEFT JOIN game_covers c ON c.game_key=r.gameKey
+        ${catalog ? `UNION ALL
+          SELECT game_key, title, cover_url, steam_id, NULL, 0 FROM game_covers c
+          WHERE game_key NOT IN (SELECT gameKey FROM reviews)` : ""}
+      )
+      SELECT gameKey, ${canonicalNonSteamGameTitleSql("gameKey","title")} AS title,
+        coverUrl, steamId, averageScore, reviewCount FROM games
+      WHERE LOWER(gameKey) NOT IN ${IDLE_APP_KEYS}
+        AND LOWER(TRIM(title)) NOT IN ${IDLE_APP_TITLES}
+        AND LOWER(TRIM(title)) NOT IN ('bubg','bupg','bugb')`;
+    const rows = await env.DB.prepare(`${sql}
+      ORDER BY averageScore DESC, reviewCount DESC, title COLLATE NOCASE, gameKey LIMIT 1000
+    `).bind(...(fromRanking ? [] : [uid, uid])).all<{ gameKey: string; title: string; steamId: number | null; coverUrl: string | null }>();
+    return jsonResponse({ items: (rows.results || []).map(row => ({
+      ...row,
+      steamId: row.steamId ?? (/^\d+$/.test(row.gameKey) ? Number(row.gameKey) : null),
+      coverUrl: publicUrl(row.coverUrl),
+    })) });
+  });
+
   add("GET", "/rankings/monthly", async (_request, env, ctx) => {
     const month = ctx.url.searchParams.get("month") || currentRankingMonth();
     const limit = Number(ctx.url.searchParams.get("limit") || 20);
-    const result = await getMonthlyRankings(env, month, limit);
-    queueMetadataRefresh(env, ctx.executionCtx);
+    const result = ctx.executionCtx
+      ? await monthlyGameSnapshot(env, month, limit)
+      : await getMonthlyRankings(env, month, limit);
     return jsonResponse(result);
   });
   add("GET", "/rankings", async (request, env, ctx) => {
@@ -3325,7 +3398,6 @@ async function handleNowPlayingActivityAction(
     const classification = ctx.url.searchParams.get("classification") || "all";
     if (!["all", "online", "hybrid", "offline", "unknown"].includes(classification))
       throw new CommunityError("Invalid game classification");
-    queueMetadataRefresh(env, ctx.executionCtx);
     const query = text(ctx.url.searchParams.get("q"), 80);
     const isPubgQuery = /^(pubg|bubg|bupg|bugb)(\s+.*)?$/i.test(query);
     const search = `%${(isPubgQuery ? "pubg" : query).replace(/[\\%_]/g, "\\$&")}%`;
@@ -3333,34 +3405,22 @@ async function handleNowPlayingActivityAction(
       throw new CommunityError("Invalid ranking sort");
     const order =
       sort === "hours"
-        ? "recordedMinutes DESC,players DESC,COALESCE(r.averageScore,0) DESC,COALESCE(r.reviewCount,0) DESC"
+        ? "recordedMinutes DESC,players DESC,COALESCE(averageScore,0) DESC,COALESCE(reviewCount,0) DESC"
         : sort === "completed"
-          ? "completedPlayers DESC,recordedMinutes DESC,COALESCE(r.averageScore,0) DESC"
+          ? "completedPlayers DESC,recordedMinutes DESC,COALESCE(averageScore,0) DESC"
         : sort === "score"
           ? "averageScore DESC,reviewCount DESC,recordedMinutes DESC"
-          : "players DESC,recordedMinutes DESC,COALESCE(r.averageScore,0) DESC,COALESCE(r.reviewCount,0) DESC";
+          : "players DESC,recordedMinutes DESC,COALESCE(averageScore,0) DESC,COALESCE(reviewCount,0) DESC";
     const catalogKey = `CASE WHEN steam_id>0 AND steam_id<2147483647 THEN CAST(steam_id AS TEXT)
       WHEN game_key GLOB 's_[0-9]*' THEN SUBSTR(game_key,3)
       ELSE ${canonicalNonSteamGameKeySql("game_key")} END`;
-    const steamTitleMatch = (titleExpr: string) =>
-      `(SELECT CAST(g2.steam_id AS TEXT) FROM game_covers g2
-        WHERE g2.steam_id>0 AND g2.steam_id<2147483647
-          AND LOWER(TRIM(g2.title))=LOWER(TRIM(${titleExpr}))
-        ORDER BY g2.steam_id ASC LIMIT 1)`;
     const libraryKey = `CASE
       WHEN l.steam_id>0 AND l.steam_id<2147483647 THEN CAST(l.steam_id AS TEXT)
       WHEN l.game_key GLOB 's_[0-9]*' THEN SUBSTR(l.game_key,3)
-      WHEN (l.game_key LIKE 't_%' OR l.game_key='2147483647') AND ${steamTitleMatch("l.title")} IS NOT NULL THEN ${steamTitleMatch("l.title")}
+      WHEN l.game_key LIKE 't_%' OR l.game_key='2147483647' THEN COALESCE(${steamTitleMatch("l.title")},${canonicalNonSteamGameKeySql("l.game_key")})
       ELSE ${canonicalNonSteamGameKeySql("l.game_key")} END`;
-    const reviewKey = `CASE
-      WHEN r.game_key GLOB 's_[0-9]*' THEN SUBSTR(r.game_key,3)
-      WHEN (r.game_key LIKE 't_%' OR r.game_key='2147483647') AND ${steamTitleMatch("r.game_title")} IS NOT NULL THEN ${steamTitleMatch("r.game_title")}
-      ELSE ${canonicalNonSteamGameKeySql("r.game_key")} END`;
     const metadataKey = canonicalNonSteamGameKeySql("gm.game_key");
-    const rows =
-      (
-        await env.DB.prepare(
-          `WITH catalog AS (
+    const aggregates = `WITH catalog AS (
       SELECT ${catalogKey} AS game_key,
         MAX(${canonicalNonSteamGameTitleSql(catalogKey, "title")}) AS title,
         MAX(CASE WHEN steam_id>0 AND steam_id<2147483647 THEN steam_id ELSE NULL END) AS steamId,
@@ -3389,8 +3449,8 @@ async function handleNowPlayingActivityAction(
       GROUP BY l.uid,${libraryKey}
     ), libraries AS (
       SELECT game_key,MAX(title) AS title,MAX(steamId) AS steamId,MAX(coverUrl) AS coverUrl,
-        COUNT(DISTINCT CASE WHEN totalMinutes>0 OR status IN ('completed','playing','paused','dropped') THEN uid END) AS players,
-        COUNT(DISTINCT CASE WHEN status='completed' THEN uid END) AS completedPlayers,
+        COUNT(*) FILTER (WHERE totalMinutes>0 OR status IN ('completed','playing','paused','dropped')) AS players,
+        COUNT(*) FILTER (WHERE status='completed') AS completedPlayers,
         SUM(totalMinutes) AS totalMinutes,SUM(recordedMinutes) AS recordedMinutes
       FROM library_users GROUP BY game_key
     ), reviews AS (
@@ -3412,17 +3472,22 @@ async function handleNowPlayingActivityAction(
       COALESCE(l.players,0) AS players,COALESCE(l.completedPlayers,0) AS completedPlayers,COALESCE(l.totalMinutes,0) AS totalMinutes,COALESCE(l.recordedMinutes,0) AS recordedMinutes,r.averageScore,COALESCE(r.reviewCount,0) AS reviewCount
     FROM game_keys k LEFT JOIN catalog c ON c.game_key=k.game_key LEFT JOIN libraries l ON l.game_key=k.game_key LEFT JOIN reviews r ON r.game_key=k.game_key
     LEFT JOIN metadata gm ON gm.game_key=k.game_key
-    WHERE ${isPubgQuery ? "(k.game_key='578080' OR COALESCE(c.steamId,l.steamId)=578080 OR COALESCE(c.title,l.title,r.title) LIKE ? ESCAPE '\\')" : "COALESCE(c.title,l.title,r.title) LIKE ? ESCAPE '\\'"}
-      AND LOWER(k.game_key) NOT IN ${IDLE_APP_KEYS}
+    WHERE LOWER(k.game_key) NOT IN ${IDLE_APP_KEYS}
       AND LOWER(TRIM(COALESCE(c.title,l.title,r.title,''))) NOT IN ${IDLE_APP_TITLES}
-      AND LOWER(TRIM(COALESCE(c.title,l.title,r.title,''))) NOT IN ('bubg','bupg','bugb')
-      ${sort === "score" ? "AND COALESCE(r.reviewCount,0)>=1" : ""}
-      ${classification === "offline" ? "AND COALESCE(gm.classification,'unknown') IN ('offline','hybrid')" : classification !== "all" ? "AND COALESCE(gm.classification,'unknown')=?" : ""}
-    ORDER BY ${order},title COLLATE NOCASE,gameKey LIMIT ? OFFSET ?`,
-        )
-          .bind(uid, uid, uid, uid, search, ...(classification !== "all" && classification !== "offline" ? [classification] : []), limit + 1, offset)
-          .all<any>()
-      ).results || [];
+      AND LOWER(TRIM(COALESCE(c.title,l.title,r.title,''))) NOT IN ('bubg','bupg','bugb')`;
+
+    // Text searches and subsequent pages bypass the edge cache. Check visibility
+    // here too before using the same public totals for any sort and classification.
+    const shared = ctx.executionCtx && await canUsePublicRanks(env.DB, uid)
+      && await ensureRankingSnapshot(env.DB, "games", aggregates);
+    const rows = (await env.DB.prepare(`
+      SELECT * FROM (${shared ? snapshotSql("games") : aggregates})
+      WHERE ${isPubgQuery ? "(gameKey='578080' OR steamId=578080 OR title LIKE ? ESCAPE '\\')" : "title LIKE ? ESCAPE '\\'"}
+        ${sort === "score" ? "AND reviewCount>=1" : ""}
+        ${classification === "offline" ? "AND classification IN ('offline','hybrid')" : classification !== "all" ? "AND classification=?" : ""}
+      ORDER BY ${order},title COLLATE NOCASE,gameKey LIMIT ? OFFSET ?`)
+      .bind(...(shared ? [] : [uid, uid, uid, uid]), search, ...(classification !== "all" && classification !== "offline" ? [classification] : []), limit + 1, offset)
+      .all<any>()).results || [];
     return jsonResponse(
       page(
         rows.map((r) => ({

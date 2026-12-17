@@ -16,6 +16,7 @@ import {
   normalizePlaytimeTotal,
 } from '../../../src/shared/playtime.ts';
 import { isNonGameEntry, isNonGameKey } from '../../../src/shared/non-game-filter.ts';
+import { getBlockedGameKeysForList } from '../blocked-games.ts';
 import {
   canonicalNonSteamGameKey,
   canonicalNonSteamGameKeySql,
@@ -555,16 +556,31 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
     }
   }
 
-  const blockedGameKeys = new Set<string>();
-  try {
-    const blockedRows = await env.DB.prepare('SELECT game_key FROM blocked_game_keys LIMIT 500')
-      .all<{ game_key: string }>();
-    for (const row of blockedRows.results || []) {
-      if (row.game_key) blockedGameKeys.add(String(row.game_key).toLowerCase());
+  const candidateBlockedKeys: string[] = [];
+  for (const item of items) {
+    if (!item || typeof item.gameKey !== 'string' || !item.gameKey.trim()) continue;
+    const rawKey = item.gameKey.trim();
+    candidateBlockedKeys.push(rawKey);
+    if (rawKey.startsWith('t_')) {
+      candidateBlockedKeys.push(canonicalNonSteamGameKey(rawKey));
     }
-  } catch {
-    // Non-fatal if migration not yet applied
+    const rawTitle = typeof item.title === 'string' ? item.title.trim() : '';
+    const mappedSteamId = rawKey.startsWith('t_') && rawTitle
+      ? steamIdByLowerTitle.get(rawTitle.toLowerCase())
+      : null;
+    if (mappedSteamId && mappedSteamId > 0 && mappedSteamId < 2147483647) {
+      candidateBlockedKeys.push(String(mappedSteamId), `s_${mappedSteamId}`);
+    }
   }
+  for (const s of rawSessions) {
+    if (!s || typeof s.gameKey !== 'string' || !s.gameKey.trim()) continue;
+    const rawKey = s.gameKey.trim();
+    candidateBlockedKeys.push(rawKey);
+    if (rawKey.startsWith('t_')) {
+      candidateBlockedKeys.push(canonicalNonSteamGameKey(rawKey));
+    }
+  }
+  const blockedGameKeys = await getBlockedGameKeysForList(env, candidateBlockedKeys);
 
   const libStmts: any[] = [];
   for (const item of items) {
@@ -592,7 +608,11 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
     const title = gameKey.startsWith('t_')
       ? canonicalNonSteamGameTitle(gameKey, rawTitle)
       : rawTitle;
-    if (isNonGameEntry({ gameKey, title, steamId }) || blockedGameKeys.has(gameKey.toLowerCase())) {
+    if (
+      isNonGameEntry({ gameKey, title, steamId }) ||
+      blockedGameKeys.has(rawGameKey.toLowerCase()) ||
+      blockedGameKeys.has(gameKey.toLowerCase())
+    ) {
       continue;
     }
     const coverUrl = isValidStoredCoverUrl(item.coverUrl) ? item.coverUrl.trim() : null;
@@ -792,8 +812,16 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
       const stmts: any[] = [];
       for (const s of rawSessions) {
         if (!s || typeof s.gameKey !== 'string' || !s.gameKey.trim()) continue;
-        const gameKey = s.gameKey.trim();
-        if (isNonGameKey(gameKey)) continue;
+        const rawKey = s.gameKey.trim();
+        const gameKey = rawKey.startsWith('t_') ? canonicalNonSteamGameKey(rawKey) : rawKey;
+        if (
+          isNonGameKey(rawKey) ||
+          isNonGameKey(gameKey) ||
+          blockedGameKeys.has(rawKey.toLowerCase()) ||
+          blockedGameKeys.has(gameKey.toLowerCase())
+        ) {
+          continue;
+        }
         const source = typeof s.source === 'string' && s.source.trim() ? s.source.trim().slice(0, 32) : 'tracker';
         if (source === 'manual') continue;
         const startTime = typeof s.startTime === 'string' && s.startTime.trim() ? s.startTime.trim().slice(0, 48) : '';
