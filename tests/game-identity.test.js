@@ -5,6 +5,7 @@ import {
   canonicalNonSteamGameKeyFromTitle,
   canonicalNonSteamGameTitle,
 } from "../src/shared/game-identity.ts";
+import { isNonGameEntry } from "../src/shared/non-game-filter.ts";
 
 test("non-Steam titles keep stable keys across case and punctuation changes", () => {
   assert.equal(canonicalNonSteamGameKeyFromTitle("VALORANT"), "t_valorant");
@@ -25,9 +26,31 @@ test("League of Legends aliases converge, including short Vietnamese and Riot cl
 test("FC Online aliases converge on t_fconline", () => {
   assert.equal(canonicalNonSteamGameKeyFromTitle("FC Online"), "t_fconline");
   assert.equal(canonicalNonSteamGameKeyFromTitle("FC ONLINE"), "t_fconline");
+  assert.equal(canonicalNonSteamGameKeyFromTitle("FC Online Vietnam"), "t_fconline");
+  assert.equal(canonicalNonSteamGameKeyFromTitle("FC Online VN"), "t_fconline");
   assert.equal(canonicalNonSteamGameKeyFromTitle("EA Sports FC Online"), "t_fconline");
   assert.equal(canonicalNonSteamGameKeyFromTitle("FIFA Online 4"), "t_fconline");
   assert.equal(canonicalNonSteamGameKey("t_easportsfconline"), "t_fconline");
+  assert.equal(canonicalNonSteamGameKey("t_fconlinevietnam"), "t_fconline");
+  assert.equal(canonicalNonSteamGameTitle("t_fconlinevietnam", "FC Online Vietnam"), "FC Online");
+});
+
+test("non-game filter blocks BattlEye, Skype, Local AI Host, and Game PP without false positives", () => {
+  assert.equal(isNonGameEntry({ gameKey: "t_tslgamebe", title: "Tsl Game_BE" }), true);
+  assert.equal(isNonGameEntry({ gameKey: "t_skypeforbusiness", title: "Skype for Business" }), true);
+  assert.equal(
+    isNonGameEntry({
+      gameKey: "t_localaihostformicrosoft365andplatformx64",
+      title: "Local AI Host for Microsoft 365 and Platform x64.",
+    }),
+    true,
+  );
+  assert.equal(isNonGameEntry({ gameKey: "t_gamepp", title: "Game PP" }), true);
+  assert.equal(isNonGameEntry({ gameKey: "t_wpsspreadsheets", title: "WPS Spreadsheets" }), true);
+  assert.equal(canonicalNonSteamGameKeyFromTitle("StarCraft II: Battle Chest"), "t_starcraftii");
+  assert.equal(canonicalNonSteamGameKey("t_starcraftiibattlechest"), "t_starcraftii");
+  assert.equal(isNonGameEntry({ gameKey: "t_cube", title: "Cube" }), false);
+  assert.equal(isNonGameEntry({ gameKey: "578080", title: "PUBG: BATTLEGROUNDS", steamId: 578080 }), false);
 });
 
 test("Teamfight Tactics and TFT aliases converge on t_teamfighttactics", () => {

@@ -384,7 +384,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   }, [timelineData, effectiveSelectedYear]);
 
   return (
-    <div data-tour="timeline-view-root" className="relative pb-24 animate-in fade-in duration-200">
+    <div className="relative pb-24 animate-in fade-in duration-200">
       {/* Timeline Header Info */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amd-border bg-gradient-to-r from-amd-card via-[#1a1e2c] to-amd-card p-4 shadow-lg">
         <div className="flex items-center gap-3">

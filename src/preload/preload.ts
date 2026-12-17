@@ -596,12 +596,6 @@ const electronAPI: ElectronAPI = {
   importScannedGames: (payload: any): Promise<LocalGameScanSummary> => {
     return ipcRenderer.invoke('games:importScanned', payload);
   },
-  getTourStatus: (): Promise<{ completed: boolean }> => {
-    return ipcRenderer.invoke('tour:getStatus');
-  },
-  markTourCompleted: (): Promise<{ completed: boolean }> => {
-    return ipcRenderer.invoke('tour:markCompleted');
-  },
 
   // Live Power, Overlay & Electricity Statistics
   getLivePowerSnapshot: (): Promise<LivePowerSnapshot> => {

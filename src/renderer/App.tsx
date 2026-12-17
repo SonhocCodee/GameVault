@@ -57,7 +57,6 @@ import {
   THEME_UPDATE_INTRO_STORAGE_KEY,
   shouldShowThemeUpdateIntro,
 } from './components/ThemeUpdateIntroDialog.js';
-import { FeatureTourOverlay, FEATURE_TOUR_STORAGE_KEY } from './components/FeatureTourOverlay.js';
 import { CompletionReminderBanner } from './components/CompletionReminderBanner.js';
 import {
   findCompletionReminderCandidates,
@@ -156,8 +155,6 @@ export default function App() {
   const [loading, setLoading] = useState<boolean>(true);
   const [firstRunOpen, setFirstRunOpen] = useState<boolean>(false);
   const [onboardingChecked, setOnboardingChecked] = useState<boolean>(false);
-  const [featureTourOpen, setFeatureTourOpen] = useState<boolean>(false);
-  const [tourCanSkip, setTourCanSkip] = useState<boolean>(false);
   const [page, setPage] = useState<Page>({ view: 'library' });
   const { view } = page;
   const selectedGameId = page.view === 'detail' ? page.id : null;
@@ -305,13 +302,13 @@ export default function App() {
     };
   }, [authStatus?.profile?.uid, finishThemeDemo]);
   useEffect(() => {
-    if (!authStatus?.loggedIn || loading || !onboardingChecked || firstRunOpen || featureTourOpen) return;
+    if (!authStatus?.loggedIn || loading || !onboardingChecked || firstRunOpen) return;
     // A link may arrive before React mounts or while the user signs in.
     const onInvite = () => openShop('invite');
     if (localStorage.getItem('gamevault-invite')) onInvite();
     window.addEventListener('gamevault-invite', onInvite);
     return () => window.removeEventListener('gamevault-invite', onInvite);
-  }, [authStatus?.loggedIn, loading, onboardingChecked, firstRunOpen, featureTourOpen, openShop]);
+  }, [authStatus?.loggedIn, loading, onboardingChecked, firstRunOpen, openShop]);
   const [highlightPrompt, setHighlightPrompt] = useState<{ key: number; payload: HighlightPromptPayload } | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -647,7 +644,6 @@ export default function App() {
       !onboardingChecked ||
       firstRunOpen ||
       bugModalOpen ||
-      featureTourOpen ||
       discordLinkModal.open
     ) {
       return;
@@ -667,7 +663,6 @@ export default function App() {
           loggedIn: true,
           firstRunOpen,
           bugModalOpen,
-          featureTourOpen,
           discordLinked: profile.discordLinked,
           pendingPostUpdatePrompt: pendingPostUpdateDiscordPrompt,
           dismissedVersions: dismissedPostUpdateDiscordVersions,
@@ -690,7 +685,6 @@ export default function App() {
           discordLinked: profile.discordLinked,
           firstRunOpen,
           bugModalOpen,
-          featureTourOpen,
           pendingInvite: profile.pendingInviteNotification ?? null,
           liveNotify: pendingLiveInviteEvent,
           dismissedInviteIds,
@@ -717,7 +711,6 @@ export default function App() {
           uid,
           firstRunOpen,
           bugModalOpen,
-          featureTourOpen,
           discordLinked: profile.discordLinked,
           dismissedUids: dismissedLoginDiscordUids,
         })
@@ -784,7 +777,6 @@ export default function App() {
     onboardingChecked,
     firstRunOpen,
     bugModalOpen,
-    featureTourOpen,
     discordLinkModal.open,
     pendingPostUpdateDiscordPrompt,
     dismissedPostUpdateDiscordVersions,
@@ -913,34 +905,6 @@ export default function App() {
   useEffect(() => {
     void refreshOnboardingState();
   }, [refreshOnboardingState]);
-
-  useEffect(() => {
-    if (!onboardingChecked || firstRunOpen || loading || bugModalOpen) return;
-    let cancelled = false;
-    const checkTour = async () => {
-      try {
-        if (window.electronAPI?.getTourStatus) {
-          const res = await window.electronAPI.getTourStatus();
-          if (!cancelled && !res?.completed) {
-            setTourCanSkip(false);
-            setFeatureTourOpen(true);
-          }
-          return;
-        }
-        if (!localStorage.getItem(FEATURE_TOUR_STORAGE_KEY) && !cancelled) {
-          setTourCanSkip(false);
-          setFeatureTourOpen(true);
-        }
-      } catch {
-        // best-effort
-      }
-    };
-    const timer = setTimeout(() => { void checkTour(); }, 450);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [onboardingChecked, firstRunOpen, loading, bugModalOpen, authStatus?.profile?.uid]);
 
   const handleFirstRunLogin = async () => {
     if (!window.electronAPI?.login) return;
@@ -1077,7 +1041,6 @@ export default function App() {
         loading,
         firstRunOpen,
         bugModalOpen,
-        featureTourOpen,
         discordModalOpen: discordLinkModal.open,
         scanPreviewOpen: Boolean(scanPreview),
         pendingPostUpdateScan,
@@ -1118,7 +1081,6 @@ export default function App() {
     loading,
     firstRunOpen,
     bugModalOpen,
-    featureTourOpen,
     discordLinkModal.open,
     scanPreview,
     pendingPostUpdateScan,
@@ -1782,38 +1744,6 @@ export default function App() {
     }
   };
 
-  const handleTourSwitchView = useCallback((nextView: 'library' | 'community') => {
-    setCommunitySearch(undefined);
-    setCommunityGame(null);
-    setView(nextView);
-  }, []);
-
-  const handleTourOpenGameDetail = useCallback((gameId: number) => {
-    setView(gameId);
-  }, []);
-
-  const handleTourSetSettingsOpen = useCallback((open: boolean, tab?: 'hotkey' | 'paths') => {
-    setSettingsModalOpen(open);
-    if (open && tab) {
-      setTimeout(() => {
-        window.dispatchEvent(new CustomEvent('gv-tour-settings-tab', { detail: { tab } }));
-      }, 40);
-    }
-  }, []);
-
-  const handleTourSetSearchQuery = useCallback((q: string) => {
-    setSearchQuery(q);
-  }, []);
-
-  const handleTourSetLibraryLayout = useCallback((layout: 'grid' | 'timeline') => {
-    setLibraryLayout(layout);
-  }, []);
-
-  const handleTourClose = useCallback(() => {
-    setFeatureTourOpen(false);
-    void fetchGames();
-  }, [fetchGames]);
-
   return (
     <div
       onClickCapture={replayPaperSelection} className="gv-app-shell min-h-screen bg-amd-dark text-amd-text"
@@ -1879,10 +1809,6 @@ export default function App() {
         }}
         onOpenNotifications={showNotifications}
         unreadCount={unreadCount}
-        onOpenFeatureTour={() => {
-          setTourCanSkip(true);
-          setFeatureTourOpen(true);
-        }}
         hasUpdateBadge={updateBanner?.state === 'downloaded' || Boolean(postUpdateInfo?.justUpdated)}
         onEnrichCovers={handleEnrichCovers}
         onScanLocalGames={handleScanLocalGames}
@@ -1914,7 +1840,6 @@ export default function App() {
         {view === 'library' &&
           authStatus?.loggedIn &&
           !firstRunOpen &&
-          !featureTourOpen &&
           completionReminders.length > 0 && (
             <CompletionReminderBanner
               candidates={completionReminders}
@@ -2853,25 +2778,6 @@ export default function App() {
           }
         }}
         onClose={() => setQuickInviteModalOpen(false)}
-      />
-
-      <FeatureTourOverlay
-        isOpen={featureTourOpen}
-        canSkip={tourCanSkip}
-        currentView={view === 'power' ? 'library' : view}
-        selectedGameId={selectedGameId}
-        searchQuery={searchQuery}
-        isLoggedIn={Boolean(authStatus?.loggedIn)}
-        addGameModalOpen={addGameModalOpen}
-        bugModalOpen={bugModalOpen}
-        pausedByModal={addGameModalOpen || bugModalOpen || syncModalOpen || wishlistModalOpen || discordLinkModal.open || quickInviteModalOpen || view === 'power'}
-        onSwitchView={handleTourSwitchView}
-        onOpenGameDetail={handleTourOpenGameDetail}
-        onSetLibraryLayout={handleTourSetLibraryLayout}
-        onRefreshGames={fetchGames}
-        onSetSettingsOpen={handleTourSetSettingsOpen}
-        onSetSearchQuery={handleTourSetSearchQuery}
-        onClose={handleTourClose}
       />
 
       {/* Real-time Floating Toast Notification */}

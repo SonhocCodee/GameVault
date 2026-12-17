@@ -343,7 +343,6 @@ export function CommunityHub({
   const [composerFiles, setComposerFiles] = useState<File[]>([]);
   const [composerInitialBody, setComposerInitialBody] = useState<string>("");
   const [composerSessionKey, setComposerSessionKey] = useState<number>(0);
-  const [tourComposerArmed, setTourComposerArmed] = useState<boolean>(false);
 
   const [query, setQuery] = useState("");
   const [gameQuery, setGameQuery] = useState("");
@@ -1666,35 +1665,6 @@ export function CommunityHub({
   }, [embedded, shellRequest, switchTab, navigate]);
 
   useEffect(() => {
-    const onTourSwitch = (e: Event) => {
-      const detail = (e as CustomEvent<{ tab?: Tab }>).detail;
-      if (detail?.tab) {
-        switchTab(detail.tab);
-      }
-    };
-    const onTourArmComposer = (e: Event) => {
-      const detail = (e as CustomEvent<{ body?: string }>).detail;
-      switchTab("feed");
-      setComposer(false);
-      setComposerGame(undefined);
-      setComposerInitialBody(detail?.body || "Xin chào mọi người, mình là người mới!");
-      setTourComposerArmed(true);
-    };
-    const onTourOpenComposer = (e: Event) => {
-      const detail = (e as CustomEvent<{ body?: string }>).detail;
-      switchTab("feed");
-      setComposerKind("thought");
-      setComposerInitialBody(detail?.body || "Xin chào mọi người, mình là người mới!");
-      setComposerGame(undefined);
-      setComposerSessionKey((k) => k + 1);
-      setComposer(true);
-    };
-    const onTourCloseComposer = () => {
-      setTourComposerArmed(false);
-      setComposer(false);
-      setComposerInitialBody("");
-      setComposerGame(undefined);
-    };
     const onOpenComposer = () => {
       try { sessionStorage.removeItem("gv_pending_open_composer"); } catch { /* ignore */ }
       switchTab("feed");
@@ -1710,16 +1680,8 @@ export function CommunityHub({
       }
     } catch { /* ignore */ }
     window.addEventListener("gv-open-community-composer", onOpenComposer);
-    window.addEventListener("gv-tour-switch-tab", onTourSwitch);
-    window.addEventListener("gv-tour-arm-composer", onTourArmComposer);
-    window.addEventListener("gv-tour-open-composer", onTourOpenComposer);
-    window.addEventListener("gv-tour-close-composer", onTourCloseComposer);
     return () => {
       window.removeEventListener("gv-open-community-composer", onOpenComposer);
-      window.removeEventListener("gv-tour-switch-tab", onTourSwitch);
-      window.removeEventListener("gv-tour-arm-composer", onTourArmComposer);
-      window.removeEventListener("gv-tour-open-composer", onTourOpenComposer);
-      window.removeEventListener("gv-tour-close-composer", onTourCloseComposer);
     };
   }, [games, steamTopOffline, steamTopOnline]);
 
@@ -1955,13 +1917,6 @@ export function CommunityHub({
               type="button"
               key={id as string}
               style={id === "shop" && !shopCatalog.length ? { visibility: "hidden" } : undefined}
-              data-tour={
-                id === "discover"
-                  ? "community-top-alltime"
-                  : id === "monthly"
-                    ? "community-top-monthly"
-                    : undefined
-              }
               aria-pressed={
                 tab === id && !hasRoute
               }
@@ -2676,7 +2631,7 @@ export function CommunityHub({
         <section className="gv-stack">
           {postQuery && <div className="gv-top"><h2>Bài viết về {postQuery}</h2>
             <button type="button" onClick={() => setPostQuery("")}><X size={14} /> Xóa tìm kiếm</button></div>}
-          <div className="gv-fb-composer-bar" data-tour="community-post-composer">
+          <div className="gv-fb-composer-bar">
                 <div className="gv-actions" style={{ gap: 12 }}>
                   <Avatar
                     name={me?.nickname || "P"}
@@ -2790,23 +2745,20 @@ export function CommunityHub({
                   initialFiles={composerFiles}
                   initialKind={composerKind}
                   initialBody={composerInitialBody}
-                  tourRequireTutorial={tourComposerArmed}
                   onPosted={(postId) => {
-                    setTourComposerArmed(false);
                     setComposer(false);
                     setComposerGame(undefined);
                     setComposerFiles([]);
                     setComposerInitialBody("");
                     tabCache.invalidate("shop:me");
                     showToast("Đã đăng bài lên bảng tin!");
-                    window.dispatchEvent(new CustomEvent("gv-tour-post-published"));
                     void addNewFeedPost(postId);
                   }}
                   onCancel={() => {
                     setComposer(false);
                     setComposerGame(undefined);
                     setComposerFiles([]);
-                    if (!tourComposerArmed) setComposerInitialBody("");
+                    setComposerInitialBody("");
                   }}
                 />
               )}
@@ -2895,7 +2847,6 @@ export function CommunityHub({
                   ref={fitFeedSidebar}
                   className="gv-feed-sidebar"
                   aria-label="Hoạt động trực tiếp và Top game Steam"
-                  data-tour="steam-top"
                 >
                   {(() => {
                     const sidebarItems: Array<{
@@ -3894,7 +3845,7 @@ export function CommunityHub({
         />
       ) : tab === "discover" ? (
         /* TAB: TOP GAME */
-        <section className="gv-stack" data-tour="community-discover-panel">
+        <section className="gv-stack">
           <div className="gv-top">
             <div>
               <h2>Top game cộng đồng</h2>
@@ -4714,7 +4665,7 @@ export function CommunityHub({
           )}
         </section>
       ) : tab === "monthly" ? (
-        <div data-tour="community-monthly-panel">
+        <div>
           <MonthlyRankings api={api} onGame={onGame} month={monthlyMonth} onMonthChange={setMonthlyMonth} cache={tabCache} />
         </div>
       ) : null}

@@ -2013,19 +2013,17 @@ describe('M4: Discord Prompt State Logic, Live Feed & Web Safety', () => {
         loggedIn: false,
         firstRunOpen: false,
         bugModalOpen: false,
-        featureTourOpen: false,
         discordLinked: false,
         pendingPostUpdatePrompt: sticky,
       }),
       false,
     );
-    for (const blocker of ['firstRunOpen', 'bugModalOpen', 'featureTourOpen']) {
+    for (const blocker of ['firstRunOpen', 'bugModalOpen']) {
       assert.equal(
         shouldPromptDiscordPostUpdate({
           loggedIn: true,
           firstRunOpen: blocker === 'firstRunOpen',
           bugModalOpen: blocker === 'bugModalOpen',
-          featureTourOpen: blocker === 'featureTourOpen',
           discordLinked: false,
           pendingPostUpdatePrompt: sticky,
         }),
@@ -2034,13 +2032,12 @@ describe('M4: Discord Prompt State Logic, Live Feed & Web Safety', () => {
       );
     }
 
-    // Once BugAndUpdateModal/FirstRun/Tour close, sticky prompt triggers even after justUpdated was acknowledged
+    // Once BugAndUpdateModal/FirstRun close, sticky prompt triggers even after justUpdated was acknowledged
     assert.equal(
       shouldPromptDiscordPostUpdate({
         loggedIn: true,
         firstRunOpen: false,
         bugModalOpen: false,
-        featureTourOpen: false,
         discordLinked: false,
         pendingPostUpdatePrompt: sticky,
         dismissedVersions: [],
@@ -2054,7 +2051,6 @@ describe('M4: Discord Prompt State Logic, Live Feed & Web Safety', () => {
         loggedIn: true,
         firstRunOpen: false,
         bugModalOpen: false,
-        featureTourOpen: false,
         discordLinked: false,
         pendingPostUpdatePrompt: sticky,
         dismissedVersions: new Set(['1.0.41']),
@@ -2066,7 +2062,6 @@ describe('M4: Discord Prompt State Logic, Live Feed & Web Safety', () => {
         loggedIn: true,
         firstRunOpen: false,
         bugModalOpen: false,
-        featureTourOpen: false,
         discordLinked: true,
         pendingPostUpdatePrompt: sticky,
       }),
@@ -2196,7 +2191,6 @@ describe('M4: Discord Prompt State Logic, Live Feed & Web Safety', () => {
         uid: 'u1',
         firstRunOpen: false,
         bugModalOpen: false,
-        featureTourOpen: false,
         discordLinked: false,
       }),
       false,
@@ -2207,7 +2201,6 @@ describe('M4: Discord Prompt State Logic, Live Feed & Web Safety', () => {
         uid: 'u1',
         firstRunOpen: true,
         bugModalOpen: false,
-        featureTourOpen: false,
         discordLinked: false,
       }),
       false,
@@ -2218,7 +2211,6 @@ describe('M4: Discord Prompt State Logic, Live Feed & Web Safety', () => {
         uid: 'u1',
         firstRunOpen: false,
         bugModalOpen: false,
-        featureTourOpen: false,
         discordLinked: true,
       }),
       false,
@@ -2229,7 +2221,6 @@ describe('M4: Discord Prompt State Logic, Live Feed & Web Safety', () => {
         uid: 'u1',
         firstRunOpen: false,
         bugModalOpen: false,
-        featureTourOpen: false,
         discordLinked: false,
         dismissedUids: [],
       }),
@@ -2241,7 +2232,6 @@ describe('M4: Discord Prompt State Logic, Live Feed & Web Safety', () => {
         uid: 'u1',
         firstRunOpen: false,
         bugModalOpen: false,
-        featureTourOpen: false,
         discordLinked: false,
         dismissedUids: ['u1'],
       }),
@@ -2253,7 +2243,6 @@ describe('M4: Discord Prompt State Logic, Live Feed & Web Safety', () => {
         uid: 'u2',
         firstRunOpen: false,
         bugModalOpen: false,
-        featureTourOpen: false,
         discordLinked: false,
         dismissedUids: ['u1'],
       }),
@@ -2289,7 +2278,7 @@ describe('M4: Discord Prompt State Logic, Live Feed & Web Safety', () => {
     assert.ok(profileSrc.includes('/me/discord'));
     assert.equal(profileSrc.includes('<DiscordLinkModal'), false, 'DiscordLinkModal must stay outside ProfileEditor form');
 
-    // App.tsx: sticky post-update prompt, normal-startup pendingInviteNotification, notification click context, live notify & FeatureTour pause
+    // App.tsx: sticky post-update prompt, normal-startup pendingInviteNotification, notification click context & live notify
     assert.ok(appSrc.includes('capturePostUpdateDiscordPrompt'));
     assert.ok(appSrc.includes('shouldPromptDiscordPostUpdate'));
     assert.ok(appSrc.includes('shouldPromptDiscordOnLogin'));

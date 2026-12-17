@@ -84,7 +84,6 @@ export interface NavbarProps {
   onOpenBugAndUpdateModal?: (tab?: 'bugs' | 'updates') => void;
   onOpenNotifications: () => void;
   unreadCount: number;
-  onOpenFeatureTour?: () => void;
   hasUpdateBadge?: boolean;
   onOpenCommunity?: () => void;
   onOpenPower?: () => void;
@@ -144,7 +143,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenBugAndUpdateModal,
   onOpenNotifications,
   unreadCount,
-  onOpenFeatureTour,
   hasUpdateBadge = false,
   onOpenCommunity,
   onOpenPower,
@@ -175,18 +173,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [nonSteamSearching, setNonSteamSearching] = useState<boolean>(false);
   const [nonSteamSearched, setNonSteamSearched] = useState<boolean>(false);
   const searchContainerRef = useRef<HTMLDivElement>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
   const steamSearchSeq = useRef<number>(0);
   const nonSteamSearchSeq = useRef<number>(0);
-
-  useEffect(() => {
-    const onTourFocusSearch = () => {
-      setSearchOpen(true);
-      searchInputRef.current?.focus();
-    };
-    window.addEventListener('gv-tour-open-search', onTourFocusSearch);
-    return () => window.removeEventListener('gv-tour-open-search', onTourFocusSearch);
-  }, []);
 
   const totalHours = Math.round(totalPlaytimeMinutes / 60);
 
@@ -325,10 +313,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   // Click outside listener for Global Search dropdown
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      const targetEl = e.target as HTMLElement | null;
-      if (targetEl?.closest?.('[data-tour-card]')) {
-        return;
-      }
       if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
         setSearchOpen(false);
       }
@@ -542,12 +526,11 @@ export const Navbar: React.FC<NavbarProps> = ({
               <CommunitySearch onSearch={(request) => onCommunitySearch?.(request)} />
           </div>
         ) : (
-          <div className="relative min-w-[140px] flex-1 max-w-lg" ref={searchContainerRef} data-tour="navbar-search">
+          <div className="relative min-w-[140px] flex-1 max-w-lg" ref={searchContainerRef}>
             <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-amd-muted">
               <Search className="h-3.5 w-3.5" />
             </div>
             <input
-              ref={searchInputRef}
               type="text"
               value={searchQuery}
               onFocus={() => {
@@ -580,7 +563,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
 
             {searchOpen && searchQuery.trim().length > 0 && (
-              <div data-tour="navbar-search-dropdown" className="absolute left-0 top-full z-50 mt-2 w-[min(480px,calc(100vw-2rem))] max-h-[75vh] overflow-y-auto rounded-xl border border-amd-border bg-[#13151d] p-2.5 shadow-2xl shadow-black/70">
+              <div className="absolute left-0 top-full z-50 mt-2 w-[min(480px,calc(100vw-2rem))] max-h-[75vh] overflow-y-auto rounded-xl border border-amd-border bg-[#13151d] p-2.5 shadow-2xl shadow-black/70">
                 {/* Mục 1: Game của bạn */}
                 <div className="mb-2">
                   <div className="flex items-center justify-between px-2 py-1">
@@ -605,7 +588,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                         return (
                           <div
                             key={g.id}
-                            data-tour={g.title.trim().toLowerCase() === 'tutorial' ? 'tour-tutorial-item' : undefined}
                             onClick={() => {
                               setSearchOpen(false);
                               onSelectLibraryGame?.(g.id);
@@ -632,7 +614,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                                 {STATUS_LABELS[g.status] || g.status} · {formatShortPlaytime(g.playtime_minutes)}
                               </div>
                             </div>
-                            {onOpenCommunityGame && g.title.trim().toLowerCase() !== 'tutorial' && (
+                            {onOpenCommunityGame && (
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -811,7 +793,6 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Bug Report & Changelog Quick Button */}
           {onOpenBugAndUpdateModal && (
             <button
-              data-tour="bug-report-btn"
               onClick={() => onOpenBugAndUpdateModal('bugs')}
               className="relative flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-2 py-1.5 text-xs font-semibold text-amd-text transition-all hover:border-amd-red hover:bg-amd-card-hover hover:text-amd-red shrink-0 whitespace-nowrap"
               title="Báo lỗi (Bug) & Xem nhật ký cập nhật"
@@ -826,7 +807,6 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Primary Action Button: Thêm game */}
           <button
-            data-tour="add-game-btn"
             onClick={onOpenAddGameModal}
             className="flex items-center gap-1 rounded-lg bg-gradient-to-r from-amd-red to-[#e02424] px-2.5 lg:px-3 py-1.5 text-xs font-bold text-white shadow-md shadow-amd-red/25 transition-all hover:brightness-110 active:scale-95 shrink-0 whitespace-nowrap"
             title="Thêm trò chơi mới thủ công"
@@ -931,7 +911,6 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Google login / avatar */}
           <div className="shrink-0">
               <AuthBadge
-                onOpenFeatureTour={onOpenFeatureTour}
                 onOpenSettingsModal={onOpenSettingsModal}
                 onOpenAdminModal={onOpenAdminModal}
                 onChanged={onAuthChanged}
@@ -1041,7 +1020,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </button>
                   <button
                     type="button"
-                    data-tour="timeline-toggle"
                     onClick={() => onLibraryLayoutChange('timeline')}
                     className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-all shrink-0 whitespace-nowrap ${
                       libraryLayout === 'timeline'

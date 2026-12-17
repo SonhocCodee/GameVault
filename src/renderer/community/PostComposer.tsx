@@ -43,7 +43,6 @@ export function PostComposer({
   initialFiles = [],
   initialKind,
   initialBody = "",
-  tourRequireTutorial = false,
   onPosted,
   onCancel,
 }: {
@@ -53,7 +52,6 @@ export function PostComposer({
   initialFiles?: File[];
   initialKind?: PostKind;
   initialBody?: string;
-  tourRequireTutorial?: boolean;
   onPosted: (postId: string) => void;
   onCancel?: () => void;
 }) {
@@ -61,12 +59,6 @@ export function PostComposer({
   const [gameFilter, setGameFilter] = useState("");
   const [remoteGames, setRemoteGames] = useState<PublicGame[]>([]);
   const [body, setBody] = useState(initialBody);
-
-  useEffect(() => {
-    if (tourRequireTutorial) {
-      window.dispatchEvent(new CustomEvent("gv-tour-post-composer-opened"));
-    }
-  }, [tourRequireTutorial]);
   const [kind, setKind] = useState<PostKind>(
     initialKind || (initialFiles.length ? "photo" : "thought"),
   );
@@ -107,12 +99,6 @@ export function PostComposer({
 
   const pickerGames = useMemo(() => {
     const q = gameFilter.trim().toLowerCase();
-    if (tourRequireTutorial) {
-      if (q.length < 2 || !"tutorial".includes(q)) {
-        return [];
-      }
-      return [{ gameKey: "t_tutorial", title: "Tutorial" } as PublicGame];
-    }
     const localFiltered = q
       ? games.filter((g) => g.title.toLowerCase().includes(q))
       : games;
@@ -125,7 +111,7 @@ export function PostComposer({
       }
     }
     return merged.slice(0, 24);
-  }, [games, remoteGames, gameFilter, tourRequireTutorial]);
+  }, [games, remoteGames, gameFilter]);
 
   const previews = useMemo(
     () => files.map((f) => ({ file: f, url: URL.createObjectURL(f) })),
@@ -157,7 +143,7 @@ export function PostComposer({
     }
   };
 
-  const canSubmit = !busy && Boolean(body.trim()) && (!tourRequireTutorial || Boolean(selected));
+  const canSubmit = !busy && Boolean(body.trim());
 
   const publish = async () => {
     if (!canSubmit || submittingRef.current) return;
@@ -236,7 +222,7 @@ export function PostComposer({
   };
 
   return (
-    <form className="gv-card gv-stack" data-tour="community-post-composer-open" onSubmit={submit}>
+    <form className="gv-card gv-stack" onSubmit={submit}>
       <div className="gv-top">
         <h3>Chia sẻ trải nghiệm game</h3>
         {onCancel && (
@@ -255,9 +241,7 @@ export function PostComposer({
       {!game ? (
         <div className="gv-stack-sm">
           <label>
-            {tourRequireTutorial
-              ? "Gắn game cho bài viết"
-              : "Gắn game cho bài viết (tuỳ chọn)"}
+            Gắn game cho bài viết (tuỳ chọn)
             <div style={{ position: "relative" }}>
               <input
                 value={gameFilter}
@@ -286,26 +270,13 @@ export function PostComposer({
                 const thumb = g.coverUrl
                   ? qualifyCommunityUrl(api.publicBase, g.coverUrl)
                   : "";
-                const isTutorialItem = g.title.trim().toLowerCase() === "tutorial";
-                const lockedOut = tourRequireTutorial && !isTutorialItem;
                 return (
                   <button
                     key={g.gameKey}
                     type="button"
-                    disabled={lockedOut}
-                    style={
-                      tourRequireTutorial && isTutorialItem
-                        ? { borderColor: "#ff2a44", background: "rgba(255,42,68,0.14)" }
-                        : lockedOut
-                          ? { opacity: 0.4, cursor: "not-allowed" }
-                          : undefined
-                    }
                     className="gv-game-pick-item"
                     onClick={() => {
                       setSelected(g);
-                      if (isTutorialItem) {
-                        window.dispatchEvent(new CustomEvent("gv-tour-post-game-selected"));
-                      }
                     }}
                   >
                     {thumb && <img src={thumb} alt="" loading="lazy" />}
@@ -323,9 +294,7 @@ export function PostComposer({
               })}
               {pickerGames.length === 0 && (
                 <p className="gv-muted">
-                  {tourRequireTutorial
-                    ? 'Hãy nhập chữ "Tutorial" vào ô tìm kiếm phía trên để tìm và chọn game.'
-                    : "Nhập ít nhất 2 ký tự để tìm game từ cơ sở dữ liệu / Steam."}
+                  Nhập ít nhất 2 ký tự để tìm game từ cơ sở dữ liệu / Steam.
                 </p>
               )}
             </div>

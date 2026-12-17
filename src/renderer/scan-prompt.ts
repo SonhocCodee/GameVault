@@ -27,7 +27,6 @@ export function shouldPromptScanPostUpdate(input: {
   loading: boolean;
   firstRunOpen: boolean;
   bugModalOpen: boolean;
-  featureTourOpen: boolean;
   discordModalOpen: boolean;
   scanPreviewOpen: boolean;
   pendingPostUpdateScan: PostUpdateScanPrompt | null;
@@ -37,7 +36,6 @@ export function shouldPromptScanPostUpdate(input: {
   if (
     input.firstRunOpen ||
     input.bugModalOpen ||
-    input.featureTourOpen ||
     input.discordModalOpen ||
     input.scanPreviewOpen
   ) {

@@ -588,11 +588,6 @@ const latestMediaDate = useMemo(() => {
         onGameUpdated(updated);
         setNotesSaved(true);
         setTimeout(() => setNotesSaved(false), 2000);
-        window.dispatchEvent(
-          new CustomEvent('gv-tour-detail-saved', {
-            detail: { gameId: updated.id, status: updated.status, user_rating: updated.user_rating },
-          })
-        );
         return true;
       }
       return false;
@@ -749,7 +744,6 @@ const latestMediaDate = useMemo(() => {
     setDeleteConfirmOpen(false);
     if (window.electronAPI?.deleteGame) {
       await window.electronAPI.deleteGame(deletedId);
-      window.dispatchEvent(new CustomEvent('gv-tour-demo-deleted', { detail: { gameId: deletedId } }));
       onBack();
     }
   };
@@ -1017,7 +1011,6 @@ const filteredMedia = useMemo(() => {
 
               {/* Action: Delete Game */}
               <button
-                data-tour="game-detail-delete"
                 onClick={handleDeleteGame}
                 className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs font-bold text-rose-400 transition-all hover:border-rose-500 hover:bg-rose-500 hover:text-white"
                 title="Xóa game khỏi thư viện GameVault"
@@ -1142,7 +1135,7 @@ const filteredMedia = useMemo(() => {
         )}
         <div className={activeTab === 'overview' ? '' : 'hidden'} hidden={activeTab !== 'overview'}>
         {/* Status, Score & Impression Hub */}
-        <div data-tour="game-detail-review-box" className="mt-8 grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="mt-8 grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Status & Rating Panel */}
           <div className="rounded-2xl border border-amd-border bg-amd-card p-6 space-y-5">
             <h2 className="text-sm font-bold uppercase tracking-wider text-amd-muted flex items-center gap-2">

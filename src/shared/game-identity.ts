@@ -52,11 +52,23 @@ export const NON_STEAM_GAME_IDENTITIES: readonly NonSteamGameIdentity[] = [
     title: "FC Online",
     titleAliases: [
       "FC Online",
+      "FC Online Vietnam",
+      "FC Online VN",
       "EA Sports FC Online",
       "EA SPORTS FC Online",
+      "EA Sports FC Online Vietnam",
+      "EA SPORTS FC Online Vietnam",
       "FIFA Online 4",
+      "FIFA Online 4 Vietnam",
     ],
-    keyAliases: ["t_easportsfconline", "t_fifaonline4"],
+    keyAliases: [
+      "t_easportsfconline",
+      "t_fifaonline4",
+      "t_fconlinevietnam",
+      "t_fconlinevn",
+      "t_easportsfconlinevietnam",
+      "t_fifaonline4vietnam",
+    ],
   },
   {
     gameKey: "t_fortnite",
@@ -80,6 +92,18 @@ export const NON_STEAM_GAME_IDENTITIES: readonly NonSteamGameIdentity[] = [
       "t_dtcl",
       "t_dautruongchanly",
     ],
+  },
+  {
+    gameKey: "t_starcraftii",
+    title: "StarCraft II",
+    titleAliases: [
+      "StarCraft II",
+      "StarCraft II: Battle Chest",
+      "StarCraft II: Wings of Liberty",
+      "StarCraft II: Heart of the Swarm",
+      "StarCraft II: Legacy of the Void",
+    ],
+    keyAliases: ["t_starcraftiibattlechest", "t_starcraft2"],
   },
 ];
 

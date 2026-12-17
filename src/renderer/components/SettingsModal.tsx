@@ -653,19 +653,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     };
   }, [isOpen]);
 
-  useEffect(() => {
-    const onTourTab = (e: Event) => {
-      const tab = (e as CustomEvent<{ tab?: SettingsTab }>).detail?.tab;
-      if (tab) setActiveTab(tab);
-    };
-    window.addEventListener('gv-tour-settings-tab', onTourTab);
-    return () => window.removeEventListener('gv-tour-settings-tab', onTourTab);
-  }, []);
-
-  useEffect(() => {
-    window.dispatchEvent(new CustomEvent('gv-tour-hotkey-changed', { detail: { hotkey: screenshotHotkey } }));
-  }, [screenshotHotkey]);
-
   // Load settings on open
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -1151,17 +1138,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
-  const handleSaveRef = useRef<() => Promise<void>>(async () => {});
-  handleSaveRef.current = handleSave;
-
-  useEffect(() => {
-    const onTourSave = () => {
-      void handleSaveRef.current();
-    };
-    window.addEventListener('gv-tour-save-settings', onTourSave);
-    return () => window.removeEventListener('gv-tour-save-settings', onTourSave);
-  }, []);
-
   const handleTestStorage = async () => {
     if (!window.electronAPI?.testStorageConnection) return;
     setTestingStorage(true);
@@ -1420,7 +1396,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </SettingRow>
                     </SettingsCard>
 
-                    <div data-tour="settings-hotkey-area" className="space-y-3">
+                    <div className="space-y-3">
                       <SettingsCard
                         icon={<Keyboard />}
                         tone="red"

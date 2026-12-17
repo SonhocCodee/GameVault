@@ -204,7 +204,7 @@ export const BUILTIN_DETECTABLE_APPS: CompactDiscordApp[] = [
   {
     id: 'builtin-fc-online',
     name: 'FC Online',
-    aliases: ['EA SPORTS FC Online', 'FIFA Online 4'],
+    aliases: ['FC Online Vietnam', 'EA SPORTS FC Online', 'FIFA Online 4'],
     exes: ['fconline.exe', 'fifazf.exe', 'fczf.exe'],
   },
   {

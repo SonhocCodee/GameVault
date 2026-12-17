@@ -1131,36 +1131,6 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     };
   });
 
-  ipcMain.handle('tour:getStatus', async () => {
-    const localCompleted = getSetting('feature_tour_completed') === '1';
-    try {
-      const me = await communityRequest<{ tutorialCompleted?: boolean }>('/me');
-      if (me?.tutorialCompleted) {
-        if (!localCompleted) setSetting('feature_tour_completed', '1');
-        return { completed: true };
-      }
-      if (localCompleted) {
-        // Completed offline previously on this account -> sync up to D1
-        void communityRequest('/me/tutorial', 'POST').catch(() => {});
-        return { completed: true };
-      }
-      return { completed: false };
-    } catch {
-      // Offline or unauthenticated fallback -> per-account local SQLite setting
-      return { completed: localCompleted };
-    }
-  });
-
-  ipcMain.handle('tour:markCompleted', async () => {
-    setSetting('feature_tour_completed', '1');
-    try {
-      await communityRequest('/me/tutorial', 'POST');
-    } catch {
-      // Best effort cloud sync
-    }
-    return { completed: true };
-  });
-
   ipcMain.handle('tracker:scanRunning', async () => {
     return getTracker().scanRunningProcesses();
   });

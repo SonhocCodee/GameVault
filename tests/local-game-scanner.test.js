@@ -559,7 +559,6 @@ describe('Local PC Game & Playtime Scanner', () => {
       loading: false,
       firstRunOpen: false,
       bugModalOpen: false,
-      featureTourOpen: false,
       discordModalOpen: false,
       scanPreviewOpen: false,
       pendingPostUpdateScan: pending,
@@ -568,7 +567,6 @@ describe('Local PC Game & Playtime Scanner', () => {
     assert.equal(shouldPromptScanPostUpdate(base), true);
     assert.equal(shouldPromptScanPostUpdate({ ...base, firstRunOpen: true }), false);
     assert.equal(shouldPromptScanPostUpdate({ ...base, bugModalOpen: true }), false);
-    assert.equal(shouldPromptScanPostUpdate({ ...base, featureTourOpen: true }), false);
     assert.equal(shouldPromptScanPostUpdate({ ...base, discordModalOpen: true }), false);
     assert.equal(shouldPromptScanPostUpdate({ ...base, scanPreviewOpen: true }), false);
     assert.equal(shouldPromptScanPostUpdate({ ...base, completedVersionForUid: '1.0.46' }), false);

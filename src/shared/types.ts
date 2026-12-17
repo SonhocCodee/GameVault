@@ -1070,10 +1070,6 @@ export interface ElectronAPI {
     driveUploaded: number;
   }>;
 
-  // Interactive Feature Tour (per-account local + cloud D1)
-  getTourStatus?(): Promise<{ completed: boolean }>;
-  markTourCompleted?(): Promise<{ completed: boolean }>;
-
   // Live Power, Overlay & Electricity Statistics
   getLivePowerSnapshot?: () => Promise<LivePowerSnapshot>;
   getPowerStats?: (options?: { days?: number; months?: number }) => Promise<PowerStatsDashboardData>;

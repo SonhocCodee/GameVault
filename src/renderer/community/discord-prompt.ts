@@ -57,13 +57,12 @@ export function shouldPromptDiscordPostUpdate(input: {
   loggedIn: boolean;
   firstRunOpen: boolean;
   bugModalOpen: boolean;
-  featureTourOpen: boolean;
   discordLinked: boolean;
   pendingPostUpdatePrompt: PostUpdateDiscordPrompt | null;
   dismissedVersions?: ReadonlySet<string> | readonly string[] | null;
 }): boolean {
   if (!input.loggedIn) return false;
-  if (input.firstRunOpen || input.bugModalOpen || input.featureTourOpen) {
+  if (input.firstRunOpen || input.bugModalOpen) {
     return false;
   }
   if (input.discordLinked) return false;
@@ -78,12 +77,11 @@ export function shouldPromptDiscordOnLogin(input: {
   uid?: string | null;
   firstRunOpen: boolean;
   bugModalOpen: boolean;
-  featureTourOpen: boolean;
   discordLinked: boolean;
   dismissedUids?: ReadonlySet<string> | readonly string[] | null;
 }): boolean {
   if (!input.loggedIn) return false;
-  if (input.firstRunOpen || input.bugModalOpen || input.featureTourOpen) {
+  if (input.firstRunOpen || input.bugModalOpen) {
     return false;
   }
   if (input.discordLinked) return false;
@@ -127,7 +125,6 @@ export function shouldPromptDiscordForReceivedInvite(input: {
   discordLinked: boolean;
   firstRunOpen?: boolean;
   bugModalOpen?: boolean;
-  featureTourOpen?: boolean;
   pendingInvite?:
     | PendingInviteNotificationSummary
     | PendingCommunityNotifyContext
@@ -136,7 +133,7 @@ export function shouldPromptDiscordForReceivedInvite(input: {
   dismissedInviteIds?: ReadonlySet<string> | readonly string[] | null;
 }): boolean {
   if (!input.signedIn || input.discordLinked) return false;
-  if (input.firstRunOpen || input.bugModalOpen || input.featureTourOpen) {
+  if (input.firstRunOpen || input.bugModalOpen) {
     return false;
   }
 

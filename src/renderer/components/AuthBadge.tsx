@@ -4,7 +4,6 @@ import {
   LogIn,
   LogOut,
   Cpu,
-  HelpCircle,
   ChevronDown,
   Loader2,
   User,
@@ -32,7 +31,6 @@ import { getShopTheme, setShopTheme } from '../shop-theme.js';
 import { useThemeMotionPaused } from '../use-theme-motion.ts';
 
 interface AuthBadgeProps {
-  onOpenFeatureTour?: () => void;
   onOpenSettingsModal?: () => void;
   onChanged?: (status: AuthStatus) => void;
   onOpenAdminModal?: () => void;
@@ -50,7 +48,6 @@ interface AuthBadgeProps {
  * browser via OAuth loopback), avatar + dropdown when logged in.
  */
 export const AuthBadge: React.FC<AuthBadgeProps> = ({
-  onOpenFeatureTour,
   onChanged,
   onOpenAdminModal,
   onOpenProfile,
@@ -256,7 +253,6 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({
       ) : (
         <div className="relative" ref={menuRef}>
           <button
-            data-tour="auth-settings"
             onClick={() => setMenuOpen((v) => !v)}
             aria-label="Menu tài khoản"
             aria-expanded={menuOpen}
@@ -286,10 +282,6 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({
               {onOpenSettingsModal && <button onClick={() => { setMenuOpen(false); onOpenSettingsModal(); }}
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-amd-text hover:bg-amd-dark">
                 <Settings className="h-3.5 w-3.5" /> Cài đặt
-              </button>}
-              {onOpenFeatureTour && <button type="button" onClick={() => { setMenuOpen(false); onOpenFeatureTour(); }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-amd-text hover:bg-amd-dark">
-                <HelpCircle className="h-3.5 w-3.5" /> Hướng dẫn sử dụng
               </button>}
               {!profile && <button data-navbar-sign-in onClick={handleLogin} disabled={busy}
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-amd-text hover:bg-amd-dark disabled:opacity-50">
