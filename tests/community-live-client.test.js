@@ -11,6 +11,8 @@ import {
   patchPostWithLiveEvent,
   subscribeToFeed,
 } from "../src/renderer/community/live-feed.ts";
+import { findGameSuggestions } from "../src/renderer/community/game-suggestions.ts";
+import { createDesktopAdapter } from "../src/renderer/community/desktop-adapter.ts";
 import {
   groupNowPlayingByGame,
   groupRecentPlayingByGame,
@@ -20,6 +22,41 @@ import {
   isLandscapeGameArtUrl,
   resolveNowPlayingArtwork,
 } from "../src/renderer/community/now-playing-media.ts";
+
+test("typing and correcting a title uses one suggestion request per viewer and TTL", async (t) => {
+  let now = 10;
+  t.mock.method(Date, "now", () => now);
+  const paths = [];
+  const api = { async request(path) {
+    paths.push(path);
+    return { items: [{ title: "Sekiro" }, { title: "Stardew Valley" }, { title: "PUBG", steamId: 578080 }] };
+  } };
+  const cache = createTabCache();
+  assert.deepEqual(await findGameSuggestions(api, cache, "s"), []);
+  assert.equal(paths.length, 0);
+  const matches = await Promise.all(["se", "sek", "seki", "sekir", "SEKIRO", "st", "bupg"]
+    .map(q => findGameSuggestions(api, cache, q)));
+  assert.deepEqual(matches.map(list => list[0]?.title), [
+    "Sekiro", "Sekiro", "Sekiro", "Sekiro", "Sekiro", "Stardew Valley", "PUBG",
+  ]);
+  assert.deepEqual(paths, ["/game-suggestions"]);
+  await findGameSuggestions(api, createTabCache(), "se");
+  now += 180_001;
+  await findGameSuggestions(api, cache, "se");
+  assert.equal(paths.length, 3);
+});
+
+test("reading the desktop community profile does not trigger library sync", async t => {
+  const old = globalThis.window;
+  t.after(() => { if (old === undefined) delete globalThis.window; else globalThis.window = old; });
+  let syncs = 0;
+  globalThis.window = { electronAPI: {
+    async syncLibrary() { ++syncs; },
+    async communityRequest(path) { return path; },
+  } };
+  assert.equal(await createDesktopAdapter("https://example.test").request("/me"), "/api/community/me");
+  assert.equal(syncs, 0);
+});
 
 test("ranking cache reuses in-flight results and expires by filter and page after 60 seconds", async (t) => {
   let now = 1000;

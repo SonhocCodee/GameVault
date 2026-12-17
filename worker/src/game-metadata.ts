@@ -10,8 +10,6 @@ type ClassificationResult = {
 };
 
 const MAX_AGE_DAYS = 30;
-const METADATA_REFRESH_COOLDOWN_MS = 30 * 60 * 1000;
-let lastMetadataRefreshAt = 0;
 let metadataFetch: typeof fetch | undefined;
 let twitchToken: { clientId: string; token: string; expiresAt: number } | null = null;
 let inFlight = new WeakMap<D1Database, Map<string, Promise<ClassificationResult>>>();
@@ -24,7 +22,6 @@ export function configureGameMetadata(fetcher?: typeof fetch) {
   inFlight = new WeakMap();
   igdbQueue = Promise.resolve();
   nextIgdbRequest = 0;
-  lastMetadataRefreshAt = 0;
 }
 
 async function requestJson(url: string, init?: RequestInit): Promise<any> {
@@ -291,14 +288,4 @@ export async function refreshCatalogMetadata(env: Env, limit = 2): Promise<numbe
     ORDER BY m.fetched_at,c.game_key LIMIT ?`).bind(limit).all<any>()).results || [];
   for (const game of rows) await ensureGameMetadata(env, game);
   return rows.length;
-}
-
-export function queueMetadataRefresh(env: Env, executionCtx: any): void {
-  if (!executionCtx?.waitUntil) return;
-  const now = Date.now();
-  if (now - lastMetadataRefreshAt < METADATA_REFRESH_COOLDOWN_MS) return;
-  lastMetadataRefreshAt = now;
-  executionCtx.waitUntil(
-    refreshCatalogMetadata(env, 5).catch((error) => console.warn('[game-metadata]', error)),
-  );
 }

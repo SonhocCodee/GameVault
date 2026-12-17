@@ -18,9 +18,6 @@ export function gameToPublic(game: Game): SharedLibraryGame {
   };
 }
 
-const COMMUNITY_PROFILE_SYNC_COOLDOWN_MS = 3 * 60 * 1000;
-let lastCommunityProfileSyncAt = 0;
-
 export function createDesktopAdapter(publicBase: string): CommunityAdapter {
   return {
     publicBase,
@@ -29,13 +26,6 @@ export function createDesktopAdapter(publicBase: string): CommunityAdapter {
       method = "GET",
       body?: unknown,
     ): Promise<T> => {
-      if (method === "GET" && path === "/me") {
-        const now = Date.now();
-        if (now - lastCommunityProfileSyncAt >= COMMUNITY_PROFILE_SYNC_COOLDOWN_MS) {
-          lastCommunityProfileSyncAt = now;
-          void window.electronAPI.syncLibrary?.().catch(() => {});
-        }
-      }
       return window.electronAPI.communityRequest!<T>(
         `/api/community${path}`,
         method,

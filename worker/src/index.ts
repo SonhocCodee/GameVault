@@ -305,7 +305,9 @@ export default {
         executionCtx,
       };
 
-      const response = await servePublicCommunityCache(request, url, executionCtx, async () => match.handler(request, env, ctx));
+      const response = await servePublicCommunityCache(
+        request, url, executionCtx, async (source) => match.handler(source, env, ctx), env,
+      );
       if (response.status === 101) return response;
 
       return finalizeApiResponse(response, request, env, url, cors);

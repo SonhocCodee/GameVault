@@ -97,6 +97,7 @@ import {
   type RecentPlayingGameGroup,
 } from "../../shared/community-live.ts";
 import { resolveNowPlayingArtwork } from "./now-playing-media.ts";
+import { findGameSuggestions, type GameSuggestion } from "./game-suggestions.ts";
 import { createRankingCache } from "./ranking-cache.ts";
 import { createTabCache, getSharedTabCache } from "./tab-cache.ts";
 import { PlayerBoard } from "./PlayerBoard.tsx";
@@ -347,7 +348,7 @@ export function CommunityHub({
   const [query, setQuery] = useState("");
   const [gameQuery, setGameQuery] = useState("");
   const [quickGameQuery, setQuickGameQuery] = useState("");
-  const [quickGameResults, setQuickGameResults] = useState<GameRanking[]>([]);
+  const [quickGameResults, setQuickGameResults] = useState<GameSuggestion[]>([]);
   const [quickSteamResults, setQuickSteamResults] = useState<WishlistSearchResult[]>([]);
   const [quickGameLoading, setQuickGameLoading] = useState(false);
   const [quickGameOpen, setQuickGameOpen] = useState(false);
@@ -358,7 +359,6 @@ export function CommunityHub({
     "all" | "offline" | "online"
   >("offline");
   const [rankings, setRankings] = useState<Page<GameRanking>>(empty());
-  const rankingCache = useMemo(() => createRankingCache(api), [api, me?.uid]);
   const [monthlyMonth, setMonthlyMonth] = useState(currentRankingMonth);
   const [gameReturnTab, setGameReturnTab] = useState<Tab>("discover");
   const [nowPlaying, setNowPlaying] = useState<CommunityNowPlayingSnapshot>({
@@ -428,6 +428,9 @@ export function CommunityHub({
     () => (api.publicBase ? getSharedTabCache(`${api.publicBase}|${me?.uid ?? "guest"}`) : createTabCache()),
     [api.publicBase, me?.uid],
   );
+  const rankingCache = useMemo(() => createRankingCache(api, tabCache), [api, tabCache]);
+  const currentCache = useRef(tabCache);
+  currentCache.current = tabCache;
   const meUidRef = useRef<string | undefined>(me?.uid);
   meUidRef.current = me?.uid;
   const meRef = useRef<PublicProfile | null>(me);
@@ -486,8 +489,8 @@ export function CommunityHub({
   useEffect(() => {
     if (webReadOnly) return;
     let alive = true;
-    void api
-      .request<CommunityConfigResponse>("/config")
+    const configCache = api.publicBase ? getSharedTabCache("config:" + api.publicBase) : createTabCache();
+    void configCache.read("config", () => api.request<CommunityConfigResponse>("/config"), { ttlMs: 300_000 })
       .then((cfg) => {
         if (!alive) return;
         setDiscordInviteUrl(cfg?.discordInviteUrl ?? null);
@@ -535,8 +538,8 @@ export function CommunityHub({
   }, [shopApi, tabCache]);
 
   useEffect(() => {
-    if (import.meta.env.DEV || !webReadOnly) void loadShopCatalog(false).catch(() => {}).finally(() => setCatalogPending(false));
-  }, [loadShopCatalog, webReadOnly]);
+    if (!checking && (import.meta.env.DEV || !webReadOnly)) void loadShopCatalog(false).catch(() => {}).finally(() => setCatalogPending(false));
+  }, [loadShopCatalog, webReadOnly, checking]);
 
   const bannerFor = (person: PublicProfile) => {
     const equipped = shopItem(person.shopLook?.banner, 'banner');
@@ -839,10 +842,10 @@ export function CommunityHub({
   );
 
   useEffect(() => {
-    if (tab === "feed" && !hasRoute) {
+    if (!checking && tab === "feed" && !hasRoute) {
       void loadSteamTop();
     }
-  }, [tab, hasRoute, loadSteamTop]);
+  }, [tab, hasRoute, loadSteamTop, checking]);
 
   const feedFilters = useMemo(() => {
     const params = new URLSearchParams();
@@ -967,22 +970,27 @@ export function CommunityHub({
     if (!liveFeedActive || !api.publicBase) return;
     return subscribeToFeed(api.publicBase, {
       onPost: (postId) => {
+        currentCache.current.invalidate("feed:");
         if (meUidRef.current) notificationsDirtyRef.current = true;
         if (livePostEnabledRef.current) {
           void addNewFeedPostRef.current(postId);
         }
       },
       onPostDeleted: (postId) => {
+        currentCache.current.invalidate("feed:");
         livePostBus.emit({ type: "post-deleted", postId });
       },
       onPostLike: (event) => {
+        currentCache.current.invalidate("feed:");
         livePostBus.emit(event);
       },
       onCommentCreated: (event) => {
         if (blockedUidsRef.current.has(event.comment.uid)) return;
+        currentCache.current.invalidate("feed:");
         livePostBus.emit(event);
       },
       onCommentDeleted: (event) => {
+        currentCache.current.invalidate("feed:");
         livePostBus.emit(event);
       },
       onNotify: (uid, notifyEvent) => {
@@ -1055,7 +1063,7 @@ export function CommunityHub({
   }, [tab, hasRoute, api.publicBase, nowPlayingLoaded, loadNowPlaying]);
 
   const loadFeed = useCallback(
-    async (more = false) => {
+    async (more = false, refresh = false) => {
       const ticket = ++feedSequence.current;
       const receivedAtStart = new Set(feedScope.received.keys());
       setLoading(true);
@@ -1068,7 +1076,10 @@ export function CommunityHub({
           params.set("beforeAt", cursor.createdAt);
           params.set("beforeId", cursor.id);
         }
-        const next = await api.request<Page<CommunityPost>>(`/posts?${params}`);
+        const path = `/posts?${params}`;
+        const read = () => api.request<Page<CommunityPost>>(path);
+        const next = more || identityUnavailable ? await read()
+          : await tabCache.read("feed:" + path, read, { ttlMs: 30_000, refresh });
         if (ticket !== feedSequence.current) return;
         const newPosts = [...feedScope.received.values()].filter((post) => !receivedAtStart.has(post.id));
         setFeed((previous) => ({
@@ -1087,16 +1098,16 @@ export function CommunityHub({
         if (ticket === feedSequence.current) setLoading(false);
       }
     },
-    [api, feedFilters, feedScope, feed.items],
+    [api, feedFilters, feedScope, feed.items, tabCache, identityUnavailable],
   );
 
   const feedKey = `${feedFilters}|${searchVersion}|${me?.uid ?? ""}`;
   useEffect(() => {
-    if (tab !== "feed" || hasRoute) return;
+    if (checking || tab !== "feed" || hasRoute) return;
     if (feedLoadedRef.current?.api === api && feedLoadedRef.current.key === feedKey) return;
     feedLoadedRef.current = { api, key: feedKey };
     void loadFeed();
-  }, [api, tab, feedKey, hasRoute]);
+  }, [api, tab, feedKey, hasRoute, checking]);
 
   const loadSinglePost = useCallback(async () => {
     if (!route.post) {
@@ -1218,6 +1229,7 @@ export function CommunityHub({
   }, [api, route.profile]);
 
   const refreshPost = async (id: string) => {
+    tabCache.invalidate("feed:");
     tabCache.invalidate("shop:me");
     try {
       const latest = await api.request<CommunityPost>(`/posts/${id}`);
@@ -1236,6 +1248,7 @@ export function CommunityHub({
   };
 
   const refreshSinglePost = async (id: string) => {
+    tabCache.invalidate("feed:");
     tabCache.invalidate("shop:me");
     try {
       const latest = await api.request<CommunityPost>(`/posts/${id}`);
@@ -1256,6 +1269,7 @@ export function CommunityHub({
   };
 
   const refreshProfilePost = async (id: string) => {
+    tabCache.invalidate("feed:");
     tabCache.invalidate("shop:me");
     try {
       const latest = await api.request<CommunityPost>(`/posts/${id}`);
@@ -1376,13 +1390,15 @@ export function CommunityHub({
 
   useEffect(() => {
     const q = quickGameQuery.trim();
-    if (q.length < 2) {
+    const ticket = ++quickSearchSeq.current;
+    if (q.length < 2 || checking || !quickGameOpen) {
       setQuickGameResults([]);
       setQuickSteamResults([]);
       setQuickGameLoading(false);
       return;
     }
-    const ticket = ++quickSearchSeq.current;
+    setQuickGameResults([]);
+    setQuickSteamResults([]);
     setQuickGameLoading(true);
     const searchSteam =
       typeof window !== "undefined"
@@ -1394,16 +1410,15 @@ export function CommunityHub({
         : undefined;
 
     const timer = setTimeout(() => {
-      const path = `/rankings?sort=score&classification=all&q=${encodeURIComponent(q)}&limit=6`;
       void Promise.allSettled([
-        checking || identityUnavailable ? api.request<Page<GameRanking>>(path) : rankingCache.read(path),
+        identityUnavailable ? Promise.resolve([]) : findGameSuggestions(api, tabCache, q),
         searchSteam ? searchSteam(q) : Promise.resolve([]),
       ])
         .then(([communityRes, steamRes]) => {
           if (ticket !== quickSearchSeq.current) return;
           const communityItems =
             communityRes.status === "fulfilled"
-              ? (communityRes.value.items || []).slice(0, 6).map((g) =>
+              ? communityRes.value.map((g) =>
                   g.steamId === 578080 || /\bpubg\b/i.test(g.title)
                     ? { ...g, title: "Game Chó Rách" }
                     : g,
@@ -1443,7 +1458,7 @@ export function CommunityHub({
         });
     }, 220);
     return () => clearTimeout(timer);
-  }, [api, checking, identityUnavailable, rankingCache, quickGameQuery]);
+  }, [api, checking, identityUnavailable, tabCache, quickGameQuery, quickGameOpen]);
 
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
@@ -1457,7 +1472,7 @@ export function CommunityHub({
 
   const rankingsKey = `${sort}|${classification}|${gameQuery}|${me?.uid ?? ""}`;
   useEffect(() => {
-    if (tab !== "discover" || hasRoute) return;
+    if (checking || tab !== "discover" || hasRoute) return;
     if (
       rankingsLoadedRef.current?.api === api &&
       rankingsLoadedRef.current.key === rankingsKey &&
@@ -1468,7 +1483,7 @@ export function CommunityHub({
     rankingsLoadedRef.current = { api, key: rankingsKey, loadedAt: Date.now() };
     setRankings(empty());
     void loadRankings();
-  }, [api, tab, rankingsKey, hasRoute]);
+  }, [api, tab, rankingsKey, hasRoute, checking]);
 
   useEffect(() => () => {
     rankingSequence.current++;
@@ -1746,7 +1761,7 @@ export function CommunityHub({
   };
   const peopleKey = `${playerQuery}|${searchVersion}|${followingOnly}|${me?.uid ?? ""}`;
   useEffect(() => {
-    if (tab !== "search" || hasRoute) return;
+    if (checking || tab !== "search" || hasRoute) return;
     if (
       peopleLoadedRef.current?.api === api &&
       peopleLoadedRef.current.key === peopleKey &&
@@ -1757,7 +1772,7 @@ export function CommunityHub({
     peopleLoadedRef.current = { api, key: peopleKey, loadedAt: Date.now() };
     setPeople(empty());
     void loadPeople();
-  }, [api, tab, peopleKey, hasRoute]);
+  }, [api, tab, peopleKey, hasRoute, checking]);
 
   const followControl = (person: PublicProfile, update: (next: PublicProfile) => void) => (
     <div className="gv-actions">
@@ -2045,7 +2060,6 @@ export function CommunityHub({
                           <span className="gv-quick-game-title">{g.title}</span>
                           <span className="gv-quick-game-sub">
                             {g.reviewCount > 0 ? `${g.reviewCount} đánh giá` : "Xem thông tin & đánh giá"}
-                            {g.players > 0 ? ` · ${g.players} người chơi` : ""}
                           </span>
                         </div>
                         {g.averageScore != null ? (
@@ -2170,7 +2184,7 @@ export function CommunityHub({
               if (route.game) navigate(route);
               else if (route.post) void loadSinglePost();
               else if (tab === "discover") void loadRankings(false, true);
-              else void loadFeed();
+              else void loadFeed(false, true);
             }}
           >
             Thử lại
@@ -2712,7 +2726,7 @@ export function CommunityHub({
                   </div>
                   <button
                     type="button"
-                    onClick={() => void loadFeed()}
+                    onClick={() => void loadFeed(false, true)}
                     disabled={loading}
                   >
                     <RefreshCw size={14} />

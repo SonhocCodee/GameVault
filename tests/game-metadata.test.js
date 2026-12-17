@@ -270,25 +270,19 @@ test("rankings filter by classification, validate invalid values, enforce score 
   assert.equal(p2.items.length, 2);
   assert.equal(p2.hasMore, false);
 
-  // Backfill runs in waitUntil and does not block GET /rankings
-  let resolveFetch;
-  configureGameMetadata(() => new Promise((resolve) => { resolveFetch = resolve; }));
+  // Metadata backfill now runs on scheduled() cron rather than during GET /rankings
+  let fetchCalls = 0;
+  configureGameMetadata(async () => {
+    fetchCalls += 1;
+    return new Response("{}", { status: 200 });
+  });
   const waited = [];
   const res = await f.call("/rankings?classification=all", "GET", undefined, undefined, {
     waitUntil(p) { waited.push(p); },
   });
   assert.equal(res.status, 200);
-  assert.equal(waited.length, 1);
-  if (resolveFetch) resolveFetch(new Response("{}", { status: 200 }));
-  await Promise.allSettled(waited);
-
-  // Second immediate GET /rankings within cooldown must not enqueue another waitUntil refresh
-  const waitedAgain = [];
-  const res2 = await f.call("/rankings?classification=all", "GET", undefined, undefined, {
-    waitUntil(p) { waitedAgain.push(p); },
-  });
-  assert.equal(res2.status, 200);
-  assert.equal(waitedAgain.length, 0);
+  assert.equal(waited.length, 0);
+  assert.equal(fetchCalls, 0);
 });
 
 test("pickBestIgdbMatch disambiguates base games from editions/bundles while rejecting true ambiguity", async (t) => {

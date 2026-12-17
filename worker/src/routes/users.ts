@@ -215,18 +215,39 @@ export const handleUserHeartbeat: RouteHandler = async (request, env) => {
   return jsonResponse({ ok: true, isOnline: Boolean(isOnline) });
 };
 
+export async function adminUserCount(env: import('../types.ts').Env) {
+  try {
+    const count = await env.DB.prepare('SELECT total FROM admin_user_count WHERE id=1').first<{total:number}>();
+    if (count) return count;
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+  }
+  return env.DB.prepare('SELECT COUNT(*) AS total FROM users').first<{total:number}>();
+}
+
 export const handleAdminGetUsers: RouteHandler = async (request, env, ctx) => {
   const user = await authenticate(request, env);
   if (!user) return errorResponse('Unauthorized', 401);
   if (!isAdminUser(user, env)) return errorResponse('Forbidden', 403);
 
+  const detail = ctx.url.searchParams.get('detail');
+  if (detail === '') return errorResponse('Missing user ID', 400);
+  const summary = !detail && ctx.url.searchParams.get('summary') === '1';
   const q = (ctx.url.searchParams.get('query') || '').trim();
   const onlineOnly = ctx.url.searchParams.get('onlineOnly') === '1' || ctx.url.searchParams.get('onlineOnly') === 'true';
-  const limit = Math.min(200, Math.max(1, Number(ctx.url.searchParams.get('limit') || 100)));
-  const offset = Math.max(0, Number(ctx.url.searchParams.get('offset') || 0));
+  const limit = detail ? 1 : Math.min(summary ? 20 : 200, Math.max(1, Math.floor(Number(ctx.url.searchParams.get('limit')) || 100)));
+  const offset = detail ? 0 : Math.max(0, Math.floor(Number(ctx.url.searchParams.get('offset')) || 0));
 
   const conditions: string[] = [];
   const filterParams: any[] = [];
+  if (detail) {
+    conditions.push('u.uid = ?');
+    filterParams.push(detail);
+  }
+  if (summary && ctx.url.searchParams.get('playing') === '1') {
+    conditions.push("(COALESCE(u.active_game,'') <> '' OR u.uid IN (SELECT value FROM json_each(?)))");
+    filterParams.push(JSON.stringify(ctx.url.searchParams.getAll('live')));
+  }
   if (q) {
     conditions.push('(u.display_name LIKE ? OR u.email LIKE ? OR u.uid LIKE ?)');
     const likePattern = `%${q}%`;
@@ -238,46 +259,65 @@ export const handleAdminGetUsers: RouteHandler = async (request, env, ctx) => {
   const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
   const listParams = [...filterParams, limit, offset];
 
+  const fields = `SELECT u.uid, u.email, u.display_name AS displayName, u.photo_url AS photoUrl,
+       u.last_active_at AS lastActiveAt, u.active_game AS activeGame, u.active_machine AS activeMachine,
+       CASE WHEN u.is_online=1 AND u.last_active_at >= datetime('now','-12 hours') THEN 1 ELSE 0 END AS isOnlineNow,
+       u.created_at AS createdAt, u.updated_at AS updatedAt
+       ${summary ? '' : ', u.gpu, u.cpu, u.ram_gb AS ramGb'}
+    FROM users u`;
+  const online = "u.is_online=1 AND u.last_active_at >= datetime('now','-12 hours')";
+  const ordinaryPage = summary && !whereSql;
+  // Each branch can stop at the page boundary using its own index.
+  const base = ordinaryPage ? `
+    SELECT * FROM (${fields} WHERE ${online} ORDER BY u.last_active_at DESC, u.uid)
+    UNION ALL
+    SELECT * FROM (${fields} WHERE (${online}) IS NOT TRUE
+      ORDER BY COALESCE(u.last_active_at, u.updated_at, u.created_at) DESC, u.uid)
+    LIMIT ? OFFSET ?` : `${fields} ${whereSql}
+    ORDER BY isOnlineNow DESC, COALESCE(u.last_active_at, u.updated_at, u.created_at) DESC, u.uid
+    LIMIT ? OFFSET ?`;
   const [countRow, onlineCountRow, listResult] = await Promise.all([
-    env.DB.prepare(`SELECT COUNT(*) AS total FROM users u ${whereSql}`)
+    detail ? null : ordinaryPage ? adminUserCount(env) : env.DB.prepare(`SELECT COUNT(*) AS total FROM users u ${whereSql}`)
       .bind(...filterParams)
       .first<any>(),
-    env.DB.prepare("SELECT COUNT(*) AS total FROM users WHERE is_online = 1 AND last_active_at >= datetime('now', '-12 hours')")
+    detail ? null : env.DB.prepare("SELECT COUNT(*) AS total FROM users WHERE is_online = 1 AND last_active_at >= datetime('now', '-12 hours')")
       .first<any>()
       .catch(() => ({ total: 0 })),
-    env.DB.prepare(
-      `SELECT u.uid, u.email, u.display_name AS displayName, u.photo_url AS photoUrl,
-              u.gpu, u.cpu, u.ram_gb AS ramGb,
-              u.is_online AS isOnlineRaw, u.last_active_at AS lastActiveAt,
-              u.active_game AS activeGame, u.active_machine AS activeMachine,
-              CASE WHEN u.is_online = 1 AND u.last_active_at >= datetime('now', '-12 hours') THEN 1 ELSE 0 END AS isOnlineNow,
-              u.created_at AS createdAt, u.updated_at AS updatedAt,
-              (SELECT COUNT(*) FROM user_library l WHERE l.uid = u.uid AND l.is_deleted = 0) AS libraryCount,
-              (SELECT COUNT(*) FROM ratings r WHERE r.uid = u.uid) AS reviewsCount,
-              (SELECT COALESCE(SUM(l.playtime_minutes), 0) FROM user_library l WHERE l.uid = u.uid AND l.is_deleted = 0) AS totalPlaytimeMinutes
-       FROM users u
-       ${whereSql}
-       ORDER BY isOnlineNow DESC, COALESCE(u.last_active_at, u.updated_at, u.created_at) DESC
-       LIMIT ? OFFSET ?`
+    env.DB.prepare(summary ? base : `WITH selected AS (${base})
+     SELECT s.*,
+            (SELECT json_array(COUNT(*), COALESCE(SUM(l.playtime_minutes), 0))
+             FROM user_library l WHERE l.uid=s.uid AND l.is_deleted=0) AS libraryStats,
+            (SELECT COUNT(*) FROM ratings r WHERE r.uid = s.uid) AS reviewsCount
+     FROM selected s
+     ORDER BY s.isOnlineNow DESC, COALESCE(s.lastActiveAt, s.updatedAt, s.createdAt) DESC, s.uid`
     )
       .bind(...listParams)
       .all<any>(),
   ]);
 
   const rows = listResult.results || [];
+  if (summary) {
+    return jsonResponse({
+      users: rows.map(({ isOnlineNow, ...row }) => ({
+        ...row, displayName: safeName(row.displayName || row.email),
+        photoUrl: row.photoUrl || '', isOnline: Boolean(isOnlineNow),
+      })),
+      total: Number(countRow?.total || 0), onlineCount: Number(onlineCountRow?.total || 0),
+      limit, offset,
+    });
+  }
   const hwByUid = new Map<string, HardwareMachineProfile[]>();
 
   if (rows.length > 0) {
     const uids = rows.map((r: any) => String(r.uid));
-    const placeholders = uids.map(() => '?').join(',');
     const hwRes = await env.DB.prepare(
       `SELECT uid, machine_key AS machineKey, machine_name AS machineName,
               gpu, cpu, ram_gb AS ramGb, first_seen_at AS firstSeenAt, last_seen_at AS lastSeenAt
        FROM user_hardware_profiles
-       WHERE uid IN (${placeholders})
+       WHERE uid IN (SELECT value FROM json_each(?))
        ORDER BY last_seen_at DESC`
     )
-      .bind(...uids)
+      .bind(JSON.stringify(uids))
       .all<any>()
       .catch(() => ({ results: [] }));
 
@@ -298,6 +338,7 @@ export const handleAdminGetUsers: RouteHandler = async (request, env, ctx) => {
   }
 
   const users = rows.map((row: any) => {
+    const [libraryCount, totalPlaytimeMinutes] = JSON.parse(row.libraryStats);
     const uid = String(row.uid);
     const gpu = row.gpu || '';
     const cpu = row.cpu || '';
@@ -330,14 +371,15 @@ export const handleAdminGetUsers: RouteHandler = async (request, env, ctx) => {
       activeGame: row.activeGame || '',
       activeMachine: row.activeMachine || '',
       hardwareProfiles,
-      libraryCount: Number(row.libraryCount || 0),
+      libraryCount,
       reviewsCount: Number(row.reviewsCount || 0),
-      totalPlaytimeMinutes: Number(row.totalPlaytimeMinutes || 0),
+      totalPlaytimeMinutes,
       createdAt: row.createdAt || '',
       updatedAt: row.updatedAt || '',
     };
   });
 
+  if (detail) return users.length ? jsonResponse(users[0]) : errorResponse('User not found', 404);
   return jsonResponse({
     users,
     total: Number(countRow?.total || 0),

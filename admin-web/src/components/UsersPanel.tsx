@@ -10,7 +10,7 @@ import {
   Clock,
   AlertCircle,
 } from 'lucide-react';
-import { type AdminUserListItem, type NowPlayingPlayer, fetchAdminUsers } from '../api.ts';
+import { type AdminUserListItem, type AdminUserSummary, type NowPlayingPlayer, fetchAdminUsers, fetchAdminUserDetail } from '../api.ts';
 
 function formatPlaytime(minutes: number): string {
   if (!minutes || minutes <= 0) return '0m';
@@ -33,10 +33,32 @@ function formatDateTime(value?: string): string {
   });
 }
 
+export type AdminUsersCache = { expires: number; request: ReturnType<typeof fetchAdminUsers> };
+
 export const UsersPanel: React.FC<{
+  cache: React.MutableRefObject<AdminUsersCache | null>;
   nowPlayingByUid?: Map<string, NowPlayingPlayer>;
-}> = ({ nowPlayingByUid }) => {
-  const [users, setUsers] = useState<AdminUserListItem[]>([]);
+}> = ({ nowPlayingByUid, cache }) => {
+  const [users, setUsers] = useState<AdminUserSummary[]>([]);
+  const [offset, setOffset] = useState(0);
+  const [expanded, setExpanded] = useState('');
+  const [details, setDetails] = useState<Map<string, AdminUserListItem>>(new Map());
+  const detailTicket = useRef(0);
+  const toggleDetails = async (uid: string) => {
+    const ticket = ++detailTicket.current;
+    setError(null);
+    if (expanded === uid) return setExpanded('');
+    setExpanded(uid);
+    if (details.has(uid)) return;
+    try {
+      const data = await fetchAdminUserDetail(uid);
+      if (ticket === detailTicket.current) setDetails(prev => new Map(prev).set(uid, data));
+    } catch (err: any) {
+      if (ticket !== detailTicket.current) return;
+      setExpanded('');
+      setError(err?.message || 'Không tải được chi tiết người dùng');
+    }
+  };
   const [total, setTotal] = useState<number>(0);
   const [onlineCount, setOnlineCount] = useState<number>(0);
   const [onlineOnly, setOnlineOnly] = useState<boolean>(false);
@@ -46,35 +68,57 @@ export const UsersPanel: React.FC<{
   const [error, setError] = useState<string | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const visibleUsers = playingOnly
-    ? users.filter((u) => Boolean(nowPlayingByUid?.get(u.uid) || u.activeGame))
-    : users;
+  const sequence = useRef(0);
+  const liveIds = playingOnly ? JSON.stringify(Array.from(nowPlayingByUid?.keys() ?? []).sort()) : '';
   const livePlayersCount = nowPlayingByUid?.size ?? 0;
 
-  const loadUsers = useCallback(async (qText = query, onlyOnline = onlineOnly) => {
+  const loadUsers = useCallback(async (qText: string, onlyOnline: boolean, refresh = false, start = 0) => {
+    ++detailTicket.current;
+    setExpanded('');
+    setDetails(new Map());
+    const ticket = ++sequence.current;
+    if (searchTimer.current) clearTimeout(searchTimer.current);
     setLoading(true);
     setError(null);
     try {
-      const res = await fetchAdminUsers({
+      const initial = !qText.trim() && !onlyOnline && !liveIds && start === 0;
+      const cached = initial && !refresh && cache.current && cache.current.expires > Date.now()
+        ? cache.current.request : null;
+      const request = cached ?? fetchAdminUsers({
         query: qText.trim(),
         onlineOnly: onlyOnline,
-        limit: 200,
-        offset: 0,
+        playingUids: liveIds ? JSON.parse(liveIds) : undefined,
+        limit: 20,
+        offset: start,
       });
+      if (initial && !cached) {
+        cache.current = { expires: Date.now() + 60_000, request };
+        void request.catch(() => {
+          if (cache.current?.request === request) cache.current = null;
+        });
+      }
+      const res = await request;
+      if (sequence.current !== ticket) return;
+      setOffset(res.offset);
       setUsers(res.users || []);
       setTotal(res.total || 0);
       setOnlineCount(Number(res.onlineCount || 0));
     } catch (err: any) {
+      if (sequence.current !== ticket) return;
       setError(err?.message || 'Không tải được danh sách người dùng');
     } finally {
-      setLoading(false);
+      if (sequence.current === ticket) setLoading(false);
     }
-  }, [query, onlineOnly]);
+  }, [cache, liveIds]);
 
   useEffect(() => {
-    void loadUsers('', false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    void loadUsers(query, onlineOnly);
+    // Search and online changes already have dedicated event handlers.
+    return () => {
+      ++sequence.current;
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+    };
+  }, [loadUsers]);
 
   const handleSearchChange = (val: string) => {
     setQuery(val);
@@ -87,7 +131,7 @@ export const UsersPanel: React.FC<{
   const handleCheckOnline = () => {
     const next = !onlineOnly;
     setOnlineOnly(next);
-    void loadUsers(query, next);
+    void loadUsers(query, next, true);
   };
 
   return (
@@ -154,7 +198,7 @@ export const UsersPanel: React.FC<{
             />
           </div>
           <button
-            onClick={() => void loadUsers(query, onlineOnly)}
+            onClick={() => void loadUsers(query, onlineOnly, true, offset)}
             disabled={loading}
             className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#262b3d] bg-[#161a26] text-[#8e95a5] hover:text-white disabled:opacity-50"
             title="Kiểm tra lại / Làm mới"
@@ -178,7 +222,7 @@ export const UsersPanel: React.FC<{
             <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
             <span>Đang tải danh sách người dùng...</span>
           </div>
-        ) : visibleUsers.length === 0 ? (
+        ) : users.length === 0 ? (
           <div className="py-14 text-center text-xs text-[#8e95a5]">
             {playingOnly
               ? 'Hiện không có người dùng nào trong danh sách đang chơi game.'
@@ -190,13 +234,12 @@ export const UsersPanel: React.FC<{
               <thead>
                 <tr className="border-b border-[#262b3d] bg-[#161a26] text-[11px] font-semibold text-[#8e95a5]">
                   <th className="py-3 px-4">Người dùng</th>
-                  <th className="py-3 px-3">Thư viện &amp; Hoạt động</th>
-                  <th className="py-3 px-3">Cấu hình PC</th>
+                  <th className="py-3 px-3">Hoạt động gần nhất</th>
                   <th className="py-3 px-4 text-right">Tham gia / Cập nhật</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#1e2333] text-xs">
-                {visibleUsers.map((u) => {
+                {users.map((u) => {
                   const liveGame = nowPlayingByUid?.get(u.uid);
                   const effectiveGameTitle = liveGame?.title || u.activeGame || '';
                   const effectiveOnline = Boolean(u.isOnline || liveGame);
@@ -204,15 +247,13 @@ export const UsersPanel: React.FC<{
                     .trim()
                     .slice(0, 2)
                     .toUpperCase();
-                  const profiles =
-                    u.hardwareProfiles && u.hardwareProfiles.length > 0
-                      ? u.hardwareProfiles
-                      : u.cpu || u.gpu || u.ramGb > 0
-                        ? [{ machineKey: 'default', machineName: '', gpu: u.gpu, cpu: u.cpu, ramGb: u.ramGb }]
-                        : [];
+                  const detail = details.get(u.uid);
+                  const profiles = detail?.hardwareProfiles ?? [];
+                  const open = expanded === u.uid;
 
                   return (
-                    <tr key={u.uid} className="hover:bg-[#171b29] transition-colors">
+                    <React.Fragment key={u.uid}>
+                    <tr className="hover:bg-[#171b29] transition-colors">
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3 min-w-[220px]">
                           {u.photoUrl ? (
@@ -260,33 +301,48 @@ export const UsersPanel: React.FC<{
                         </div>
                       </td>
 
-                      <td className="py-3 px-3">
+                      <td className="py-3 px-3 text-[#b4bdd4]">
+                        {u.lastActiveAt ? formatDateTime(u.lastActiveAt) : '—'}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div>{formatDateTime(u.updatedAt)}</div>
+                        <div className="text-[11px] text-[#9aa3ba]">Tham gia {formatDateTime(u.createdAt)}</div>
+                        <button type="button" aria-expanded={open} disabled={loading}
+                          className="mt-1 rounded-md border border-[#363d53] px-3 py-1 text-sky-300 hover:bg-[#202436]"
+                          onClick={() => void toggleDetails(u.uid)}>
+                          {open ? 'Thu gọn' : 'Chi tiết'}
+                        </button>
+                      </td>
+                    </tr>
+                    {open && <tr className="bg-[#161a26]">
+                      {!detail ? <td colSpan={3} className="p-4" role="status">Đang tải chi tiết…</td> : <>
+                      <td className="py-3 px-4">
                         <div className="flex flex-wrap items-center gap-2">
                           <span
                             className="inline-flex items-center gap-1 rounded-md border border-[#262b3d] bg-[#181c2b] px-2 py-0.5 text-[11px] text-[#d3d9ea]"
                             title="Số game trong thư viện"
                           >
                             <Gamepad2 className="h-3 w-3 text-emerald-400" />
-                            <span>{u.libraryCount} game</span>
+                            <span>{detail.libraryCount} game</span>
                           </span>
                           <span
                             className="inline-flex items-center gap-1 rounded-md border border-[#262b3d] bg-[#181c2b] px-2 py-0.5 text-[11px] text-[#d3d9ea]"
                             title="Tổng giờ chơi đã đồng bộ"
                           >
                             <Clock className="h-3 w-3 text-amber-400" />
-                            <span>{formatPlaytime(u.totalPlaytimeMinutes)}</span>
+                            <span>{formatPlaytime(detail.totalPlaytimeMinutes)}</span>
                           </span>
                           <span
                             className="inline-flex items-center gap-1 rounded-md border border-[#262b3d] bg-[#181c2b] px-2 py-0.5 text-[11px] text-[#d3d9ea]"
                             title="Số bài đánh giá"
                           >
                             <MessageSquare className="h-3 w-3 text-sky-400" />
-                            <span>{u.reviewsCount} review</span>
+                            <span>{detail.reviewsCount} review</span>
                           </span>
                         </div>
                       </td>
 
-                      <td className="py-3 px-3 max-w-[300px]">
+                      <td colSpan={2} className="py-3 px-3 max-w-[300px]">
                         {profiles.length > 0 ? (
                           <div className="space-y-1.5">
                             {profiles.map((hw, idx) => {
@@ -328,19 +384,22 @@ export const UsersPanel: React.FC<{
                         )}
                       </td>
 
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <div className="text-[11px] text-[#c6cde0]">
-                          {formatDateTime(u.updatedAt)}
-                        </div>
-                        <div className="text-[10px] text-[#6f778c]">
-                          Tạo: {formatDateTime(u.createdAt)}
-                        </div>
-                      </td>
-                    </tr>
+                      </>}
+                    </tr>}
+                    </React.Fragment>
                   );
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+        {(total > 20 || offset > 0) && (
+          <div className="flex items-center justify-end gap-4 border-t border-[#262b3d] p-3 text-xs">
+            <span>{offset + 1}–{offset + users.length} / {total}</span>
+            <button disabled={loading || !offset} className="text-sky-300 disabled:opacity-40"
+              onClick={() => void loadUsers(query, onlineOnly, false, offset - 20)}>Trang trước</button>
+            <button disabled={loading || offset + users.length >= total} className="text-sky-300 disabled:opacity-40"
+              onClick={() => void loadUsers(query, onlineOnly, false, offset + 20)}>Trang sau</button>
           </div>
         )}
       </div>

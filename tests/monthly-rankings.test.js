@@ -262,6 +262,33 @@ test("rating history migration seeds existing data and records changes/deletions
   assert.deepEqual(d1.sqlite.prepare("SELECT score FROM community_rating_history ORDER BY id").all().map(r => r.score), [8, 9, null]);
 });
 
+test("monthly game snapshots share page sizes and invalidate when a library goes private", async () => {
+  const f = await fixture();
+  f.user("a");
+  for (const key of ["10", "20"]) {
+    f.game(key, "online");
+    f.library("a", key);
+    f.session("a", key, "2026-11-10T12:00:00Z", 90);
+  }
+  const board = async limit => {
+    const response = await worker.fetch(
+      new Request(`https://example.test/api/community/rankings/monthly?month=2026-11&limit=${limit}`),
+      f.env, { waitUntil() {} },
+    );
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const first = await board(1);
+  assert.equal(first.online.length, 1);
+  const second = await board(2);
+  assert.equal(second.online.length, 2);
+  assert.equal(first.updatedAt, second.updatedAt);
+  const row = f.db.prepare("SELECT items FROM community_rank_snapshots WHERE kind='monthly:2026-11'").get();
+  assert.equal(row.items.includes('"uid"'), false);
+  f.db.exec("UPDATE community_profiles SET share_library=0 WHERE uid='a'");
+  assert.deepEqual((await board(2)).online, []);
+});
+
 test("monthly endpoint is public, validates dates/limits and never returns player identities", async () => {
   const f = await fixture();
   f.user("a"); f.game("10", "offline"); f.rating("a", "10", 10);

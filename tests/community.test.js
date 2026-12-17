@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import worker from "../worker/src/index.ts";
+import { snapshotLifetime } from "../worker/src/ranking-snapshots.ts";
 import {
   createTestWorkerEnv,
   createTestSessionToken,
@@ -36,6 +37,158 @@ async function fixture() {
     );
   return { env, d1, r2, tokens, call };
 }
+test("rank refresh intervals adapt to measured reads and are bounded", () => {
+  assert.equal(snapshotLifetime("games", NaN), 300);
+  assert.equal(snapshotLifetime("games", 300), 300);
+  assert.equal(snapshotLifetime("games", 100_000), 7200);
+  assert.equal(snapshotLifetime("games", 1_000_000), 86400);
+  assert.equal(snapshotLifetime("players", 200_000), 43200);
+});
+
+test("shared ranking snapshots preserve search, paging and block visibility, including suggestions", async () => {
+  const f = await fixture();
+  const db = f.d1.sqlite;
+  db.exec(`
+    INSERT INTO community_profiles(uid,nickname) VALUES ('alice','Alice'),('bob','Bob'),('carol','Carol');
+    INSERT INTO community_library(uid,game_key,title,status) VALUES ('alice','10','Library only','playing');
+    INSERT INTO game_covers(game_key,title,steam_id) VALUES ('20','Game twenty',20),('30','Catalog only',30);
+    INSERT INTO ratings(id,uid,game_key,game_title,score) VALUES
+      ('1','bob','s_20','Game twenty',9),('2','alice','20','Game twenty',7),
+      ('3','bob','40','Hidden',10),('4','carol','50','Suspended',10);
+    INSERT INTO community_review_meta(uid,game_key,hidden) VALUES ('bob','40',1);
+    UPDATE community_profiles SET suspended=1 WHERE uid='carol';
+  `);
+  const fetch = async (path, uid) => {
+    const result = await worker.fetch(new Request("https://example.com/api/community" + path, {
+      headers: uid ? { Authorization: "Bearer " + f.tokens[uid] } : {},
+    }), f.env, { waitUntil() {} });
+    assert.equal(result.status, 200, path);
+    return result.json();
+  };
+  const quick = await fetch("/game-suggestions");
+  assert.deepEqual(quick.items.map(g => [g.gameKey,g.averageScore]), [["20",8]]);
+  assert.ok((await fetch("/game-suggestions?catalog=1")).items.some(g => g.gameKey === "30"));
+  for (const path of ["/rankings", "/rankings?sort=score&q=twenty", "/rankings?classification=unknown&limit=1&offset=1",
+    "/rankings?sort=completed", "/rankings?sort=hours"]) {
+    assert.deepEqual(await fetch(path, "alice"), await (await f.call(path)).json());
+  }
+  assert.deepEqual(await fetch("/game-suggestions"), quick);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM community_rank_snapshots").get().n, 1);
+  db.exec("INSERT INTO community_blocks VALUES ('alice','bob')");
+  for (const [uid, score] of [["alice",7],["bob",9]]) {
+    assert.equal((await fetch("/game-suggestions",uid)).items[0].averageScore, score);
+    assert.equal((await fetch("/rankings?q=twenty",uid)).items[0].averageScore, score);
+  }
+  assert.equal((await fetch("/rankings?q=twenty")).items[0].averageScore, 8);
+  db.exec("UPDATE community_profiles SET share_library=0 WHERE uid='alice'");
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM community_rank_snapshots").get().n, 0);
+  assert.equal((await fetch("/rankings?q=Library")).items.length, 0);
+  db.exec("INSERT INTO community_review_meta(uid,game_key,hidden) VALUES ('bob','s_20',1)");
+  assert.equal((await fetch("/rankings?sort=score")).items[0].averageScore, 7);
+  db.exec("UPDATE community_rank_snapshots SET expires_at=0");
+  assert.equal((await fetch("/rankings?sort=score")).items.length, 1);
+  db.exec("DROP TABLE community_rank_snapshots");
+  assert.equal((await fetch("/rankings?sort=score")).items.length, 1);
+});
+
+test("admin user list paginates before loading any individual stats", async () => {
+  const f = await fixture();
+  const db = f.d1.sqlite;
+  for (let i = 0; i < 24; i++) db.prepare("INSERT INTO users(uid) VALUES (?)").run("z"+i);
+  db.exec("INSERT INTO user_library(uid,game_key,title,playtime_minutes) VALUES ('alice','10','Test',45)");
+  const sql = [];
+  const prepare = f.env.DB.prepare.bind(f.env.DB);
+  f.env.DB.prepare = query => { sql.push(query); return prepare(query); };
+  const get = (query, uid = "admin") => worker.fetch(new Request("https://example.com/api/admin/users?" + query, {
+    headers: { Authorization: "Bearer " + f.tokens[uid] },
+  }), f.env);
+  db.exec("UPDATE users SET is_online=1,last_active_at=datetime('now') WHERE uid='z9'");
+  db.exec("UPDATE users SET is_online=1,last_active_at=datetime('now','-2 days') WHERE uid='z8'");
+  const page = await (await get("summary=1&limit=200")).json();
+  assert.equal(page.total,28);
+  assert.equal(page.onlineCount,1);
+  assert.equal(page.users[0].uid,"z9");
+  const next = await (await get("summary=1&offset=20")).json();
+  assert.equal(page.users.length, 20);
+  assert.equal(new Set([...page.users,...next.users].map(u => u.uid)).size, 28);
+  assert.equal(page.users[0].libraryCount, undefined);
+  assert.equal(page.users[0].hardwareProfiles, undefined);
+  assert.equal(sql.some(q => /user_library|ratings|user_hardware_profiles/.test(q)), false);
+  const playing = await (await get("summary=1&playing=1&live=z9")).json();
+  assert.deepEqual(playing.users.map(u => u.uid), ["z9"]);
+  assert.equal((await get("detail=alice", "bob")).status, 403);
+  assert.equal((await get("detail=ali")).status, 404);
+  const detail = await (await get("detail=alice")).json();
+  assert.equal(detail.uid, "alice");
+  assert.equal(detail.libraryCount, 1);
+  assert.equal(detail.totalPlaytimeMinutes, 45);
+  db.exec("DELETE FROM users WHERE uid='z8'");
+  assert.equal((await (await get("summary=1")).json()).total,27);
+});
+
+test("admin search does not discover games or recount unrelated tables", async () => {
+  const f = await fixture();
+  f.d1.sqlite.exec("INSERT INTO user_library(uid,game_key,title) VALUES ('alice','11','Library only')");
+  const api = path => worker.fetch(new Request("https://example.com/api/admin/" + path, {
+    headers: { Authorization: "Bearer " + f.tokens.admin },
+  }), f.env);
+  const me = await (await api("me?summary=1")).json();
+  assert.equal(me.usersCount, 4);
+  assert.equal(me.stats, undefined);
+  const list = await (await api("covers?query=Library&stats=0")).json();
+  assert.equal(list.stats, undefined);
+  assert.equal(list.total, 0);
+  assert.equal(f.d1.sqlite.prepare("SELECT COUNT(*) AS n FROM game_covers").get().n, 0);
+  f.d1.sqlite.exec(`INSERT INTO game_covers(game_key,title,cover_url,banner_url)
+    VALUES ('1','Complete','poster','banner'),('2','No poster',NULL,'banner'),('3','No banner','poster','')`);
+  const sql = [];
+  const prepare = f.env.DB.prepare.bind(f.env.DB);
+  f.env.DB.prepare = query => { sql.push(query); return prepare(query); };
+  const missing = await (await api("covers?filter=missing&stats=0&limit=20")).json();
+  assert.deepEqual(missing.covers.map(row => row.game_key).sort(), ["2","3"]);
+  assert.equal(missing.total, 2);
+  assert.equal(sql.filter(q => /FROM game_covers/i.test(q)).length, 1);
+  assert.equal((await (await api("covers?filter=missing&stats=0&limit=1")).json()).total, 2);
+});
+
+test("player cache respects blocks in both directions and limits eligible games per player", async (t) => {
+  const f = await fixture();
+  const db = f.d1.sqlite;
+  for (const uid of ["alice", "bob"]) {
+    db.prepare("INSERT INTO community_profiles(uid,nickname) VALUES (?,?)").run(uid, uid);
+    for (const key of ["1", "2", "3", "4", "431960"]) {
+      db.prepare("INSERT INTO community_library(uid,game_key,title,status,playtime_minutes) VALUES (?,?,?,'playing',?)")
+        .run(uid, key, key, Number(key));
+    }
+  }
+  const entries = new Map();
+  const previous = globalThis.caches;
+  t.after(() => {
+    if (previous === undefined) delete globalThis.caches;
+    else globalThis.caches = previous;
+  });
+  globalThis.caches = { default: {
+    async match(key) { return entries.get(key.url)?.clone(); },
+    async put(key, response) { entries.set(key.url, response); },
+  } };
+  const players = async (uid) => {
+    const response = await worker.fetch(new Request("https://example.com/api/community/players?includeTopGames=1", {
+      headers: { Authorization: `Bearer ${f.tokens[uid]}` },
+    }), f.env, { waitUntil() {} });
+    assert.equal(response.status, 200);
+    return (await response.json()).items;
+  };
+  const first = await players("alice");
+  assert.deepEqual(first.map(p => p.topGames.map(g => g.gameKey)), [["4","3","2"], ["4","3","2"]]);
+  assert.equal(entries.size, 1);
+  db.exec("UPDATE community_profiles SET nickname='changed' WHERE uid='alice'");
+  assert.deepEqual(await players("carol"), first);
+  db.exec("INSERT INTO community_blocks(uid,blocked_uid) VALUES ('alice','bob')");
+  assert.deepEqual((await players("alice")).map(p => p.uid), ["alice"]);
+  assert.deepEqual((await players("bob")).map(p => p.uid), ["bob"]);
+  assert.deepEqual(await players("carol"), first);
+});
+
 const post = {
   gameKey: "814380",
   title: "Sekiro",

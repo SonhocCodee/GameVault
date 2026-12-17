@@ -86,22 +86,42 @@ export function decodeJwtPayload(token: string): { uid: string; email?: string; 
 
 export function saveWebUserCache(user: AdminUserInfo, isAdmin: boolean): void {
   try {
+    let prev: Record<string, unknown> | null = null;
     let existingAvatar = '';
     const raw = localStorage.getItem(WEB_USER_CACHE_KEY);
     if (raw) {
-      const prev = JSON.parse(raw);
-      if (prev && (!prev.uid || prev.uid === user.uid) && typeof prev.avatarUrl === 'string') {
-        existingAvatar = prev.avatarUrl;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        prev = parsed as Record<string, unknown>;
+        if ((!prev.uid || prev.uid === user.uid) && typeof prev.avatarUrl === 'string') {
+          existingAvatar = prev.avatarUrl;
+        }
       }
     }
+    const nextUid = user.uid || '';
+    const nextEmail = user.email || '';
+    const nextDisplayName = user.displayName || user.email || 'GameVault User';
+    const nextIsAdmin = Boolean(isAdmin);
+
+    if (
+      prev &&
+      prev.uid === nextUid &&
+      prev.email === nextEmail &&
+      prev.displayName === nextDisplayName &&
+      (prev.avatarUrl || '') === existingAvatar &&
+      Boolean(prev.isAdmin) === nextIsAdmin
+    ) {
+      return;
+    }
+
     localStorage.setItem(
       WEB_USER_CACHE_KEY,
       JSON.stringify({
-        uid: user.uid || '',
-        email: user.email || '',
-        displayName: user.displayName || user.email || 'GameVault User',
+        uid: nextUid,
+        email: nextEmail,
+        displayName: nextDisplayName,
         avatarUrl: existingAvatar,
-        isAdmin: Boolean(isAdmin),
+        isAdmin: nextIsAdmin,
         updatedAt: Date.now(),
       }),
     );
@@ -277,13 +297,14 @@ export async function exchangeGoogleIdToken(idToken: string): Promise<{ token: s
   }, false);
 }
 
-export async function getAdminMe(): Promise<{ user: AdminUserInfo; isAdmin: boolean; stats: AdminStats }> {
-  return apiRequest('/api/admin/me', { method: 'GET' }, true);
+export async function getAdminMe(): Promise<{ user: AdminUserInfo; isAdmin: boolean; usersCount?: number }> {
+  return apiRequest('/api/admin/me?summary=1', { method: 'GET' }, true);
 }
 
 export async function fetchAdminCovers(params: {
   query?: string;
   filter?: Exclude<CoverFilter, 'broken'>;
+  stats?: boolean;
   limit?: number;
   offset?: number;
 } = {}): Promise<{
@@ -291,9 +312,10 @@ export async function fetchAdminCovers(params: {
   total: number;
   limit: number;
   offset: number;
-  stats: AdminStats;
+  stats?: AdminStats;
 }> {
   const q = new URLSearchParams();
+  if (params.stats === false) q.set('stats', '0');
   if (params.query) q.set('query', params.query);
   if (params.filter && params.filter !== 'all') q.set('filter', params.filter);
   if (params.limit !== undefined) q.set('limit', String(params.limit));
@@ -604,13 +626,21 @@ export interface AdminUserListItem {
   updatedAt: string;
 }
 
+export type AdminUserSummary = Omit<AdminUserListItem,
+  'gpu' | 'cpu' | 'ramGb' | 'hardwareProfiles' | 'libraryCount' | 'reviewsCount' | 'totalPlaytimeMinutes'>;
+
+export function fetchAdminUserDetail(uid: string): Promise<AdminUserListItem> {
+  return apiRequest(`/api/admin/users?detail=${encodeURIComponent(uid)}`, { method: 'GET' }, true);
+}
+
 export async function fetchAdminUsers(params: {
+  playingUids?: string[];
   query?: string;
   onlineOnly?: boolean;
   limit?: number;
   offset?: number;
 } = {}): Promise<{
-  users: AdminUserListItem[];
+  users: AdminUserSummary[];
   total: number;
   onlineCount?: number;
   limit: number;
@@ -618,6 +648,11 @@ export async function fetchAdminUsers(params: {
 }> {
   const q = new URLSearchParams();
   if (params.query) q.set('query', params.query);
+  q.set('summary', '1');
+  if (params.playingUids) {
+    q.set('playing', '1');
+    for (const uid of params.playingUids) q.append('live', uid);
+  }
   if (params.onlineOnly) q.set('onlineOnly', '1');
   if (params.limit !== undefined) q.set('limit', String(params.limit));
   if (params.offset !== undefined) q.set('offset', String(params.offset));

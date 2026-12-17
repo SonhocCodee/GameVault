@@ -1,3 +1,4 @@
+import { adminUserCount } from './users.ts';
 import type { RouteHandler, Env, CoverCachePayload, AuthUser } from '../types.ts';
 import { jsonResponse, errorResponse, getPublicOrigin, PayloadTooLargeError, readBoundedBody, readJsonBody, readOptionalJsonBody } from '../utils.ts';
 import {
@@ -16,6 +17,7 @@ import { rateLimit, CommunityError } from '../community-common.ts';
 import { getTwitchAccessToken, IGDB_API_URL } from '../igdb.ts';
 import { canonicalNonSteamGameKey, findNonSteamIdentityByTitle } from '../../../src/shared/game-identity.ts';
 import { isNonGameEntry } from '../../../src/shared/non-game-filter.ts';
+import { isBlockedGameKey } from '../blocked-games.ts';
 
 const STEAM_STATIC_CDN_BASE = 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps';
 const IGDB_IMAGE_CDN = 'https://images.igdb.com/igdb/image/upload';
@@ -772,7 +774,7 @@ export const handleCacheCover: RouteHandler = async (request, env) => {
       ? Number(body.steamId)
       : null;
 
-  if (isNonGameEntry({ gameKey, title, steamId })) {
+  if (isNonGameEntry({ gameKey, title, steamId }) || await isBlockedGameKey(env, body.gameKey, gameKey)) {
     return jsonResponse({
       gameKey,
       title,
@@ -1066,6 +1068,10 @@ export const handleAdminMe: RouteHandler = async (request, env) => {
   const auth = await requireAdmin(request, env);
   if (auth.error) return auth.error;
 
+  if (new URL(request.url).searchParams.get('summary') === '1') {
+    const users = await adminUserCount(env);
+    return jsonResponse({ user: auth.user, isAdmin: true, usersCount: users?.total ?? 0 });
+  }
   const stats = await collectAdminStats(env);
   return jsonResponse({
     user: auth.user,
@@ -1075,21 +1081,17 @@ export const handleAdminMe: RouteHandler = async (request, env) => {
 };
 
 async function collectAdminStats(env: Env) {
-  const [coversRow, missingRow, externalRow, cloudRow, libRow, ratingsRow, storedImagesCount, usersRow, onlineUsersRow] = await Promise.all([
-    env.DB.prepare('SELECT count(*) as total FROM game_covers').first<any>(),
-    env.DB.prepare(
-      "SELECT count(*) as total FROM game_covers WHERE cover_url IS NULL OR cover_url = '' OR banner_url IS NULL OR banner_url = ''"
-    ).first<any>(),
-    env.DB.prepare(
-      "SELECT count(*) as total FROM game_covers WHERE (cover_url LIKE 'http%' AND cover_url NOT LIKE '%/api/images/%') OR (banner_url LIKE 'http%' AND banner_url NOT LIKE '%/api/images/%')"
-    ).first<any>(),
-    env.DB.prepare(
-      "SELECT count(*) as total FROM game_covers WHERE cover_url LIKE '/api/images/%' AND banner_url LIKE '/api/images/%'"
-    ).first<any>(),
+  const [coversRow, libRow, ratingsRow, storedImagesCount, usersRow, onlineUsersRow] = await Promise.all([
+    env.DB.prepare(`SELECT COUNT(*) AS total,
+      COUNT(*) FILTER (WHERE cover_url IS NULL OR cover_url = '' OR banner_url IS NULL OR banner_url = '') AS missing,
+      COUNT(*) FILTER (WHERE (cover_url LIKE 'http%' AND cover_url NOT LIKE '%/api/images/%')
+        OR (banner_url LIKE 'http%' AND banner_url NOT LIKE '%/api/images/%')) AS external,
+      COUNT(*) FILTER (WHERE cover_url LIKE '/api/images/%' AND banner_url LIKE '/api/images/%') AS cloud
+      FROM game_covers`).first<any>(),
     env.DB.prepare('SELECT count(*) as total FROM user_library WHERE is_deleted = 0').first<any>(),
     env.DB.prepare('SELECT count(*) as total FROM ratings').first<any>(),
     countStoredImagesAcrossD1(env).catch(() => 0),
-    env.DB.prepare('SELECT count(*) as total FROM users').first<any>(),
+    adminUserCount(env),
     env.DB.prepare("SELECT count(*) as total FROM users WHERE is_online = 1 AND last_active_at >= datetime('now', '-12 hours')")
       .first<any>()
       .catch(() => ({ total: 0 })),
@@ -1097,9 +1099,9 @@ async function collectAdminStats(env: Env) {
 
   return {
     totalCovers: Number(coversRow?.total || 0),
-    missingCovers: Number(missingRow?.total || 0),
-    externalCovers: Number(externalRow?.total || 0),
-    cloudCovers: Number(cloudRow?.total || 0),
+    missingCovers: Number(coversRow?.missing || 0),
+    externalCovers: Number(coversRow?.external || 0),
+    cloudCovers: Number(coversRow?.cloud || 0),
     libraryGamesCount: Number(libRow?.total || 0),
     reviewsCount: Number(ratingsRow?.total || 0),
     storedImagesCount,
@@ -1124,15 +1126,7 @@ export const handleAdminGetCovers: RouteHandler = async (request, env) => {
   const offsetParam = parseInt(url.searchParams.get('offset') || '0', 10);
   const offset = Math.max(0, isNaN(offsetParam) ? 0 : offsetParam);
 
-  // Automatically register any games already synced by users so searching finds them immediately
-  if (offset === 0) {
-    try {
-      await discoverGamesIntoCatalog(env);
-    } catch (err) {
-      console.warn('[admin] Auto-discover warning:', err);
-    }
-  }
-
+  // Search and pagination are read-only. The admin scan button uses POST /covers/discover.
   const conditions: string[] = [];
   const binds: any[] = [];
 
@@ -1153,10 +1147,7 @@ export const handleAdminGetCovers: RouteHandler = async (request, env) => {
   }
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-  const countRow = await env.DB.prepare(`SELECT count(*) as total FROM game_covers ${whereClause}`)
-    .bind(...binds)
-    .first<any>();
-  const total = Number(countRow?.total || 0);
+  const stats = url.searchParams.get('stats') === '0' ? undefined : await collectAdminStats(env);
 
   const rows = await env.DB.prepare(
     `SELECT game_key, title, steam_id, cover_url, banner_url, created_at, updated_at
@@ -1167,7 +1158,14 @@ export const handleAdminGetCovers: RouteHandler = async (request, env) => {
     .bind(...binds, limit, offset)
     .all();
 
-  const stats = await collectAdminStats(env);
+  const pageSize = (rows.results || []).length;
+  let total = offset + pageSize;
+  if (stats && !whereClause) {
+    total = stats.totalCovers;
+  } else if (pageSize === limit || (offset > 0 && !pageSize)) {
+    total = Number((await env.DB.prepare(`SELECT count(*) as total FROM game_covers ${whereClause}`)
+      .bind(...binds).first<{ total: number }>())?.total || 0);
+  }
 
   return jsonResponse({
     covers: rows.results || [],
@@ -1392,6 +1390,8 @@ async function discoverGamesIntoCatalog(env: Env): Promise<{ discovered: number;
     }
   } catch {}
 
+  const existingKeys = new Set(((await env.DB.prepare('SELECT game_key FROM game_covers')
+    .all<{ game_key: string }>()).results || []).map(row => row.game_key));
   let inserted = 0;
   for (const row of discoveredRows.results || []) {
     const rawKey = sanitizeGameKey(row.game_key);
@@ -1407,10 +1407,7 @@ async function discoverGamesIntoCatalog(env: Env): Promise<{ discovered: number;
     }
     const cleanTitle = (row.title || cleanKey).trim();
 
-    const existing = await env.DB.prepare('SELECT game_key FROM game_covers WHERE game_key = ?')
-      .bind(cleanKey)
-      .first();
-    if (existing) continue;
+    if (existingKeys.has(cleanKey)) continue;
 
     // Skip inserting a t_* row if a valid Steam ID entry already exists for the same title
     if (cleanKey.startsWith('t_')) {
@@ -1430,6 +1427,7 @@ async function discoverGamesIntoCatalog(env: Env): Promise<{ discovered: number;
       row.cover_url || null,
       row.banner_url || null
     ).run();
+    existingKeys.add(cleanKey);
     inserted++;
   }
 
@@ -1444,6 +1442,23 @@ async function discoverGamesIntoCatalog(env: Env): Promise<{ discovered: number;
           AND LOWER(TRIM(g2.title)) = LOWER(TRIM(game_covers.title))
       )
   `).run();
+
+  // Clean up any stale non-Steam alias rows whose canonical key differs (e.g. t_fconlinevietnam -> t_fconline)
+  for (const existingKey of Array.from(existingKeys)) {
+    if (!existingKey.startsWith('t_')) continue;
+    const canonical = canonicalNonSteamGameKey(existingKey);
+    if (canonical === existingKey) continue;
+    if (existingKeys.has(canonical)) {
+      await env.DB.prepare('DELETE FROM game_covers WHERE game_key = ?').bind(existingKey).run();
+      existingKeys.delete(existingKey);
+    } else {
+      await env.DB.prepare("UPDATE game_covers SET game_key = ?, updated_at = datetime('now') WHERE game_key = ?")
+        .bind(canonical, existingKey)
+        .run();
+      existingKeys.delete(existingKey);
+      existingKeys.add(canonical);
+    }
+  }
 
   const totalRow = await env.DB.prepare('SELECT count(*) as total FROM game_covers').first<any>();
   return {
@@ -1879,9 +1894,9 @@ export const handleAdminBatchIngest: RouteHandler = async (request, env) => {
     body = {};
   }
 
-  // Keep <= 5 games per batch to stay safely under Cloudflare Worker's 50-subrequest limit
-  // even when each game checks Steam CDN + Twitch OAuth + IGDB + IGDB images.
-  const limit = Math.max(1, Math.min(Number(body?.limit) || 4, 5));
+  // Keep <= 3 games per batch (default 1) to stay safely under Cloudflare Free Tier's
+  // 10ms CPU time limit and 50-subrequest limit per request.
+  const limit = Math.max(1, Math.min(Number(body?.limit) || 1, 3));
   const requestedKeys = Array.isArray(body?.gameKeys)
     ? body.gameKeys.map((k: any) => sanitizeGameKey(String(k))).filter(Boolean)
     : [];
@@ -1890,7 +1905,7 @@ export const handleAdminBatchIngest: RouteHandler = async (request, env) => {
 
   let rows: any[] = [];
   if (requestedKeys.length > 0) {
-    const batchKeys = requestedKeys.slice(0, 5);
+    const batchKeys = requestedKeys.slice(0, 3);
     const placeholders = batchKeys.map(() => '?').join(',');
     const res = await env.DB.prepare(
       `SELECT game_key, title, steam_id, cover_url, banner_url FROM game_covers WHERE game_key IN (${placeholders})`
@@ -2130,6 +2145,7 @@ export const handleAdminDeleteCover: RouteHandler = async (request, env, ctx) =>
     env.DB.prepare('DELETE FROM community_picks WHERE LOWER(game_key) = ?').bind(lowerKey),
     env.DB.prepare('DELETE FROM community_votes WHERE LOWER(game_key) = ?').bind(lowerKey),
     env.DB.prepare('DELETE FROM ratings WHERE LOWER(game_key) = ?').bind(lowerKey),
+    env.DB.prepare('DELETE FROM user_sessions WHERE LOWER(game_key) = ?').bind(lowerKey),
     env.DB.prepare(
       "UPDATE user_library SET is_deleted = 1, server_updated_at = datetime('now') WHERE LOWER(game_key) = ? AND is_deleted = 0"
     ).bind(lowerKey),

@@ -452,6 +452,7 @@ export async function adminGetCloudCovers(params: {
   if (params.limit !== undefined) q.set('limit', String(params.limit));
   if (params.offset !== undefined) q.set('offset', String(params.offset));
 
+  q.set('stats', '0');
   const resp = await apiFetch(`/api/admin/covers?${q.toString()}`, { method: 'GET' }, true);
   if (!resp.ok) {
     const err = await resp.json().catch(() => ({}));

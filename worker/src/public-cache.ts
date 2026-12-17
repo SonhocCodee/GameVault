@@ -1,6 +1,10 @@
 import { currentRankingMonth } from '../../src/shared/monthly.ts';
+import { canUsePublicRanks } from './ranking-snapshots.ts';
+import { authenticate } from './auth.ts';
+import type { Env } from './types.ts';
+import { getPublicOrigin } from './utils.ts';
 
-const RANKING_LIMITS = new Set(['6', '20', '24']);
+const RANKING_LIMITS = new Set(['6', '8', '20', '24']);
 const RANKING_SORTS = new Set(['players', 'hours', 'completed', 'score']);
 const CLASSIFICATIONS = new Set(['all', 'online', 'hybrid', 'offline', 'unknown']);
 const MONTHLY_RANKING_LIMITS = new Set(['20', '50']);
@@ -37,7 +41,7 @@ export function publicMonthlyRankingCacheKey(url: URL): { key: Request; ttlSecon
   }).toString();
   return {
     key: new Request(key),
-    ttlSeconds: month < currentMonth ? 600 : 60,
+    ttlSeconds: month < currentMonth ? 600 : 180,
   };
 }
 
@@ -55,7 +59,7 @@ export function publicCommunityCacheSpec(
   if (request.method !== 'GET') return null;
 
   const rankingKey = publicRankingCacheKey(request, url);
-  if (rankingKey) return { key: rankingKey, ttlSeconds: 30 };
+  if (rankingKey) return { key: rankingKey, ttlSeconds: 180 };
 
   const monthlySpec = publicMonthlyRankingCacheKey(url);
   if (monthlySpec) return monthlySpec;
@@ -64,6 +68,12 @@ export function publicCommunityCacheSpec(
   if (shopCatalogKey) return { key: shopCatalogKey, ttlSeconds: 60 };
 
   if (request.headers.has('Authorization') || request.headers.has('Cookie')) return null;
+
+  if (url.pathname === '/api/community/game-suggestions') {
+    const key = new URL(url.pathname, url.origin);
+    key.searchParams.set('catalog', url.searchParams.get('catalog') === '1' ? '1' : '0');
+    return { key: new Request(key), ttlSeconds: 180 };
+  }
 
   if (url.pathname === '/api/community/players') {
     const params = url.searchParams;
@@ -77,7 +87,7 @@ export function publicCommunityCacheSpec(
       includeTopGames,
       cache: 'public-players-v1',
     }).toString();
-    return { key: new Request(key), ttlSeconds: 60 };
+    return { key: new Request(key), ttlSeconds: 600 };
   }
 
   if (url.pathname === '/api/community/players/monthly') {
@@ -95,7 +105,7 @@ export function publicCommunityCacheSpec(
     }).toString();
     return {
       key: new Request(key),
-      ttlSeconds: month < currentMonth ? 600 : 60,
+      ttlSeconds: 600,
     };
   }
 
@@ -121,11 +131,31 @@ export async function servePublicCommunityCache(
   request: Request,
   url: URL,
   executionCtx: { waitUntil(promise: Promise<unknown>): void } | undefined,
-  load: () => Promise<Response>,
+  load: (request: Request) => Promise<Response>,
+  env?: Env,
 ): Promise<Response> {
   const cache = typeof caches === 'undefined' ? undefined : (caches as CacheStorage & { default?: Cache }).default;
-  const spec = executionCtx && cache ? publicCommunityCacheSpec(request, url) : null;
-  if (!cache || !spec || !executionCtx) return load();
+  if (!cache || !executionCtx) return load(request);
+  let spec = publicCommunityCacheSpec(request, url);
+  if (!spec && env && request.method === 'GET' && request.headers.has('Authorization')
+      && !request.headers.has('Cookie') && ['/api/community/rankings', '/api/community/players',
+        '/api/community/players/monthly', '/api/community/game-suggestions'].includes(url.pathname)) {
+    const anonymous = new Request(request);
+    anonymous.headers.delete('Authorization');
+    spec = publicCommunityCacheSpec(anonymous, url);
+    if (!spec) return load(request);
+    const user = await authenticate(request, env);
+    if (!user || !await canUsePublicRanks(env.DB, user.uid)) return load(request);
+    // Only anonymous responses may populate the shared cache, even if a block changes mid-request.
+    request = anonymous;
+  }
+  if (!spec) return load(request);
+  // Avatar URLs depend on the trusted proxy's public origin.
+  if (env && url.pathname.startsWith('/api/community/players')) {
+    const key = new URL(spec.key.url);
+    key.searchParams.set('origin', getPublicOrigin(request, env));
+    spec.key = new Request(key);
+  }
 
   const cached = await cache.match(spec.key).catch(() => undefined);
   if (cached) {
@@ -134,7 +164,7 @@ export async function servePublicCommunityCache(
     return response;
   }
 
-  const response = await load();
+  const response = await load(request);
   if (response.ok) {
     const entry = new Response(response.clone().body, response);
     entry.headers.set('Cache-Control', `public, max-age=${spec.ttlSeconds}`);
