@@ -14,6 +14,22 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.64',
+    date: '2026-12-19',
+    summary: 'Hỗ trợ đăng tối đa 5 ảnh/bài với nén WebP thông minh, đồng bộ điện năng theo ngày lên cloud và làm rõ giao diện Chế độ HDD.',
+    features: [
+      'Đồng bộ dữ liệu điện năng theo ngày (Daily Power Cloud Sync) lên máy chủ, tự gộp thống kê nhiều máy không ghi đè dữ liệu cục bộ.',
+      'Cho phép đính kèm tối đa 5 ảnh mỗi bài viết Cộng đồng với nén WebP tự động phân bổ ngân sách 600 KiB/bài.',
+    ],
+    improvements: [
+      'Làm rõ giao diện Chế độ HDD và tách riêng thẻ Ảnh & Video / Save Game trong mục Cài đặt > Thư mục & Lưu trữ.',
+      'Tối ưu Worker CPU, tách DB ảnh chat và giảm lượng D1 Rows Written.',
+    ],
+    fixes: [
+      'Đồng bộ giới hạn dung lượng ảnh phía client với máy chủ để tránh lỗi HTTP 413 khi đăng nhiều ảnh từ bản desktop.',
+    ],
+  },
+  {
     version: '1.0.59',
     date: '2026-12-16',
     summary: 'Bổ sung đo tải GPU qua Windows PDH và ước tính công suất theo TDP khi dùng driver AMD Software: PRO Edition.',
