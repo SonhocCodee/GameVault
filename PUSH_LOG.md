@@ -6,6 +6,21 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-19 15:31] — Máy: MacPro — Branch: dev
+
+### Tóm tắt công việc
+- Ghi handoff vào `PENDING_PUSH.md` (theo `.agents/rules/pending-push-handoff.md`) hướng dẫn session/máy tiếp theo áp dụng D1 migration `0045_user_power_daily.sql`, deploy Worker cho `/api/power/daily` (`5b81391`), xác minh production và đóng gói vào bản desktop tiếp theo (`v1.0.64+`).
+
+### File chính đã thay đổi
+- `PENDING_PUSH.md`
+- `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- Thay đổi chỉ gồm tài liệu handoff; giữ nguyên kết quả verify từ commit `5b81391` (`tsc` client/worker PASS, `npm run build` PASS, `tests/power-sync.test.js` 6/6 PASS).
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đọc `PENDING_PUSH.md` trước khi chạy migration/deploy Worker hoặc release `v1.0.64+`.
+
 ## [2026-12-19 15:28] — Máy: MacPro — Branch: dev
 
 ### Tóm tắt công việc
