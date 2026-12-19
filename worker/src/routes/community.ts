@@ -524,7 +524,7 @@ async function listPosts(request: Request, env: Env, url: URL, id?: string) {
         .bind(uid, uid, ...binds, limit + 1, offset)
         .all<any>()
     ).results || [];
-  // Each page is bounded to at most 51 posts and three images per post.
+  // Each page is bounded to at most 51 posts and five images per post.
   const images = rows.length
     ? (
         await env.DB.prepare(
@@ -2849,8 +2849,8 @@ async function handleNowPlayingActivityAction(
     const imageKeys: string[] = Array.isArray(b.imageKeys)
       ? b.imageKeys.map((value: unknown) => text(value, 100, true))
       : [];
-    if (imageKeys.length > 3 || new Set(imageKeys).size !== imageKeys.length)
-      throw new CommunityError("Select at most three distinct images");
+    if (imageKeys.length > 5 || new Set(imageKeys).size !== imageKeys.length)
+      throw new CommunityError("Select at most five distinct images");
     const id = crypto.randomUUID();
     const stmts = [
       env.DB.prepare(
@@ -3265,7 +3265,7 @@ async function handleNowPlayingActivityAction(
     )
       .bind(user.uid)
       .first<any>();
-    if (Number(pending?.n) >= 6)
+    if (Number(pending?.n) >= 10)
       throw new CommunityError(
         "Remove unused uploads before uploading more images",
       );
@@ -3406,7 +3406,7 @@ async function handleNowPlayingActivityAction(
     return new Response(data, {
       headers: {
         "Content-Type": image.mime,
-        "Cache-Control": "no-store",
+        "Cache-Control": "private, max-age=604800, immutable",
         "X-Content-Type-Options": "nosniff",
       },
     });

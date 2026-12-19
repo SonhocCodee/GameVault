@@ -131,9 +131,9 @@ export function PostComposer({
     if (valid.length !== incoming.length) {
       setError("Chỉ hỗ trợ ảnh JPG, PNG hoặc WebP.");
     }
-    const next = [...files, ...valid].slice(0, 3);
-    if (files.length + valid.length > 3) {
-      setError("Chỉ chọn tối đa 3 ảnh cho mỗi bài viết.");
+    const next = [...files, ...valid].slice(0, 5);
+    if (files.length + valid.length > 5) {
+      setError("Chỉ chọn tối đa 5 ảnh cho mỗi bài viết.");
     } else if (valid.length === incoming.length) {
       setError("");
     }
@@ -205,14 +205,14 @@ export function PostComposer({
 
   const pickDesktopImages = async () => {
     if (busy || !window.electronAPI?.pickPostImages) return;
-    if (files.length >= 3) {
-      setError("Chỉ chọn tối đa 3 ảnh cho mỗi bài viết.");
+    if (files.length >= 5) {
+      setError("Chỉ chọn tối đa 5 ảnh cho mỗi bài viết.");
       return;
     }
     try {
       const picked = await window.electronAPI.pickPostImages(
         selected?.title,
-        Math.max(1, 3 - files.length),
+        Math.max(1, 5 - files.length),
       );
       if (!picked?.length) return;
       addFiles(base64ImagesToFiles(picked));
@@ -375,7 +375,7 @@ export function PostComposer({
         >
           <ImagePlus size={20} />
           <span>
-            Chọn hoặc kéo thả tối đa 3 ảnh (tự động nén gọn trước khi đăng)
+            Chọn hoặc kéo thả tối đa 5 ảnh (tự động nén WebP Full HD trước khi đăng)
           </span>
           <input
             type="file"

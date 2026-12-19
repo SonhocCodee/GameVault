@@ -113,25 +113,41 @@ export async function compressCommunityImage(file: File): Promise<File> {
     throw new Error("Invalid image size");
   const bitmap = await createImageBitmap(file);
   try {
-    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(1, 1920 / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Cannot prepare image");
-    context.fillStyle = "#fff";
-    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
     let blob: Blob | null = null;
-    for (const quality of [0.85, 0.65, 0.4]) {
+    for (const quality of [0.84, 0.76, 0.65]) {
       blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, "image/jpeg", quality),
+        canvas.toBlob(resolve, "image/webp", quality),
       );
-      if (blob && blob.size <= 1024 * 1024) break;
+      if (!blob || blob.type !== "image/webp") break;
+      if (blob.size <= 1024 * 1024) break;
     }
+
+    if (!blob || blob.type !== "image/webp") {
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      for (const quality of [0.85, 0.65, 0.4]) {
+        blob = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob(resolve, "image/jpeg", quality),
+        );
+        if (blob && blob.size <= 1024 * 1024) break;
+      }
+    }
+
     if (!blob || blob.size > 1024 * 1024) throw new Error("Image is too large");
-    return new File([blob], "screenshot.jpg", {
-      type: "image/jpeg",
+    const isWebp = blob.type === "image/webp";
+    return new File([blob], isWebp ? "screenshot.webp" : "screenshot.jpg", {
+      type: isWebp ? "image/webp" : "image/jpeg",
     });
   } finally {
     bitmap.close();
@@ -142,7 +158,7 @@ export async function uploadPostImages(
   api: CommunityAdapter,
   files: File[],
 ): Promise<string[]> {
-  if (files.length > 3) throw new Error("Select at most three images");
+  if (files.length > 5) throw new Error("Select at most five images");
   const keys: string[] = [];
   try {
     for (const f of files)

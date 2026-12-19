@@ -905,12 +905,12 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   ipcMain.handle('community:consumeHighlightPrompt', () => consumeLatestHighlightPrompt());
   ipcMain.handle('community:readHighlightImages', async (_event, imagePaths: string[]) => {
     const roots = [resolveMediaRoot(), path.join(app.getPath('userData'), 'highlight-captures')];
-    const candidates = Array.isArray(imagePaths) ? imagePaths.slice(0, 3) : [];
+    const candidates = Array.isArray(imagePaths) ? imagePaths.slice(0, 5) : [];
     const paths = await Promise.all(candidates.map(file => resolveAllowedMediaPath(file, roots)));
     return readHighlightImagesAsBase64(paths.filter((file): file is string => file !== null));
   });
-  ipcMain.handle('community:pickPostImages', async (_event, gameTitle?: string, maxCount = 3) => {
-    const limit = Math.max(1, Math.min(3, Number(maxCount) || 3));
+  ipcMain.handle('community:pickPostImages', async (_event, gameTitle?: string, maxCount = 5) => {
+    const limit = Math.max(1, Math.min(5, Number(maxCount) || 5));
     const defaultPath = resolvePostImagesDefaultDir(gameTitle);
     const options: Electron.OpenDialogOptions = {
       title: 'Chọn ảnh đăng bài',

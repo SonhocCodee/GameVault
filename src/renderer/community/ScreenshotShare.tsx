@@ -69,7 +69,7 @@ export function ScreenshotShare({
               Chia sẻ ảnh chụp game lên Cộng đồng
             </h3>
             <p className="gv-muted">
-              Chọn tối đa 3 ảnh; chỉ những ảnh bạn chọn mới được tải lên công khai.
+              Chọn tối đa 5 ảnh; chỉ những ảnh bạn chọn mới được tải lên công khai.
             </p>
           </div>
           <button
@@ -107,7 +107,7 @@ export function ScreenshotShare({
                     onClick={() => {
                       if (isSelected) {
                         setSelected(selected.filter((s) => s.path !== m.path));
-                      } else if (selected.length < 3) {
+                      } else if (selected.length < 5) {
                         setSelected([...selected, m]);
                       }
                       setFiles(null);

@@ -2233,6 +2233,20 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.gv-images[data-count="5"] {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.gv-images[data-count="5"] button.gv-img-btn:nth-child(-n + 2) {
+  grid-column: span 3;
+  aspect-ratio: 16 / 10;
+}
+
+.gv-images[data-count="5"] button.gv-img-btn:nth-child(n + 3) {
+  grid-column: span 2;
+  aspect-ratio: 16 / 10;
+}
+
 .gv-images button.gv-img-btn {
   padding: 0;
   border: 1px solid var(--gv-border);

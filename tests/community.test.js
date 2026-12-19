@@ -1121,7 +1121,7 @@ test("community images stored in D1 are served as original bytes, not a comma-se
   const image = await f.call(`/images/${key}`);
   assert.equal(image.status, 200);
   assert.equal(image.headers.get("Content-Type"), "image/png");
-  assert.equal(image.headers.get("Cache-Control"), "no-store");
+  assert.equal(image.headers.get("Cache-Control"), "private, max-age=604800, immutable");
   assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
 });
 

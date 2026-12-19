@@ -6,6 +6,37 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-19 15:46] — Máy: DESKTOP-BU4IIOC — Branch: dev
+
+### Tóm tắt công việc
+- Nâng chất lượng nén ảnh cộng đồng từ JPEG `1600px` sang **WebP `1920px`** (`q = 0.84 → 0.76 → 0.65`, fallback JPEG nếu trình duyệt không hỗ trợ xuất WebP) để giảm mạnh dung lượng và hạn chế nhiễu khối/bệt vùng tối (đã đo trên ảnh 2K 5.03 MB thực tế: giảm từ `136.7 KB` JPEG xuống `~85–99 KB` WebP mà nét hơn).
+- Tăng giới hạn ảnh đính kèm mỗi bài viết cộng đồng từ **3 → 5 ảnh** trên cả client, Electron IPC và Worker (tăng giới hạn ảnh pending chưa gắn bài từ `6` → `10`).
+- Bổ sung layout CSS lưới 6 cột cho bài **5 ảnh** (2 ảnh trên + 3 ảnh dưới, `aspect-ratio: 16 / 10`).
+- Đổi header `Cache-Control` của `GET /api/community/images/:key` từ `no-store` → `private, max-age=604800, immutable` để client cache 7 ngày, giảm tải lượt đọc D1 & Worker.
+- Cập nhật assertion `Cache-Control` trong `tests/community.test.js`.
+
+### File chính đã thay đổi
+- `src/renderer/community/client.ts`
+- `src/renderer/community/PostComposer.tsx`
+- `src/renderer/community/ScreenshotShare.tsx`
+- `src/renderer/community/community.css`
+- `src/main/main.ts`
+- `worker/src/routes/community.ts`
+- `tests/community.test.js`
+- `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS (exit 0)
+- `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `npm run build`: PASS (exit 0, built in 3.66s)
+- `npm run build:community`: PASS (exit 0, built in 2.69s)
+- `$env:ELECTRON_RUN_AS_NODE='1'; npx electron --test tests/community.test.js`: **57/58 PASS** (1 lỗi duy nhất ở `tests/community.test.js:1517` do WIP chưa commit trong `worker/src/routes/discovery.ts` có sẵn trên máy).
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã push lên nhánh `dev` (chưa deploy Worker mới và chưa phát hành bản app mới; cần deploy Worker + `community-web` để giới hạn 5 ảnh và `Cache-Control` có hiệu lực trên server).
+- Ảnh cũ đã đăng trước đây chỉ lưu bản JPEG đã nén (không còn file gốc), nên không thể khôi phục độ nét; chuẩn WebP 1920px chỉ áp dụng cho bài đăng mới.
+- Các file WIP khác trên máy không nằm trong lượt commit này.
+
 ## [2026-12-19 15:31] — Máy: MacPro — Branch: dev
 
 ### Tóm tắt công việc
