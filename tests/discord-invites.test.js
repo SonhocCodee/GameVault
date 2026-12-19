@@ -21,7 +21,7 @@ import { groupNowPlayingByGame } from '../src/shared/community-live.ts';
 import worker from '../worker/src/index.ts';
 import { CommunityLive } from '../worker/src/community-live.ts';
 import {
-  createTestWorkerEnv,
+  createTestWorkerEnv as createBaseWorkerEnv,
   createTestSessionToken,
   createMockD1,
   authHeader,
@@ -817,7 +817,7 @@ describe('R1/R2/R3/R4: Worker Endpoints & D1 Migration 0030', () => {
       200,
     );
 
-    const getRes = await worker.fetch(new Request(`${origin}/api/community/now-playing`), env);
+    const getRes = await worker.fetch(new Request(`${origin}/api/community/now-playing`, { headers: authHeader(aliceToken) }), env);
     assert.equal(getRes.status, 200);
     const rawBody = await getRes.text();
     assert.equal(rawBody.includes(VALID_DISCORD_ID_ALICE), false, 'Must NEVER leak raw discord_id');
@@ -2440,3 +2440,11 @@ describe('M4: Discord Prompt State Logic, Live Feed & Web Safety', () => {
     }
   });
 });
+
+
+// Exercise the optional Discord integration explicitly.
+async function createTestWorkerEnv(...args) {
+  const result = await createBaseWorkerEnv(...args);
+  result.env.DISCORD_ENABLED = "true";
+  return result;
+}

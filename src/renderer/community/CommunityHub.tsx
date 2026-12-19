@@ -1,3 +1,4 @@
+import { DISCORD_ENABLED } from "../../shared/discord.ts";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -139,6 +140,24 @@ type Route = {
   profile?: string;
 };
 
+/**
+ * Public / read-only community responses may replace `uid` with an opaque `publicId`
+ * (and omit Discord fields). Fall back to it (then nickname) for React keys and identity
+ * comparisons so redacted players/posts never collide under an `undefined` key.
+ */
+function playerIdentityKey(p: {
+  uid?: string | null;
+  publicId?: string | null;
+  nickname?: string | null;
+}): string {
+  return p.uid || p.publicId || p.nickname || "";
+}
+
+function isRedactedProfileId(uid: string | null | undefined): boolean {
+  const id = typeof uid === "string" ? uid.trim() : "";
+  return !id || id.startsWith("pub_");
+}
+
 function backLabelForTab(t: Tab): string {
   switch (t) {
     case "discover":
@@ -198,28 +217,61 @@ function initialRoute(): Route {
 function fitFeedSidebar(sidebar: HTMLElement | null) {
   if (!sidebar) return;
   const desktop = window.matchMedia("(width > 1080px)");
-  const layout = sidebar.parentElement!;
-  const style = getComputedStyle(sidebar);
-  let previousHeight = 0;
+  const layout = sidebar.parentElement;
+  if (!layout) return;
+
+  const fallbackTop = parseFloat(getComputedStyle(sidebar).top) || 16;
+  const stickyHeader = document.querySelector<HTMLElement>(
+    ".gv-app-shell > header, .gv-web-nav",
+  );
+  const getTopOffset = () => {
+    if (stickyHeader) {
+      const bottom = Math.ceil(stickyHeader.getBoundingClientRect().bottom);
+      if (bottom > 0) return bottom + 16;
+    }
+    return fallbackTop;
+  };
+
+  let lastScrollY = window.scrollY;
+  let currentTop: number | null = null;
+  let appliedTop = "";
+
   const update = () => {
+    const scrollY = window.scrollY;
     if (!desktop.matches) {
-      sidebar.style.removeProperty("max-height");
-      previousHeight = 0;
+      if (appliedTop) {
+        sidebar.style.removeProperty("top");
+        appliedTop = "";
+      }
+      currentTop = null;
+      lastScrollY = scrollY;
       return;
     }
-    // The controls above the feed may still be visible on the first scroll.
-    const top = Math.max(layout.getBoundingClientRect().top, parseFloat(style.top));
-    const height = Math.max(96, Math.floor(window.innerHeight - top - 16));
-    if (height === previousHeight) return;
-    const atEnd = sidebar.scrollTop > 0 &&
-      sidebar.scrollHeight - sidebar.clientHeight - sidebar.scrollTop <= 1;
-    sidebar.style.maxHeight = height + "px";
-    if (atEnd) sidebar.scrollTop = sidebar.scrollHeight;
-    previousHeight = height;
+
+    const maxTop = getTopOffset();
+    const minTop = Math.min(maxTop, window.innerHeight - 16 - sidebar.offsetHeight);
+
+    if (minTop >= maxTop) {
+      currentTop = maxTop;
+    } else if (currentTop === null || layout.getBoundingClientRect().top >= maxTop) {
+      currentTop = maxTop;
+    } else {
+      const delta = scrollY - lastScrollY;
+      currentTop = Math.max(minTop, Math.min(maxTop, currentTop - delta));
+    }
+
+    lastScrollY = scrollY;
+    const nextTop = `${Math.round(currentTop)}px`;
+    if (nextTop !== appliedTop) {
+      sidebar.style.top = nextTop;
+      appliedTop = nextTop;
+    }
   };
+
   update();
   const observer = new ResizeObserver(update);
-  observer.observe(sidebar.closest(".gv-community")!);
+  observer.observe(sidebar);
+  if (stickyHeader) observer.observe(stickyHeader);
   window.addEventListener("scroll", update, { passive: true });
   window.addEventListener("resize", update);
   return () => {
@@ -228,6 +280,8 @@ function fitFeedSidebar(sidebar: HTMLElement | null) {
     window.removeEventListener("resize", update);
   };
 }
+
+const STREAM_REQUESTS_ENABLED = false;
 
 export function CommunityHub({
   searchRequest,
@@ -713,7 +767,11 @@ export function CommunityHub({
           targetUids: action.targetUids,
           ...(action.note ? { note: action.note } : {}),
         });
-        if (action.type === "invite") {
+        if (!DISCORD_ENABLED) {
+          showToast(action.type === "invite"
+            ? `Đã gửi lời mời chơi ${action.title} qua tin nhắn.`
+            : `Đã gửi yêu cầu stream ${action.title} qua tin nhắn.`);
+        } else if (action.type === "invite") {
           if (res.webhookStatus === "not_configured") {
             showToast(
               `Đã gửi lời mời chơi ${action.title} trong GameVault (Discord webhook chưa được cấu hình).`,
@@ -745,7 +803,7 @@ export function CommunityHub({
           );
         }
       } catch (err) {
-        if (isDiscordLinkRequiredError(err)) {
+        if (DISCORD_ENABLED && isDiscordLinkRequiredError(err)) {
           setMe((prev) => (prev ? { ...prev, discordLinked: false } : prev));
           setPendingDiscordAction(action);
           setDiscordModal({
@@ -796,7 +854,7 @@ export function CommunityHub({
         void signIn();
         return;
       }
-      if (gate === "link_discord") {
+      if (DISCORD_ENABLED && gate === "link_discord") {
         setPendingDiscordAction(action);
         setDiscordModal({
           open: true,
@@ -999,7 +1057,7 @@ export function CommunityHub({
         if (
           !embedded &&
           !webReadOnly &&
-          !meRef.current?.discordLinked &&
+          DISCORD_ENABLED && !meRef.current?.discordLinked &&
           isActionableCommunityInviteKind(notifyEvent?.kind)
         ) {
           setPendingDiscordAction(null);
@@ -1491,7 +1549,7 @@ export function CommunityHub({
   }, []);
 
   useEffect(() => {
-    if (route.profile) {
+    if (route.profile && !isRedactedProfileId(route.profile)) {
       let active = true;
       setProfile(null);
       setLoading(true);
@@ -1646,7 +1704,11 @@ export function CommunityHub({
     }
     navigate({ game: g });
   };
-  const onProfile = (uid: string) => navigate({ profile: uid });
+  const onProfile = useCallback((uid: string) => {
+    // Redacted/public ids (or missing uids) must not be requested as /profiles/pub_...
+    if (isRedactedProfileId(uid)) return;
+    navigate({ profile: uid.trim() });
+  }, [navigate]);
 
   // The state initializers already applied the first shell request.
   const shellRequest = useMemo(() => ({
@@ -2930,12 +2992,12 @@ export function CommunityHub({
                                   })
                                 : null;
                               const otherPlayers = liveGroup
-                                ? liveGroup.players.filter((p) => p.uid !== me?.uid)
+                                ? liveGroup.players.filter((p) => playerIdentityKey(p) !== me?.uid)
                                 : [];
                               const sidebarActionType =
                                 playMode === "online" ? "invite" : "stream_request";
                               const sidebarActionKey = liveGroup
-                                ? `${sidebarActionType}:${liveGroup.gameKey}:${otherPlayers.map((p) => p.uid).join(",")}`
+                                ? `${sidebarActionType}:${liveGroup.gameKey}:${otherPlayers.map((p) => playerIdentityKey(p)).join(",")}`
                                 : "";
                               const sidebarBusy =
                                 Boolean(sidebarActionKey) &&
@@ -3029,7 +3091,7 @@ export function CommunityHub({
                                           : p.startedAt;
                                       return (
                                         <button
-                                          key={p.uid}
+                                          key={playerIdentityKey(p)}
                                           type="button"
                                           className="gv-now-playing-player-chip"
                                           onClick={() => onProfile(p.uid)}
@@ -3057,7 +3119,7 @@ export function CommunityHub({
                                       </button>
                                     )}
                                   </div>
-                                  {mode === "live" && liveGroup && (
+                                  {mode === "live" && liveGroup && (otherPlayers.length === 0 || playMode === "online" || STREAM_REQUESTS_ENABLED) && (
                                     <div className="gv-now-playing-sidebar-footer">
                                       {otherPlayers.length > 0 ? (
                                         <button
@@ -3071,7 +3133,7 @@ export function CommunityHub({
                                               type: sidebarActionType,
                                               gameKey: liveGroup.gameKey,
                                               title: liveGroup.title,
-                                              targetUids: otherPlayers.map((p) => p.uid),
+                                              targetUids: otherPlayers.map((p) => p.uid).filter(Boolean),
                                             })
                                           }
                                         >
@@ -3314,13 +3376,13 @@ export function CommunityHub({
                   type="button"
                   className="gv-primary"
                   onClick={() => openProactiveInviteModal(null)}
-                  title="Chọn game và mời bạn bè hoặc cả nhóm (@everyone)"
+                  title="Chọn game và mời bạn bè qua tin nhắn"
                 >
                   <Send size={15} />
                   Mời chơi
                 </button>
               )}
-              {(me?.discordInviteUrl ?? discordInviteUrl) &&
+              {DISCORD_ENABLED && (me?.discordInviteUrl ?? discordInviteUrl) &&
                 (webReadOnly || !me || me.discordLinked) && (
                   <button
                     type="button"
@@ -3346,7 +3408,7 @@ export function CommunityHub({
             </div>
           </div>
 
-          {!webReadOnly && me && !me.discordLinked && (
+          {DISCORD_ENABLED && !webReadOnly && me && !me.discordLinked && (
             <div
               className="gv-card-subtle"
               style={{
@@ -3508,12 +3570,12 @@ export function CommunityHub({
                   })
                 : null;
               const otherPlayers = liveGroup
-                ? liveGroup.players.filter((p) => p.uid !== me?.uid)
+                ? liveGroup.players.filter((p) => playerIdentityKey(p) !== me?.uid)
                 : [];
               const cardActionType =
                 playMode === "online" ? "invite" : "stream_request";
               const cardActionKey = liveGroup
-                ? `${cardActionType}:${liveGroup.gameKey}:${otherPlayers.map((p) => p.uid).join(",")}`
+                ? `${cardActionType}:${liveGroup.gameKey}:${otherPlayers.map((p) => playerIdentityKey(p)).join(",")}`
                 : "";
               const cardBusy =
                 Boolean(cardActionKey) && sendingActivityKey === cardActionKey;
@@ -3612,7 +3674,7 @@ export function CommunityHub({
                   </button>
 
                   <div className="gv-now-playing-card-body">
-                    {mode === "live" && liveGroup && (
+                    {mode === "live" && liveGroup && (otherPlayers.length === 0 || playMode === "online" || STREAM_REQUESTS_ENABLED) && (
                       <div className="gv-now-playing-card-actions">
                         {otherPlayers.length > 0 ? (
                           <button
@@ -3626,7 +3688,7 @@ export function CommunityHub({
                                 type: cardActionType,
                                 gameKey: liveGroup.gameKey,
                                 title: liveGroup.title,
-                                targetUids: otherPlayers.map((p) => p.uid),
+                                targetUids: otherPlayers.map((p) => p.uid).filter(Boolean),
                               })
                             }
                           >
@@ -3689,18 +3751,20 @@ export function CommunityHub({
                           isRecentPlayer ? (p.endedAt as string) : p.startedAt,
                         );
                         const canIndividualAct =
+                          (playMode === "online" || STREAM_REQUESTS_ENABLED) &&
                           mode === "live" &&
                           otherPlayers.length > 1 &&
+                          Boolean(p.uid) &&
                           p.uid !== me?.uid;
                         const rowActionKey =
                           canIndividualAct && liveGroup
-                            ? `${cardActionType}:${liveGroup.gameKey}:${p.uid}`
+                            ? `${cardActionType}:${liveGroup.gameKey}:${playerIdentityKey(p)}`
                             : "";
                         const rowBusy =
                           Boolean(rowActionKey) &&
                           sendingActivityKey === rowActionKey;
                         return (
-                          <div key={p.uid} className="gv-now-playing-player-row">
+                          <div key={playerIdentityKey(p)} className="gv-now-playing-player-row">
                             <button
                               type="button"
                               className="gv-now-playing-player-main"
@@ -3741,7 +3805,7 @@ export function CommunityHub({
                                 />
                               )}
                             </button>
-                            {!webReadOnly && me && p.uid !== me.uid && (
+                            {!webReadOnly && me && p.uid && p.uid !== me.uid && (
                               <button type="button" className="gv-now-playing-row-action" title={`Nhắn tin cho ${p.nickname}`}
                                 onClick={() => openChat(p)}><ChatIcon size={16} /></button>
                             )}
@@ -3863,7 +3927,7 @@ export function CommunityHub({
             </button>
           </div>
 
-          {!webReadOnly && me && !me.discordLinked && (
+          {DISCORD_ENABLED && !webReadOnly && me && !me.discordLinked && (
             <div
               className="gv-card-subtle"
               style={{
@@ -4037,7 +4101,7 @@ export function CommunityHub({
           if (embedded && me) {
             window.dispatchEvent(new CustomEvent("community-profile-changed", { detail: { ...me, shopLook: look } }));
           }
-          setFeed((previous) => ({ ...previous, items: previous.items.map((post) => post.uid === me?.uid ? { ...post, shopLook: look } : post) }));
+          setFeed((previous) => ({ ...previous, items: previous.items.map((post) => (me?.uid && post.uid === me.uid) ? { ...post, shopLook: look } : post) }));
         }} />
       ) : tab === "profile" ? (
         /* TAB: HỒ SƠ CÁ NHÂN (Discord / Threads / Facebook Profile Style) */
@@ -4451,7 +4515,7 @@ export function CommunityHub({
                     }}
                     onClick={() => {
                       if (isActionableCommunityInviteKind(n.kind)) {
-                        if (!me?.discordLinked) {
+                        if (DISCORD_ENABLED && !me?.discordLinked) {
                           setPendingDiscordAction(null);
                           setDiscordModal({ open: true, reason: "received_invite" });
                           return;
@@ -4673,7 +4737,7 @@ export function CommunityHub({
 
       {!webReadOnly && (
         <DiscordLinkModal
-          open={discordModal.open}
+          open={DISCORD_ENABLED && discordModal.open}
           reason={discordModal.reason}
           discordInviteUrl={me?.discordInviteUrl ?? discordInviteUrl}
           discordOAuthEnabled={Boolean(
@@ -4745,7 +4809,9 @@ export function CommunityHub({
           publicBase={api.publicBase}
           request={api.request}
           onSent={(res, gameTitle) => {
-            if (res.broadcastAll) {
+            if (!DISCORD_ENABLED) {
+              showToast(`Đã gửi lời mời chơi ${gameTitle} qua tin nhắn cho ${res.invitedCount} người.`);
+            } else if (res.broadcastAll) {
               showToast(
                 res.discordSent
                   ? `Đã gửi mời tổng @everyone cho ${gameTitle} trên Discord!`

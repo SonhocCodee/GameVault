@@ -1,3 +1,4 @@
+import { DISCORD_ENABLED } from "../shared/discord.ts";
 import { loadCommunity, loadDetail, loadPower, type Page } from './page-data.ts';
 import { replayPaperSelection } from './paper-selection';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -644,7 +645,7 @@ export default function App() {
       !onboardingChecked ||
       firstRunOpen ||
       bugModalOpen ||
-      discordLinkModal.open
+      !DISCORD_ENABLED || discordLinkModal.open
     ) {
       return;
     }
@@ -1240,7 +1241,7 @@ export default function App() {
 
     const checkClickedInviteContext = () => {
       window.electronAPI?.consumeCommunityNotifyContext?.().then((ctx) => {
-        if (!ctx || !isActionableCommunityInviteKind(ctx.kind)) return;
+        if (!DISCORD_ENABLED || !ctx || !isActionableCommunityInviteKind(ctx.kind)) return;
         const inviteKey = createDiscordInvitePromptContextKey(ctx);
         void communityModalRequest<CommunityMeResponse>('/me')
           .then((me) => {
@@ -2698,7 +2699,7 @@ export default function App() {
       )}
 
       <DiscordLinkModal
-        open={discordLinkModal.open}
+        open={DISCORD_ENABLED && discordLinkModal.open}
         reason={discordLinkModal.reason}
         discordInviteUrl={discordLinkModal.discordInviteUrl}
         discordOAuthEnabled={Boolean(discordLinkModal.discordOAuthEnabled)}
@@ -2763,7 +2764,9 @@ export default function App() {
         formatLocalUrl={(url) => formatDisplayUrl(url, { thumb: true, width: 160 }) || ''}
         request={communityModalRequest}
         onSent={(res, gameTitle) => {
-          if (res.broadcastAll) {
+          if (!DISCORD_ENABLED) {
+            showToast(`Đã gửi lời mời chơi ${gameTitle} qua tin nhắn cho ${res.invitedCount} người.`);
+          } else if (res.broadcastAll) {
             showToast(
               res.discordSent
                 ? `📢 Đã gửi mời tổng @everyone cho ${gameTitle} trên Discord!`

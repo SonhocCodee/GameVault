@@ -36,6 +36,54 @@ async function profiles(request: Request, env: Env, ids: string[]) {
   return people;
 }
 
+// Always check both block directions inside the write transaction.
+function messageWrites(db: NonNullable<Env['CHAT_DB']>, uid: string, peer: string, nonce: string, body: string) {
+    const { a, b } = pair(uid, peer);
+    const guard = [uid,peer,peer,uid];
+    return [
+      db.prepare(`INSERT OR IGNORE INTO conversations(a,b) SELECT ?,? WHERE ${unblocked}`).bind(a,b,...guard),
+      db.prepare(`INSERT OR IGNORE INTO messages(thread,sender,nonce,body,sent)
+        SELECT id,?,?,?,? FROM conversations WHERE a=? AND b=? AND ${unblocked}`)
+        .bind(uid,nonce,body,Date.now(),a,b,...guard),
+      db.prepare(`UPDATE conversations SET last_id=(SELECT MAX(id) FROM messages WHERE thread=conversations.id)
+        WHERE a=? AND b=? AND EXISTS(SELECT 1 FROM messages WHERE thread=conversations.id AND sender=? AND nonce=? AND id>COALESCE(last_id,0))`).bind(a,b,uid,nonce),
+    ];
+}
+
+export async function sendActivityMessages(env: Env, uid: string, targets: {uid: string}[],
+  kind: 'game_invite' | 'stream_request', title: string, note?: string | null) {
+  const db = env.CHAT_DB;
+  if (!db) throw new CommunityError('Chat chưa sẵn sàng', 503);
+  const invite = kind === 'game_invite';
+  const body = (invite ? '🎮 Mời bạn chơi ' : '📺 Bạn có thể stream ') + title +
+    (invite ? ' cùng mình nhé!' : ' cho mình xem không?') + (note ? '\n' + note : '');
+  // Callers already checked community blocks, suspension, eligibility and cooldown.
+  const results = await db.batch(targets.flatMap(({uid: peer}) =>
+    messageWrites(db, uid, peer, crypto.randomUUID(), body)));
+  const targetUids = targets.filter((_, i) => results[i * 3 + 1].meta?.changes).map(t => t.uid);
+  if (!targetUids.length) throw new CommunityError('Không thể gửi tin tới người nhận', 403);
+  await invalidate(env, uid, ...targetUids);
+  return reply({ ok: true, targetUids, broadcastAll: false, discordSent: false, webhookStatus: 'not_configured',
+    ...(invite ? { invitedCount: targetUids.length } : { requestedCount: targetUids.length }) });
+}
+
+// Only accept a single lossy WebP frame, as produced by the opaque canvas.
+function decodeImage(value: unknown) {
+  const invalid = new CommunityError('Ảnh không hợp lệ', 400);
+  if (typeof value !== 'string' || value.length > 87384) throw invalid;
+  let raw: string;
+  try { raw = atob(value); } catch { throw invalid; }
+  if (raw.length < 30 || raw.length > 65536 || raw.slice(0,4) !== 'RIFF' ||
+      raw.slice(8,16) !== 'WEBPVP8 ' || raw.slice(23,26) !== '\x9d\x01\x2a') throw invalid;
+  const bytes = Uint8Array.from(raw, c => c.charCodeAt(0));
+  const view = new DataView(bytes.buffer);
+  const size = view.getUint32(16, true);
+  const dimensions = [26, 28].map(offset => view.getUint16(offset, true) & 0x3fff);
+  if (view.getUint32(4, true) !== bytes.length - 8 || size + (size % 2) !== bytes.length - 20 ||
+      dimensions.some(n => !n || n > 1280)) throw invalid;
+  return bytes.buffer;
+}
+
 export function registerChatRoutes(add: (method: string, path: string, handler: RouteHandler) => void) {
   add('GET', '/chat/live', upgradeChat);
   add('POST', '/chat/ticket', async (request, env) => {
@@ -56,12 +104,23 @@ export function registerChatRoutes(add: (method: string, path: string, handler: 
     return reply(results.map(row => ({ ...row, person: people.get(row.peer) || { uid: row.peer, nickname: 'Người chơi' } })));
   });
 
+  add('GET', '/chat/image', async (request, env, { url }) => {
+    const { uid, db } = await account(request, env);
+    const id = Number(url.searchParams.get('id'));
+    if (!Number.isSafeInteger(id) || id < 1) throw new CommunityError('Ảnh không hợp lệ', 400);
+    const row = await db.prepare(`SELECT i.data FROM chat_images i JOIN messages m ON m.id=i.message_id
+      JOIN conversations c ON c.id=m.thread WHERE i.message_id=? AND i.expires>? AND (c.a=? OR c.b=?)`)
+      .bind(id, Date.now(), uid, uid).first();
+    if (!row) throw new CommunityError('Ảnh đã hết hạn hoặc không tồn tại', 404);
+    return reply({ image: btoa(String.fromCharCode(...new Uint8Array(row.data))) });
+  });
+
   add('GET', '/chat/messages', async (request, env, { url }) => {
     const { uid, db } = await account(request, env);
     const { peer,a,b } = pair(uid, url.searchParams.get('peer'));
     const before = Number(url.searchParams.get('before') ?? Number.MAX_SAFE_INTEGER);
     if (!Number.isSafeInteger(before) || before < 1) throw new CommunityError('Mốc tin nhắn không hợp lệ', 400);
-    const { results = [] } = await db.prepare(`SELECT id,sender,body,sent FROM messages
+    const { results = [] } = await db.prepare(`SELECT id,sender,body,sent,nonce GLOB 'img:*' AS image FROM messages
       WHERE thread=(SELECT id FROM conversations WHERE a=? AND b=?) AND id<? ORDER BY id DESC LIMIT 31`)
       .bind(a,b,before).all();
     const blocked = await db.prepare('SELECT 1 FROM chat_blocks WHERE owner=? AND peer=?').bind(uid,peer).first();
@@ -70,21 +129,27 @@ export function registerChatRoutes(add: (method: string, path: string, handler: 
 
   add('POST', '/chat/messages', async (request, env) => {
     const { uid, db } = await account(request, env);
-    const data = await jsonBody(request, 32768);
+    const data = await jsonBody(request, 90000);
     const { peer,a,b } = pair(uid, data?.peer);
-    const body = typeof data.body === 'string' ? data.body.trim() : '';
-    const nonce = data.nonce;
-    if (!body || [...body].length > 2000 || typeof nonce !== 'string' || !/^[\w-]{8,64}$/.test(nonce))
+    const image = data.image === undefined ? null : decodeImage(data.image);
+    const body = image ? '📷 Ảnh (24 giờ)' : typeof data.body === 'string' ? data.body.trim() : '';
+    if (!body || [...body].length > 2000 || typeof data.nonce !== 'string' || !/^[\w-]{8,64}$/.test(data.nonce))
       throw new CommunityError('Tin nhắn không hợp lệ', 400);
 
-    const lookup = () => db.prepare(`SELECT m.id,m.sender,m.body,m.sent,c.a,c.b FROM messages m
+    const nonce = image ? 'img:' + data.nonce : data.nonce;
+    const lookup = () => db.prepare(`SELECT m.id,m.sender,m.body,m.sent,nonce GLOB 'img:*' AS image,c.a,c.b FROM messages m
       JOIN conversations c ON c.id=m.thread WHERE m.sender=? AND m.nonce=?`).bind(uid,nonce).first();
     const validate = (row: {a:string;b:string;body:string}) => {
       if (row.a !== a || row.b !== b || row.body !== body) throw new CommunityError('Mã tin nhắn đã được dùng', 409);
       return reply(row);
     };
     const previous = await lookup();
-    if (previous) return validate(previous);
+    if (previous) {
+      if (image && !await db.prepare('SELECT 1 FROM chat_images WHERE message_id=? AND data=?').bind(previous.id,new Uint8Array(image)).first())
+        throw new CommunityError('Mã tin nhắn đã được dùng', 409);
+      return validate(previous);
+    }
+    if (image) await rateLimit(env, uid, 'chat-image', 10, 3600);
     await rateLimit(env, uid, 'chat-send', 20);
     const recipient = await env.DB.prepare(`SELECT u.uid FROM users u
       LEFT JOIN community_profiles p ON p.uid=u.uid
@@ -92,16 +157,16 @@ export function registerChatRoutes(add: (method: string, path: string, handler: 
       .bind(peer,uid,uid).first();
     if (!recipient) throw new CommunityError('Không thể gửi tin tới người này', 403);
 
-    // All three writes run in one D1 transaction. Check blocks inside the transaction.
-    const guard = [uid,peer,peer,uid];
-    const [,insert] = await db.batch([
-      db.prepare(`INSERT OR IGNORE INTO conversations(a,b) SELECT ?,? WHERE ${unblocked}`).bind(a,b,...guard),
-      db.prepare(`INSERT OR IGNORE INTO messages(thread,sender,nonce,body,sent)
-        SELECT id,?,?,?,? FROM conversations WHERE a=? AND b=? AND ${unblocked}`)
-        .bind(uid,nonce,body,Date.now(),a,b,...guard),
-      db.prepare(`UPDATE conversations SET last_id=(SELECT MAX(id) FROM messages WHERE thread=conversations.id)
-        WHERE a=? AND b=? AND EXISTS(SELECT 1 FROM messages WHERE thread=conversations.id AND sender=? AND nonce=? AND id>COALESCE(last_id,0))`).bind(a,b,uid,nonce),
-    ]);
+    const writes = messageWrites(db, uid, peer, nonce, body);
+    if (image) writes.push(db.prepare(`INSERT INTO chat_images(message_id,expires,data)
+      SELECT m.id,?,? FROM messages m JOIN conversations c ON c.id=m.thread
+      WHERE m.sender=? AND m.nonce=? AND c.a=? AND c.b=?
+      AND NOT EXISTS(SELECT 1 FROM chat_images WHERE message_id=m.id)`)
+      .bind(Date.now() + 86400000, new Uint8Array(image), uid, nonce, a, b));
+    const [,insert] = await db.batch(writes).catch(error => {
+      if (String(error).includes('chat image capacity')) throw new CommunityError('Kho ảnh tạm đã đầy', 503);
+      throw error;
+    });
     if (insert.meta?.size_after >= 400_000_000) {
       console.warn('Chat database above 80% of Free capacity', insert.meta.size_after);
     }

@@ -2,8 +2,9 @@ import React, { useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import { translations, type Lang } from "./i18n";
 import {
+  cleanupLegacyWebAuthStorage,
+  fetchWebAuthSession,
   getHomeBaseUrl,
-  readWebAuthUser,
   signOutWebAuth,
   subscribeWebAuth,
   type WebAuthUser,
@@ -19,17 +20,27 @@ interface CommunityHeaderProps {
 export function CommunityHeader({ lang, onChangeLang }: CommunityHeaderProps) {
   const t = translations[lang];
   const homeBase = getHomeBaseUrl();
-  const [authUser, setAuthUser] = useState<WebAuthUser | null>(() => readWebAuthUser());
+  const [authUser, setAuthUser] = useState<WebAuthUser | null>(null);
 
   useEffect(() => {
-    const sync = () => setAuthUser(readWebAuthUser());
+    cleanupLegacyWebAuthStorage();
+    let cancelled = false;
+    const sync = () => {
+      void fetchWebAuthSession().then((user) => {
+        if (!cancelled) setAuthUser(user);
+      });
+    };
     sync();
-    return subscribeWebAuth(sync);
+    const unsubscribe = subscribeWebAuth(sync);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, []);
 
   const handleSignOut = () => {
-    signOutWebAuth();
     setAuthUser(null);
+    void signOutWebAuth();
   };
 
   const initial = (authUser?.displayName || "G").trim().charAt(0).toUpperCase() || "G";

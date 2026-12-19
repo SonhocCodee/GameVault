@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Điều khoản dịch vụ - GameVault</title>
   <meta name="description" content="Điều khoản dịch vụ chính xác theo mã nguồn thực tế của ứng dụng GameVault và website gametracking.id.vn.">
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="/assets/status-tailwind.css?v=__TW_HASH__" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -68,10 +68,10 @@
 
       <div class="flex items-center gap-2">
         <div class="inline-flex bg-[#13161f] border border-white/[0.08] rounded-lg p-0.5" role="group" aria-label="Language">
-          <button type="button" id="btn-lang-vi" onclick="setLang('vi')" class="px-2.5 py-1 rounded-md text-xs font-bold transition-all bg-[#191d28] text-white shadow-sm">
+          <button type="button" id="btn-lang-vi" class="px-2.5 py-1 rounded-md text-xs font-bold transition-all bg-[#191d28] text-white shadow-sm">
             VI
           </button>
-          <button type="button" id="btn-lang-en" onclick="setLang('en')" class="px-2.5 py-1 rounded-md text-xs font-bold transition-all text-slate-400 hover:text-white">
+          <button type="button" id="btn-lang-en" class="px-2.5 py-1 rounded-md text-xs font-bold transition-all text-slate-400 hover:text-white">
             EN
           </button>
         </div>
@@ -99,7 +99,7 @@
   <main class="flex-1 gv-glow">
     <div class="max-w-4xl mx-auto px-5 py-10 sm:py-12">
       <div class="mb-6">
-        <a href="/" onclick="if (window.history.length > 1 && document.referrer && document.referrer.startsWith(window.location.origin)) { window.history.back(); return false; }" class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-[#191d28] hover:bg-[#222736] text-slate-200 text-xs sm:text-sm font-semibold border border-white/10 transition-all">
+        <a href="/" id="back-prev-link" class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-[#191d28] hover:bg-[#222736] text-slate-200 text-xs sm:text-sm font-semibold border border-white/10 transition-all">
           <svg class="w-4 h-4 inline-block text-[#ff6b7d]" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
           <span data-i18n="backPrev">Quay lại trang trước</span>
         </a>
@@ -320,71 +320,72 @@
     const viTitle = document.title;
     let currentLang = localStorage.getItem('gamevault.web.lang') === 'en' ? 'en' : 'vi';
 
-    const LS_DASH_TOKEN = 'gv_dash_session_token';
-    const LS_ADMIN_TOKEN = 'gv_admin_session_token';
-    const LS_USER_CACHE = 'gv_web_user_cache';
+    let currentUser = null;
+
+    const LEGACY_WEB_AUTH_KEYS = [
+      'gv_dash_session_token',
+      'gv_admin_session_token',
+      'gv_web_user_cache',
+      'gv_admin_cf_token',
+      'gv_dash_cf_token',
+    ];
+
+    function cleanupLegacyWebAuthStorage() {
+      try {
+        for (const key of LEGACY_WEB_AUTH_KEYS) localStorage.removeItem(key);
+      } catch {}
+    }
 
     function escAuth(s) {
       return String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     }
 
-    function decodeJwtPayload(token) {
-      if (!token || typeof token !== 'string') return null;
-      const parts = token.split('.');
-      if (parts.length !== 3) return null;
+    function notifyAuthSync() {
       try {
-        let b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-        while (b64.length % 4) b64 += '=';
-        const bin = atob(b64);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        const p = JSON.parse(new TextDecoder().decode(bytes));
-        if (!p || typeof p.uid !== 'string' || !p.uid.trim()) return null;
-        if (!Number.isSafeInteger(p.exp) || p.exp <= Math.floor(Date.now() / 1000)) return null;
-        return p;
+        if (typeof BroadcastChannel !== 'undefined') {
+          const ch = new BroadcastChannel('gv_auth_sync');
+          ch.postMessage({ type: 'changed' });
+          ch.close();
+        }
+      } catch {}
+    }
+
+    async function fetchWebSession() {
+      try {
+        const res = await fetch('/api/auth/session', { credentials: 'include' });
+        if (!res.ok) return null;
+        const data = await res.json().catch(() => null);
+        if (!data?.authenticated) return null;
+        const email = data.user?.email || '';
+        return {
+          email,
+          displayName: data.user?.displayName || email || 'GameVault User',
+          avatarUrl: '',
+          isAdmin: Boolean(data.isAdmin),
+        };
       } catch {
         return null;
       }
     }
 
-    function readWebSession() {
-      const d = localStorage.getItem(LS_DASH_TOKEN);
-      const a = localStorage.getItem(LS_ADMIN_TOKEN);
-      const raw = d || a;
-      if (!raw) return null;
-      const payload = decodeJwtPayload(raw);
-      if (!payload) {
-        localStorage.removeItem(LS_DASH_TOKEN);
-        localStorage.removeItem(LS_ADMIN_TOKEN);
-        localStorage.removeItem(LS_USER_CACHE);
-        return null;
-      }
-      if (!d) localStorage.setItem(LS_DASH_TOKEN, raw);
-      if (!a) localStorage.setItem(LS_ADMIN_TOKEN, raw);
-      let cache = null;
-      try {
-        const parsed = JSON.parse(localStorage.getItem(LS_USER_CACHE) || 'null');
-        if (parsed && (!parsed.uid || parsed.uid === payload.uid)) cache = parsed;
-      } catch {}
-      const displayName = cache?.displayName || payload.displayName || payload.email || 'GameVault User';
-      return {
-        uid: payload.uid,
-        email: cache?.email || payload.email || '',
-        displayName,
-        avatarUrl: cache?.avatarUrl || '',
-        isAdmin: Boolean(cache?.isAdmin),
-      };
+    async function refreshSession() {
+      cleanupLegacyWebAuthStorage();
+      currentUser = await fetchWebSession();
+      syncHeaderAuth();
     }
 
-    function gvWebSignOut() {
-      localStorage.removeItem(LS_DASH_TOKEN);
-      localStorage.removeItem(LS_ADMIN_TOKEN);
-      localStorage.removeItem(LS_USER_CACHE);
+    async function gvWebSignOut() {
+      try {
+        await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+      } catch {}
+      currentUser = null;
+      cleanupLegacyWebAuthStorage();
+      notifyAuthSync();
       syncHeaderAuth();
     }
 
     function syncHeaderAuth() {
-      const user = readWebSession();
+      const user = currentUser;
       const slot = document.getElementById('nav-auth-slot');
       const mobileLink = document.getElementById('nav-auth-mobile');
       const isEn = currentLang === 'en';
@@ -403,7 +404,7 @@
               '<span class="truncate">' + escAuth(user.displayName) + '</span>' +
             '</a>' +
             adminHtml +
-            '<button type="button" onclick="gvWebSignOut()" class="px-2.5 py-1.5 rounded-lg border border-white/10 bg-[#13161f] hover:bg-[#222736] text-slate-300 text-xs font-semibold transition-all cursor-pointer">' +
+            '<button type="button" data-auth-signout class="px-2.5 py-1.5 rounded-lg border border-white/10 bg-[#13161f] hover:bg-[#222736] text-slate-300 text-xs font-semibold transition-all cursor-pointer">' +
               (isEn ? 'Sign out' : 'Đăng xuất') +
             '</button>';
         } else {
@@ -445,14 +446,33 @@
       syncHeaderAuth();
     }
 
-    window.addEventListener('pageshow', syncHeaderAuth);
-    window.addEventListener('storage', (e) => {
-      if (!e.key || e.key === LS_DASH_TOKEN || e.key === LS_ADMIN_TOKEN || e.key === LS_USER_CACHE) {
-        syncHeaderAuth();
-      }
+    document.getElementById('btn-lang-vi').addEventListener('click', () => setLang('vi'));
+    document.getElementById('btn-lang-en').addEventListener('click', () => setLang('en'));
+    const backPrevLink = document.getElementById('back-prev-link');
+    if (backPrevLink) {
+      backPrevLink.addEventListener('click', (e) => {
+        if (window.history.length > 1 && document.referrer && document.referrer.startsWith(window.location.origin)) {
+          e.preventDefault();
+          window.history.back();
+        }
+      });
+    }
+    document.addEventListener('click', (e) => {
+      if (e.target.closest('[data-auth-signout]')) gvWebSignOut();
     });
 
+    window.addEventListener('pageshow', refreshSession);
+    window.addEventListener('focus', refreshSession);
+    window.addEventListener('storage', cleanupLegacyWebAuthStorage);
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const authChannel = new BroadcastChannel('gv_auth_sync');
+        authChannel.addEventListener('message', refreshSession);
+      }
+    } catch {}
+
     setLang(currentLang);
+    refreshSession();
   </script>
 </body>
 </html>

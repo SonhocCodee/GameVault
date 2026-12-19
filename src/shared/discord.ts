@@ -1,3 +1,5 @@
+// Re-enable alongside DISCORD_ENABLED=true on the Worker.
+export const DISCORD_ENABLED = false;
 export const DISCORD_ID_RE = /^\d{17,20}$/;
 
 const DISCORD_WEBHOOK_PATH_RE =

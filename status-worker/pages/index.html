@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>GameVault - Thư viện Game &amp; Theo dõi Giờ chơi</title>
   <meta name="description" content="GameVault giúp bạn tự động đếm giờ chơi, quản lý thư viện game, vẽ dòng thời gian phá đảo và kết nối cộng đồng game thủ.">
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="/assets/status-tailwind.css?v=__TW_HASH__" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -63,10 +63,10 @@
 
       <div class="flex items-center gap-2">
         <div class="inline-flex bg-[#13161f] border border-white/[0.08] rounded-lg p-0.5" role="group" aria-label="Language">
-          <button type="button" id="btn-lang-vi" onclick="setLang('vi')" class="px-2.5 py-1 rounded-md text-xs font-bold transition-all bg-[#191d28] text-white shadow-sm">
+          <button type="button" id="btn-lang-vi" class="px-2.5 py-1 rounded-md text-xs font-bold transition-all bg-[#191d28] text-white shadow-sm">
             VI
           </button>
-          <button type="button" id="btn-lang-en" onclick="setLang('en')" class="px-2.5 py-1 rounded-md text-xs font-bold transition-all text-slate-400 hover:text-white">
+          <button type="button" id="btn-lang-en" class="px-2.5 py-1 rounded-md text-xs font-bold transition-all text-slate-400 hover:text-white">
             EN
           </button>
         </div>
@@ -140,7 +140,7 @@
         </div>
 
         <div class="lg:col-span-6">
-          <button type="button" onclick="openLightbox('/community/screenshots/library.jpg', currentLang === 'vi' ? 'Thư viện & Game chơi gần đây' : 'Library & Recent Games')" class="block w-full text-left rounded-2xl overflow-hidden border border-white/15 bg-[#13161f] shadow-2xl shadow-black/60 hover:border-[#ff2a44]/50 transition-all group">
+          <button type="button" data-lightbox-src="/community/screenshots/library.jpg" data-lightbox-vi="Thư viện &amp; Game chơi gần đây" data-lightbox-en="Library &amp; Recent Games" class="block w-full text-left rounded-2xl overflow-hidden border border-white/15 bg-[#13161f] shadow-2xl shadow-black/60 hover:border-[#ff2a44]/50 transition-all group">
             <img src="/community/screenshots/library.jpg" alt="GameVault Desktop Library" class="w-full h-auto block group-hover:scale-[1.01] transition-transform duration-300">
           </button>
         </div>
@@ -197,7 +197,7 @@
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <button type="button" onclick="openLightbox('/community/screenshots/library.jpg', currentLang === 'vi' ? 'Thư viện & Game chơi gần đây' : 'Library & Recent Games')" class="text-left rounded-2xl gv-card gv-card-hover overflow-hidden transition-all group">
+        <button type="button" data-lightbox-src="/community/screenshots/library.jpg" data-lightbox-vi="Thư viện &amp; Game chơi gần đây" data-lightbox-en="Library &amp; Recent Games" class="text-left rounded-2xl gv-card gv-card-hover overflow-hidden transition-all group">
           <div class="aspect-video overflow-hidden bg-[#090b10] border-b border-white/[0.08]">
             <img src="/community/screenshots/library.jpg" alt="Library" loading="lazy" class="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300">
           </div>
@@ -207,7 +207,7 @@
           </div>
         </button>
 
-        <button type="button" onclick="openLightbox('/community/screenshots/timeline.jpg', currentLang === 'vi' ? 'Dòng thời gian phá đảo' : 'Completion Timeline')" class="text-left rounded-2xl gv-card gv-card-hover overflow-hidden transition-all group">
+        <button type="button" data-lightbox-src="/community/screenshots/timeline.jpg" data-lightbox-vi="Dòng thời gian phá đảo" data-lightbox-en="Completion Timeline" class="text-left rounded-2xl gv-card gv-card-hover overflow-hidden transition-all group">
           <div class="aspect-video overflow-hidden bg-[#090b10] border-b border-white/[0.08]">
             <img src="/community/screenshots/timeline.jpg" alt="Timeline" loading="lazy" class="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300">
           </div>
@@ -217,7 +217,7 @@
           </div>
         </button>
 
-        <button type="button" onclick="openLightbox('/community/screenshots/community.jpg', currentLang === 'vi' ? 'Bảng tin Cộng đồng' : 'Community Feed')" class="text-left rounded-2xl gv-card gv-card-hover overflow-hidden transition-all group">
+        <button type="button" data-lightbox-src="/community/screenshots/community.jpg" data-lightbox-vi="Bảng tin Cộng đồng" data-lightbox-en="Community Feed" class="text-left rounded-2xl gv-card gv-card-hover overflow-hidden transition-all group">
           <div class="aspect-video overflow-hidden bg-[#090b10] border-b border-white/[0.08]">
             <img src="/community/screenshots/community.jpg" alt="Community" loading="lazy" class="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300">
           </div>
@@ -227,7 +227,7 @@
           </div>
         </button>
 
-        <button type="button" onclick="openLightbox('/community/screenshots/leaderboard.jpg', currentLang === 'vi' ? 'Top người chơi GameVault' : 'Top Players Leaderboard')" class="text-left rounded-2xl gv-card gv-card-hover overflow-hidden transition-all group">
+        <button type="button" data-lightbox-src="/community/screenshots/leaderboard.jpg" data-lightbox-vi="Top người chơi GameVault" data-lightbox-en="Top Players Leaderboard" class="text-left rounded-2xl gv-card gv-card-hover overflow-hidden transition-all group">
           <div class="aspect-video overflow-hidden bg-[#090b10] border-b border-white/[0.08]">
             <img src="/community/screenshots/leaderboard.jpg" alt="Leaderboard" loading="lazy" class="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300">
           </div>
@@ -287,11 +287,11 @@
   </main>
 
   <!-- Lightbox Modal -->
-  <div id="lightbox" class="fixed inset-0 z-[100] hidden bg-black/85 backdrop-blur-sm items-center justify-center p-4" onclick="closeLightbox()">
-    <div class="max-w-5xl w-full rounded-2xl bg-[#13161f] border border-white/15 overflow-hidden shadow-2xl" onclick="event.stopPropagation()">
+  <div id="lightbox" class="fixed inset-0 z-[100] hidden bg-black/85 backdrop-blur-sm items-center justify-center p-4">
+    <div class="max-w-5xl w-full rounded-2xl bg-[#13161f] border border-white/15 overflow-hidden shadow-2xl">
       <div class="flex items-center justify-between px-4 py-3 border-b border-white/10">
         <strong id="lightbox-title" class="text-sm sm:text-base text-white"></strong>
-        <button type="button" onclick="closeLightbox()" class="px-3 py-1.5 rounded-lg bg-[#191d28] hover:bg-[#222736] border border-white/10 text-xs font-semibold text-slate-200" data-i18n="closeBtn">Đóng</button>
+        <button type="button" data-lightbox-close class="px-3 py-1.5 rounded-lg bg-[#191d28] hover:bg-[#222736] border border-white/10 text-xs font-semibold text-slate-200" data-i18n="closeBtn">Đóng</button>
       </div>
       <img id="lightbox-img" src="" alt="" class="w-full max-h-[78vh] object-contain bg-[#080a0e]">
     </div>
@@ -369,72 +369,71 @@
 
     const viTitle = document.title;
     let currentLang = localStorage.getItem('gamevault.web.lang') === 'en' ? 'en' : 'vi';
+    let currentUser = null;
 
-    const LS_DASH_TOKEN = 'gv_dash_session_token';
-    const LS_ADMIN_TOKEN = 'gv_admin_session_token';
-    const LS_USER_CACHE = 'gv_web_user_cache';
+    const LEGACY_WEB_AUTH_KEYS = [
+      'gv_dash_session_token',
+      'gv_admin_session_token',
+      'gv_web_user_cache',
+      'gv_admin_cf_token',
+      'gv_dash_cf_token',
+    ];
+
+    function cleanupLegacyWebAuthStorage() {
+      try {
+        for (const key of LEGACY_WEB_AUTH_KEYS) localStorage.removeItem(key);
+      } catch {}
+    }
 
     function escAuth(s) {
       return String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     }
 
-    function decodeJwtPayload(token) {
-      if (!token || typeof token !== 'string') return null;
-      const parts = token.split('.');
-      if (parts.length !== 3) return null;
+    function notifyAuthSync() {
       try {
-        let b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-        while (b64.length % 4) b64 += '=';
-        const bin = atob(b64);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        const p = JSON.parse(new TextDecoder().decode(bytes));
-        if (!p || typeof p.uid !== 'string' || !p.uid.trim()) return null;
-        if (!Number.isSafeInteger(p.exp) || p.exp <= Math.floor(Date.now() / 1000)) return null;
-        return p;
+        if (typeof BroadcastChannel !== 'undefined') {
+          const ch = new BroadcastChannel('gv_auth_sync');
+          ch.postMessage({ type: 'changed' });
+          ch.close();
+        }
+      } catch {}
+    }
+
+    async function fetchWebSession() {
+      try {
+        const res = await fetch('/api/auth/session', { credentials: 'include' });
+        if (!res.ok) return null;
+        const data = await res.json().catch(() => null);
+        if (!data?.authenticated) return null;
+        const email = data.user?.email || '';
+        return {
+          email,
+          displayName: data.user?.displayName || email || 'GameVault User',
+          isAdmin: Boolean(data.isAdmin),
+        };
       } catch {
         return null;
       }
     }
 
-    function readWebSession() {
-      const d = localStorage.getItem(LS_DASH_TOKEN);
-      const a = localStorage.getItem(LS_ADMIN_TOKEN);
-      const raw = d || a;
-      if (!raw) return null;
-      const payload = decodeJwtPayload(raw);
-      if (!payload) {
-        localStorage.removeItem(LS_DASH_TOKEN);
-        localStorage.removeItem(LS_ADMIN_TOKEN);
-        localStorage.removeItem(LS_USER_CACHE);
-        return null;
-      }
-      if (!d) localStorage.setItem(LS_DASH_TOKEN, raw);
-      if (!a) localStorage.setItem(LS_ADMIN_TOKEN, raw);
-      let cache = null;
-      try {
-        const parsed = JSON.parse(localStorage.getItem(LS_USER_CACHE) || 'null');
-        if (parsed && (!parsed.uid || parsed.uid === payload.uid)) cache = parsed;
-      } catch {}
-      const displayName = cache?.displayName || payload.displayName || payload.email || 'GameVault User';
-      return {
-        uid: payload.uid,
-        email: cache?.email || payload.email || '',
-        displayName,
-        avatarUrl: cache?.avatarUrl || '',
-        isAdmin: Boolean(cache?.isAdmin),
-      };
+    async function refreshSession() {
+      cleanupLegacyWebAuthStorage();
+      currentUser = await fetchWebSession();
+      syncHeaderAuth();
     }
 
-    function gvWebSignOut() {
-      localStorage.removeItem(LS_DASH_TOKEN);
-      localStorage.removeItem(LS_ADMIN_TOKEN);
-      localStorage.removeItem(LS_USER_CACHE);
+    async function gvWebSignOut() {
+      try {
+        await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+      } catch {}
+      currentUser = null;
+      cleanupLegacyWebAuthStorage();
+      notifyAuthSync();
       syncHeaderAuth();
     }
 
     function syncHeaderAuth() {
-      const user = readWebSession();
+      const user = currentUser;
       const slot = document.getElementById('nav-auth-slot');
       const mobileLink = document.getElementById('nav-auth-mobile');
       const dlCta = document.getElementById('dl-profile-cta');
@@ -454,7 +453,7 @@
               '<span class="truncate">' + escAuth(user.displayName) + '</span>' +
             '</a>' +
             adminHtml +
-            '<button type="button" onclick="gvWebSignOut()" class="px-2.5 py-1.5 rounded-lg border border-white/10 bg-[#13161f] hover:bg-[#222736] text-slate-300 text-xs font-semibold transition-all cursor-pointer">' +
+            '<button type="button" data-auth-signout class="px-2.5 py-1.5 rounded-lg border border-white/10 bg-[#13161f] hover:bg-[#222736] text-slate-300 text-xs font-semibold transition-all cursor-pointer">' +
               (isEn ? 'Sign out' : 'Đăng xuất') +
             '</button>';
         } else {
@@ -496,13 +495,6 @@
       syncHeaderAuth();
     }
 
-    window.addEventListener('pageshow', syncHeaderAuth);
-    window.addEventListener('storage', (e) => {
-      if (!e.key || e.key === LS_DASH_TOKEN || e.key === LS_ADMIN_TOKEN || e.key === LS_USER_CACHE) {
-        syncHeaderAuth();
-      }
-    });
-
     function openLightbox(src, title) {
       const box = document.getElementById('lightbox');
       document.getElementById('lightbox-img').src = src;
@@ -517,7 +509,42 @@
       box.classList.remove('flex');
     }
 
+    document.getElementById('btn-lang-vi').addEventListener('click', () => setLang('vi'));
+    document.getElementById('btn-lang-en').addEventListener('click', () => setLang('en'));
+    document.querySelectorAll('[data-lightbox-src]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const title = currentLang === 'en'
+          ? (btn.dataset.lightboxEn || btn.dataset.lightboxVi || '')
+          : (btn.dataset.lightboxVi || btn.dataset.lightboxEn || '');
+        openLightbox(btn.dataset.lightboxSrc, title);
+      });
+    });
+    const lightbox = document.getElementById('lightbox');
+    if (lightbox) {
+      lightbox.addEventListener('click', (e) => {
+        if (e.target === lightbox || e.target.closest('[data-lightbox-close]')) closeLightbox();
+      });
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeLightbox();
+    });
+    document.addEventListener('click', (e) => {
+      if (e.target.closest('[data-auth-signout]')) gvWebSignOut();
+    });
+
+    window.addEventListener('pageshow', refreshSession);
+    window.addEventListener('focus', refreshSession);
+    window.addEventListener('storage', cleanupLegacyWebAuthStorage);
+    window.addEventListener('gv-auth-sync', refreshSession);
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const authChannel = new BroadcastChannel('gv_auth_sync');
+        authChannel.addEventListener('message', refreshSession);
+      }
+    } catch {}
+
     setLang(currentLang);
+    refreshSession();
   </script>
 </body>
 </html>

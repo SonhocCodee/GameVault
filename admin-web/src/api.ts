@@ -60,74 +60,46 @@ export interface HealthCheckItem {
 
 export type CoverFilter = 'all' | 'missing' | 'external' | 'cloud' | 'broken';
 
-export const TOKEN_STORAGE_KEY = 'gv_admin_session_token';
-export const DASH_TOKEN_STORAGE_KEY = 'gv_dash_session_token';
-export const WEB_USER_CACHE_KEY = 'gv_web_user_cache';
 const API_BASE_STORAGE_KEY = 'gv_admin_api_base';
 
-export function decodeJwtPayload(token: string): { uid: string; email?: string; displayName?: string; exp: number } | null {
-  if (!token || typeof token !== 'string') return null;
-  const parts = token.split('.');
-  if (parts.length !== 3) return null;
+const LEGACY_WEB_STORAGE_KEYS = [
+  'gv_admin_session_token',
+  'gv_dash_session_token',
+  'gv_web_user_cache',
+  'gv_admin_cf_token',
+  'gv_dash_cf_token',
+] as const;
+
+/**
+ * Removes legacy localStorage values that used to hold bearer tokens, cached user info
+ * or Cloudflare API tokens. Sessions are now cookie-based (HttpOnly) only.
+ */
+export function cleanupLegacyWebStorage(): void {
   try {
-    let b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    while (b64.length % 4) b64 += '=';
-    const bin = atob(b64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const payload = JSON.parse(new TextDecoder().decode(bytes));
-    if (!payload || typeof payload.uid !== 'string' || !payload.uid.trim()) return null;
-    if (!Number.isSafeInteger(payload.exp) || payload.exp <= Math.floor(Date.now() / 1000)) return null;
-    return payload;
-  } catch {
-    return null;
-  }
-}
-
-export function saveWebUserCache(user: AdminUserInfo, isAdmin: boolean): void {
-  try {
-    let prev: Record<string, unknown> | null = null;
-    let existingAvatar = '';
-    const raw = localStorage.getItem(WEB_USER_CACHE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') {
-        prev = parsed as Record<string, unknown>;
-        if ((!prev.uid || prev.uid === user.uid) && typeof prev.avatarUrl === 'string') {
-          existingAvatar = prev.avatarUrl;
-        }
-      }
+    if (typeof localStorage === 'undefined') return;
+    for (const key of LEGACY_WEB_STORAGE_KEYS) {
+      localStorage.removeItem(key);
     }
-    const nextUid = user.uid || '';
-    const nextEmail = user.email || '';
-    const nextDisplayName = user.displayName || user.email || 'GameVault User';
-    const nextIsAdmin = Boolean(isAdmin);
-
-    if (
-      prev &&
-      prev.uid === nextUid &&
-      prev.email === nextEmail &&
-      prev.displayName === nextDisplayName &&
-      (prev.avatarUrl || '') === existingAvatar &&
-      Boolean(prev.isAdmin) === nextIsAdmin
-    ) {
-      return;
-    }
-
-    localStorage.setItem(
-      WEB_USER_CACHE_KEY,
-      JSON.stringify({
-        uid: nextUid,
-        email: nextEmail,
-        displayName: nextDisplayName,
-        avatarUrl: existingAvatar,
-        isAdmin: nextIsAdmin,
-        updatedAt: Date.now(),
-      }),
-    );
   } catch {
     // ignore storage errors
   }
+}
+
+cleanupLegacyWebStorage();
+
+/**
+ * @deprecated Sessions are cookie-based now. Kept as a no-op (plus legacy cleanup)
+ * only so the existing LoginView bundle keeps building; nothing is persisted.
+ */
+export function setStoredToken(_token: string | null): void {
+  cleanupLegacyWebStorage();
+}
+
+/**
+ * @deprecated The web session user is no longer cached in localStorage.
+ */
+export function saveWebUserCache(_user: AdminUserInfo, _isAdmin: boolean): void {
+  cleanupLegacyWebStorage();
 }
 
 export function getApiBase(): string {
@@ -144,48 +116,6 @@ export function setApiBase(url: string): void {
     localStorage.removeItem(API_BASE_STORAGE_KEY);
   } else {
     localStorage.setItem(API_BASE_STORAGE_KEY, trimmed);
-  }
-}
-
-export function consumeTokenFromUrlHash(): string | null {
-  if (typeof window === 'undefined') return null;
-  const hash = window.location.hash || '';
-  if (!hash.includes('token=')) return null;
-  const params = new URLSearchParams(hash.replace(/^#/, ''));
-  const token = params.get('token');
-  if (token && token.trim() && decodeJwtPayload(token.trim())) {
-    setStoredToken(token.trim());
-    const cleanUrl = `${window.location.pathname}${window.location.search}`;
-    window.history.replaceState(null, '', cleanUrl);
-    return token.trim();
-  }
-  return null;
-}
-
-export function getStoredToken(): string | null {
-  const adminToken = localStorage.getItem(TOKEN_STORAGE_KEY);
-  const dashToken = localStorage.getItem(DASH_TOKEN_STORAGE_KEY);
-  const raw = adminToken || dashToken;
-  if (!raw) return null;
-  const trimmed = raw.trim();
-  if (!decodeJwtPayload(trimmed)) {
-    setStoredToken(null);
-    return null;
-  }
-  if (!adminToken) localStorage.setItem(TOKEN_STORAGE_KEY, trimmed);
-  if (!dashToken) localStorage.setItem(DASH_TOKEN_STORAGE_KEY, trimmed);
-  return trimmed;
-}
-
-export function setStoredToken(token: string | null): void {
-  if (!token || !token.trim()) {
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
-    localStorage.removeItem(DASH_TOKEN_STORAGE_KEY);
-    localStorage.removeItem(WEB_USER_CACHE_KEY);
-  } else {
-    const clean = token.trim();
-    localStorage.setItem(TOKEN_STORAGE_KEY, clean);
-    localStorage.setItem(DASH_TOKEN_STORAGE_KEY, clean);
   }
 }
 
@@ -241,21 +171,14 @@ export function qualifyAdminStickerUrl(
   return base ? `${base}${path}` : path;
 }
 
-async function apiRequest<T>(path: string, init: RequestInit = {}, auth = true): Promise<T> {
+async function apiRequest<T>(path: string, init: RequestInit = {}, _auth = true): Promise<T> {
   const base = getApiBase();
   const headers = new Headers(init.headers || {});
-  if (auth) {
-    const token = getStoredToken();
-    if (!token) {
-      throw new Error('Chưa đăng nhập Admin');
-    }
-    headers.set('Authorization', `Bearer ${token}`);
-  }
   if (init.body && typeof init.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const resp = await fetch(`${base}${path}`, { ...init, headers });
+  const resp = await fetch(`${base}${path}`, { ...init, headers, credentials: 'include' });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
     const err = new Error(data?.error || `HTTP ${resp.status}`) as Error & { status?: number };
@@ -295,6 +218,28 @@ export async function exchangeGoogleIdToken(idToken: string): Promise<{ token: s
     method: 'POST',
     body: JSON.stringify({ idToken }),
   }, false);
+}
+
+const AUTH_SYNC_CHANNEL = 'gv_auth_sync';
+
+function notifyAuthSync(): void {
+  try {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel(AUTH_SYNC_CHANNEL);
+    channel.postMessage({ type: 'auth-changed' });
+    channel.close();
+  } catch {
+    // ignore broadcast errors
+  }
+}
+
+export async function logoutAdminSession(): Promise<void> {
+  try {
+    await apiRequest('/api/auth/logout', { method: 'POST' }, false);
+  } catch {
+    // ignore logout errors so the UI can still reset
+  }
+  notifyAuthSync();
 }
 
 export interface AdminSummary {
@@ -667,20 +612,6 @@ export async function fetchAdminUsers(params: {
   return apiRequest(`/api/admin/users?${q.toString()}`, { method: 'GET' }, true);
 }
 
-const CF_TOKEN_STORAGE_KEY = 'gv_admin_cf_token';
-
-export function getStoredCfToken(): string {
-  return localStorage.getItem(CF_TOKEN_STORAGE_KEY) || '';
-}
-
-export function setStoredCfToken(token: string | null): void {
-  if (!token || !token.trim()) {
-    localStorage.removeItem(CF_TOKEN_STORAGE_KEY);
-  } else {
-    localStorage.setItem(CF_TOKEN_STORAGE_KEY, token.trim());
-  }
-}
-
 export interface ServerStatusDailyPoint {
   date: string;
   rowsRead: number;
@@ -802,12 +733,8 @@ export interface ServerStatusResponse {
   };
 }
 
-export async function fetchAdminServerStatus(cfToken = getStoredCfToken()): Promise<ServerStatusResponse> {
-  const headers: Record<string, string> = {};
-  if (cfToken) {
-    headers['X-CF-Token'] = cfToken;
-  }
-  return apiRequest('/api/admin/server-status', { method: 'GET', headers, signal: AbortSignal.timeout(20_000) }, true);
+export async function fetchAdminServerStatus(): Promise<ServerStatusResponse> {
+  return apiRequest('/api/admin/server-status', { method: 'GET', signal: AbortSignal.timeout(20_000) }, true);
 }
 
 export async function fetchNowPlaying(): Promise<CommunityNowPlayingSnapshot> {

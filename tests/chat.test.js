@@ -8,6 +8,7 @@ async function setup(t) {
   const { env, d1 } = await createTestWorkerEnv();
   env.CHAT_DB = createMockD1(':memory:');
   await env.CHAT_DB.exec(readFileSync('worker/chat-migrations/0001_chat.sql', 'utf8'));
+  await env.CHAT_DB.exec(readFileSync('worker/chat-migrations/0002_chat_images.sql', 'utf8'));
   t.after(() => { d1.sqlite.close(); env.CHAT_DB.sqlite.close(); });
   const hits = [];
   env.CHAT_LIVE = { idFromName: uid => uid, get: uid => ({
@@ -29,7 +30,7 @@ async function setup(t) {
     assert.equal(res.status, expected, JSON.stringify(data));
     return data;
   }
-  return { call, hits, env };
+  return { call, hits, env, tokens };
 }
 
 const msg = { peer:'b', nonce:'test-0001', body:'Chơi không? 🎮' };
@@ -96,4 +97,43 @@ test('socket ticket binds a single account and sends no private payload', async 
   const hub = new ChatLive({ getWebSockets:()=>[{ send:value=>frames.push(value) }] });
   hub.fetch(new Request('https://internal/sync',{method:'POST'}));
   assert.deepEqual(frames,['sync']);
+});
+
+test('images are private, lazy, size limited and expire without deleting history', async t => {
+  const { call, env } = await setup(t);
+  const image = 'UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoCAAIAAUAmJaQAA3AA/v02aAA=';
+  const photo = { peer: 'b', nonce: 'image-001', image };
+  await call('a', 'messages', { ...photo, image: 'invalid' }, 400);
+  await call('a', 'messages', { ...photo, image: 'A'.repeat(88000) }, 400);
+  const saved = await call('a', 'messages', photo);
+  assert.equal(saved.image, 1);
+  assert.equal((await call('a','messages',photo)).id, saved.id);
+  const url = 'image?id=' + saved.id;
+  assert.equal((await call('b',url)).image, image);
+  await call('c',url,undefined,404);
+  assert.equal((await call('b','messages?peer=a')).messages[0].image, 1);
+  await env.CHAT_DB.exec('UPDATE chat_images SET expires=0');
+  await call('a',url,undefined,404);
+  await worker.scheduled({cron:'15 * * * *'}, env);
+  assert.equal(await env.CHAT_DB.prepare('SELECT count(*) AS n FROM chat_images').first('n'), 0);
+  await call('b','block',{ peer:'a', blocked:true });
+  await call('a','messages',{ ...photo, nonce:'image-002' },403);
+  assert.equal((await call('b','messages?peer=a')).messages.length,1);
+});
+
+test('Discord off sends direct invitations to unblocked players only', async t => {
+  const { call, env, tokens } = await setup(t);
+  await env.DB.exec("INSERT OR IGNORE INTO community_profiles(uid,nickname) VALUES ('b','Bob'),('c','Carol')");
+  await call('c','block',{ peer:'a', blocked:true });
+  const post = (path, body) => worker.fetch(new Request('https://example.org/api/community/' + path, {
+    method:'POST', headers:{ ...authHeader(tokens.a), 'Content-Type':'application/json' }, body:JSON.stringify(body),
+  }),env);
+  assert.equal((await post('me/discord/oauth/start',{})).status,403);
+  assert.equal((await post('invites/send',{broadcastAll:true})).status,400);
+  const res = await post('invites/send',{title:'Portal',targetUids:['b','c'],note:'8 giờ nhé'});
+  const data = await res.json();
+  assert.deepEqual(data.targetUids,['b'],JSON.stringify(data));
+  assert.equal(data.discordSent,false);
+  assert.match((await call('b','inbox'))[0].body,/Portal.*\n8 giờ nhé/);
+  assert.deepEqual(await call('c','inbox'),[]);
 });

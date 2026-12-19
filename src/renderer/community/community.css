@@ -811,10 +811,7 @@
 @media (width > 1080px) {
   .gv-feed-sidebar {
     position: sticky;
-    top: 16px;
-    overflow-y: auto;
-    overscroll-behavior-y: contain;
-    scrollbar-width: thin;
+    top: 73px;
   }
 
   .gv-feed-sidebar > * {

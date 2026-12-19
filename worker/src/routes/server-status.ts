@@ -55,7 +55,7 @@ export interface CloudflareDailyPoint {
 
 export interface CloudflareMetricsResult {
   configured: boolean;
-  tokenSource: 'secret' | 'header' | 'none';
+  tokenSource: 'secret' | 'none';
   quotaToday: {
     dateUtc: string;
     resetsAt: string;
@@ -143,7 +143,7 @@ function sumAnalytics(rows: unknown, fields: string[]): Record<string, number> |
 
 export async function fetchCloudflareMetrics(
   cfToken: string,
-  tokenSource: 'secret' | 'header' | 'none',
+  tokenSource: 'secret' | 'none',
   accountId: string,
   d1Id: string,
   workerName: string,
@@ -409,14 +409,8 @@ export const handleAdminServerStatus: RouteHandler = async (request, env) => {
     return errorResponse('Admin access required', 403);
   }
 
-  const secretToken = (env.CF_API_TOKEN || '').trim();
-  const headerToken = (request.headers.get('X-CF-Token') || '').trim();
-  const cfToken = headerToken || secretToken;
-  const tokenSource: 'secret' | 'header' | 'none' = headerToken
-    ? 'header'
-    : secretToken
-      ? 'secret'
-      : 'none';
+  const cfToken = (env.CF_API_TOKEN || '').trim();
+  const tokenSource: 'secret' | 'none' = cfToken ? 'secret' : 'none';
 
   const accountId = (env.CF_ACCOUNT_ID || DEFAULT_CF_ACCOUNT_ID).trim();
   const d1Id = (env.CF_D1_ID || DEFAULT_CF_D1_ID).trim();

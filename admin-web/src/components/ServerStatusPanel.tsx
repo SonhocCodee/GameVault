@@ -13,15 +13,12 @@ import {
   RefreshCw,
   Server,
   ShieldAlert,
-  Trash2,
   Zap,
 } from 'lucide-react';
 import {
   type ServerStatusDailyPoint,
   type ServerStatusResponse,
   fetchAdminServerStatus,
-  getStoredCfToken,
-  setStoredCfToken,
 } from '../api.ts';
 
 function fmtNum(n: number | null | undefined): string {
@@ -90,17 +87,13 @@ export const ServerStatusPanel: React.FC = () => {
   const [data, setData] = useState<ServerStatusResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const [cfTokenInput, setCfTokenInput] = useState<string>(() => getStoredCfToken());
-  const [hasHeaderToken, setHasHeaderToken] = useState<boolean>(() => Boolean(getStoredCfToken()));
-  const [showTokenConfig, setShowTokenConfig] = useState<boolean>(false);
-  const [tokenFeedback, setTokenFeedback] = useState<{ ok: boolean; message: string } | null>(null);
   const [chartMetric, setChartMetric] = useState<ChartMetric>('rowsRead');
 
-  const loadStatus = useCallback(async (cfToken?: string) => {
+  const loadStatus = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetchAdminServerStatus(cfToken);
+      const res = await fetchAdminServerStatus();
       setData(res);
       return res;
     } catch (err: any) {
@@ -114,51 +107,6 @@ export const ServerStatusPanel: React.FC = () => {
   useEffect(() => {
     void loadStatus();
   }, [loadStatus]);
-
-  const handleSaveCfToken = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = cfTokenInput.trim();
-    if (!cleaned) {
-      setTokenFeedback({ ok: false, message: 'Hãy nhập Cloudflare API Token trước khi kiểm tra.' });
-      return;
-    }
-    setTokenFeedback(null);
-    const res = await loadStatus(cleaned);
-    if (!res) return;
-    const cf = res.cloudflare;
-    const hasD1 = Boolean(cf.quotaToday?.d1);
-    const hasWorkers = cf.quotaToday?.workerRequests != null;
-    if (!hasD1 && !hasWorkers) {
-      setShowTokenConfig(true);
-      setTokenFeedback({
-        ok: false,
-        message: `Không lấy được số liệu Cloudflare: ${cf.quotaToday?.d1Error || cf.d1Error || cf.workerError || 'Token không được chấp nhận'}. Kiểm tra API Token, tài khoản và quyền D1: Read, Account Analytics: Read.`,
-      });
-      return;
-    }
-    try {
-      setStoredCfToken(cleaned);
-      setCfTokenInput(cleaned);
-      setHasHeaderToken(true);
-      setShowTokenConfig(!hasD1 || !hasWorkers);
-      setTokenFeedback({
-        ok: hasD1 && hasWorkers,
-        message: hasD1 && hasWorkers
-          ? 'Đã kết nối Cloudflare và lưu token trên trình duyệt. % đã dùng và số còn lại đã được cập nhật.'
-          : 'Đã lưu token, nhưng chỉ tải được một phần số liệu. Kiểm tra đủ quyền D1: Read và Account Analytics: Read.',
-      });
-    } catch {
-      setTokenFeedback({ ok: false, message: 'Đã lấy được số liệu nhưng trình duyệt không cho lưu token. Kiểm tra quyền lưu trữ của trang.' });
-    }
-  };
-
-  const handleClearCfToken = () => {
-    setStoredCfToken(null);
-    setCfTokenInput('');
-    setHasHeaderToken(false);
-    setTokenFeedback(null);
-    void loadStatus();
-  };
 
   const quotaAnalysis = useMemo(() => {
     if (!data) return null;
@@ -278,14 +226,6 @@ export const ServerStatusPanel: React.FC = () => {
           Không làm mới được số liệu: {error}. Dữ liệu bên dưới là lần tải trước.
         </div>
       )}
-      {tokenFeedback && (
-        <div
-          role={tokenFeedback.ok ? 'status' : 'alert'}
-          className={`rounded-xl border p-4 text-xs ${tokenFeedback.ok ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200' : 'border-amber-500/30 bg-amber-500/10 text-amber-200'}`}
-        >
-          {tokenFeedback.message}
-        </div>
-      )}
       {/* Top Health & Verdict Banner */}
       <div className="rounded-2xl border border-[#262b3d] bg-[#121520] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-start gap-3.5">
@@ -358,20 +298,12 @@ export const ServerStatusPanel: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowTokenConfig((v) => !v)}
-            className="flex items-center gap-1.5 rounded-xl border border-[#262b3d] bg-[#161a26] hover:bg-[#1d2233] px-3 py-2 text-xs font-semibold text-[#c6cde0]"
-          >
-            <KeyRound className="h-3.5 w-3.5 text-amber-400" />
-            <span>
-              {cloudflare.tokenSource === 'secret'
-                ? 'CF Token (Server Secret ✓)'
-                : hasHeaderToken
-                  ? 'Đổi CF Token'
-                  : 'Gắn CF API Token'}
+          {cloudflare.tokenSource === 'secret' && (
+            <span className="flex items-center gap-1.5 rounded-xl border border-[#262b3d] bg-[#161a26] px-3 py-2 text-xs font-semibold text-[#c6cde0]">
+              <KeyRound className="h-3.5 w-3.5 text-amber-400" />
+              <span>CF Token (Server Secret ✓)</span>
             </span>
-          </button>
+          )}
 
           <button
             type="button"
@@ -385,71 +317,39 @@ export const ServerStatusPanel: React.FC = () => {
         </div>
       </div>
 
-      {/* Optional Cloudflare Token Setup Box */}
-      {(needsCfToken || showTokenConfig) && (
-        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
-                <KeyRound className="h-4 w-4" />
-                <span>
-                  {cfConfigured && cfError
-                    ? `Không đọc được đầy đủ số liệu Cloudflare (${cfError})`
-                    : 'Kết nối Cloudflare API Token để xem % đã dùng, số còn lại và biểu đồ 7 ngày'}
-                </span>
-              </div>
-              <p className="text-xs text-[#b8c0d4] leading-relaxed">
-                Chỉ cần tạo 1 API Token <strong>chỉ đọc</strong> với 2 quyền:{' '}
-                <code className="rounded bg-[#0b0d13] px-1.5 py-0.5 text-amber-200">Account → D1: Read</code> và{' '}
-                <code className="rounded bg-[#0b0d13] px-1.5 py-0.5 text-amber-200">
-                  Account → Account Analytics: Read
-                </code>
-                . Token dán ở đây chỉ lưu trên trình duyệt của bạn (hoặc chạy{' '}
-                <code className="rounded bg-[#0b0d13] px-1.5 py-0.5 text-emerald-300">
-                  npx wrangler secret put CF_API_TOKEN
-                </code>{' '}
-                để dùng chung cho mọi thiết bị Admin).
-              </p>
-            </div>
-            <a
-              href="https://dash.cloudflare.com/profile/api-tokens"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/15 hover:bg-amber-500/25 px-3 py-1.5 text-xs font-semibold text-amber-200"
-            >
-              <span>Tạo Token trên Cloudflare</span>
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
+      {/* Read-only Cloudflare secret setup notice */}
+      {needsCfToken && (
+        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 space-y-2">
+          <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
+            <KeyRound className="h-4 w-4" />
+            <span>
+              {cfConfigured && cfError
+                ? `Không đọc được đầy đủ số liệu Cloudflare (${cfError})`
+                : 'Chưa cấu hình Cloudflare API Token cho Worker'}
+            </span>
           </div>
-
-          <form onSubmit={handleSaveCfToken} className="flex flex-col sm:flex-row gap-2">
-            <input
-              type="password"
-              aria-label="Cloudflare API Token chỉ đọc"
-              autoComplete="off"
-              value={cfTokenInput}
-              onChange={(e) => setCfTokenInput(e.target.value)}
-              placeholder="Dán Cloudflare API Token (Read-only)..."
-              className="flex-1 rounded-xl border border-[#262b3d] bg-[#0b0d13] px-3 py-2 text-xs text-white font-mono outline-none focus:border-amber-400"
-            />
-            <button
-              type="submit"
-              disabled={loading}
-              className="rounded-xl bg-amber-500 hover:bg-amber-400 px-4 py-2 text-xs font-bold text-black disabled:opacity-50"
-            >
-              {loading ? 'Đang kiểm tra token...' : 'Kiểm tra & Lưu token'}
-            </button>
-            {hasHeaderToken && (
-              <button
-                type="button"
-                onClick={handleClearCfToken}
-                className="inline-flex items-center justify-center gap-1 rounded-xl border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 px-3 py-2 text-xs font-semibold text-red-300"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>Xóa</span>
-              </button>
-            )}
-          </form>
+          <p className="text-xs text-[#b8c0d4] leading-relaxed">
+            Cloudflare API Token chỉ được cấu hình phía server, không lưu trên trình duyệt. Tạo 1 API Token{' '}
+            <strong>chỉ đọc</strong> với 2 quyền{' '}
+            <code className="rounded bg-[#0b0d13] px-1.5 py-0.5 text-amber-200">Account → D1: Read</code> và{' '}
+            <code className="rounded bg-[#0b0d13] px-1.5 py-0.5 text-amber-200">
+              Account → Account Analytics: Read
+            </code>
+            , rồi chạy{' '}
+            <code className="rounded bg-[#0b0d13] px-1.5 py-0.5 text-emerald-300">
+              npx wrangler secret put CF_API_TOKEN
+            </code>{' '}
+            trong thư mục dự án để áp dụng cho mọi thiết bị Admin.
+          </p>
+          <a
+            href="https://dash.cloudflare.com/profile/api-tokens"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/15 hover:bg-amber-500/25 px-3 py-1.5 text-xs font-semibold text-amber-200"
+          >
+            <span>Tạo Token trên Cloudflare</span>
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
         </div>
       )}
 

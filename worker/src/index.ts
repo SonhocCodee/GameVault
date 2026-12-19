@@ -17,6 +17,7 @@ import {
   buildCorsHeaders,
   errorResponse,
   getPublicOrigin,
+  isAllowedOrigin,
   PayloadTooLargeError,
   StorageCapacityError,
 } from './utils.ts';
@@ -34,7 +35,7 @@ import { settleWeeklyTopRewards } from './shop-missions.ts';
 
 // Routes
 import { handleHealth } from './routes/health.ts';
-import { handleGoogleAuth, handleRefreshSession } from './auth.ts';
+import { handleGoogleAuth, handleRefreshSession, handleGetSession, handleLogout } from './auth.ts';
 import { handleLeaderboard } from './routes/leaderboard.ts';
 import { handleGetReviews, handleSubmitReview, handleDeleteReview } from './routes/reviews.ts';
 import { handleGetUser, handleUpdateHardware, handleUserHeartbeat, handleAdminGetUsers, handleDeleteAccount } from './routes/users.ts';
@@ -95,6 +96,8 @@ router.post('/api/internal/release-notify', handleInternalReleaseNotify);
 // Auth
 router.post('/api/auth/google', handleGoogleAuth);
 router.post('/api/auth/refresh', handleRefreshSession);
+router.get('/api/auth/session', handleGetSession);
+router.post('/api/auth/logout', handleLogout);
 
 // Leaderboard
 router.get('/api/leaderboard', handleLeaderboard);
@@ -283,6 +286,31 @@ export default {
       return new Response(null, { status: 204, headers: cors.headers });
     }
 
+    // CSRF protection for cookie-authenticated state-changing requests
+    if (
+      (request.method === 'POST' || request.method === 'PUT' || request.method === 'DELETE' || request.method === 'PATCH') &&
+      !request.headers.get('Authorization') &&
+      /(?:^|;\s*)(?:gv_session|gv_admin_session)=/.test(request.headers.get('Cookie') || '')
+    ) {
+      const origin = request.headers.get('Origin');
+      const secFetchSite = (request.headers.get('Sec-Fetch-Site') || '').toLowerCase();
+      let rejected: Response | null = null;
+      if (origin) {
+        const allowed =
+          isAllowedOrigin(origin, env) ||
+          origin === getPublicOrigin(request, env) ||
+          origin === url.origin;
+        if (!allowed) {
+          rejected = errorResponse('Forbidden: invalid origin', 403);
+        }
+      } else if (secFetchSite !== 'same-origin' && secFetchSite !== 'same-site') {
+        rejected = errorResponse('Forbidden: CSRF check failed', 403);
+      }
+      if (rejected) {
+        return finalizeApiResponse(rejected, request, env, url, cors);
+      }
+    }
+
     try {
       // Serve standalone Admin Web Dashboard under /admin
       const adminAssetResponse = await serveAdminAsset(request, env, url);
@@ -332,9 +360,12 @@ export default {
   },
 
   async scheduled(_event: any, env: Env, executionCtx: any): Promise<void> {
-    const work = _event?.cron === '15 * * * *'
+    const work: Promise<unknown>[] = _event?.cron === '15 * * * *'
       ? [reconcileCalendarReleases(env)]
       : [maybeAutoRefreshPricing(env), refreshCatalogMetadata(env, 15), settleWeeklyTopRewards(env)];
+    if (_event?.cron === '15 * * * *' && env.CHAT_DB) {
+      work.push(env.CHAT_DB.prepare('DELETE FROM chat_images WHERE expires <= ?').bind(Date.now()).run().then(() => undefined));
+    }
     const task = Promise.allSettled(work).then((results) => {
       for (const result of results) {
         if (result.status === 'rejected') {

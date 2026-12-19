@@ -5,8 +5,21 @@ export interface SessionPayload {
   uid: string;
   email: string;
   displayName?: string;
+  scope?: 'user' | 'admin';
   iat: number;
   exp: number;
+}
+
+export const WEB_SESSION_COOKIE = 'gv_session';
+export const ADMIN_SESSION_COOKIE = 'gv_admin_session';
+export const ADMIN_SESSION_TTL_SECONDS = 4 * 3600;
+
+function sessionUser(payload: SessionPayload): AuthUser {
+  return {
+    uid: payload.uid,
+    email: payload.email,
+    displayName: payload.displayName || payload.email,
+  };
 }
 
 export function base64UrlEncode(buffer: ArrayBuffer | Uint8Array): string {
@@ -131,21 +144,74 @@ export async function verifySessionToken(token: string, secret: string): Promise
   }
 }
 
+export function parseCookies(request: Request): Record<string, string> {
+  const header = request.headers.get('Cookie') || '';
+  const cookies: Record<string, string> = {};
+  if (!header) return cookies;
+  for (const part of header.split(';')) {
+    const index = part.indexOf('=');
+    if (index < 0) continue;
+    const name = part.slice(0, index).trim();
+    if (!name) continue;
+    const rawValue = part.slice(index + 1).trim();
+    try {
+      cookies[name] = decodeURIComponent(rawValue);
+    } catch {
+      cookies[name] = rawValue;
+    }
+  }
+  return cookies;
+}
+
+export function buildCookieHeader(
+  name: string,
+  value: string,
+  maxAgeSeconds: number,
+  isHttps: boolean
+): string {
+  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}${isHttps ? '; Secure' : ''}`;
+}
+
+export function isHttpsRequest(request: Request, env: Env): boolean {
+  let protocol = '';
+  try {
+    protocol = new URL(request.url).protocol;
+  } catch {
+    protocol = '';
+  }
+  if (protocol === 'https:') return true;
+  if (env.ENVIRONMENT === 'production') return true;
+  return (request.headers.get('X-GameVault-Forwarded-Origin') || '').startsWith('https://');
+}
+
 export async function authenticate(request: Request, env: Env): Promise<AuthUser | null> {
   const authHeader = request.headers.get('Authorization') || request.headers.get('authorization');
-  if (!authHeader) return null;
+  if (authHeader) {
+    const [scheme, token] = authHeader.split(' ');
+    if (scheme !== 'Bearer' || !token) return null;
 
-  const [scheme, token] = authHeader.split(' ');
-  if (scheme !== 'Bearer' || !token) return null;
+    const payload = await verifySessionToken(token, env.SESSION_SECRET);
+    if (!payload) return null;
+
+    return sessionUser(payload);
+  }
+
+  const cookies = parseCookies(request);
+  const pathname = new URL(request.url).pathname;
+  const isAdminRoute = pathname.startsWith('/api/admin/') || pathname.startsWith('/api/community/admin/');
+  const token = isAdminRoute ? cookies[ADMIN_SESSION_COOKIE] : cookies[WEB_SESSION_COOKIE];
+  if (!token) return null;
 
   const payload = await verifySessionToken(token, env.SESSION_SECRET);
   if (!payload) return null;
 
-  return {
-    uid: payload.uid,
-    email: payload.email,
-    displayName: payload.displayName || payload.email,
-  };
+  if (isAdminRoute) {
+    if (payload.scope !== 'admin') return null;
+  } else if (payload.scope === 'admin') {
+    return null;
+  }
+
+  return sessionUser(payload);
 }
 
 export function isAdminUser(user: AuthUser | null, env?: Env): boolean {
@@ -284,15 +350,51 @@ export async function handleGoogleAuth(request: Request, env: Env): Promise<Resp
       uid: user.uid,
       email: user.email,
       displayName: user.displayName,
+      scope: 'user',
     },
     env.SESSION_SECRET
   );
 
-  return jsonResponse({
+  const https = isHttpsRequest(request, env);
+  const response = jsonResponse({
     token,
     expiresAt,
     user,
   }, 200, { 'Cache-Control': 'no-store' });
+  response.headers.append(
+    'Set-Cookie',
+    buildCookieHeader(WEB_SESSION_COOKIE, token, SESSION_TTL_SECONDS, https)
+  );
+  await appendAdminCookieIfAdmin(response, user, env, https);
+
+  return response;
+}
+
+async function getRefreshToken(request: Request): Promise<string | null> {
+  const authHeader = request.headers.get('Authorization') || request.headers.get('authorization');
+  if (authHeader) {
+    const [scheme, token] = authHeader.split(' ');
+    return scheme === 'Bearer' && token ? token : null;
+  }
+  return parseCookies(request)[WEB_SESSION_COOKIE] || null;
+}
+
+async function appendAdminCookieIfAdmin(
+  response: Response,
+  user: { uid: string; email: string; displayName: string },
+  env: Env,
+  https: boolean
+): Promise<void> {
+  if (!isAdminUser(user, env)) return;
+  const adminToken = await createSessionToken(
+    { uid: user.uid, email: user.email, displayName: user.displayName, scope: 'admin' },
+    env.SESSION_SECRET,
+    ADMIN_SESSION_TTL_SECONDS
+  );
+  response.headers.append(
+    'Set-Cookie',
+    buildCookieHeader(ADMIN_SESSION_COOKIE, adminToken.token, ADMIN_SESSION_TTL_SECONDS, https)
+  );
 }
 
 export async function handleRefreshSession(request: Request, env: Env): Promise<Response> {
@@ -300,10 +402,12 @@ export async function handleRefreshSession(request: Request, env: Env): Promise<
     return errorResponse('Authentication service misconfigured', 500);
   }
 
-  const authUser = await authenticate(request, env);
-  if (!authUser) {
+  const rawToken = await getRefreshToken(request);
+  const payload = rawToken ? await verifySessionToken(rawToken, env.SESSION_SECRET) : null;
+  if (!payload || payload.scope === 'admin') {
     return errorResponse('Invalid or expired session token', 401, { 'Cache-Control': 'no-store' });
   }
+  const authUser = sessionUser(payload);
 
   let userRow: (Partial<UserProfile> & { suspended?: number }) | null = null;
   try {
@@ -346,11 +450,13 @@ export async function handleRefreshSession(request: Request, env: Env): Promise<
       uid: user.uid,
       email: user.email,
       displayName: user.displayName,
+      scope: 'user',
     },
     env.SESSION_SECRET
   );
 
-  return jsonResponse(
+  const https = isHttpsRequest(request, env);
+  const response = jsonResponse(
     {
       token,
       expiresAt,
@@ -359,4 +465,49 @@ export async function handleRefreshSession(request: Request, env: Env): Promise<
     200,
     { 'Cache-Control': 'no-store' }
   );
+  response.headers.append(
+    'Set-Cookie',
+    buildCookieHeader(WEB_SESSION_COOKIE, token, SESSION_TTL_SECONDS, https)
+  );
+  await appendAdminCookieIfAdmin(response, user, env, https);
+  return response;
+}
+
+export async function handleGetSession(request: Request, env: Env): Promise<Response> {
+  const user = await authenticate(request, env);
+  let isAdmin = false;
+
+  if (user) {
+    isAdmin = isAdminUser(user, env);
+  } else {
+    const cookies = parseCookies(request);
+    const adminCookie = cookies[ADMIN_SESSION_COOKIE];
+    if (adminCookie) {
+      const payload = await verifySessionToken(adminCookie, env.SESSION_SECRET);
+      if (payload && payload.scope === 'admin') {
+        const adminUser = sessionUser(payload);
+        if (isAdminUser(adminUser, env)) {
+          isAdmin = true;
+        }
+      }
+    }
+  }
+
+  return jsonResponse(
+    {
+      authenticated: Boolean(user),
+      user: user ? { displayName: user.displayName, email: user.email } : null,
+      isAdmin,
+    },
+    200,
+    { 'Cache-Control': 'private, no-store' }
+  );
+}
+
+export async function handleLogout(request: Request, env: Env): Promise<Response> {
+  const https = isHttpsRequest(request, env);
+  const response = jsonResponse({ ok: true }, 200, { 'Cache-Control': 'no-store' });
+  response.headers.append('Set-Cookie', buildCookieHeader(WEB_SESSION_COOKIE, '', 0, https));
+  response.headers.append('Set-Cookie', buildCookieHeader(ADMIN_SESSION_COOKIE, '', 0, https));
+  return response;
 }

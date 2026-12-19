@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 export type Person = { uid: string; nickname: string; avatarUrl?: string | null };
-export type Message = { id: number; sender: string; body: string; sent: number };
+export type Message = { image?: number; id: number; sender: string; body: string; sent: number };
 export type Thread = Message & { peer: string; person: Person; unread: number; blocked: number };
 export type HistoryPage = { messages: Message[]; more: boolean; blocked: boolean };
 

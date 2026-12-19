@@ -120,6 +120,7 @@ export function buildCorsHeaders(
       allowed: true,
       headers: {
         'Access-Control-Allow-Origin': origin,
+        'Access-Control-Allow-Credentials': 'true',
         'Access-Control-Allow-Methods': BASE_CORS_METHODS,
         'Access-Control-Allow-Headers': BASE_CORS_HEADERS,
         'Access-Control-Max-Age': '86400',
@@ -154,6 +155,20 @@ export function applySecurityHeaders(
   if (isHtml && (pathname === '/admin' || pathname.startsWith('/admin/'))) {
     headers.set('X-Frame-Options', 'DENY');
     headers.set('Cache-Control', 'no-store');
+    if (!headers.has('Content-Security-Policy')) {
+      headers.set(
+        'Content-Security-Policy',
+        "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' wss: https://api.gametracking.id.vn https://game-vault-worker.gamevault-son.workers.dev https://accounts.google.com https://cloudflareinsights.com; frame-src https://accounts.google.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+      );
+    }
+  }
+  if (isHtml && (pathname === '/community' || pathname.startsWith('/community/'))) {
+    if (!headers.has('Content-Security-Policy')) {
+      headers.set(
+        'Content-Security-Policy',
+        "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' https:; connect-src 'self' wss: https://api.gametracking.id.vn https://game-vault-worker.gamevault-son.workers.dev https://cloudflareinsights.com; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
+      );
+    }
   }
   if (
     pathname.startsWith('/api/admin/') ||

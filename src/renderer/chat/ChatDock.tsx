@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, Ban, Check, ChevronDown, MessageCircle, MessagesSquare, Search, Send, X } from 'lucide-react';
+import { ArrowLeft, Ban, Check, Copy, ImagePlus, ChevronDown, MessageCircle, MessagesSquare, Search, Send, X } from 'lucide-react';
 import { request, useInbox, type HistoryPage, type Message, type Person } from './chat.ts';
 
 type Draft = { body: string; nonce: string };
@@ -17,7 +17,7 @@ function Avatar({ person }: { person: Person }) {
 
 function Body({ value }: { value: string }) {
   return <>{value.split(/(https?:\/\/[^\s<>]+)/gi).map((part, i) => i % 2
-    ? <button key={i} className="text-left underline underline-offset-2" onClick={() => {
+    ? <button key={i} style={{ userSelect: "text" }} className="text-left underline underline-offset-2" onClick={() => {
         void window.electronAPI?.openExternalUrl?.(part);
       }}>{part}</button> : part)}</>;
 }
@@ -46,7 +46,7 @@ export function ChatDock({ uid }: { uid: string }) {
       if (target.uid !== uid) { setPerson(target); setOpen(true); }
     };
     const dismiss = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) setOpen(false);
     };
     window.addEventListener('gv-chat-person', show);
     window.addEventListener('keydown', dismiss);
@@ -169,6 +169,72 @@ export function ChatDock({ uid }: { uid: string }) {
   </>;
 }
 
+// Chromium may wrap the lossy frame in VP8X with an ICC profile. Send only VP8.
+function webpFrame(encoded: string) {
+  const raw = atob(encoded);
+  const bytes = Uint8Array.from(raw, c => c.charCodeAt(0));
+  const view = new DataView(bytes.buffer);
+  for (let offset = 12; offset + 8 <= bytes.length;) {
+    const size = view.getUint32(offset + 4, true);
+    const end = offset + 8 + size + size % 2;
+    if (raw.slice(offset, offset + 4) === 'VP8 ' && end <= bytes.length) {
+      const length = 12 + end - offset;
+      bytes.copyWithin(12, offset, end);
+      view.setUint32(4, length - 8, true);
+      return btoa(String.fromCharCode(...bytes.subarray(0, length)));
+    }
+    offset = end;
+  }
+  throw new Error('Không đọc được dữ liệu WebP.');
+}
+
+async function compressImage(file: File) {
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 16 * 1024 * 1024)
+    throw new Error('Chọn ảnh JPG, PNG hoặc WebP tối đa 16 MB.');
+  const bitmap = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d', { alpha: false })!;
+    for (const edge of [1280, 960, 720, 512, 320]) {
+      const scale = Math.min(1, edge / Math.max(bitmap.width, bitmap.height));
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      for (const quality of [0.82, 0.6, 0.42]) {
+        const url = canvas.toDataURL('image/webp', quality);
+        if (url.startsWith('data:image/webp;base64,') && url.length < 87400) return webpFrame(url.split(',')[1]);
+      }
+    }
+    throw new Error('Không nén được ảnh này.');
+  } finally { bitmap.close(); }
+}
+
+function ChatImage({ uid, message }: { uid: string; message: Message }) {
+  const [image, setImage] = useState('');
+  const [label, setLabel] = useState('Xem ảnh · lưu 24 giờ');
+  const [zoom, setZoom] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  if (image) return <>
+    <button onClick={() => dialog.current?.showModal()} title="Phóng to">
+      <img className="max-h-48 rounded-lg" src={image} alt="Ảnh trong tin nhắn" />
+    </button>
+    <dialog ref={dialog} className="m-auto max-h-[90vh] max-w-[90vw] bg-amd-dark p-2 backdrop:bg-black/70">
+      <button className="sticky left-0 top-0 rounded bg-amd-card p-2 text-amd-text" onClick={() => dialog.current?.close()}>Đóng</button>
+      <img onClick={() => setZoom(!zoom)} className={zoom ? 'max-w-none cursor-zoom-out' : 'max-h-[80vh] cursor-zoom-in'} src={image} alt="Ảnh trong tin nhắn" />
+    </dialog>
+  </>;
+  if (Date.now() >= message.sent + 86400000) return <span>Ảnh đã hết hạn</span>;
+  return <button className="underline" disabled={label === 'Đang tải…'} onClick={async () => {
+    setLabel('Đang tải…');
+    try {
+      const result = await request<{ image: string }>(uid, 'image?id=' + message.id);
+      setImage('data:image/webp;base64,' + result.image);
+    } catch { setLabel('Không tải được ảnh · Thử lại'); }
+  }}>{label}</button>;
+}
+
 function Conversation({ uid, peer, revision, refresh, drafts, unread }: {
   uid: string; peer: string; revision: string; refresh: () => void;
   drafts: Map<string, Draft>; unread: number;
@@ -183,6 +249,17 @@ function Conversation({ uid, peer, revision, refresh, drafts, unread }: {
   const [reload, setReload] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const [photo, setPhoto] = useState<{ image: string; nonce: string }>();
+  const [copied, setCopied] = useState<number>();
+  async function attach(file: File) {
+    if (busy || blocked) return;
+    setBusy(true);
+    setError('');
+    try { setPhoto({ image: await compressImage(file), nonce: crypto.randomUUID() }); }
+    catch (err) { setError(err instanceof DOMException ? 'Không đọc được ảnh.' : (err as Error).message); }
+    finally { setBusy(false); }
+  }
   const read = useRef(0);
   const scroll = useRef<number | null>(null);
   const route = 'messages?peer=' + encodeURIComponent(peer);
@@ -246,21 +323,24 @@ function Conversation({ uid, peer, revision, refresh, drafts, unread }: {
     finally { setBusy(false); }
   }
 
-  async function send() {
+  async function send(attachment?: typeof photo) {
     const body = draft.trim();
-    if (!body || busy || blocked) return;
+    if ((!body && !attachment) || busy || blocked) return;
     setError('');
     setBusy(true);
-    const nonce = drafts.get(peer)?.nonce || crypto.randomUUID();
+    const nonce = attachment?.nonce || drafts.get(peer)?.nonce || crypto.randomUUID();
     try {
-      const saved = await request<Message>(uid, 'messages', { peer, body, nonce });
-      if (drafts.get(peer)?.nonce === nonce) drafts.delete(peer);
-      setDraft('');
+      const saved = await request<Message>(uid, 'messages', { peer, body: attachment ? undefined : body, nonce, image: attachment?.image });
+      if (attachment) setPhoto(undefined);
+      else {
+        if (drafts.get(peer)?.nonce === nonce) drafts.delete(peer);
+        setDraft('');
+      }
       scroll.current = 0;
       setMessages(old => old.some(m => m.id === saved.id) ? [...old] : [...old, saved]);
       refresh();
     } catch (err) {
-      setError(/rate limit|too many|quá nhanh|quá nhiều/i.test(String(err)) ? 'Bạn gửi quá nhanh. Hãy đợi một phút.' : 'Chưa gửi được. Bấm gửi để thử lại.');
+      setError(attachment && /too many|429/i.test(String(err)) ? 'Tối đa 10 ảnh mỗi giờ.' : /rate limit|too many|quá nhanh|quá nhiều/i.test(String(err)) ? 'Bạn gửi quá nhanh. Hãy đợi một phút.' : 'Chưa gửi được. Bấm gửi để thử lại.');
     } finally { setBusy(false); input.current?.focus(); }
   }
 
@@ -287,17 +367,37 @@ function Conversation({ uid, peer, revision, refresh, drafts, unread }: {
       {messages.map((m,i) => <React.Fragment key={m.id}>
         {(!i || day(messages[i-1].sent) !== day(m.sent)) && <div className="my-3 text-center text-[11px] text-amd-muted">{day(m.sent)}</div>}
         <div className={`mb-2 flex flex-col ${m.sender === uid ? 'items-end' : 'items-start'}`}>
-          <div className={`max-w-[85%] select-text whitespace-pre-wrap rounded-2xl px-3 py-2 leading-5 [overflow-wrap:anywhere] ${m.sender === uid ? 'rounded-br-sm bg-amd-red text-white' : 'rounded-bl-sm border border-amd-border bg-amd-card'}`}>
-            <Body value={m.body} />
+          <div style={{ userSelect: "text" }} className={`max-w-[85%] select-text whitespace-pre-wrap rounded-2xl px-3 py-2 leading-5 [overflow-wrap:anywhere] ${m.sender === uid ? 'rounded-br-sm bg-amd-red text-white' : 'rounded-bl-sm border border-amd-border bg-amd-card'}`}>
+            {m.image ? <ChatImage uid={uid} message={m} /> : <Body value={m.body} />}
           </div>
-          <span className="mt-0.5 px-1 text-[10px] text-amd-muted">{time(m.sent)}</span>
+          <span className="mt-0.5 px-1 text-[10px] text-amd-muted"> {time(m.sent)}
+            {!m.image && <button title="Sao chép tin nhắn" className="ml-2 align-middle hover:text-amd-text" onClick={async () => {
+              try { await navigator.clipboard.writeText(m.body); setCopied(m.id); }
+              catch { setError('Không sao chép được. Hãy chọn chữ và nhấn Ctrl+C.'); }
+            }}>{copied === m.id ? <Check size={13} /> : <Copy size={13} />}</button>}
+          </span>
         </div>
       </React.Fragment>)}
     </div>
     {error && <button role="alert" className="px-3 py-1 text-xs text-amber-400" onClick={() => { setError(''); setReload(n => n + 1); }}>{error}</button>}
+    {photo && !blocked && <div className="flex items-center gap-2 px-3 py-2 text-xs">
+      <img className="h-14 w-14 rounded object-contain" src={'data:image/webp;base64,' + photo.image} alt="Xem trước" />
+      <span className="flex-1 text-amd-muted">Lưu 24 giờ</span>
+      <button disabled={busy} className="rounded-lg bg-amd-red px-3 py-2 text-white" onClick={() => void send(photo)}>Gửi ảnh</button>
+      <button title="Bỏ ảnh" disabled={busy} onClick={() => setPhoto(undefined)}><X size={16}/></button>
+    </div>}
     {blocked ? <p className="p-4 text-center text-amd-muted">Bạn đã chặn người này.</p> :
       <div className="flex items-center gap-2 border-t border-amd-border p-3">
-        <textarea ref={input} autoFocus rows={2} maxLength={2000} value={draft} readOnly={busy} placeholder="Viết tin nhắn…"
+        <input hidden type="file" ref={picker} accept="image/jpeg,image/png,image/webp" onChange={e => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) void attach(file);
+        }} />
+        <button className={iconButton} title="Chọn ảnh hoặc dán bằng Ctrl+V · lưu 24 giờ" disabled={busy} onClick={() => picker.current?.click()}><ImagePlus size={18} /></button>
+        <textarea style={{ userSelect: 'text' }} onPaste={e => {
+          const file = e.clipboardData.files[0];
+          if (file) { e.preventDefault(); void attach(file); }
+        }} ref={input} autoFocus rows={2} maxLength={2000} value={draft} readOnly={busy} placeholder="Viết tin nhắn…"
           className="min-w-0 flex-1 resize-none rounded-xl border border-amd-border bg-amd-dark px-3 py-2 outline-none focus:border-amd-red"
           onChange={e => {
             const body = e.target.value;
@@ -307,7 +407,7 @@ function Conversation({ uid, peer, revision, refresh, drafts, unread }: {
           }} onKeyDown={e => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); }
           }} />
-        <button title="Gửi" disabled={busy || !draft.trim()} onClick={send} className="grid h-10 w-10 place-items-center rounded-full bg-amd-red text-white disabled:opacity-40"><Send size={17} /></button>
+        <button title="Gửi" disabled={busy || !draft.trim()} onClick={() => void send()} className="grid h-10 w-10 place-items-center rounded-full bg-amd-red text-white disabled:opacity-40"><Send size={17} /></button>
       </div>}
   </>;
 }

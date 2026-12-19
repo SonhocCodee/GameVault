@@ -96,6 +96,19 @@ import {
   visibleTo,
 } from "../community-common.ts";
 
+async function discordSender(env: Env, uid: string) {
+  return Promise.all([
+    env.DB.prepare(
+      "SELECT nickname, discord_id FROM community_profiles WHERE uid=? LIMIT 1",
+    )
+      .bind(uid)
+      .first<{ nickname?: string | null; discord_id?: string | null }>(),
+    env.DB.prepare("SELECT display_name, photo_url FROM users WHERE uid=? LIMIT 1")
+      .bind(uid)
+      .first<{ display_name?: string | null; photo_url?: string | null }>(),
+  ]);
+}
+
 async function deliverDiscordActivity(
   env: Env,
   mode: "invite" | "stream_request",
@@ -126,6 +139,21 @@ async function deliverDiscordActivity(
 
   const dmResult = await sendDiscordDirectMessages(env, dmTargets);
   return { ok: dmResult.ok, status: dmResult.status };
+}
+
+async function publicUserId(uid: string, env: Env): Promise<string> {
+  const encoder = new TextEncoder();
+  let digest: ArrayBuffer;
+  if (isValidSessionSecret(env.SESSION_SECRET)) {
+    const key = await getHmacKey(env.SESSION_SECRET);
+    digest = await crypto.subtle.sign('HMAC', key, encoder.encode(uid));
+  } else {
+    digest = await crypto.subtle.digest('SHA-256', encoder.encode('gv-pub:' + uid));
+  }
+  const hex = Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return 'pub_' + hex.slice(0, 16);
 }
 
 async function viewer(request: Request, env: Env) {
@@ -511,11 +539,17 @@ async function listPosts(request: Request, env: Env, url: URL, id?: string) {
     rows.map((r) => r.uid),
     true,
   );
+  const publicIds = new Map<string, string>();
+  if (!uid) {
+    for (const r of rows) {
+      if (!publicIds.has(r.uid)) publicIds.set(r.uid, await publicUserId(r.uid, env));
+    }
+  }
   const items = rows.map((r) => {
     const avatar = communityAvatar(request, r.avatar_url, env);
     return {
       id: r.id,
-      uid: r.uid,
+      ...(uid ? { uid: r.uid } : { publicId: publicIds.get(r.uid) }),
       nickname: safeName(r.nickname),
       ...(avatar ? { avatarUrl: avatar } : {}),
       ...(looks.has(r.uid) ? { shopLook: looks.get(r.uid) } : {}),
@@ -557,6 +591,7 @@ const DISCORD_OAUTH_STATE_TTL_SECONDS = 600;
 const DISCORD_OAUTH_FETCH_TIMEOUT_MS = 8000;
 
 function isDiscordOAuthConfigured(env: Env): boolean {
+  if (env.DISCORD_ENABLED !== "true") return false;
   return Boolean(
     env.DISCORD_CLIENT_ID?.trim() && env.DISCORD_CLIENT_SECRET?.trim(),
   );
@@ -714,12 +749,14 @@ function renderDiscordOAuthHtml(
   });
 }
 
-import { registerChatRoutes } from "./chat.ts";
+import { registerChatRoutes, sendActivityMessages } from "./chat.ts";
 
 export function registerCommunityRoutes(router: Router) {
   const add = (method: string, path: string, handler: RouteHandler) =>
     router.add(method as any, `/api/community${path}`, async (r, e, c) => {
       try {
+        if (e.DISCORD_ENABLED !== "true" && path.includes("/discord") && method !== "DELETE")
+          throw new CommunityError("Liên kết Discord đang tạm tắt.", 403);
         return await handler(r, e, c);
       } catch (error) {
         return communityFailure(error);
@@ -730,8 +767,8 @@ export function registerCommunityRoutes(router: Router) {
   add("GET", "/config", async (_request, env) =>
     jsonResponse({
       googleClientId: env.WEB_GOOGLE_CLIENT_ID?.split(",")[0]?.trim() || null,
-      discordInviteUrl: isAllowedDiscordInviteUrl(env.DISCORD_INVITE_URL),
-      discordWebhookConfigured: Boolean(isAllowedDiscordWebhookUrl(env.DISCORD_WEBHOOK_URL)),
+      discordInviteUrl: env.DISCORD_ENABLED === "true" ? isAllowedDiscordInviteUrl(env.DISCORD_INVITE_URL) : null,
+      discordWebhookConfigured: env.DISCORD_ENABLED === "true" && Boolean(isAllowedDiscordWebhookUrl(env.DISCORD_WEBHOOK_URL)),
       discordOAuthEnabled: isDiscordOAuthConfigured(env),
     }),
   );
@@ -765,7 +802,7 @@ export function registerCommunityRoutes(router: Router) {
     const discordId = normalizeDiscordId(p?.discord_id);
     const discordLinked = Boolean(discordId);
     const discordLinkedAt = discordLinked ? (p?.discord_linked_at || null) : null;
-    const discordInviteUrl = isAllowedDiscordInviteUrl(env.DISCORD_INVITE_URL);
+    const discordInviteUrl = env.DISCORD_ENABLED === "true" ? isAllowedDiscordInviteUrl(env.DISCORD_INVITE_URL) : null;
     const pendingInviteRow = !discordLinked
       ? await env.DB.prepare(
           `SELECT n.id, n.kind, n.game_key, n.game_title, n.created_at,
@@ -919,7 +956,7 @@ export function registerCommunityRoutes(router: Router) {
     );
   });
   add("GET", "/discord/oauth/callback", async (request, env, ctx) => {
-    const discordInviteUrl = isAllowedDiscordInviteUrl(env.DISCORD_INVITE_URL);
+    const discordInviteUrl = env.DISCORD_ENABLED === "true" ? isAllowedDiscordInviteUrl(env.DISCORD_INVITE_URL) : null;
     const oauthError = ctx.url.searchParams.get("error");
     if (oauthError) {
       return renderDiscordOAuthHtml(
@@ -1777,19 +1814,6 @@ async function handleNowPlayingActivityAction(
     300,
   );
 
-  const [senderProfile, senderUser] = await Promise.all([
-    env.DB.prepare(
-      "SELECT nickname, discord_id FROM community_profiles WHERE uid=? LIMIT 1",
-    )
-      .bind(user.uid)
-      .first<{ nickname?: string | null; discord_id?: string | null }>(),
-    env.DB.prepare("SELECT display_name, photo_url FROM users WHERE uid=? LIMIT 1")
-      .bind(user.uid)
-      .first<{ display_name?: string | null; photo_url?: string | null }>(),
-  ]);
-
-  const senderDiscordId = normalizeDiscordId(senderProfile?.discord_id);
-
   const b = await jsonBody(request);
   const rawGameKey = key(b.gameKey);
 
@@ -1973,6 +1997,8 @@ async function handleNowPlayingActivityAction(
   );
 
   const kind = isInvite ? "game_invite" : "stream_request";
+  if (env.DISCORD_ENABLED !== "true")
+    return sendActivityMessages(env, user.uid, eligibleTargets, kind, gameTitle, note);
   const postPrefix = isInvite ? "invite:" : "stream:";
   const payloadJson = JSON.stringify({
     ...(steamId ? { steamId } : {}),
@@ -2012,6 +2038,8 @@ async function handleNowPlayingActivityAction(
     else await pings;
   }
 
+  const [senderProfile, senderUser] = await discordSender(env, user.uid);
+  const senderDiscordId = normalizeDiscordId(senderProfile?.discord_id);
   const senderNickname = safeName(
     senderProfile?.nickname || senderUser?.display_name || user.displayName,
   );
@@ -2119,12 +2147,26 @@ async function handleNowPlayingActivityAction(
     const totalGames = new Set(
       enrichedPlayers.map((player) => player.gameKey.toLowerCase()),
     ).size;
+    let responsePlayers: any[] = enrichedPlayers;
+    let responseRecent: any[] = enrichedBanners.recentPlayers;
+    if (!uid) {
+      const publicIds = new Map<string, string>();
+      const redact = async (player: any) => {
+        const { uid: _omitUid, discordLinked: _omitDiscordLinked, ...rest } = player;
+        if (!publicIds.has(player.uid)) {
+          publicIds.set(player.uid, await publicUserId(player.uid, env));
+        }
+        return { ...rest, publicId: publicIds.get(player.uid) };
+      };
+      responsePlayers = await Promise.all(enrichedPlayers.map(redact));
+      responseRecent = await Promise.all(enrichedBanners.recentPlayers.map(redact));
+    }
     return jsonResponse(
       {
         type: "now-playing",
-        players: enrichedPlayers,
-        recentPlayers: enrichedBanners.recentPlayers,
-        totalPlayers: enrichedPlayers.length,
+        players: responsePlayers,
+        recentPlayers: responseRecent,
+        totalPlayers: responsePlayers.length,
         totalGames,
       },
       200,
@@ -2483,6 +2525,8 @@ async function handleNowPlayingActivityAction(
 
     const b = await jsonBody(request);
     const broadcastAll = b.broadcastAll === true;
+    if (broadcastAll && env.DISCORD_ENABLED !== "true")
+      throw new CommunityError("Hãy chọn người nhận lời mời.", 400);
 
     let note = "";
     if (b.note !== undefined && b.note !== null) {
@@ -2539,18 +2583,7 @@ async function handleNowPlayingActivityAction(
       );
     }
 
-    const [senderProfile, senderUser, coverRow] = await Promise.all([
-      env.DB.prepare(
-        "SELECT nickname, discord_id FROM community_profiles WHERE uid=? LIMIT 1",
-      )
-        .bind(user.uid)
-        .first<{ nickname?: string | null; discord_id?: string | null }>(),
-      env.DB.prepare(
-        "SELECT display_name, photo_url FROM users WHERE uid=? LIMIT 1",
-      )
-        .bind(user.uid)
-        .first<{ display_name?: string | null; photo_url?: string | null }>(),
-      env.DB.prepare(
+    const coverRow = await env.DB.prepare(
         `SELECT title, steam_id, cover_url, banner_url
          FROM game_covers
          WHERE game_key IN (?, ?) OR (? IS NOT NULL AND steam_id = ?)
@@ -2567,8 +2600,7 @@ async function handleNowPlayingActivityAction(
           steam_id?: number | null;
           cover_url?: string | null;
           banner_url?: string | null;
-        }>(),
-    ]);
+        }>();
 
     const effectiveSteamId =
       inputSteamId ?? coverRow?.steam_id ?? resolved.steamId ?? null;
@@ -2688,6 +2720,8 @@ async function handleNowPlayingActivityAction(
       eligibleTargets = [];
     }
 
+    if (env.DISCORD_ENABLED !== "true")
+      return sendActivityMessages(env, user.uid, eligibleTargets, "game_invite", gameTitle, note);
     const payloadJson = JSON.stringify({
       ...(effectiveSteamId ? { steamId: effectiveSteamId } : {}),
       ...(note ? { note } : {}),
@@ -2729,6 +2763,7 @@ async function handleNowPlayingActivityAction(
       }
     }
 
+    const [senderProfile, senderUser] = await discordSender(env, user.uid);
     const senderNickname = safeName(
       senderProfile?.nickname || senderUser?.display_name || user.displayName,
     );

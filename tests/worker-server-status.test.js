@@ -97,7 +97,7 @@ describe('Worker Admin Server Status Test Suite', () => {
     assert.equal(res.headers.get('Location'), 'https://example.com/admin/?tab=status');
   });
 
-  test('An explicit admin token is validated instead of being masked by the server secret', async (t) => {
+  test('X-CF-Token header is ignored and only env.CF_API_TOKEN is used', async (t) => {
     env.CF_API_TOKEN = 'existing-server-token';
     const authorizations = [];
     t.mock.method(globalThis, 'fetch', async (url, init) => {
@@ -108,20 +108,30 @@ describe('Worker Admin Server Status Test Suite', () => {
     });
     const session = await createTestSessionToken(
       { uid: 'admin_1', email: 'admin@gamevault.test', displayName: 'Admin' }, env.SESSION_SECRET);
-    for (const [candidate, expectedSource, expectedToken] of [
-      ['candidate-read-only-token', 'header', 'candidate-read-only-token'],
-      ['', 'secret', 'existing-server-token'],
-    ]) {
-      authorizations.length = 0;
-      const res = await worker.fetch(new Request('http://localhost/api/admin/server-status', {
-        headers: { ...authHeader(session), 'X-CF-Token': candidate },
-      }), env);
-      assert.equal(res.status, 200);
-      const data = await res.json();
-      assert.equal(data.cloudflare.tokenSource, expectedSource);
-      assert.deepEqual(authorizations, [`Bearer ${expectedToken}`, `Bearer ${expectedToken}`]);
-      assert.equal(JSON.stringify(data).includes(expectedToken), false);
-    }
+
+    // Even when X-CF-Token is supplied, only the server secret is used
+    authorizations.length = 0;
+    const res = await worker.fetch(new Request('http://localhost/api/admin/server-status', {
+      headers: { ...authHeader(session), 'X-CF-Token': 'candidate-read-only-token' },
+    }), env);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.cloudflare.tokenSource, 'secret');
+    assert.deepEqual(authorizations, ['Bearer existing-server-token', 'Bearer existing-server-token']);
+    assert.equal(JSON.stringify(data).includes('existing-server-token'), false);
+    assert.equal(JSON.stringify(data).includes('candidate-read-only-token'), false);
+
+    // Without env.CF_API_TOKEN, X-CF-Token must not enable Cloudflare metrics
+    delete env.CF_API_TOKEN;
+    authorizations.length = 0;
+    const resNone = await worker.fetch(new Request('http://localhost/api/admin/server-status', {
+      headers: { ...authHeader(session), 'X-CF-Token': 'candidate-read-only-token' },
+    }), env);
+    assert.equal(resNone.status, 200);
+    const dataNone = await resNone.json();
+    assert.equal(dataNone.cloudflare.tokenSource, 'none');
+    assert.equal(dataNone.cloudflare.configured, false);
+    assert.deepEqual(authorizations, []);
   });
 
   test('fetchCloudflareMetrics uses Analytics for D1 and account-wide UTC daily quotas without leaking token', async () => {
@@ -229,7 +239,7 @@ describe('Worker Admin Server Status Test Suite', () => {
       [{}, null, null],
       [{ d1Today: [{ sum: { rowsRead: null } }], workerToday: [{ sum: {} }] }, null, null],
     ]) {
-      const metrics = await fetchCloudflareMetrics('test-token', 'header', 'acc', 'db', 'worker', async (url) =>
+      const metrics = await fetchCloudflareMetrics('test-token', 'secret', 'acc', 'db', 'worker', async (url) =>
         new Response(JSON.stringify(String(url).includes('/d1/database/')
           ? { success: true, result: { name: 'db' } }
           : { data: { viewer: { accounts: [account] } } }), { status: 200 }),
@@ -243,7 +253,7 @@ describe('Worker Admin Server Status Test Suite', () => {
   });
 
   test('Rejected Cloudflare credentials report an error instead of zero usage', async () => {
-    const metrics = await fetchCloudflareMetrics('invalid-token', 'header', 'acc', 'db', 'worker', async () =>
+    const metrics = await fetchCloudflareMetrics('invalid-token', 'secret', 'acc', 'db', 'worker', async () =>
       new Response(JSON.stringify({ success: false, errors: [{ code: 10000, message: 'Authentication error' }] }), { status: 401 }));
     assert.equal(metrics.d1, null);
     assert.equal(metrics.worker, null);
@@ -255,7 +265,7 @@ describe('Worker Admin Server Status Test Suite', () => {
   });
 
   test('Partial Analytics results preserve available quota counts and show the other error', async () => {
-    const metrics = await fetchCloudflareMetrics('test-token', 'header', 'acc', 'db', 'worker', async (url) =>
+    const metrics = await fetchCloudflareMetrics('test-token', 'secret', 'acc', 'db', 'worker', async (url) =>
       new Response(JSON.stringify(String(url).includes('/d1/database/')
         ? { success: false, errors: [{ message: 'D1 metadata unavailable' }] }
         : { data: { viewer: { accounts: [{ workerToday: [{ sum: { requests: 123 } }] }] } }, errors: [{ message: 'D1 Analytics denied' }] }), { status: 200 }));

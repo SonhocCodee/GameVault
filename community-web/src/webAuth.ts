@@ -1,7 +1,3 @@
-export const DASH_TOKEN_KEY = "gv_dash_session_token";
-export const ADMIN_TOKEN_KEY = "gv_admin_session_token";
-export const WEB_USER_CACHE_KEY = "gv_web_user_cache";
-
 export interface WebAuthUser {
   uid: string;
   email: string;
@@ -10,35 +6,28 @@ export interface WebAuthUser {
   isAdmin: boolean;
 }
 
-export interface StorageLike {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
-}
+export const AUTH_SYNC_CHANNEL = "gv_auth_sync";
 
-export function decodeJwtPayload(
-  token: string,
-  nowSec: number = Math.floor(Date.now() / 1000),
-): { uid: string; email?: string; displayName?: string; exp: number } | null {
-  if (!token || typeof token !== "string") return null;
-  const parts = token.split(".");
-  if (parts.length !== 3) return null;
+const LEGACY_WEB_AUTH_STORAGE_KEYS = [
+  "gv_dash_session_token",
+  "gv_admin_session_token",
+  "gv_web_user_cache",
+  "gv_admin_cf_token",
+  "gv_dash_cf_token",
+] as const;
+
+/**
+ * Removes legacy localStorage values that used to store bearer tokens, cached user
+ * profiles or Cloudflare API tokens. Web auth now relies on HttpOnly cookies only.
+ */
+export function cleanupLegacyWebAuthStorage(): void {
   try {
-    let b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-    while (b64.length % 4) b64 += "=";
-    const bin = atob(b64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const payload = JSON.parse(new TextDecoder().decode(bytes));
-    if (!payload || typeof payload.uid !== "string" || !payload.uid.trim()) {
-      return null;
+    if (typeof localStorage === "undefined") return;
+    for (const key of LEGACY_WEB_AUTH_STORAGE_KEYS) {
+      localStorage.removeItem(key);
     }
-    if (!Number.isSafeInteger(payload.exp) || payload.exp <= nowSec) {
-      return null;
-    }
-    return payload;
   } catch {
-    return null;
+    // ignore storage errors
   }
 }
 
@@ -50,83 +39,84 @@ export function getHomeBaseUrl(hostname?: string): string {
   return host === "gametracking.id.vn" ? "" : "https://gametracking.id.vn";
 }
 
-function defaultStorage(): StorageLike | null {
-  try {
-    if (typeof localStorage !== "undefined") return localStorage;
-  } catch {
-    // ignore
-  }
-  return null;
+interface WebAuthSessionPayload {
+  authenticated?: boolean;
+  isAdmin?: boolean;
+  user?: {
+    email?: string | null;
+    displayName?: string | null;
+  } | null;
 }
 
-export function readWebAuthUser(
-  storage: StorageLike | null = defaultStorage(),
-  nowSec: number = Math.floor(Date.now() / 1000),
-): WebAuthUser | null {
-  if (!storage) return null;
-  const dashToken = storage.getItem(DASH_TOKEN_KEY);
-  const adminToken = storage.getItem(ADMIN_TOKEN_KEY);
-  const raw = dashToken || adminToken;
-  if (!raw) return null;
-
-  const trimmed = raw.trim();
-  const payload = decodeJwtPayload(trimmed, nowSec);
-  if (!payload) {
-    storage.removeItem(DASH_TOKEN_KEY);
-    storage.removeItem(ADMIN_TOKEN_KEY);
-    storage.removeItem(WEB_USER_CACHE_KEY);
+export async function fetchWebAuthSession(
+  fetchImpl: typeof fetch = fetch,
+): Promise<WebAuthUser | null> {
+  try {
+    const res = await fetchImpl("/api/auth/session", {
+      method: "GET",
+      credentials: "include",
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as WebAuthSessionPayload | null;
+    if (!data || !data.authenticated) return null;
+    const email = data.user?.email || "";
+    return {
+      uid: "",
+      email,
+      displayName: data.user?.displayName || email || "GameVault User",
+      avatarUrl: "",
+      isAdmin: Boolean(data.isAdmin),
+    };
+  } catch {
     return null;
   }
-
-  if (!dashToken) storage.setItem(DASH_TOKEN_KEY, trimmed);
-  if (!adminToken) storage.setItem(ADMIN_TOKEN_KEY, trimmed);
-
-  let cache: Partial<WebAuthUser> | null = null;
-  try {
-    const parsed = JSON.parse(storage.getItem(WEB_USER_CACHE_KEY) || "null");
-    if (parsed && (!parsed.uid || parsed.uid === payload.uid)) {
-      cache = parsed;
-    }
-  } catch {
-    // ignore malformed cache
-  }
-
-  return {
-    uid: payload.uid,
-    email: cache?.email || payload.email || "",
-    displayName:
-      cache?.displayName || payload.displayName || payload.email || "GameVault User",
-    avatarUrl: cache?.avatarUrl || "",
-    isAdmin: Boolean(cache?.isAdmin),
-  };
 }
 
-export function signOutWebAuth(
-  storage: StorageLike | null = defaultStorage(),
-): void {
-  if (!storage) return;
-  storage.removeItem(DASH_TOKEN_KEY);
-  storage.removeItem(ADMIN_TOKEN_KEY);
-  storage.removeItem(WEB_USER_CACHE_KEY);
+export async function signOutWebAuth(
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  try {
+    await fetchImpl("/api/auth/logout", {
+      method: "POST",
+      credentials: "include",
+    });
+  } catch {
+    // ignore network errors so the UI can still sign out locally
+  }
+  try {
+    if (typeof BroadcastChannel !== "undefined") {
+      const channel = new BroadcastChannel(AUTH_SYNC_CHANNEL);
+      channel.postMessage({ type: "signed-out" });
+      channel.close();
+    }
+  } catch {
+    // ignore broadcast errors
+  }
 }
 
 export function subscribeWebAuth(onChange: () => void): () => void {
   if (typeof window === "undefined") return () => {};
-  const onStorage = (event: StorageEvent) => {
-    if (
-      !event.key ||
-      event.key === DASH_TOKEN_KEY ||
-      event.key === ADMIN_TOKEN_KEY ||
-      event.key === WEB_USER_CACHE_KEY
-    ) {
-      onChange();
+  let channel: BroadcastChannel | null = null;
+  const onMessage = () => onChange();
+  try {
+    if (typeof BroadcastChannel !== "undefined") {
+      channel = new BroadcastChannel(AUTH_SYNC_CHANNEL);
+      channel.addEventListener("message", onMessage);
     }
-  };
+  } catch {
+    channel = null;
+  }
   const onPageShow = () => onChange();
-  window.addEventListener("storage", onStorage);
+  const onFocus = () => onChange();
   window.addEventListener("pageshow", onPageShow);
+  window.addEventListener("focus", onFocus);
   return () => {
-    window.removeEventListener("storage", onStorage);
     window.removeEventListener("pageshow", onPageShow);
+    window.removeEventListener("focus", onFocus);
+    try {
+      channel?.close();
+    } catch {
+      // ignore close errors
+    }
   };
 }

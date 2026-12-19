@@ -1607,7 +1607,7 @@ test("hiding a review feed post also hides its game review and ranking contribut
       { title: "Sekiro", score: 9, review: "A review" },
       uid,
     );
-  const posts = await (await f.call("/posts")).json();
+  const posts = await (await f.call("/posts", "GET", undefined, "alice")).json();
   const mine = posts.items.find((p) => p.uid === "alice");
   await f.call(
     "/reports",

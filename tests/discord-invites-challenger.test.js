@@ -12,7 +12,7 @@ import {
 import worker from '../worker/src/index.ts';
 import { CommunityLive } from '../worker/src/community-live.ts';
 import {
-  createTestWorkerEnv,
+  createTestWorkerEnv as createBaseWorkerEnv,
   createTestSessionToken,
   authHeader,
 } from './test-helpers-cloudflare.js';
@@ -324,7 +324,8 @@ describe('Gate 2 Challenger Regression Tests', () => {
       return wrap(stmt);
     };
 
-    const res = await worker.fetch(new Request(`${origin}/api/community/now-playing`), env);
+    const viewerToken = await createTestSessionToken({ uid: 'player-000', email: 'player-000@example.com' }, env.SESSION_SECRET);
+    const res = await worker.fetch(new Request(`${origin}/api/community/now-playing`, { headers: authHeader(viewerToken) }), env);
     assert.equal(res.status, 200);
     const rawText = await res.text();
     assert.equal(d1Writes, 0, 'GET /now-playing must perform 0 D1 writes even with 150 players');
@@ -426,3 +427,11 @@ describe('Gate 2 Challenger Regression Tests', () => {
     assert.ok(shownBodies[0].includes('VALORANT'));
   });
 });
+
+
+// Exercise the optional Discord integration explicitly.
+async function createTestWorkerEnv(...args) {
+  const result = await createBaseWorkerEnv(...args);
+  result.env.DISCORD_ENABLED = "true";
+  return result;
+}

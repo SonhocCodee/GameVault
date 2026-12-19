@@ -4,9 +4,7 @@ import {
   exchangeGoogleIdToken,
   getAdminConfig,
   getApiBase,
-  saveWebUserCache,
   setApiBase,
-  setStoredToken,
 } from '../api.ts';
 
 declare global {
@@ -71,9 +69,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ initialError, onLoggedIn }
           setBusy(true);
           setError(null);
           try {
-            const auth = await exchangeGoogleIdToken(response.credential);
-            setStoredToken(auth.token);
-            if (auth.user) saveWebUserCache(auth.user, false);
+            await exchangeGoogleIdToken(response.credential);
             onLoggedIn();
           } catch (err: any) {
             setError(err?.message || 'Đăng nhập thất bại');
@@ -113,8 +109,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ initialError, onLoggedIn }
   const handleManualTokenSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!manualToken.trim()) return;
-    setStoredToken(manualToken.trim());
-    onLoggedIn();
+    setError('Đăng nhập bằng token thủ công đã bị vô hiệu hóa vì lý do bảo mật. Vui lòng dùng Google Sign-In.');
   };
 
   const handleSaveApiBase = () => {

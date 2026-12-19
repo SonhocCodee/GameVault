@@ -1,3 +1,4 @@
+import { DISCORD_ENABLED } from "../../shared/discord.ts";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Check,
@@ -844,7 +845,7 @@ export function ProfileEditor({
                 />
               </label>
 
-              <div className="gv-card-subtle gv-stack-sm" role="region" aria-label="Liên kết Discord">
+              {DISCORD_ENABLED && <div className="gv-card-subtle gv-stack-sm" role="region" aria-label="Liên kết Discord">
                 <div className="gv-top" style={{ gap: 10 }}>
                   <div className="gv-stack-sm" style={{ gap: 4 }}>
                     <strong style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
@@ -908,7 +909,7 @@ export function ProfileEditor({
                     )}
                   </div>
                 </div>
-              </div>
+              </div>}
 
               {blockedSection}
             </div>

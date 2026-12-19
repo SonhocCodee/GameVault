@@ -1,3 +1,4 @@
+import { DISCORD_ENABLED } from "../../shared/discord.ts";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -326,7 +327,7 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
     }
     if (inviteMode === "targets" && selectedUids.length === 0) {
       setError(
-        "Hãy chọn ít nhất 1 người chơi hoặc chuyển sang chế độ Mời tổng (@everyone).",
+        "Hãy chọn ít nhất 1 người nhận lời mời.",
       );
       return;
     }
@@ -408,7 +409,7 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
                   {p.playingGameTitle || "Đang chơi"}
                 </span>
               )}
-              {p.discordLinked && (
+              {DISCORD_ENABLED && p.discordLinked && (
                 <span className="rounded-full border border-[#5865F2]/35 bg-[#5865F2]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#a5b4fc]">
                   Discord
                 </span>
@@ -610,7 +611,7 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
                   <Users className="h-3 w-3" />
                   <span>Chọn người ({selectedUids.length})</span>
                 </button>
-                <button
+                {DISCORD_ENABLED && (<button
                   type="button"
                   onClick={() => {
                     setInviteMode("broadcast");
@@ -624,7 +625,7 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
                 >
                   <Megaphone className="h-3 w-3" />
                   <span>Mời tổng (@everyone)</span>
-                </button>
+                </button>)}
               </div>
             </div>
 
@@ -690,7 +691,7 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
                     {suggestions.matchedPlayers.length === 0 &&
                       suggestions.otherPlayers.length === 0 && (
                         <p className="py-3 text-center text-xs text-amd-muted">
-                          Không tìm thấy thành viên nào phù hợp. Bạn có thể chuyển sang{" "}
+                          Không tìm thấy thành viên nào phù hợp. {DISCORD_ENABLED && <>Bạn có thể chuyển sang{" "}
                           <button
                             type="button"
                             onClick={() => setInviteMode("broadcast")}
@@ -698,7 +699,7 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
                           >
                             Mời tổng (@everyone)
                           </button>{" "}
-                          trên kênh Discord.
+                          trên kênh Discord.</>}
                         </p>
                       )}
                   </div>

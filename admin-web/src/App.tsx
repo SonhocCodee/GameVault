@@ -33,19 +33,15 @@ import {
   type CoverFilter,
   type HealthCheckItem,
   type NowPlayingWsStatus,
-  DASH_TOKEN_STORAGE_KEY,
-  TOKEN_STORAGE_KEY,
+  cleanupLegacyWebStorage,
   batchIngestCovers,
-  consumeTokenFromUrlHash,
   deleteAdminCover,
   discoverGamesFromDb,
   fetchAdminCovers,
   fetchNowPlaying,
   getAdminMe,
-  getStoredToken,
   healthCheckCovers,
-  saveWebUserCache,
-  setStoredToken,
+  logoutAdminSession,
   subscribeAdminNowPlaying,
   syncAllCovers,
   updateAdminCover,
@@ -179,11 +175,9 @@ export default function App() {
   );
 
   const usersCache = useRef<AdminUsersCache | null>(null);
-  const verifying = useRef<string | null>(null);
+  const verifying = useRef<number>(0);
   const verifySession = useCallback(async () => {
-    const token = getStoredToken();
-    if (token && verifying.current === token) return;
-    verifying.current = token;
+    const ticket = ++verifying.current;
     setCatalogOpened(false);
     setTotal(0);
     setCoverOffset(0);
@@ -202,66 +196,75 @@ export default function App() {
     setUser(null);
     setAuthChecking(true);
     setAuthError(null);
-    if (!token) {
-      setAuthChecking(false);
-      return;
-    }
     try {
       const me = await getAdminMe();
-      if (getStoredToken() !== token) return;
-      saveWebUserCache(me.user, Boolean(me.isAdmin));
+      if (verifying.current !== ticket) return;
       setUser(me.user);
       setUsersCount(me.usersCount);
       setSummary(me);
       setAuthChecking(false);
       void loadCovers('', 'missing');
     } catch (err: any) {
-      if (verifying.current !== token) return;
+      if (verifying.current !== ticket) return;
       const status = Number(err?.status || 0);
       if (status === 401) {
-        setStoredToken(null);
-        setAuthError('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.');
+        setAuthError(null);
       } else if (status === 403) {
         setAuthError('Tài khoản hiện tại không có quyền Admin.');
       } else {
         setAuthError(err?.message || 'Không kiểm tra được phiên Admin. Vui lòng thử lại.');
       }
-      verifying.current = null;
       setUser(null);
       setAuthChecking(false);
     }
   }, [loadCovers]);
 
+  const handleSignOut = useCallback(async () => {
+    ++verifying.current;
+    await logoutAdminSession();
+    setUser(null);
+    setSummary(undefined);
+    setStats(null);
+    setCovers([]);
+    setSelectedKey(null);
+    setUsersCount(undefined);
+    setAuthError(null);
+    setAuthChecking(false);
+  }, []);
+
   useEffect(() => {
-    consumeTokenFromUrlHash();
-    verifySession();
+    cleanupLegacyWebStorage();
+    void verifySession();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    // A profile cache update is not a login. Re-verifying it ping-pongs writes between tabs.
-    const syncFromStorage = (event?: StorageEvent) => {
-      if (
-        event &&
-        event.key &&
-        event.key !== TOKEN_STORAGE_KEY &&
-        event.key !== DASH_TOKEN_STORAGE_KEY
-      ) {
-        return;
-      }
-      if (!event) verifying.current = null;
+    // Sessions live in HttpOnly cookies, so listen for cross-tab auth sync instead of storage keys.
+    const syncSession = () => {
       void verifySession();
     };
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted) {
-        syncFromStorage();
+        syncSession();
       }
     };
-    window.addEventListener('storage', syncFromStorage);
+    let channel: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        channel = new BroadcastChannel('gv_auth_sync');
+        channel.onmessage = () => syncSession();
+      }
+    } catch {
+      channel = null;
+    }
     window.addEventListener('pageshow', onPageShow);
     return () => {
-      window.removeEventListener('storage', syncFromStorage);
       window.removeEventListener('pageshow', onPageShow);
+      try {
+        channel?.close();
+      } catch {
+        // ignore close errors
+      }
     };
   }, [verifySession]);
 
@@ -534,7 +537,7 @@ export default function App() {
                   <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
                 </button>
               )}
-              <button type="button" aria-label="Đăng xuất" title="Đăng xuất" onClick={() => { setStoredToken(null); void verifySession(); }} className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#363d53] px-2.5 text-xs font-semibold text-[#c6cde0] hover:border-red-500/40 hover:text-red-300">
+              <button type="button" aria-label="Đăng xuất" title="Đăng xuất" onClick={() => { void handleSignOut(); }} className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#363d53] px-2.5 text-xs font-semibold text-[#c6cde0] hover:border-red-500/40 hover:text-red-300">
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Đăng xuất</span>
               </button>
