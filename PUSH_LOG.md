@@ -6,6 +6,27 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-19 14:52] — Máy: MacPro — Branch: dev
+
+### Tóm tắt công việc
+- Gộp & làm gọn tab **Thư mục & Lưu trữ** trong `SettingsModal.tsx`: gom `Chế độ HDD` cùng 2 bước **Lưu tạm khi đang chơi (SSD)** / **Lưu trữ chính sau khi chơi xong (HDD)** vào 1 thẻ `Ảnh & Video (Media)`, tách rõ `Save Game (Save Vault)` bên dưới.
+- Bổ sung `dlhoangsonw@gmail.com` vào `ADMIN_EMAILS` (`src/shared/types.ts`) và `isAdminUser()` (`worker/src/auth.ts`) để tài khoản mới sau khi migrate D1 giữ nguyên quyền Admin.
+
+### File chính đã thay đổi
+- `src/renderer/components/SettingsModal.tsx`
+- `src/shared/types.ts`
+- `worker/src/auth.ts`
+- `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS (exit 0)
+- `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `npm run build`: PASS (exit 0, built in 4.46s)
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã push lên nhánh `dev` (chưa deploy Worker mới — khi deploy Worker sẽ có hiệu lực quyền Admin cho `dlhoangsonw@gmail.com` trên server; chưa phát hành bản app mới).
+- Các file WIP khác trên máy MacPro không nằm trong lượt commit này.
+
 ## [2026-12-17 09:49] — Máy: MacPro — Branch: dev
 
 ### GameVault v1.0.62

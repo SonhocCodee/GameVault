@@ -219,7 +219,7 @@ export function isAdminUser(user: AuthUser | null, env?: Env): boolean {
   const configured = env?.ADMIN_EMAILS
     ? env.ADMIN_EMAILS.split(',').map(s => s.trim().toLowerCase())
     : [];
-  const allowed = new Set(['son6232000@gmail.com', ...configured]);
+  const allowed = new Set(['son6232000@gmail.com', 'dlhoangsonw@gmail.com', ...configured]);
   return allowed.has(user.email.toLowerCase().trim());
 }
 

@@ -1524,54 +1524,92 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <>
                     <SettingsCard
                       icon={<FolderOpen />}
-                      tone="red"
-                      title="Thư mục ảnh & video"
-                      description="Nơi GameVault tự phân loại ảnh/video theo từng thư mục game."
+                      tone={hddMode ? 'amber' : 'red'}
+                      title="Ảnh & Video (Media)"
+                      description={
+                        hddMode
+                          ? 'Lưu tạm vào ổ nhanh khi đang chơi, tự gom sang ổ lưu trữ sau khi tắt game.'
+                          : 'Lưu thẳng ảnh & video vào thư mục đích theo từng game.'
+                      }
+                      badge={
+                        <Badge tone={hddMode ? 'amber' : 'emerald'}>
+                          {hddMode ? 'HDD Mode · 2 bước' : 'Lưu trực tiếp'}
+                        </Badge>
+                      }
+                      flush
                     >
-                      <Field
-                        label="Thư mục Media Game"
-                        hint={<>Mặc định <code className="font-mono text-white">E:\Game</code>.</>}
-                        extra={<BrowseButton onClick={() => handleBrowseFolder('media')} />}
-                      >
-                        <input
-                          type="text"
-                          value={mediaBaseDir}
-                          onChange={(e) => setMediaBaseDir(e.target.value)}
-                          className={INPUT_CLASS}
-                          spellCheck={false}
-                        />
-                      </Field>
-                    </SettingsCard>
-
-                    {hddMode && (
-                      <SettingsCard
-                        icon={<Camera />}
-                        tone="amber"
-                        title="Thư mục ảnh tạm"
-                        description="Nơi sinh ra file chụp tạm trước khi chuyển vào ổ lưu trữ."
-                        badge={<Badge tone="amber">HDD Mode</Badge>}
-                      >
-                        <Field
-                          label="Thư mục Chụp màn hình nguồn"
-                          hint={<>Mặc định <code className="font-mono text-white">Pictures\Screenshots</code>.</>}
-                          extra={<BrowseButton onClick={() => handleBrowseFolder('screenshots')} />}
+                      <div className="px-4 py-3">
+                        <SettingRow
+                          bare
+                          title="Chế độ HDD (lưu tạm rồi gom)"
+                          description="Bật khi ổ lưu trữ chính là HDD để ổ không quay liên tục lúc chơi; tắt khi lưu thẳng lên SSD hoặc Google Drive."
                         >
-                          <input
-                            type="text"
-                            value={screenshotsDir}
-                            onChange={(e) => setScreenshotsDir(e.target.value)}
-                            className={INPUT_CLASS}
-                            spellCheck={false}
+                          <ToggleSwitch
+                            checked={hddMode}
+                            onChange={setHddMode}
+                            tone="red"
+                            label="Chế độ HDD"
                           />
-                        </Field>
-                      </SettingsCard>
-                    )}
+                        </SettingRow>
+                      </div>
+
+                      <div className="border-t border-amd-border/60 px-4 py-3 space-y-3">
+                        {hddMode ? (
+                          <>
+                            <div className="rounded-lg border border-amber-500/25 bg-amber-500/5 p-3">
+                              <Field
+                                label="Bước 1 · Lưu tạm khi đang chơi (SSD)"
+                                hint={<>Mặc định <code className="font-mono text-white">Pictures\Screenshots</code>.</>}
+                                extra={<BrowseButton onClick={() => handleBrowseFolder('screenshots')} />}
+                              >
+                                <input
+                                  type="text"
+                                  value={screenshotsDir}
+                                  onChange={(e) => setScreenshotsDir(e.target.value)}
+                                  className={INPUT_CLASS}
+                                  spellCheck={false}
+                                />
+                              </Field>
+                            </div>
+                            <div className="rounded-lg border border-amd-border/80 bg-amd-dark/60 p-3">
+                              <Field
+                                label="Bước 2 · Lưu trữ chính sau khi chơi xong (HDD)"
+                                hint={<>Mặc định <code className="font-mono text-white">E:\Game</code>.</>}
+                                extra={<BrowseButton onClick={() => handleBrowseFolder('media')} />}
+                              >
+                                <input
+                                  type="text"
+                                  value={mediaBaseDir}
+                                  onChange={(e) => setMediaBaseDir(e.target.value)}
+                                  className={INPUT_CLASS}
+                                  spellCheck={false}
+                                />
+                              </Field>
+                            </div>
+                          </>
+                        ) : (
+                          <Field
+                            label="Thư mục lưu ảnh & video"
+                            hint={<>Mặc định <code className="font-mono text-white">E:\Game</code>.</>}
+                            extra={<BrowseButton onClick={() => handleBrowseFolder('media')} />}
+                          >
+                            <input
+                              type="text"
+                              value={mediaBaseDir}
+                              onChange={(e) => setMediaBaseDir(e.target.value)}
+                              className={INPUT_CLASS}
+                              spellCheck={false}
+                            />
+                          </Field>
+                        )}
+                      </div>
+                    </SettingsCard>
 
                     <SettingsCard
                       icon={<Layers />}
                       tone="emerald"
-                      title="Save Vault"
-                      description="Mỗi game có một thư mục save riêng bên trong thư mục gốc này."
+                      title="Save Game (Save Vault)"
+                      description="Sao lưu file save game riêng biệt — không liên quan đến ảnh/video."
                       flush
                     >
                       <div className="px-4 py-3">
@@ -1619,35 +1657,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           />
                         </SettingRow>
                       </div>
-                    </SettingsCard>
-
-                    <SettingsCard
-                      icon={<HardDrive />}
-                      tone={hddMode ? 'amber' : 'emerald'}
-                      title="Chế độ HDD (lưu tạm rồi đồng bộ)"
-                      description={
-                        hddMode
-                          ? 'Ảnh lưu tạm vào ổ nhanh rồi mới chuyển sang ổ lưu trữ, giúp HDD không bị quay liên tục khi chơi game.'
-                          : 'Ảnh lưu thẳng vào thư mục đích, không qua bước trung gian — phù hợp khi ổ đích là SSD.'
-                      }
-                      badge={<Badge tone={hddMode ? 'amber' : 'emerald'}>{hddMode ? 'ĐANG BẬT' : 'ĐANG TẮT'}</Badge>}
-                      action={
-                        <ToggleSwitch
-                          checked={hddMode}
-                          onChange={setHddMode}
-                          tone="red"
-                          label="Chế độ HDD"
-                        />
-                      }
-                    >
-                      <Tip title="Khi nào nên bật chế độ này?" tone={hddMode ? 'amber' : 'emerald'}>
-                        <p>
-                          Ổ đích là <strong>HDD</strong>: bật để ổ được ngủ yên (spin down) khi chơi game.
-                        </p>
-                        <p>
-                          Ổ đích là <strong>SSD</strong>: tắt để tránh ghi tạm rồi copy, làm hao mòn tuổi thọ (TBW) vô ích.
-                        </p>
-                      </Tip>
                     </SettingsCard>
 
                     <SettingsCard
