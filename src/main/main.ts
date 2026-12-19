@@ -231,6 +231,11 @@ import {
   DEFAULT_SAMPLE_INTERVAL_MS,
   BACKGROUND_SAMPLE_INTERVAL_MS,
 } from './power/power-service.ts';
+import {
+  startPowerDailySyncScheduler,
+  stopPowerDailySyncScheduler,
+  flushPowerDailySyncOnQuit,
+} from './power/power-sync.ts';
 import { getPowerHardwareInventory } from './power/hardware-inventory.ts';
 import { OverlayManager } from './overlay-window.ts';
 import { DEFAULT_OVERLAY_CONFIG, DEFAULT_SERVER_RATE_VND_PER_KWH } from '../shared/power.ts';
@@ -523,6 +528,7 @@ async function changeAccount<T>(operation: () => Promise<T>): Promise<T> {
     changingAccount = false;
     startAccountServices();
     getPowerService().start(resolvePowerSampleIntervalMs());
+    startPowerDailySyncScheduler();
     quietMode.syncFromTrackerStatus(getTracker().getStatus());
   }
 }
@@ -2025,6 +2031,7 @@ app.whenReady().then(() => {
     }
   });
   powerService.start(resolvePowerSampleIntervalMs());
+  startPowerDailySyncScheduler();
   overlay.start(50);
   if (quietMode.isActive()) {
     overlay.setQuietMode(true);
@@ -2404,6 +2411,7 @@ app.on('before-quit', (event) => {
   lifecycle.setForceQuit(true);
   quietMode.dispose();
   overlayManager?.destroy();
+  stopPowerDailySyncScheduler();
   try {
     getPowerService().getMonitorManager().detachWindowPowerHook();
     getPowerService().dispose();
@@ -2416,8 +2424,9 @@ app.on('before-quit', (event) => {
       Promise.allSettled([
         sendPresenceHeartbeat({ offline: true }),
         getNowPlayingPublisher().clearNow(),
+        flushPowerDailySyncOnQuit(),
       ]),
-      new Promise((resolve) => setTimeout(resolve, 1200)),
+      new Promise((resolve) => setTimeout(resolve, 2500)),
     ]).finally(() => {
       app.quit();
     });

@@ -2333,8 +2333,8 @@ export function getPowerStatsDashboard(
     COALESCE(SUM(psu_loss_wh), 0) AS psu_loss_wh,
     COALESCE(SUM(total_wh), 0) AS total_wh,
     COALESCE(SUM(cost_vnd), 0) AS cost_vnd,
-    COALESCE(SUM(CASE WHEN game_id IS NOT NULL THEN total_wh ELSE 0 END), 0) AS gaming_wh,
-    COALESCE(SUM(CASE WHEN game_id IS NULL THEN total_wh ELSE 0 END), 0) AS idle_wh
+    COALESCE(SUM(CASE WHEN game_id IS NOT NULL OR slot_key LIKE 'cloud:%:gaming' THEN total_wh ELSE 0 END), 0) AS gaming_wh,
+    COALESCE(SUM(CASE WHEN game_id IS NULL AND slot_key NOT LIKE 'cloud:%:gaming' THEN total_wh ELSE 0 END), 0) AS idle_wh
   `;
 
   const todayRow = db

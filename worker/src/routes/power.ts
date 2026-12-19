@@ -902,8 +902,221 @@ export const handleAdminUpdateMonitor: RouteHandler = async (request, env, ctx) 
   );
 };
 
+const MAX_POWER_DAILY_BODY_BYTES = 64 * 1024;
+const MAX_POWER_DAILY_BATCH_SIZE = 90;
+const MAX_POWER_DAILY_WH = 50_000;
+const MAX_POWER_DAILY_COST_VND = 10_000_000;
+const LOCAL_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function clampNonNegFinite(value: unknown, max: number): number | null {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.min(max, n);
+}
+
+export const handleUpsertPowerDaily: RouteHandler = async (request, env) => {
+  const user = await authenticate(request, env);
+  if (!user) {
+    return errorResponse('Authentication required', 401, { 'Cache-Control': 'private, no-store' });
+  }
+
+  const limited = await checkRateLimit(env.ACCOUNT_WRITE_RATE_LIMITER, `power-daily:${user.uid}`);
+  if (limited) return limited;
+
+  let rawBody: unknown;
+  try {
+    rawBody = await readJsonBody(request, MAX_POWER_DAILY_BODY_BYTES);
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) {
+      return errorResponse('Payload too large', 413, { 'Cache-Control': 'private, no-store' });
+    }
+    return errorResponse('Invalid JSON body', 400, { 'Cache-Control': 'private, no-store' });
+  }
+
+  if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+    return errorResponse('Invalid request body', 400, { 'Cache-Control': 'private, no-store' });
+  }
+  const body = rawBody as Record<string, unknown>;
+  const machineKey = typeof body.machineKey === 'string' ? body.machineKey.trim().slice(0, 120) : '';
+  if (!machineKey) {
+    return errorResponse('machineKey is required', 400, { 'Cache-Control': 'private, no-store' });
+  }
+  const machineName = typeof body.machineName === 'string' ? body.machineName.trim().slice(0, 120) : '';
+
+  if (!Array.isArray(body.days) || body.days.length < 1 || body.days.length > MAX_POWER_DAILY_BATCH_SIZE) {
+    return errorResponse(`days must be an array of 1..${MAX_POWER_DAILY_BATCH_SIZE} items`, 400, {
+      'Cache-Control': 'private, no-store',
+    });
+  }
+
+  const upsertSql = `
+    INSERT INTO user_power_daily (
+      uid, machine_key, local_date, machine_name,
+      duration_seconds, gaming_seconds, idle_seconds,
+      vga_wh, cpu_wh, monitor_wh, system_base_wh, fan_led_wh, psu_loss_wh,
+      total_wh, gaming_wh, idle_wh, cost_vnd, rate_vnd_per_kwh, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+    ON CONFLICT(uid, machine_key, local_date) DO UPDATE SET
+      machine_name = CASE WHEN excluded.machine_name != '' THEN excluded.machine_name ELSE user_power_daily.machine_name END,
+      duration_seconds = excluded.duration_seconds,
+      gaming_seconds = excluded.gaming_seconds,
+      idle_seconds = excluded.idle_seconds,
+      vga_wh = excluded.vga_wh,
+      cpu_wh = excluded.cpu_wh,
+      monitor_wh = excluded.monitor_wh,
+      system_base_wh = excluded.system_base_wh,
+      fan_led_wh = excluded.fan_led_wh,
+      psu_loss_wh = excluded.psu_loss_wh,
+      total_wh = excluded.total_wh,
+      gaming_wh = excluded.gaming_wh,
+      idle_wh = excluded.idle_wh,
+      cost_vnd = excluded.cost_vnd,
+      rate_vnd_per_kwh = excluded.rate_vnd_per_kwh,
+      updated_at = datetime('now')
+  `;
+
+  const stmts: any[] = [];
+  for (let i = 0; i < body.days.length; i++) {
+    const item = body.days[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return errorResponse(`Invalid day entry at index ${i}`, 400, { 'Cache-Control': 'private, no-store' });
+    }
+    const d = item as Record<string, unknown>;
+    const localDate = typeof d.localDate === 'string' ? d.localDate.trim() : '';
+    if (!LOCAL_DATE_PATTERN.test(localDate)) {
+      return errorResponse(`Invalid localDate at index ${i}`, 400, { 'Cache-Control': 'private, no-store' });
+    }
+
+    const durationSeconds = clampNonNegFinite(d.durationSeconds, 86400);
+    const gamingSeconds = clampNonNegFinite(d.gamingSeconds ?? 0, 86400);
+    const idleSeconds = clampNonNegFinite(d.idleSeconds ?? 0, 86400);
+    const vgaWh = clampNonNegFinite(d.vgaWh ?? 0, MAX_POWER_DAILY_WH);
+    const cpuWh = clampNonNegFinite(d.cpuWh ?? 0, MAX_POWER_DAILY_WH);
+    const monitorWh = clampNonNegFinite(d.monitorWh ?? 0, MAX_POWER_DAILY_WH);
+    const systemBaseWh = clampNonNegFinite(d.systemBaseWh ?? 0, MAX_POWER_DAILY_WH);
+    const fanLedWh = clampNonNegFinite(d.fanLedWh ?? 0, MAX_POWER_DAILY_WH);
+    const psuLossWh = clampNonNegFinite(d.psuLossWh ?? 0, MAX_POWER_DAILY_WH);
+    const totalWh = clampNonNegFinite(d.totalWh ?? 0, MAX_POWER_DAILY_WH);
+    const gamingWh = clampNonNegFinite(d.gamingWh ?? 0, MAX_POWER_DAILY_WH);
+    const idleWh = clampNonNegFinite(d.idleWh ?? 0, MAX_POWER_DAILY_WH);
+    const costVnd = clampNonNegFinite(d.costVnd ?? 0, MAX_POWER_DAILY_COST_VND);
+
+    if (
+      durationSeconds === null ||
+      gamingSeconds === null ||
+      idleSeconds === null ||
+      vgaWh === null ||
+      cpuWh === null ||
+      monitorWh === null ||
+      systemBaseWh === null ||
+      fanLedWh === null ||
+      psuLossWh === null ||
+      totalWh === null ||
+      gamingWh === null ||
+      idleWh === null ||
+      costVnd === null
+    ) {
+      return errorResponse(`Invalid numeric field at index ${i}`, 400, { 'Cache-Control': 'private, no-store' });
+    }
+
+    const rawRate = Number(d.rateVndPerKwh);
+    const rateVndPerKwh =
+      Number.isFinite(rawRate) && rawRate >= MIN_ELECTRICITY_RATE_VND && rawRate <= MAX_ELECTRICITY_RATE_VND
+        ? Math.round(rawRate)
+        : DEFAULT_SERVER_RATE_VND_PER_KWH;
+
+    stmts.push(
+      env.DB.prepare(upsertSql).bind(
+        user.uid,
+        machineKey,
+        localDate,
+        machineName,
+        durationSeconds,
+        gamingSeconds,
+        idleSeconds,
+        vgaWh,
+        cpuWh,
+        monitorWh,
+        systemBaseWh,
+        fanLedWh,
+        psuLossWh,
+        totalWh,
+        gamingWh,
+        idleWh,
+        costVnd,
+        rateVndPerKwh
+      )
+    );
+  }
+
+  await env.DB.batch(stmts);
+  return jsonResponse({ success: true, upserted: stmts.length }, 200, { 'Cache-Control': 'private, no-store' });
+};
+
+export const handleGetPowerDaily: RouteHandler = async (request, env) => {
+  const user = await authenticate(request, env);
+  if (!user) {
+    return errorResponse('Authentication required', 401, { 'Cache-Control': 'private, no-store' });
+  }
+
+  const url = new URL(request.url);
+  const since = (url.searchParams.get('since') || '').trim();
+  if (since && !LOCAL_DATE_PATTERN.test(since)) {
+    return errorResponse('Invalid since parameter', 400, { 'Cache-Control': 'private, no-store' });
+  }
+  const limitParam = url.searchParams.get('limit');
+  const rawLimit = limitParam !== null && limitParam.trim() !== '' ? Number(limitParam) : NaN;
+  const limit = Number.isFinite(rawLimit) ? Math.min(400, Math.max(1, Math.round(rawLimit))) : 180;
+
+  const query = since
+    ? `SELECT machine_key, local_date, machine_name, duration_seconds, gaming_seconds, idle_seconds,
+              vga_wh, cpu_wh, monitor_wh, system_base_wh, fan_led_wh, psu_loss_wh,
+              total_wh, gaming_wh, idle_wh, cost_vnd, rate_vnd_per_kwh, updated_at
+       FROM user_power_daily
+       WHERE uid = ? AND local_date >= ?
+       ORDER BY local_date DESC, machine_key ASC
+       LIMIT ?`
+    : `SELECT machine_key, local_date, machine_name, duration_seconds, gaming_seconds, idle_seconds,
+              vga_wh, cpu_wh, monitor_wh, system_base_wh, fan_led_wh, psu_loss_wh,
+              total_wh, gaming_wh, idle_wh, cost_vnd, rate_vnd_per_kwh, updated_at
+       FROM user_power_daily
+       WHERE uid = ?
+       ORDER BY local_date DESC, machine_key ASC
+       LIMIT ?`;
+
+  const result = since
+    ? await env.DB.prepare(query).bind(user.uid, since, limit).all<Record<string, any>>()
+    : await env.DB.prepare(query).bind(user.uid, limit).all<Record<string, any>>();
+
+  const rows = Array.isArray(result?.results) ? result.results : [];
+  const days = rows.map((r) => ({
+    machineKey: String(r.machine_key || ''),
+    machineName: String(r.machine_name || ''),
+    localDate: String(r.local_date || ''),
+    durationSeconds: Number(r.duration_seconds || 0),
+    gamingSeconds: Number(r.gaming_seconds || 0),
+    idleSeconds: Number(r.idle_seconds || 0),
+    vgaWh: Number(r.vga_wh || 0),
+    cpuWh: Number(r.cpu_wh || 0),
+    monitorWh: Number(r.monitor_wh || 0),
+    systemBaseWh: Number(r.system_base_wh || 0),
+    fanLedWh: Number(r.fan_led_wh || 0),
+    psuLossWh: Number(r.psu_loss_wh || 0),
+    totalWh: Number(r.total_wh || 0),
+    gamingWh: Number(r.gaming_wh || 0),
+    idleWh: Number(r.idle_wh || 0),
+    costVnd: Number(r.cost_vnd || 0),
+    rateVndPerKwh: Number(r.rate_vnd_per_kwh || DEFAULT_SERVER_RATE_VND_PER_KWH),
+    updatedAt: typeof r.updated_at === 'string' ? r.updated_at : null,
+  }));
+
+  return jsonResponse({ success: true, days }, 200, { 'Cache-Control': 'private, no-store' });
+};
+
 export function registerPowerRoutes(router: Router): void {
   router.get('/api/power/pricing', handleGetPowerPricing);
+  router.get('/api/power/daily', handleGetPowerDaily);
+  router.post('/api/power/daily', handleUpsertPowerDaily);
   router.get('/api/admin/power/pricing', handleAdminGetPowerPricing);
   router.put('/api/admin/power/pricing', handleAdminUpdatePowerPricing);
   router.post('/api/admin/power/pricing/refresh', handleAdminRefreshPowerPricing);

@@ -6,6 +6,35 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-19 15:28] — Máy: MacPro — Branch: dev
+
+### Tóm tắt công việc
+- Bổ sung tính năng **đồng bộ Điện năng theo ngày lên D1 (Daily Power Cloud Sync)** — chỉ 1 dòng/máy/ngày để nhẹ D1, tự động đẩy ngầm khi mở app / định kỳ 6h có jitter ngẫu nhiên / lúc tắt app:
+  - **D1 migration & schema (`worker/migrations/0045_user_power_daily.sql`, `worker/schema.sql`)**: thêm bảng `user_power_daily` khóa `(uid, machine_key, local_date)` kèm index `idx_user_power_daily_uid_date`.
+  - **Worker API (`worker/src/routes/power.ts`)**: thêm `GET /api/power/daily` (lọc theo `since`, `limit`) và `POST /api/power/daily` (validate chặt, rate-limit `ACCOUNT_WRITE_RATE_LIMITER`, upsert batch vào D1).
+  - **Client sync (`src/main/power/power-sync.ts`, `src/main/db.ts`, `src/main/main.ts`)**: gộp `power_buckets` cục bộ theo ngày (loại trừ dòng `cloud:%`), merge bản cloud về DB local dưới khóa `cloud:<machineKey>:<date>:(idle|gaming)` không ghi đè dữ liệu local của cùng máy, giữ nguyên tổng kWh + tỷ lệ Gaming vs Idle trong `getPowerStatsDashboard()`.
+  - **Unit test (`tests/power-sync.test.js`)**: kiểm thử Worker API (401/400/upsert/get), gộp dữ liệu, merge đa máy, và sync end-to-end (bắt & sửa lỗi `Number(null)` làm `limit` mặc định thành `1`).
+
+### File chính đã thay đổi
+- `worker/migrations/0045_user_power_daily.sql`
+- `worker/schema.sql`
+- `worker/src/routes/power.ts`
+- `src/main/power/power-sync.ts`
+- `src/main/db.ts`
+- `src/main/main.ts`
+- `tests/power-sync.test.js`
+- `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS (exit 0)
+- `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `npm run build`: PASS (exit 0, built in 3.68s)
+- `$env:ELECTRON_RUN_AS_NODE='1'; npx electron --test tests/power-sync.test.js`: **6/6 PASS** (exit 0)
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã push lên nhánh `dev`. **Chưa** chạy migration `0045_user_power_daily.sql` lên D1 remote và **chưa** deploy Worker mới cho `/api/power/daily`.
+- Các file WIP khác trên máy MacPro không nằm trong lượt commit này.
+
 ## [2026-12-19 14:52] — Máy: MacPro — Branch: dev
 
 ### Tóm tắt công việc
