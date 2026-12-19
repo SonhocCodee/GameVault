@@ -150,6 +150,34 @@ function splitWindows(input: unknown[], now: number, launchedAt: number) {
   return days;
 }
 
+function mergeWindows(days: Map<string, ShopWindow[]>): Map<string, ShopWindow[]> {
+  const mergedDays = new Map<string, ShopWindow[]>();
+  for (const [day, intervals] of days) {
+    const merged: ShopWindow[] = [];
+    for (const { start, end } of [...intervals].sort((a, b) => a.start - b.start || a.end - b.end)) {
+      const last = merged[merged.length - 1];
+      if (last && start <= last.end) {
+        if (end > last.end) merged[merged.length - 1] = { start: last.start, end };
+      } else {
+        merged.push({ start, end });
+      }
+    }
+    mergedDays.set(day, merged);
+  }
+  return mergedDays;
+}
+
+export async function cleanupShopPlayWindows(env: Env): Promise<void> {
+  const oldest = shopDayKey(shopDayNumber(NOW() - SHOP_PLAY_WINDOW));
+  try {
+    await env.DB.prepare(`DELETE FROM shop_play_windows WHERE rowid IN (
+      SELECT rowid FROM shop_play_windows WHERE day<? ORDER BY day LIMIT 500
+    )`).bind(oldest).run();
+  } catch (error) {
+    if (!missingShop(error)) throw error;
+  }
+}
+
 export function registerShopRoutes(router: Router) {
   registerReferralRoutes(router);
   const add = (method: 'GET' | 'POST' | 'PUT', path: string, handler: RouteHandler) =>
@@ -255,7 +283,7 @@ export function registerShopRoutes(router: Router) {
     if (!Array.isArray(body?.windows) || body.windows.length > MAX_WINDOWS) throw new CommunityError('Lô giờ chơi không hợp lệ.');
     const launchSecond = Math.floor(Date.parse(settings.launched_at) / 1000);
     const now = NOW();
-    const days = splitWindows(body.windows, now, launchSecond);
+    const days = mergeWindows(splitWindows(body.windows, now, launchSecond));
     const statements = [...days].flatMap(([day, intervals]) => [
       env.DB.prepare(`INSERT OR IGNORE INTO shop_play_windows(uid,day,starts,ends)
         SELECT ?,?,json_extract(value,'$.start'),json_extract(value,'$.end') FROM json_each(?)
@@ -271,8 +299,6 @@ export function registerShopRoutes(router: Router) {
       await env.DB.batch(statements);
       await settleReferral(env, user.uid);
     }
-    const oldest = shopDayKey(shopDayNumber(now - SHOP_PLAY_WINDOW));
-    await env.DB.prepare('DELETE FROM shop_play_windows WHERE day<?').bind(oldest).run();
     // Keep syncing beyond the daily coin cap for lifetime play achievements.
     return jsonResponse({ ok: true, fullDays: [] });
   });

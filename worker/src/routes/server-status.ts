@@ -22,7 +22,7 @@ export const FREE_TIER_LIMITS = {
 export interface ServerStatusDatabaseInfo {
   binding: string;
   name: string;
-  role: 'primary' | 'image_shard';
+  role: 'primary' | 'chat' | 'image_shard';
   shardIndex?: number;
   ok: boolean;
   pingMs: number;
@@ -400,6 +400,22 @@ async function queryRowSafe(db: D1Database, sql: string): Promise<{ row: any; ro
   }
 }
 
+async function getAccountStorage(token: string, accountId: string, primaryId: string) {
+  if (!token) return null;
+  const res = await fetchJsonSafe(
+    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/d1/database?per_page=100`,
+    { headers: { Authorization: `Bearer ${token}` } },
+    fetch
+  );
+  const rows = res.data?.result;
+  // Never infer free slots from a partial page or expose other projects' names.
+  if (!res.ok || !res.data?.success || !Array.isArray(rows) ||
+      rows.length !== res.data.result_info?.total_count ||
+      !rows.some(db => db.uuid === primaryId) ||
+      !rows.every(db => Number.isSafeInteger(db.file_size) && db.file_size >= 0)) return null;
+  return { count: rows.length, bytes: rows.reduce((sum, db) => sum + db.file_size, 0) };
+}
+
 export const handleAdminServerStatus: RouteHandler = async (request, env) => {
   const user = await authenticate(request, env);
   if (!user) {
@@ -440,6 +456,8 @@ export const handleAdminServerStatus: RouteHandler = async (request, env) => {
     logsQ,
     shardStats,
     cf,
+    account,
+    chats,
   ] = await Promise.all([
     queryRowSafe(
       env.DB,
@@ -496,11 +514,24 @@ export const handleAdminServerStatus: RouteHandler = async (request, env) => {
     queryRowSafe(env.DB, 'SELECT COUNT(*) AS total FROM client_logs'),
     shardStatsPromise,
     cfPromise,
+    getAccountStorage(cfToken, accountId, d1Id),
+    Promise.all(([
+      { binding: 'CHAT_DB', name: 'game-vault-chat' },
+      { binding: 'CHAT_IMAGE_DB', name: 'game-vault-chat-2' },
+    ] as const).flatMap(({ binding, name }) => {
+      const db = env[binding];
+      if (!db) return [];
+      const start = Date.now();
+      return [queryRowSafe(db, 'SELECT 1 AS ok').then(result => ({
+        ...result, binding, name, pingMs: Date.now() - start,
+      }))];
+    })),
   ]);
 
   const shardRowsRead = shardStats.reduce((sum, s) => sum + s.rowsRead, 0);
   const queryRowsRead =
     pingRes.rowsRead +
+    chats.reduce((sum, chat) => sum + chat.rowsRead, 0) +
     usersQ.rowsRead +
     libraryQ.rowsRead +
     sessionsQ.rowsRead +
@@ -541,6 +572,20 @@ export const handleAdminServerStatus: RouteHandler = async (request, env) => {
       imageCount: primaryImageStoreCount + primaryCommLocalCount,
       activeForWrites: !env.IMAGES_BUCKET && shards.length === 0,
     },
+    ...chats.map(chat => ({
+      binding: chat.binding,
+      name: chat.name,
+      role: 'chat' as const,
+      ok: Boolean(chat.row?.ok),
+      pingMs: chat.pingMs,
+      region: String(chat.meta?.served_by_region || ''),
+      colo: String(chat.meta?.served_by_colo || ''),
+      sizeBytes: Number(chat.meta?.size_after || 0),
+      limitBytes: FREE_TIER_LIMITS.d1StoragePerDbBytes,
+      blobBytes: 0,
+      imageCount: 0,
+      activeForWrites: Boolean(chat.row?.ok),
+    })),
     ...shardStats.map((stat) => ({
       binding: stat.binding,
       name: stat.name,
@@ -586,6 +631,7 @@ export const handleAdminServerStatus: RouteHandler = async (request, env) => {
       servedByColo: String(pingRes.meta?.served_by_colo || ''),
       databaseSizeBytes,
       totalDatabaseSizeBytes,
+      accountStorage: account && account.count >= databases.length ? account : null,
       maxDatabaseSizeBytes,
       totalBlobBytes,
       totalShardImagesCount,

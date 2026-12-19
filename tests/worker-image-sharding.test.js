@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import worker from '../worker/src/index.ts';
 import {
   MAX_D1_SHARD_STORAGE_BYTES,
+  saveCommunityImageBinary,
   saveImageToCloud,
 } from '../worker/src/routes/images.ts';
 import {
@@ -107,6 +108,47 @@ describe('Worker D1 Multi-DB Image Sharding Test Suite', () => {
 
     const badKeyRes = await worker.fetch(new Request('https://example.com/api/images/bad:key'), env);
     assert.equal(badKeyRes.status, 400);
+  });
+
+  test('probes two healthy shards per upload but can reach every shard in an eight-shard pool', async () => {
+    while (shards.length < 8) {
+      const shard = await createMockShard();
+      shards.push(shard);
+      env[`IMAGE_DB_${shards.length}`] = shard;
+    }
+    let reads = 0;
+    for (const shard of shards) {
+      const prepare = shard.prepare;
+      shard.prepare = (sql) => {
+        if (sql.startsWith('SELECT total_bytes')) reads++;
+        return prepare(sql);
+      };
+    }
+    await saveImageToCloud('cover_probe.png', VALID_PNG, 'image/png', env);
+    assert.equal(reads, 2);
+    for (let i = 0; i < shards.length; i++) {
+      for (const shard of shards) {
+        shard.sqlite.prepare('UPDATE shard_meta SET total_bytes = ?').run(MAX_D1_SHARD_STORAGE_BYTES);
+      }
+      shards[i].sqlite.exec('UPDATE shard_meta SET total_bytes = 0');
+      const saved = await saveCommunityImageBinary(VALID_PNG, 'image/png', env);
+      assert.ok(saved.key.startsWith(`s${i + 1}_`));
+    }
+  });
+
+  test('skips missing metadata and retries confirmed disk-full failures on another shard', async () => {
+    shards[0].sqlite.exec('DELETE FROM shard_meta');
+    for (const table of ['image_store', 'community_image_blobs']) {
+      shards[1].sqlite.exec(`
+        CREATE TRIGGER fail_${table} BEFORE INSERT ON ${table}
+        BEGIN SELECT RAISE(ABORT, 'database or disk is full: SQLITE_FULL'); END;
+      `);
+    }
+    assert.equal(await saveImageToCloud('test.png', VALID_PNG, 'image/png', env), '/api/images/s3_test.png');
+    const saved = await saveCommunityImageBinary(VALID_PNG, 'image/png', env);
+    assert.match(saved.key, /^s3_/);
+    assert.equal(shards[2].sqlite.prepare('SELECT image_count FROM shard_meta').get().image_count, 2);
+    await assert.rejects(saveImageToCloud('s2_test.png', VALID_PNG, 'image/png', env), /storage capacity reached/i);
   });
 
   test('skips full shards and returns 507 without overflowing into primary DB when all shards are full', async () => {

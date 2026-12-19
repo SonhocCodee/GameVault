@@ -637,7 +637,7 @@ export interface ServerStatusTableInfo {
 export interface ServerStatusDatabaseInfo {
   binding: string;
   name: string;
-  role: 'primary' | 'image_shard';
+  role: 'primary' | 'chat' | 'image_shard';
   shardIndex?: number;
   ok: boolean;
   pingMs: number;
@@ -673,6 +673,7 @@ export interface ServerStatusResponse {
     servedByColo: string;
     databaseSizeBytes: number;
     totalDatabaseSizeBytes?: number;
+    accountStorage?: { count: number; bytes: number } | null;
     maxDatabaseSizeBytes?: number;
     totalBlobBytes?: number;
     totalShardImagesCount?: number;

@@ -1662,6 +1662,52 @@ test("Steam-key aliases do not double count one player in public statistics", as
   assert.equal(board.items[0].totalMinutes, 120);
 });
 
+test("post uploads reject a single image above the budget and remove only expired pending files", async () => {
+  const f = await fixture();
+  const db = f.d1.sqlite;
+  db.prepare(`INSERT INTO community_images(key,uid,mime,size,created_at) VALUES
+    ('expired','alice','image/jpeg',128,datetime('now','-2 days')),
+    ('recent','alice','image/jpeg',128,datetime('now')),
+    ('other','bob','image/jpeg',128,datetime('now','-2 days'))`).run();
+  const upload = (size) => worker.fetch(new Request("https://example.com/api/community/uploads", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${f.tokens.alice}`, "Content-Type": "image/jpeg" },
+    body: Buffer.alloc(size, Buffer.from([255, 216, 255])),
+  }), f.env);
+  assert.equal((await upload(600 * 1024 + 1)).status, 413);
+  const accepted = await upload(600 * 1024);
+  assert.equal(accepted.status, 201);
+  const { key } = await accepted.json();
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM community_images").get().n, 3);
+  assert.equal(db.prepare("SELECT key FROM community_images WHERE key='expired'").get(), undefined);
+  assert.equal((await f.call(`/uploads/${key}`, "DELETE", undefined, "bob")).status, 404);
+  assert.equal((await f.call(`/uploads/${key}`, "DELETE", undefined, "alice")).status, 200);
+  await f.call("/uploads", "DELETE", undefined, "alice");
+  assert.equal(db.prepare("SELECT key FROM community_images").get().key, "other");
+});
+
+test("new posts enforce 600 KiB across five stored images and legacy posts remain editable", async () => {
+  const f = await fixture();
+  const db = f.d1.sqlite;
+  const imageKeys = ["one", "two", "three", "four", "five"];
+  for (const key of imageKeys) {
+    db.prepare("INSERT INTO community_images(key,uid,mime,size) VALUES (?, 'alice', 'image/webp', ?)")
+      .run(key, 120 * 1024);
+  }
+  const create = () => f.call("/posts", "POST", { ...post, imageKeys, size: 1 }, "alice");
+  db.prepare("UPDATE community_images SET size=size+1 WHERE key='one'").run();
+  assert.equal((await create()).status, 413);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM community_posts").get().n, 0);
+  db.prepare("UPDATE community_images SET size=size-1 WHERE key='one'").run();
+  const created = await create();
+  assert.equal(created.status, 201);
+  const { id } = await created.json();
+  db.prepare("UPDATE community_images SET size=size+1 WHERE key='one'").run();
+  const edited = await f.call(`/posts/${id}`, "PUT", { body: "Updated" }, "alice");
+  assert.equal(edited.status, 200);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM community_images WHERE post_id=?").get(id).n, 5);
+});
+
 test("concurrent attachment of an upload fails atomically instead of creating an image-less success", async () => {
   const f = await fixture();
   await f.call("/me", "GET", undefined, "alice");

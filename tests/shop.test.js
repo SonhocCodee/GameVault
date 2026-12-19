@@ -2,8 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import worker from '../worker/src/index.ts';
+import { cleanupShopPlayWindows } from '../worker/src/routes/shop.ts';
 import { settleWeeklyTopRewards } from '../worker/src/shop-missions.ts';
-import { SHOP_GAME_ITEMS, SHOP_REWARDS } from '../src/shared/shop.ts';
+import { SHOP_GAME_ITEMS, SHOP_PLAY_WINDOW, SHOP_REWARDS, shopDayKey, shopDayNumber } from '../src/shared/shop.ts';
 import { createTestSessionToken, createTestWorkerEnv } from './test-helpers-cloudflare.js';
 
 async function fixture() {
@@ -170,6 +171,96 @@ test('offline play splits at Vietnam midnight, merges overlaps across devices an
   assert.deepEqual(f.db.prepare("SELECT day,count(*) AS count FROM shop_ledger WHERE reason='play' GROUP BY day ORDER BY day").all().map((r) => ({ ...r })), [
     { day: '2026-12-02', count: 2 }, { day: '2026-12-03', count: 3 },
   ]);
+});
+
+test('play batches merge touching windows per day, ignore replays, and preserve gaps', async (t) => {
+  const f = await fixture();
+  await f.enable();
+  const midnight = Date.parse('2026-12-02T17:00:00Z') / 1000;
+  const now = midnight + 6 * 3600;
+  t.mock.method(Date, 'now', () => now * 1000);
+  f.db.prepare('UPDATE shop_config SET launched_at=?').run('2026-12-01T00:00:00Z');
+  const block = (from, count) => Array.from({ length: count }, (_, i) => {
+    const start = midnight + from + i * 60;
+    return { start, end: start + 60 };
+  });
+  const submit = (windows) => f.call('/shop/play', 'alice', 'POST', { windows });
+  const persisted = () => f.db.prepare(`SELECT day,starts,ends FROM shop_play_windows
+    WHERE uid='alice' ORDER BY day,starts,ends`).all().map((row) => ({ ...row }));
+  const activity = () => f.db.prepare("SELECT seconds FROM shop_activity WHERE uid='alice' AND day='2026-12-03'")
+    .get().seconds;
+
+  // 150 one-minute heartbeats sent in reverse order collapse into a single row.
+  const heartbeats = block(3600, 150);
+  assert.equal((await submit([...heartbeats].reverse())).status, 200);
+  assert.equal(persisted().length, 1);
+  assert.deepEqual(persisted(), [{ day: '2026-12-03', starts: 3600, ends: 12600 }]);
+  assert.equal(activity(), 150 * 60);
+
+  // Replaying the same batch in order writes no additional rows or seconds.
+  assert.equal((await submit(heartbeats)).status, 200);
+  assert.equal(persisted().length, 1);
+  assert.equal(activity(), 150 * 60);
+
+  // A one-second gap is not bridged; later touching windows still merge with each other.
+  const afterGaps = [...block(12601, 2), ...block(12841, 3)];
+  assert.equal((await submit(afterGaps)).status, 200);
+  assert.equal(persisted().length, 3);
+  assert.deepEqual(persisted(), [
+    { day: '2026-12-03', starts: 3600, ends: 12600 },
+    { day: '2026-12-03', starts: 12601, ends: 12721 },
+    { day: '2026-12-03', starts: 12841, ends: 13021 },
+  ]);
+  assert.equal(activity(), 150 * 60 + 2 * 60 + 3 * 60);
+  const state = await f.state('alice');
+  assert.equal(state.day, '2026-12-03');
+  assert.equal(state.playMinutes, 155);
+});
+
+test('scheduled cleanup deletes expired play windows while preserving recent and boundary rows', async (t) => {
+  const f = await fixture();
+  await f.enable();
+  const now = Date.parse('2026-12-10T12:00:00Z') / 1000;
+  t.mock.method(Date, 'now', () => now * 1000);
+  f.db.prepare('UPDATE shop_config SET launched_at=?').run('2026-12-01T00:00:00Z');
+  const cutoffDay = shopDayNumber(now - SHOP_PLAY_WINDOW);
+  const expiredDay = shopDayKey(cutoffDay - 1);
+  const boundaryDay = shopDayKey(cutoffDay);
+  const recentDay = shopDayKey(shopDayNumber(now));
+  const insert = f.db.prepare('INSERT INTO shop_play_windows(uid,day,starts,ends) VALUES (?,?,?,?)');
+  insert.run('alice', expiredDay, 0, 60);
+  insert.run('alice', boundaryDay, 0, 60);
+
+  const playStart = now - 300;
+  const windows = Array.from({ length: 5 }, (_, i) => ({ start: playStart + i * 60, end: playStart + (i + 1) * 60 }));
+  assert.equal((await f.call('/shop/play', 'alice', 'POST', { windows })).status, 200);
+  // Playing no longer prunes history during the request.
+  assert.equal(f.db.prepare("SELECT count(*) AS count FROM shop_play_windows WHERE uid='alice' AND day=?").get(expiredDay).count, 1);
+
+  await cleanupShopPlayWindows(f.env);
+  const rows = f.db.prepare("SELECT day FROM shop_play_windows WHERE uid='alice' ORDER BY day,starts").all().map((row) => row.day);
+  assert.deepEqual(rows, [boundaryDay, recentDay]);
+});
+
+test('play window cleanup caps each run at 500 rows and drains the rest next run', async (t) => {
+  const f = await fixture();
+  const now = Date.parse('2026-12-10T12:00:00Z') / 1000;
+  t.mock.method(Date, 'now', () => now * 1000);
+  const cutoffDay = shopDayNumber(now - SHOP_PLAY_WINDOW);
+  const expiredDay = shopDayKey(cutoffDay - 1);
+  const boundaryDay = shopDayKey(cutoffDay);
+  const insert = f.db.prepare('INSERT INTO shop_play_windows(uid,day,starts,ends) VALUES (?,?,?,?)');
+  for (let i = 0; i < 501; i++) insert.run('alice', expiredDay, i * 60, i * 60 + 60);
+  insert.run('alice', boundaryDay, 0, 60);
+  const count = (day) => f.db.prepare('SELECT count(*) AS count FROM shop_play_windows WHERE day=?').get(day).count;
+
+  await cleanupShopPlayWindows(f.env);
+  assert.equal(count(expiredDay), 1);
+  assert.equal(count(boundaryDay), 1);
+
+  await cleanupShopPlayWindows(f.env);
+  assert.equal(count(expiredDay), 0);
+  assert.equal(count(boundaryDay), 1);
 });
 
 test('purchases debit once, equipment requires ownership, and theme selection stays private', async () => {

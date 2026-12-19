@@ -121,6 +121,69 @@ test('images are private, lazy, size limited and expire without deleting history
   assert.equal((await call('b','messages?peer=a')).messages.length,1);
 });
 
+test('separate chat image storage accepts only private idempotent requests and preserves legacy photos', async t => {
+  const { call, env } = await setup(t);
+  const image = 'UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoCAAIAAUAmJaQAA3AA/v02aAA=';
+  const legacy = await call('a','messages',{peer:'b',nonce:'legacy-01',image});
+  const blobs = env.CHAT_IMAGE_DB = createMockD1(':memory:');
+  await blobs.exec(readFileSync('worker/chat-image-migrations/0001_chat_blobs.sql', 'utf8'));
+  t.after(() => blobs.sqlite.close());
+  assert.equal((await call('b','image?id='+legacy.id)).image,image);
+  const photo = {peer:'b',nonce:'modern-01',image};
+  const saved = await call('a','messages',photo);
+  assert.equal((await call('a','messages',photo)).id,saved.id);
+  await call('a','messages',{...photo,image:image.slice(0,-4)+'bAA='},409);
+  assert.equal(await env.CHAT_DB.prepare('SELECT count(*) AS n FROM chat_images').first('n'),1);
+  const url = 'image?id='+saved.id;
+  assert.equal((await call('b',url)).image,image);
+  await call('c',url,undefined,404);
+  await call('b','block',{peer:'a',blocked:true});
+  await call('a','messages',{...photo,nonce:'blocked-01'},403);
+  assert.equal(await blobs.prepare('SELECT count(*) AS n FROM chat_image_blobs').first('n'),1);
+  await blobs.exec('UPDATE chat_image_blobs SET expires=0');
+  await call('b',url,undefined,404);
+});
+
+test('uncommitted dedicated images remain private and expire even after failed delivery', async t => {
+  const { call, env } = await setup(t);
+  const blobs = env.CHAT_IMAGE_DB = createMockD1(':memory:');
+  await blobs.exec(readFileSync('worker/chat-image-migrations/0001_chat_blobs.sql', 'utf8'));
+  t.after(() => blobs.sqlite.close());
+  const image = 'UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoCAAIAAUAmJaQAA3AA/v02aAA=';
+  await env.CHAT_DB.exec("CREATE TRIGGER refuse BEFORE INSERT ON messages BEGIN SELECT RAISE(IGNORE); END;");
+  await call('a','messages',{peer:'b',nonce:'ignored-01',image},403);
+  await call('b','image?id=1',undefined,404);
+  const count = () => blobs.prepare('SELECT count(*) AS n FROM chat_image_blobs').first('n');
+  assert.equal(await count(),1);
+  await blobs.exec('UPDATE chat_image_blobs SET expires=0');
+  await worker.scheduled({cron:'15 * * * *'}, env);
+  assert.equal(await count(),0);
+});
+
+test('chat image blobs enforce legacy capacity while allowing duplicate key retries', async t => {
+  const { env } = await setup(t);
+  const imageDb = env.CHAT_IMAGE_DB = createMockD1(':memory:');
+  await imageDb.exec(readFileSync('worker/chat-image-migrations/0001_chat_blobs.sql', 'utf8'));
+  t.after(() => imageDb.sqlite.close());
+  const insert = (values) => imageDb.prepare(`INSERT INTO chat_image_blobs(sender,nonce,peer,expires,data) VALUES ${values}`).run();
+  for (let start = 0; start < 2000; start += 500) {
+    const values = Array.from({ length: 500 }, (_, j) => {
+      const i = start + j;
+      return `('filler','nonce-${i}','b',9999999999999,X'00')`;
+    }).join(',');
+    await insert(values);
+  }
+  assert.equal(await imageDb.prepare('SELECT count(*) AS n FROM chat_image_blobs').first('n'), 2000);
+  await assert.rejects(() => insert("('filler','nonce-new','b',9999999999999,X'00')"), /chat image capacity/);
+  await imageDb.prepare(`INSERT INTO chat_image_blobs(sender,nonce,peer,expires,data)
+    VALUES ('filler','nonce-1','b',9999999999998,X'00')
+    ON CONFLICT(sender,nonce) DO UPDATE SET expires=excluded.expires`).run();
+  assert.equal(await imageDb.prepare("SELECT expires FROM chat_image_blobs WHERE sender='filler' AND nonce='nonce-1'").first('expires'), 9999999999998);
+  await imageDb.prepare(`INSERT OR IGNORE INTO chat_image_blobs(sender,nonce,peer,expires,data)
+    VALUES ('filler','nonce-2','b',9999999999998,X'00')`).run();
+  assert.equal(await imageDb.prepare('SELECT count(*) AS n FROM chat_image_blobs').first('n'), 2000);
+});
+
 test('Discord off sends direct invitations to unblocked players only', async t => {
   const { call, env, tokens } = await setup(t);
   await env.DB.exec("INSERT OR IGNORE INTO community_profiles(uid,nickname) VALUES ('b','Bob'),('c','Carol')");

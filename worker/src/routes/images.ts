@@ -104,27 +104,9 @@ export async function getShardStats(shard: ImageShardEntry): Promise<ImageShardS
         colo: String(res?.meta?.served_by_colo || ''),
       };
     }
+    throw new Error('Missing shard_meta row');
   } catch {
-    // Fallback to direct count if shard_meta table has not been initialized yet.
-  }
-
-  try {
-    const res = await shard.db
-      .prepare('SELECT COUNT(*) AS image_count, COALESCE(SUM(LENGTH(data)), 0) AS total_bytes FROM image_store')
-      .all<{ image_count?: number; total_bytes?: number }>();
-    const row = res?.results?.[0];
-    return {
-      ...shard,
-      ok: true,
-      pingMs: Date.now() - start,
-      totalBytes: Number(row?.total_bytes || 0),
-      imageCount: Number(row?.image_count || 0),
-      fileSizeBytes: Number(res?.meta?.size_after || 0),
-      rowsRead: Number(res?.meta?.rows_read || 0),
-      region: String(res?.meta?.served_by_region || 'APAC'),
-      colo: String(res?.meta?.served_by_colo || ''),
-    };
-  } catch {
+    // The atomic write guard needs shard_meta. Counting image_store alone misses community blobs.
     return {
       ...shard,
       ok: false,
@@ -139,9 +121,7 @@ export async function getShardStats(shard: ImageShardEntry): Promise<ImageShardS
   }
 }
 
-export async function selectWritableShards(env: Env, payloadBytes: number): Promise<ImageShardStats[]> {
-  const shards = getImageShards(env);
-  if (shards.length === 0) return [];
+async function rankWritableShards(shards: ImageShardEntry[], payloadBytes: number): Promise<ImageShardStats[]> {
   const stats = await Promise.all(shards.map((shard) => getShardStats(shard)));
   return stats
     .filter(
@@ -157,29 +137,57 @@ export async function selectWritableShards(env: Env, payloadBytes: number): Prom
     });
 }
 
+export async function selectWritableShards(env: Env, payloadBytes: number): Promise<ImageShardStats[]> {
+  return rankWritableShards(getImageShards(env), payloadBytes);
+}
+
+async function* writeCandidates(env: Env, payloadBytes: number) {
+  const remaining = getImageShards(env);
+  if (remaining.length <= 3) {
+    yield* await rankWritableShards(remaining, payloadBytes);
+    return;
+  }
+
+  // Limit D1 reads during batch ingestion. Probe two random shards, then try
+  // the less loaded one first. Only probe another pair if neither can accept the image.
+  while (remaining.length) {
+    const pair: ImageShardEntry[] = [];
+    while (remaining.length && pair.length < 2) {
+      const index = Math.floor(Math.random() * remaining.length);
+      pair.push(...remaining.splice(index, 1));
+    }
+    yield* await rankWritableShards(pair, payloadBytes);
+  }
+}
+
 async function writeImageToShard(
   shard: ImageShardEntry,
   storedKey: string,
   mime: string,
-  binary: Uint8Array
+  binary: Uint8Array,
+  table: 'image_store' | 'community_image_blobs' = 'image_store'
 ): Promise<boolean> {
-  const result = await shard.db
+  const statement = shard.db
     .prepare(
-      `INSERT INTO image_store (key, mime_type, data, size, uploaded_at)
+      `INSERT INTO ${table} (key, mime_type, data, size, uploaded_at)
        SELECT ?, ?, ?, ?, datetime('now')
-       WHERE COALESCE((SELECT total_bytes FROM shard_meta WHERE id = 1), 0) + ? <= ?
+       WHERE (SELECT total_bytes FROM shard_meta WHERE id = 1) + ? <= ?
        ON CONFLICT(key) DO UPDATE SET
          mime_type = excluded.mime_type,
          data = excluded.data,
          size = excluded.size,
          uploaded_at = datetime('now')`
     )
-    .bind(storedKey, mime, binary, binary.byteLength, binary.byteLength, MAX_D1_SHARD_STORAGE_BYTES)
-    .run();
-  if (!result.success) {
-    throw new Error(result.error || `Failed to write image to ${shard.binding}`);
+    .bind(storedKey, mime, binary, binary.byteLength, binary.byteLength, MAX_D1_SHARD_STORAGE_BYTES);
+  try {
+    const result = await statement.run();
+    if (!result.success) throw new Error(result.error || `Failed to write image to ${shard.binding}`);
+    return Number(result.meta?.changes || 0) > 0;
+  } catch (error) {
+    // Retry only definite capacity failures. A timeout could mean the first write committed.
+    if (/SQLITE_FULL|database or disk is full/i.test(String(error))) return false;
+    throw error;
   }
-  return Number(result.meta?.changes || 0) > 0;
 }
 
 /**
@@ -281,9 +289,7 @@ export async function saveImageToCloud(
       return `/api/images/${key}`;
     }
 
-    const candidates = await selectWritableShards(env, binary.byteLength);
-    if (candidates.length === 0) throw new StorageCapacityError();
-    for (const shard of candidates) {
+    for await (const shard of writeCandidates(env, binary.byteLength)) {
       const storedKey = `s${shard.index}_${key}`;
       const written = await writeImageToShard(shard, storedKey, mime, binary);
       if (written) {
@@ -424,31 +430,10 @@ export async function saveCommunityImageBinary(
   mime: string,
   env: Env
 ): Promise<{ key: string; storedInShard: boolean }> {
-  const candidates = await selectWritableShards(env, bytes.byteLength);
-  if (candidates.length === 0) {
-    throw new StorageCapacityError();
-  }
-
   const baseId = crypto.randomUUID();
-  for (const shard of candidates) {
+  for await (const shard of writeCandidates(env, bytes.byteLength)) {
     const shardedKey = `s${shard.index}_${baseId}`;
-    const result = await shard.db
-      .prepare(
-        `INSERT INTO community_image_blobs (key, mime_type, data, size, uploaded_at)
-         SELECT ?, ?, ?, ?, datetime('now')
-         WHERE COALESCE((SELECT total_bytes FROM shard_meta WHERE id = 1), 0) + ? <= ?
-         ON CONFLICT(key) DO UPDATE SET
-           mime_type = excluded.mime_type,
-           data = excluded.data,
-           size = excluded.size,
-           uploaded_at = datetime('now')`
-      )
-      .bind(shardedKey, mime, bytes, bytes.byteLength, bytes.byteLength, MAX_D1_SHARD_STORAGE_BYTES)
-      .run();
-    if (!result.success) {
-      throw new Error(result.error || `Failed to save community image to ${shard.binding}`);
-    }
-    if (Number(result.meta?.changes || 0) > 0) {
+    if (await writeImageToShard(shard, shardedKey, mime, bytes, 'community_image_blobs')) {
       return { key: shardedKey, storedInShard: true };
     }
   }

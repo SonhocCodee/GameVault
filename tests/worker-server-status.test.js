@@ -84,6 +84,7 @@ describe('Worker Admin Server Status Test Suite', () => {
     const libTable = data.tables.find((t) => t.name === 'user_library');
     assert.equal(libTable?.rows, 1);
     assert.equal(data.cloudflare.configured, false);
+    assert.equal(data.health.accountStorage, null);
     assert.equal(data.cloudflare.tokenSource, 'none');
     assert.equal(data.cloudflare.quotaToday, null);
   });
@@ -99,9 +100,20 @@ describe('Worker Admin Server Status Test Suite', () => {
 
   test('X-CF-Token header is ignored and only env.CF_API_TOKEN is used', async (t) => {
     env.CF_API_TOKEN = 'existing-server-token';
+    env.CHAT_DB = env.DB;
+    env.CHAT_IMAGE_DB = env.DB;
+    env.CF_D1_ID = 'primary';
     const authorizations = [];
     t.mock.method(globalThis, 'fetch', async (url, init) => {
       authorizations.push(new Headers(init.headers).get('Authorization'));
+      if (String(url).includes('/d1/database?')) {
+        return Response.json({ success: true, result_info: { total_count: 4 }, result: [
+          { uuid: 'primary', file_size: 100 },
+          { uuid: 'chat', file_size: 200 },
+          { uuid: 'chat-2', file_size: 50 },
+          { uuid: 'other-project', file_size: 300 },
+        ] });
+      }
       return Response.json(String(url).includes('/d1/database/')
         ? { success: true, result: { name: 'db' } }
         : { data: { viewer: { accounts: [{ d124h: [], d1Today: [], workerToday: [], worker24h: [] }] } } });
@@ -117,7 +129,18 @@ describe('Worker Admin Server Status Test Suite', () => {
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.equal(data.cloudflare.tokenSource, 'secret');
-    assert.deepEqual(authorizations, ['Bearer existing-server-token', 'Bearer existing-server-token']);
+    assert.deepEqual(authorizations, Array(3).fill('Bearer existing-server-token'));
+    assert.deepEqual(data.health.accountStorage, { count: 4, bytes: 650 });
+    const chatDb = data.databases.find(db => db.binding === 'CHAT_DB');
+    assert.equal(chatDb.role, 'chat');
+    assert.equal(chatDb.name, 'game-vault-chat');
+    assert.equal(chatDb.activeForWrites, true);
+    const chatImageDb = data.databases.find(db => db.binding === 'CHAT_IMAGE_DB');
+    assert.equal(chatImageDb.role, 'chat');
+    assert.equal(chatImageDb.name, 'game-vault-chat-2');
+    assert.equal(chatImageDb.activeForWrites, true);
+    assert.equal(data.databases.some(db => db.binding === 'CHAT_DB_2' || db.binding === 'CHAT_DB_3'), false);
+    assert.equal(JSON.stringify(data).includes('other-project'), false);
     assert.equal(JSON.stringify(data).includes('existing-server-token'), false);
     assert.equal(JSON.stringify(data).includes('candidate-read-only-token'), false);
 

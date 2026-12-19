@@ -26,7 +26,7 @@ export { CommunityLive } from './community-live.ts';
 export { ChatLive } from './chat-live.ts';
 import { handleInternalReleaseNotify } from './community-live.ts';
 import { registerCommunityRoutes } from './routes/community.ts';
-import { registerShopRoutes } from './routes/shop.ts';
+import { cleanupShopPlayWindows, registerShopRoutes } from './routes/shop.ts';
 import { registerCommentStickerRoutes } from './routes/comment-stickers.ts';
 import { registerDiscoveryRoutes } from './routes/discovery.ts';
 import { reconcileCalendarReleases, registerReleaseCalendarRoutes } from './routes/release-calendar.ts';
@@ -365,6 +365,12 @@ export default {
       : [maybeAutoRefreshPricing(env), refreshCatalogMetadata(env, 15), settleWeeklyTopRewards(env)];
     if (_event?.cron === '15 * * * *' && env.CHAT_DB) {
       work.push(env.CHAT_DB.prepare('DELETE FROM chat_images WHERE expires <= ?').bind(Date.now()).run().then(() => undefined));
+    }
+    if (_event?.cron === '15 * * * *' && env.CHAT_IMAGE_DB) {
+      work.push(env.CHAT_IMAGE_DB.prepare('DELETE FROM chat_image_blobs WHERE expires <= ?').bind(Date.now()).run());
+    }
+    if (_event?.cron === '15 * * * *') {
+      work.push(cleanupShopPlayWindows(env));
     }
     const task = Promise.allSettled(work).then((results) => {
       for (const result of results) {

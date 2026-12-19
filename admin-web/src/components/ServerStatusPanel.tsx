@@ -114,7 +114,7 @@ export const ServerStatusPanel: React.FC = () => {
     const d1 = cloudflare.quotaToday?.d1;
     const requests = cloudflare.quotaToday?.workerRequests;
     const w = cloudflare.worker;
-    const totalDbBytes = health.totalDatabaseSizeBytes ?? health.databaseSizeBytes;
+    const totalDbBytes = health.accountStorage?.bytes ?? health.totalDatabaseSizeBytes ?? health.databaseSizeBytes;
     const maxDbBytes = health.maxDatabaseSizeBytes ?? health.databaseSizeBytes;
 
     const readPct = d1 ? (d1.rowsRead / limits.d1RowsReadDaily) * 100 : null;
@@ -208,7 +208,8 @@ export const ServerStatusPanel: React.FC = () => {
   const { health, cloudflare, limits, activity24h, tables } = data;
   const databases = data.databases ?? [];
   const maxFreeDbs = limits.d1MaxDatabasesFree ?? 10;
-  const shardCount = health.imageShardCount ?? Math.max(0, databases.length - 1);
+  const account = health.accountStorage;
+  const shardCount = health.imageShardCount ?? databases.filter(db => db.role === 'image_shard').length;
   const storageMode = health.storageMode ?? (health.r2Enabled ? 'r2' : shardCount > 0 ? 'd1_sharded' : 'd1_single');
   const cfConfigured = cloudflare.configured;
   const quota = cloudflare.quotaToday;
@@ -456,7 +457,7 @@ export const ServerStatusPanel: React.FC = () => {
         {(() => {
           const pct = Math.max(quotaAnalysis.dbSizePct, quotaAnalysis.accountStoragePct);
           const tone = getTone(pct);
-          const dbCountLabel = databases.length > 0 ? `${databases.length}/${maxFreeDbs} DB` : '1 DB';
+          const dbCountLabel = account ? `${account.count}/${maxFreeDbs} DB` : `${databases.length} DB GameVault`;
           return (
             <div className="rounded-2xl border border-[#262b3d] bg-[#121520] p-4 flex flex-col justify-between">
               <div>
@@ -467,7 +468,7 @@ export const ServerStatusPanel: React.FC = () => {
                   </span>
                   <span
                     className={`rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${tone.badgeCls}`}
-                    title={`DB lớn nhất: ${quotaAnalysis.dbSizePct.toFixed(1)}% / 500 MB · Toàn tài khoản: ${quotaAnalysis.accountStoragePct.toFixed(1)}% / 5 GB`}
+                    title={`DB GameVault lớn nhất: ${quotaAnalysis.dbSizePct.toFixed(1)}% / 500 MB · ${account ? 'Toàn tài khoản' : 'GameVault'}: ${quotaAnalysis.accountStoragePct.toFixed(1)}% / 5 GB`}
                   >
                     {pct.toFixed(1)}%
                   </span>
@@ -479,7 +480,7 @@ export const ServerStatusPanel: React.FC = () => {
                   Tổng {dbCountLabel} · Free 5 GB ({quotaAnalysis.accountStoragePct.toFixed(1)}%)
                 </div>
                 <div className="mt-1 text-[11px] text-[#c6cde0] tabular-nums">
-                  Còn lại: {fmtBytes(Math.max(0, limits.d1StorageAccountBytes - quotaAnalysis.totalDbBytes))}
+                  {account ? `Tài khoản còn ${fmtBytes(Math.max(0, limits.d1StorageAccountBytes - account.bytes))}` : 'Chưa có số liệu toàn tài khoản'}
                 </div>
               </div>
               <div className="mt-3">
@@ -556,16 +557,22 @@ export const ServerStatusPanel: React.FC = () => {
                     {w ? 'Worker CPU Time' : 'Ping D1'}
                   </span>
                   {w && (
-                    <span className={`rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${tone.badgeCls}`}>
+                    <span
+                      className={`rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${tone.badgeCls}`}
+                      title={`P99 (${w.cpuTimeP99Ms} ms) so với ngân sách CPU ${limits.workerCpuMs} ms/req — không phải hạn mức đã dùng`}
+                    >
                       {pct.toFixed(1)}%
                     </span>
                   )}
                 </div>
-                <div className="mt-2 text-2xl font-extrabold text-white tracking-tight">
-                  {w ? `${w.cpuTimeP50Ms} ms` : `${health.pingMs} ms`}
+                <div className="mt-2 flex items-baseline gap-1.5">
+                  <span className="text-2xl font-extrabold text-white tracking-tight">
+                    {w ? `${w.cpuTimeP99Ms} ms` : `${health.pingMs} ms`}
+                  </span>
+                  {w && <span className="text-[11px] font-semibold text-[#8e95a5]">P99</span>}
                 </div>
                 <div className="text-[11px] text-[#6f778c]">
-                  {w ? `Giới hạn Free: ${limits.workerCpuMs} ms CPU / req` : 'Độ trễ Ping D1 trực tiếp'}
+                  {w ? `Ngân sách CPU: ${limits.workerCpuMs} ms / req` : 'Độ trễ Ping D1 trực tiếp'}
                 </div>
               </div>
               <div className="mt-3">
@@ -578,8 +585,13 @@ export const ServerStatusPanel: React.FC = () => {
                   />
                 </div>
                 <div className="mt-2 text-[11px] text-[#8e95a5]">
-                  {w ? `Trung vị P50: ${w.cpuTimeP50Ms}ms · P99: ${w.cpuTimeP99Ms}ms` : 'Cần CF Token để xem CPU P50/P99'}
+                  {w ? `P50 (trung vị): ${w.cpuTimeP50Ms}ms` : 'Cần CF Token để xem CPU P50/P99'}
                 </div>
+                {w && (
+                  <div className="mt-1 text-[10px] leading-relaxed text-[#6f778c]">
+                    Tỷ lệ % so sánh P99 với ngân sách CPU mỗi request, không phải hạn mức đã dùng.
+                  </div>
+                )}
               </div>
             </div>
           );
@@ -599,16 +611,17 @@ export const ServerStatusPanel: React.FC = () => {
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
                 <Database className="h-4 w-4 text-emerald-400" />
                 <span>
-                  Phân bổ dung lượng từng D1 Database ({databases.length} / {maxFreeDbs} DB Free)
+                  Worker kết nối {databases.length} DB · {shardCount} DB ảnh
                 </span>
               </h3>
               <p className="text-[11px] text-[#8e95a5] mt-0.5">
-                Mỗi DB giới hạn 500 MB (tối đa 10 DB = 5 GB / tài khoản). Còn trống {Math.max(0, maxFreeDbs - databases.length)} slot DB Free để mở rộng thêm khi cần.
+                Mỗi DB tối đa 500 MB. {account
+                  ? `Tài khoản dùng ${account.count}/${maxFreeDbs} DB, gồm ${account.count - databases.length} DB chưa kết nối với Worker này. Còn tạo được ${Math.max(0, maxFreeDbs - account.count)} DB.`
+                  : 'Chưa xác định được số DB còn trống trên tài khoản.'}
               </p>
             </div>
             <div className="text-xs text-[#c6cde0] shrink-0">
-              Tổng thực dùng:{' '}
-              <strong className="text-white">{fmtBytes(quotaAnalysis.totalDbBytes)}</strong> / 5 GB
+              GameVault dùng <strong className="text-white">{fmtBytes(health.totalDatabaseSizeBytes ?? health.databaseSizeBytes)}</strong>
             </div>
           </div>
 
@@ -617,15 +630,29 @@ export const ServerStatusPanel: React.FC = () => {
               const pct = (db.sizeBytes / db.limitBytes) * 100;
               const tone = getTone(pct);
               const remaining = Math.max(0, db.limitBytes - db.sizeBytes);
-              const writeLabel = db.role === 'primary'
-                ? db.activeForWrites
-                  ? 'Ghi dữ liệu + ảnh'
-                  : 'Chỉ dữ liệu + ảnh cũ'
-                : !db.ok
-                  ? 'Lỗi kết nối'
-                  : db.activeForWrites
-                    ? 'Đang nhận ghi ảnh'
-                    : 'Đã đầy';
+              const kind = db.binding === 'CHAT_IMAGE_DB' ? 'chat_image' : db.role;
+              const writeLabel =
+                kind === 'chat_image'
+                  ? !db.ok
+                    ? 'Lỗi kết nối'
+                    : db.activeForWrites
+                      ? 'Đang nhận ghi ảnh chat tạm thời (chuyên dụng)'
+                      : 'Ảnh chat tạm thời (chuyên dụng)'
+                  : kind === 'chat'
+                    ? !db.ok
+                      ? 'Lỗi kết nối'
+                      : db.activeForWrites
+                        ? 'Tin nhắn'
+                        : 'Tin nhắn (chỉ đọc)'
+                    : kind === 'primary'
+                      ? db.activeForWrites
+                        ? 'Ghi dữ liệu + ảnh'
+                        : 'Chỉ dữ liệu + ảnh cũ'
+                      : !db.ok
+                        ? 'Lỗi kết nối'
+                        : db.activeForWrites
+                          ? 'Đang nhận ghi ảnh'
+                          : 'Đã đầy';
               return (
                 <div
                   key={db.binding}
@@ -638,12 +665,20 @@ export const ServerStatusPanel: React.FC = () => {
                           <span className="text-xs font-bold text-white truncate">{db.name}</span>
                           <span
                             className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
-                              db.role === 'primary'
+                              kind === 'primary'
                                 ? 'bg-indigo-500/15 text-indigo-300 border border-indigo-500/30'
-                                : 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
+                                : kind === 'chat_image'
+                                  ? 'bg-fuchsia-500/15 text-fuchsia-300 border border-fuchsia-500/30'
+                                  : 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
                             }`}
                           >
-                            {db.role === 'primary' ? 'DB Chính' : `Shard ảnh #${db.shardIndex ?? ''}`}
+                            {kind === 'primary'
+                              ? 'DB Chính'
+                              : kind === 'chat_image'
+                                ? 'Ảnh Chat'
+                                : kind === 'chat'
+                                  ? 'Chat'
+                                  : `Shard ảnh #${db.shardIndex ?? ''}`}
                           </span>
                         </div>
                         <div className="mt-1 flex items-center gap-1.5 text-[10px] text-[#8e95a5]">
@@ -676,9 +711,9 @@ export const ServerStatusPanel: React.FC = () => {
                     </div>
                     <div className="flex items-center justify-between text-[10px] text-[#8e95a5] tabular-nums">
                       <span>Còn lại: {fmtBytes(remaining)}</span>
-                      <span>
+                      {kind !== 'chat' && <span>
                         BLOB: {fmtBytes(db.blobBytes)} ({fmtNum(db.imageCount)} ảnh)
-                      </span>
+                      </span>}
                     </div>
                     <div className="text-[10px] text-[#6f778c]">
                       Ping {db.pingMs}ms · {db.region}
@@ -827,7 +862,7 @@ export const ServerStatusPanel: React.FC = () => {
                 <strong className="text-white">D1 Rows Written:</strong> 100,000 dòng/ngày — dễ chạm trần nhất nếu sync toàn bộ thư viện liên tục.
               </li>
               <li>
-                <strong className="text-white">D1 Storage:</strong> 500 MB mỗi DB, tối đa 10 DB = 5 GB/tài khoản Free. Ảnh mới được chia đều sang các D1 Shard (<code className="rounded bg-[#0b0d13] px-1 py-0.5 text-emerald-300">IMAGE_DB_1..9</code>) với trần an toàn 420 MB/shard để DB chính luôn nhẹ.
+                <strong className="text-white">Dung lượng D1</strong> · Mỗi DB có giới hạn riêng 500 MB. Các DB ảnh đã kết nối nhận tối đa 420 MiB dữ liệu ảnh mỗi DB. Dung lượng dư ở DB khác không tự chuyển sang DB đã đầy.
               </li>
               <li>
                 <strong className="text-white">Workers:</strong> 100,000 requests/ngày và tối đa 10 ms CPU mỗi request.
@@ -846,7 +881,7 @@ export const ServerStatusPanel: React.FC = () => {
             <span className="text-[11px] text-[#8e95a5]">
               DB chính: <strong className="text-white">{fmtBytes(health.databaseSizeBytes)}</strong>
               {quotaAnalysis.totalDbBytes > health.databaseSizeBytes && (
-                <> · Toàn hệ thống: <strong className="text-white">{fmtBytes(quotaAnalysis.totalDbBytes)}</strong></>
+                <> · {account ? 'Toàn tài khoản' : 'GameVault'}: <strong className="text-white">{fmtBytes(quotaAnalysis.totalDbBytes)}</strong></>
               )}
             </span>
           </div>

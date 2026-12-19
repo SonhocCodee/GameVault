@@ -6,6 +6,10 @@ import { invalidate, issueTicket, upgradeChat } from '../chat-live.ts';
 const reply = (data: unknown) => jsonResponse(data, 200, { 'Cache-Control': 'private, no-store' });
 const unblocked = `NOT EXISTS(SELECT 1 FROM chat_blocks WHERE
   (owner=? AND peer=?) OR (owner=? AND peer=?))`;
+const IMAGE_TTL = 86400000;
+
+const imageCapacity = (error: unknown) => String(error).includes('chat image capacity');
+const imageUnavailable = () => new CommunityError('Kho ảnh tạm đã đầy', 503);
 
 async function account(request: Request, env: Env) {
   const { uid } = await requireUser(request, env);
@@ -108,11 +112,26 @@ export function registerChatRoutes(add: (method: string, path: string, handler: 
     const { uid, db } = await account(request, env);
     const id = Number(url.searchParams.get('id'));
     if (!Number.isSafeInteger(id) || id < 1) throw new CommunityError('Ảnh không hợp lệ', 400);
-    const row = await db.prepare(`SELECT i.data FROM chat_images i JOIN messages m ON m.id=i.message_id
-      JOIN conversations c ON c.id=m.thread WHERE i.message_id=? AND i.expires>? AND (c.a=? OR c.b=?)`)
-      .bind(id, Date.now(), uid, uid).first();
+    const now = Date.now();
+    // Membership is authorized in CHAT_DB before any dedicated blob lookup.
+    const row = await db.prepare(`SELECT m.sender,m.nonce,
+        CASE WHEN m.sender=c.a THEN c.b ELSE c.a END AS peer,
+        i.data,i.expires
+      FROM messages m JOIN conversations c ON c.id=m.thread
+      LEFT JOIN chat_images i ON i.message_id=m.id
+      WHERE m.id=? AND m.nonce GLOB 'img:*' AND (c.a=? OR c.b=?)`)
+      .bind(id, uid, uid)
+      .first<{ sender: string; nonce: string; peer: string; data: ArrayBuffer | null; expires: number | null }>();
     if (!row) throw new CommunityError('Ảnh đã hết hạn hoặc không tồn tại', 404);
-    return reply({ image: btoa(String.fromCharCode(...new Uint8Array(row.data))) });
+    if (row.data != null && (row.expires ?? 0) > now) return reply({ image: Buffer.from(row.data).toString('base64') });
+    const blobs = env.CHAT_IMAGE_DB;
+    if (blobs) {
+      const blob = await blobs.prepare(`SELECT data FROM chat_image_blobs
+        WHERE sender=? AND nonce=? AND peer=? AND expires>?`)
+        .bind(row.sender, row.nonce, row.peer, now).first<{ data: ArrayBuffer | null }>();
+      if (blob?.data != null) return reply({ image: Buffer.from(blob.data).toString('base64') });
+    }
+    throw new CommunityError('Ảnh đã hết hạn hoặc không tồn tại', 404);
   });
 
   add('GET', '/chat/messages', async (request, env, { url }) => {
@@ -137,6 +156,7 @@ export function registerChatRoutes(add: (method: string, path: string, handler: 
       throw new CommunityError('Tin nhắn không hợp lệ', 400);
 
     const nonce = image ? 'img:' + data.nonce : data.nonce;
+    const blobs = image ? env.CHAT_IMAGE_DB : undefined;
     const lookup = () => db.prepare(`SELECT m.id,m.sender,m.body,m.sent,nonce GLOB 'img:*' AS image,c.a,c.b FROM messages m
       JOIN conversations c ON c.id=m.thread WHERE m.sender=? AND m.nonce=?`).bind(uid,nonce).first();
     const validate = (row: {a:string;b:string;body:string}) => {
@@ -145,8 +165,13 @@ export function registerChatRoutes(add: (method: string, path: string, handler: 
     };
     const previous = await lookup();
     if (previous) {
-      if (image && !await db.prepare('SELECT 1 FROM chat_images WHERE message_id=? AND data=?').bind(previous.id,new Uint8Array(image)).first())
-        throw new CommunityError('Mã tin nhắn đã được dùng', 409);
+      if (image) {
+        const bytes = new Uint8Array(image);
+        const legacy = await db.prepare('SELECT 1 FROM chat_images WHERE message_id=? AND data=?').bind(previous.id,bytes).first();
+        const dedicated = legacy || !blobs ? null : await blobs.prepare(`SELECT 1 FROM chat_image_blobs
+          WHERE sender=? AND nonce=? AND peer=? AND data=?`).bind(uid,nonce,peer,bytes).first();
+        if (!legacy && !dedicated) throw new CommunityError('Mã tin nhắn đã được dùng', 409);
+      }
       return validate(previous);
     }
     if (image) await rateLimit(env, uid, 'chat-image', 10, 3600);
@@ -157,14 +182,36 @@ export function registerChatRoutes(add: (method: string, path: string, handler: 
       .bind(peer,uid,uid).first();
     if (!recipient) throw new CommunityError('Không thể gửi tin tới người này', 403);
 
+    if (image && blobs) {
+      // Never stage blobs for a blocked pair; the batch keeps the atomic block guard.
+      const blocked = await db.prepare(`SELECT 1 FROM chat_blocks WHERE
+        (owner=? AND peer=?) OR (owner=? AND peer=?)`).bind(uid,peer,peer,uid).first();
+      if (blocked) throw new CommunityError('Không thể gửi tin tới người này', 403);
+      let staged;
+      try {
+        staged = await blobs.prepare(`INSERT INTO chat_image_blobs(sender,nonce,peer,expires,data)
+          VALUES (?,?,?,?,?) ON CONFLICT(sender,nonce) DO NOTHING`)
+          .bind(uid,nonce,peer,Date.now()+IMAGE_TTL,new Uint8Array(image)).run();
+      } catch (error) {
+        if (imageCapacity(error)) throw imageUnavailable();
+        throw error;
+      }
+      if (!staged.meta?.changes) {
+        // Existing rows are never overwritten and their expiry is never extended.
+        const existing = await blobs.prepare(`SELECT 1 FROM chat_image_blobs WHERE sender=? AND nonce=? AND peer=? AND data=? AND expires>?`).bind(uid,nonce,peer,new Uint8Array(image),Date.now()).first();
+        if (!existing)
+          throw new CommunityError('Mã tin nhắn đã được dùng', 409);
+      }
+    }
+
     const writes = messageWrites(db, uid, peer, nonce, body);
-    if (image) writes.push(db.prepare(`INSERT INTO chat_images(message_id,expires,data)
+    if (image && !blobs) writes.push(db.prepare(`INSERT INTO chat_images(message_id,expires,data)
       SELECT m.id,?,? FROM messages m JOIN conversations c ON c.id=m.thread
       WHERE m.sender=? AND m.nonce=? AND c.a=? AND c.b=?
       AND NOT EXISTS(SELECT 1 FROM chat_images WHERE message_id=m.id)`)
-      .bind(Date.now() + 86400000, new Uint8Array(image), uid, nonce, a, b));
+      .bind(Date.now() + IMAGE_TTL, new Uint8Array(image), uid, nonce, a, b));
     const [,insert] = await db.batch(writes).catch(error => {
-      if (String(error).includes('chat image capacity')) throw new CommunityError('Kho ảnh tạm đã đầy', 503);
+      if (imageCapacity(error)) throw imageUnavailable();
       throw error;
     });
     if (insert.meta?.size_after >= 400_000_000) {

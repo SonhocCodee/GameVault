@@ -79,6 +79,7 @@ export interface Env {
   PATCH_GH_REPO?: string;
   DISCORD_ENABLED?: string;
   CHAT_DB?: D1Database;
+  CHAT_IMAGE_DB?: D1Database;
   CHAT_LIVE?: Env['COMMUNITY_LIVE'];
   DB: D1Database;
   IMAGE_DB_1?: D1Database;

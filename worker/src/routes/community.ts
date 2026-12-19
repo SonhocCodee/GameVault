@@ -248,6 +248,8 @@ async function deletePost(env: Env, id: string) {
     await deleteCommunityImagesFromCloud(images.map((i) => i.key), env);
   }
 }
+const MAX_POST_IMAGE_BYTES = 600 * 1024;
+
 const MODERATION_TABLES: Record<string, string> = {
   post: "community_posts",
   comment: "community_comments",
@@ -2851,11 +2853,24 @@ async function handleNowPlayingActivityAction(
       : [];
     if (imageKeys.length > 5 || new Set(imageKeys).size !== imageKeys.length)
       throw new CommunityError("Select at most five distinct images");
+    const uploadsSql = `SELECT COUNT(*) AS n, COALESCE(SUM(size),0) AS bytes
+      FROM community_images WHERE uid=? AND post_id IS NULL
+      AND key IN (${imageKeys.map(() => "?").join(",") || "NULL"})`;
+    if (imageKeys.length) {
+      const uploads = await env.DB.prepare(uploadsSql)
+        .bind(user.uid, ...imageKeys)
+        .first<{ n: number; bytes: number }>();
+      if (uploads?.n !== imageKeys.length)
+        throw new CommunityError("Image is not an unattached upload owned by you", 403);
+      if (uploads.bytes > MAX_POST_IMAGE_BYTES)
+        throw new CommunityError("Images must total at most 600 KiB per post", 413);
+    }
     const id = crypto.randomUUID();
+    // Recheck the same server-side sizes and ownership atomically with attachment.
     const stmts = [
       env.DB.prepare(
         `INSERT INTO community_posts(id,uid,game_key,game_title,steam_id,cover_url,kind,body,spoiler)
-         SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM community_images WHERE uid=? AND post_id IS NULL AND key IN (${imageKeys.map(() => "?").join(",") || "NULL"}))=?`,
+         SELECT ?,?,?,?,?,?,?,?,? FROM (${uploadsSql}) WHERE n=? AND bytes<=?`,
       ).bind(
         id,
         user.uid,
@@ -2871,19 +2886,10 @@ async function handleNowPlayingActivityAction(
         user.uid,
         ...imageKeys,
         imageKeys.length,
+        MAX_POST_IMAGE_BYTES,
       ),
     ];
     for (const imageKey of imageKeys) {
-      const image = await env.DB.prepare(
-        "SELECT uid,post_id FROM community_images WHERE key=?",
-      )
-        .bind(text(imageKey, 100, true))
-        .first<any>();
-      if (!image || image.uid !== user.uid || image.post_id)
-        throw new CommunityError(
-          "Image is not an unattached upload owned by you",
-          403,
-        );
       stmts.push(
         env.DB.prepare(
           `UPDATE community_images SET post_id=? WHERE key=? AND uid=? AND post_id IS NULL AND EXISTS(SELECT 1 FROM community_posts WHERE id=?)`,
@@ -3247,17 +3253,15 @@ async function handleNowPlayingActivityAction(
     const expired =
       (
         await env.DB.prepare(
-          `SELECT key FROM community_images WHERE uid=? AND post_id IS NULL AND created_at<datetime('now','-1 day') LIMIT 50`,
+          `DELETE FROM community_images WHERE key IN (
+             SELECT key FROM community_images WHERE uid=? AND post_id IS NULL
+             AND created_at<datetime('now','-1 day') LIMIT 50
+           ) RETURNING key`,
         )
           .bind(user.uid)
           .all<any>()
       ).results || [];
     if (expired.length) {
-      await env.DB.prepare(
-        `DELETE FROM community_images WHERE key IN (${expired.map(() => "?").join(",")})`,
-      )
-        .bind(...expired.map((i) => i.key))
-        .run();
       await deleteCommunityImagesFromCloud(expired.map((i) => i.key), env);
     }
     const pending = await env.DB.prepare(
@@ -3269,7 +3273,7 @@ async function handleNowPlayingActivityAction(
       throw new CommunityError(
         "Remove unused uploads before uploading more images",
       );
-    const bytes = await boundedBody(request, 1024 * 1024);
+    const bytes = await boundedBody(request, MAX_POST_IMAGE_BYTES);
     const mime = (request.headers.get("Content-Type") || "").split(";")[0];
     const ascii = (start: number, end: number) =>
       String.fromCharCode(...bytes.slice(start, end));
@@ -3346,18 +3350,13 @@ async function handleNowPlayingActivityAction(
   add("DELETE", "/uploads/:key", async (request, env, ctx) => {
     const user = await requireUser(request, env, true),
       id = text(ctx.params?.key, 100, true);
-    const image = await env.DB.prepare(
-      `SELECT uid,post_id FROM community_images WHERE key=?`,
-    )
-      .bind(id)
-      .first<any>();
-    if (!image || image.uid !== user.uid || image.post_id)
-      throw new CommunityError("Unattached upload not found", 404);
-    await env.DB.prepare(
+    const removed = await env.DB.prepare(
       `DELETE FROM community_images WHERE key=? AND uid=? AND post_id IS NULL`,
     )
       .bind(id, user.uid)
       .run();
+    if (!removed.meta?.changes)
+      throw new CommunityError("Unattached upload not found", 404);
     await deleteCommunityImagesFromCloud([id], env);
     return jsonResponse({
       success: true,
@@ -3368,16 +3367,11 @@ async function handleNowPlayingActivityAction(
     const unused =
       (
         await env.DB.prepare(
-          `SELECT key FROM community_images WHERE uid=? AND post_id IS NULL`,
+          `DELETE FROM community_images WHERE uid=? AND post_id IS NULL RETURNING key`,
         )
           .bind(user.uid)
           .all<any>()
       ).results || [];
-    await env.DB.prepare(
-      `DELETE FROM community_images WHERE uid=? AND post_id IS NULL`,
-    )
-      .bind(user.uid)
-      .run();
     if (unused.length) {
       await deleteCommunityImagesFromCloud(unused.map((i) => i.key), env);
     }

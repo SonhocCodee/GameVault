@@ -50,15 +50,22 @@ export function base64UrlDecode(str: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
+let cachedKey: { secret: string; key: CryptoKey } | undefined;
+
 export async function getHmacKey(secret: string): Promise<CryptoKey> {
+  if (cachedKey !== undefined && cachedKey.secret === secret) {
+    return cachedKey.key;
+  }
   const encoder = new TextEncoder();
-  return crypto.subtle.importKey(
+  const key = await crypto.subtle.importKey(
     'raw',
     encoder.encode(secret),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign', 'verify']
   );
+  cachedKey = { secret, key };
+  return key;
 }
 
 const KNOWN_INSECURE_SECRETS = new Set([

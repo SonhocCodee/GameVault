@@ -105,7 +105,13 @@ export function communityError(error: unknown): string {
   return "Không thực hiện được yêu cầu. Hãy kiểm tra kết nối rồi thử lại.";
 }
 
-export async function compressCommunityImage(file: File): Promise<File> {
+const POST_IMAGE_BUDGET = 600 * 1024;
+const SINGLE_IMAGE_BUDGET = 320 * 1024;
+
+export async function compressCommunityImage(
+  file: File,
+  budget = SINGLE_IMAGE_BUDGET,
+): Promise<File> {
   if (
     !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
     file.size > 20 * 1024 * 1024
@@ -113,42 +119,46 @@ export async function compressCommunityImage(file: File): Promise<File> {
     throw new Error("Invalid image size");
   const bitmap = await createImageBitmap(file);
   try {
-    const scale = Math.min(1, 1920 / Math.max(bitmap.width, bitmap.height));
+    let scale = Math.min(1, 2560 / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Cannot prepare image");
-    context.imageSmoothingEnabled = true;
-    context.imageSmoothingQuality = "high";
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    let mime = "image/webp";
+    const encode = (quality: number) =>
+      new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mime, quality));
 
-    let blob: Blob | null = null;
-    for (const quality of [0.84, 0.76, 0.65]) {
-      blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, "image/webp", quality),
-      );
-      if (!blob || blob.type !== "image/webp") break;
-      if (blob.size <= 1024 * 1024) break;
-    }
-
-    if (!blob || blob.type !== "image/webp") {
-      context.fillStyle = "#fff";
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      for (const quality of [0.85, 0.65, 0.4]) {
-        blob = await new Promise<Blob | null>((resolve) =>
-          canvas.toBlob(resolve, "image/jpeg", quality),
-        );
-        if (blob && blob.size <= 1024 * 1024) break;
+    // Always resample the original. Lowering quality too far blurs game HUDs.
+    for (let attempt = 0; attempt < 8; attempt++) {
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = "high";
+      if (mime === "image/jpeg") {
+        context.fillStyle = "#fff";
+        context.fillRect(0, 0, canvas.width, canvas.height);
       }
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      let blob = await encode(attempt === 0 ? 0.88 : 0.83);
+      if ((!blob || blob.type !== mime) && mime === "image/webp") {
+        mime = "image/jpeg";
+        continue;
+      }
+      if (!blob || blob.type !== mime) throw new Error("Cannot encode image");
+      const farOverBudget = blob.size > budget * (attempt === 0 ? 1.8 : 1.4);
+      for (const quality of attempt === 0 ? [0.83, 0.78] : [0.78]) {
+        if (blob.size <= budget || farOverBudget) break;
+        blob = await encode(quality);
+        if (!blob || blob.type !== mime) throw new Error("Cannot encode image");
+      }
+      if (blob.size <= budget) {
+        const name = mime === "image/webp" ? "screenshot.webp" : "screenshot.jpg";
+        return new File([blob], name, { type: mime });
+      }
+      // Estimate the next dimensions from the measured bytes per pixel.
+      const estimatedSize = farOverBudget && attempt === 0 ? blob.size * 0.77 : blob.size;
+      scale *= Math.max(0.55, Math.min(0.93, Math.sqrt(budget / estimatedSize)));
     }
-
-    if (!blob || blob.size > 1024 * 1024) throw new Error("Image is too large");
-    const isWebp = blob.type === "image/webp";
-    return new File([blob], isWebp ? "screenshot.webp" : "screenshot.jpg", {
-      type: isWebp ? "image/webp" : "image/jpeg",
-    });
+    throw new Error("Image is too large");
   } finally {
     bitmap.close();
   }
@@ -159,10 +169,23 @@ export async function uploadPostImages(
   files: File[],
 ): Promise<string[]> {
   if (files.length > 5) throw new Error("Select at most five images");
+  // Smaller inputs go first so detailed shots can use the spare bytes.
+  const queue = files.map((file, index) => ({ file, index }));
+  queue.sort((a, b) => a.file.size - b.file.size);
+  const prepared: File[] = [];
+  let remaining = POST_IMAGE_BUDGET;
+  for (const [i, { file, index }] of queue.entries()) {
+    const budget = Math.min(
+      SINGLE_IMAGE_BUDGET,
+      Math.floor(remaining / (files.length - i)),
+    );
+    prepared[index] = await compressCommunityImage(file, budget);
+    remaining -= prepared[index].size;
+  }
+
   const keys: string[] = [];
   try {
-    for (const f of files)
-      keys.push((await api.upload(await compressCommunityImage(f))).key);
+    for (const image of prepared) keys.push((await api.upload(image)).key);
     return keys;
   } catch (error) {
     await Promise.allSettled(

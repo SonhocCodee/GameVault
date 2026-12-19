@@ -74,6 +74,12 @@ database_name = "game-vault-d1"
 migrations_dir = "worker/migrations"
 database_id = "2f252069-15b0-4957-a6d2-c31be05f7344"
 
+# D1 capacity plan (Free, 10 databases across the account):
+# GameVault owns 9 slots. One slot belongs to another app.
+# Reserves deliberately have no Worker bindings until assigned a feature:
+# game-vault-chat-3 (d933658e-e529-4383-8aac-1c5c40e84692) unused, contains empty chat schema
+# game-vault-reserve-1 (8adaff6c-5036-4404-8d22-eaf58c21724a)
+# game-vault-reserve-2 (7d6ff5e9-78cb-4c76-a206-ac474c79e1ad)
 # Dedicated D1 Image Shard Bindings (up to IMAGE_DB_9 supported automatically)
 [[d1_databases]]
 binding = "IMAGE_DB_1"
@@ -95,6 +101,13 @@ binding = "CHAT_DB"
 database_name = "game-vault-chat"
 database_id = "cd0f5f2c-f930-44e6-a337-2d5b96829a64"
 migrations_dir = "worker/chat-migrations"
+
+# Only temporary chat images belong here. Messages and access checks live in CHAT_DB.
+[[d1_databases]]
+binding = "CHAT_IMAGE_DB"
+database_name = "game-vault-chat-2"
+database_id = "444e7254-1b39-4fba-ab4b-b906a817da0a"
+migrations_dir = "worker/chat-image-migrations"
 
 [[durable_objects.bindings]]
 name = "CHAT_LIVE"
