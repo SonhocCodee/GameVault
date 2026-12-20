@@ -14,6 +14,20 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.65',
+    date: '2026-12-20',
+    summary: 'Thêm công tắc Tự động đồng bộ Google Drive (mặc định tắt cho tất cả người dùng).',
+    features: [
+      'Thêm công tắc "Tự động đồng bộ Google Drive" trong Cài đặt > Lưu trữ & Drive, mặc định tắt cho cả người dùng mới và người dùng cập nhật từ bản cũ.',
+    ],
+    improvements: [
+      'Khi tắt tự động đồng bộ Drive, app vẫn backup save game cục bộ sau khi thoát game và các nút sao lưu / kéo từ Drive thủ công vẫn hoạt động bình thường.',
+    ],
+    fixes: [
+      'Ngừng tự động đẩy save backup, mirror ảnh chụp F6 sang ổ Google Drive (G:) và tự upload media khi đồng bộ thư viện hoặc gom ảnh trừ khi người dùng chủ động bật lại.',
+    ],
+  },
+  {
     version: '1.0.64',
     date: '2026-12-19',
     summary: 'Hỗ trợ đăng tối đa 5 ảnh/bài với nén WebP thông minh, đồng bộ điện năng theo ngày lên cloud và làm rõ giao diện Chế độ HDD.',

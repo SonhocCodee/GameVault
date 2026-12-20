@@ -215,32 +215,39 @@ export const SyncModal: React.FC<SyncModalProps> = ({
         const res = await window.electronAPI.syncLibrary({ mode });
         setLibraryResult(res);
 
-        // Delta-sync unsynced save backups & new media to Google Drive (0 D1 writes)
+        // Delta-sync unsynced save backups & new media to Google Drive (only when auto Drive sync is enabled)
+        let autoDriveSync = false;
+        try {
+          const settings = await window.electronAPI?.getSettings?.();
+          autoDriveSync = settings?.autoDriveSyncEnabled === true;
+        } catch {}
         const notes: string[] = [];
-        if (window.electronAPI?.syncUnsyncedSaveBackupsToDrive) {
-          try {
-            const saveRes = await window.electronAPI.syncUnsyncedSaveBackupsToDrive();
-            if (saveRes.backupsUploaded > 0) {
-              notes.push(`Đã đẩy ${saveRes.backupsUploaded} bản save mới (${saveRes.filesUploaded} file) lên Drive`);
-            } else if (saveRes.errors.length === 0) {
-              notes.push('Save game đã đồng bộ');
-            } else {
-              notes.push(`Save Drive lỗi: ${saveRes.errors[0]}`);
+        if (autoDriveSync) {
+          if (window.electronAPI?.syncUnsyncedSaveBackupsToDrive) {
+            try {
+              const saveRes = await window.electronAPI.syncUnsyncedSaveBackupsToDrive();
+              if (saveRes.backupsUploaded > 0) {
+                notes.push(`Đã đẩy ${saveRes.backupsUploaded} bản save mới (${saveRes.filesUploaded} file) lên Drive`);
+              } else if (saveRes.errors.length === 0) {
+                notes.push('Save game đã đồng bộ');
+              } else {
+                notes.push(`Save Drive lỗi: ${saveRes.errors[0]}`);
+              }
+            } catch (e: any) {
+              notes.push(`Save Drive bỏ qua: ${e?.message || 'chưa cấp quyền Drive'}`);
             }
-          } catch (e: any) {
-            notes.push(`Save Drive bỏ qua: ${e?.message || 'chưa cấp quyền Drive'}`);
           }
-        }
-        if (window.electronAPI?.uploadMediaToDrive) {
-          try {
-            const mediaRes = await window.electronAPI.uploadMediaToDrive();
-            if (mediaRes.filesUploaded > 0) {
-              notes.push(`Đã đẩy ${mediaRes.filesUploaded} ảnh/video mới lên Drive`);
-            } else if (!mediaRes.errors?.length) {
-              notes.push('Ảnh/video đã đồng bộ');
+          if (window.electronAPI?.uploadMediaToDrive) {
+            try {
+              const mediaRes = await window.electronAPI.uploadMediaToDrive();
+              if (mediaRes.filesUploaded > 0) {
+                notes.push(`Đã đẩy ${mediaRes.filesUploaded} ảnh/video mới lên Drive`);
+              } else if (!mediaRes.errors?.length) {
+                notes.push('Ảnh/video đã đồng bộ');
+              }
+            } catch (e: any) {
+              notes.push(`Media Drive bỏ qua: ${e?.message || 'chưa cấp quyền Drive'}`);
             }
-          } catch (e: any) {
-            notes.push(`Media Drive bỏ qua: ${e?.message || 'chưa cấp quyền Drive'}`);
           }
         }
         if (notes.length > 0) {
@@ -352,7 +359,12 @@ export const SyncModal: React.FC<SyncModalProps> = ({
         const res = await window.electronAPI.syncScreenshots({ dryRun: isDryRun });
         setF6Summary(res);
         if (!isDryRun && res.moved > 0) {
-          if (window.electronAPI?.uploadMediaToDrive) {
+          let autoDriveSync = false;
+          try {
+            const settings = await window.electronAPI?.getSettings?.();
+            autoDriveSync = settings?.autoDriveSyncEnabled === true;
+          } catch {}
+          if (autoDriveSync && window.electronAPI?.uploadMediaToDrive) {
             window.electronAPI.uploadMediaToDrive().catch(console.error);
           }
           onSuccess();

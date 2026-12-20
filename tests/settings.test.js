@@ -43,11 +43,22 @@ describe('Settings & Customizable Screenshot Hotkey Suite', () => {
     assert.equal(s.pollIntervalSeconds, 5);
     assert.equal(s.hddMode, true);
     assert.equal(s.autoBackupSaves, true);
+    assert.equal(s.autoDriveSyncEnabled, false);
     assert.equal(s.closeToTray, true);
     assert.equal(s.autoUpdateInBackground, true);
     assert.equal(s.appStartupEnabled, true);
     assert.equal(s.shareNowPlayingEnabled, true);
     assert.equal(s.vaultRoot, path.resolve('E:\\SaveVault'));
+  });
+
+  it('keeps autoDriveSyncEnabled off by default and persists explicit opt-in', () => {
+    assert.equal(loadAppSettings(db).autoDriveSyncEnabled, false);
+
+    saveAppSettings({ autoDriveSyncEnabled: true }, db);
+    assert.equal(loadAppSettings(db).autoDriveSyncEnabled, true);
+
+    saveAppSettings({ autoDriveSyncEnabled: false }, db);
+    assert.equal(loadAppSettings(db).autoDriveSyncEnabled, false);
   });
 
   it('keeps shareNowPlayingEnabled on by default and persists explicit opt-out', () => {

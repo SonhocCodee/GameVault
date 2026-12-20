@@ -288,13 +288,19 @@ describe('Auto-Detection & F6 Hotkey Screenshot Capture Suite', () => {
       const shotPath = path.join(screenshotsDir, shotFile);
       fs.writeFileSync(shotPath, 'CYBERPUNK_SHOT_BUFFER');
 
-      // Trigger mirror to Google Drive
+      // Default OFF: must not mirror to Google Drive until explicitly enabled
+      const skippedWhenOff = f6Manager.mirrorScreenshotToGoogleDrive(shotFile, shotPath, 'Cyberpunk 2077');
+      assert.equal(skippedWhenOff, false);
+      const gdriveShotPath = path.join(gdriveDir, 'Cyberpunk 2077', shotFile);
+      assert.equal(fs.existsSync(gdriveShotPath), false);
+
+      // Trigger mirror to Google Drive after enabling auto Drive sync
+      f6Manager.setDriveSyncEnabled(true);
       const mirrored = f6Manager.mirrorScreenshotToGoogleDrive(shotFile, shotPath, 'Cyberpunk 2077');
       assert.equal(mirrored, true);
 
       // Verify:
       // 1. Google Drive (G:) has the file immediately in the game folder
-      const gdriveShotPath = path.join(gdriveDir, 'Cyberpunk 2077', shotFile);
       assert.equal(fs.existsSync(gdriveShotPath), true);
       assert.equal(fs.readFileSync(gdriveShotPath, 'utf8'), 'CYBERPUNK_SHOT_BUFFER');
 

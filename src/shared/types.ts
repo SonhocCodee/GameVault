@@ -688,6 +688,8 @@ export interface AppSettings {
   highlightCaptureEnabled: boolean;
   /** Automatically backup configured/detected save folders when a play session ends. */
   autoBackupSaves?: boolean;
+  /** Automatically sync save backups, F6 screenshots and media to Google Drive (default OFF). */
+  autoDriveSyncEnabled?: boolean;
   googleApiKey: string;
   googleCseId: string;
   /** Image Storage Provider: 'cloudflare_r2' (default) or 'google_photos' */

@@ -711,15 +711,28 @@ const latestMediaDate = useMemo(() => {
           }
         }
 
-        // Tự động kích hoạt đồng bộ Drive ngay lập tức
-        if (window.electronAPI?.uploadMediaToDrive) {
+        // Chỉ tự động đẩy lên Google Drive khi người dùng bật Tự động đồng bộ Google Drive
+        let autoDriveSync = false;
+        try {
+          const settings = await window.electronAPI?.getSettings?.();
+          autoDriveSync = settings?.autoDriveSyncEnabled === true;
+        } catch {}
+        if (autoDriveSync && window.electronAPI?.uploadMediaToDrive) {
           window.electronAPI.uploadMediaToDrive({ gameTitle: game.title }).catch(console.error);
         }
 
         if (res && res.moved > 0) {
-          onShowToast?.(`📸 Đã gom ${res.moved} ảnh vào ổ E: & tự động đẩy lên Google Drive thành công!`);
+          onShowToast?.(
+            autoDriveSync
+              ? `📸 Đã gom ${res.moved} ảnh vào ổ E: & tự động đẩy lên Google Drive thành công!`
+              : `📸 Đã gom ${res.moved} ảnh vào ổ cục bộ thành công!`
+          );
         } else {
-          onShowToast?.(`✨ Toàn bộ ảnh của "${game.title}" đã được lưu trên ổ E: & Google Drive!`);
+          onShowToast?.(
+            autoDriveSync
+              ? `✨ Toàn bộ ảnh của "${game.title}" đã được lưu trên ổ E: & Google Drive!`
+              : `✨ Toàn bộ ảnh của "${game.title}" đã được lưu trên máy!`
+          );
         }
       }
     } catch (err: any) {

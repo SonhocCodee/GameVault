@@ -6,6 +6,42 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-20 19:00] — Máy: MacPro — Branch: dev
+
+### Tóm tắt công việc
+- Pull `origin/dev` lên commit `fcaa002` (bao gồm `v1.0.64` và PoE2 v4) trước khi cập nhật.
+- Thêm công tắc **"Tự động đồng bộ Google Drive"** (`autoDriveSyncEnabled` / DB key `auto_drive_sync_enabled`) trong *Cài đặt → Lưu trữ & Drive*, **mặc định TẮT (`false`) cho tất cả người dùng** (cả mới và cập nhật từ bản cũ).
+- Khi tắt tự động đồng bộ Drive:
+  - Ngừng tự upload save backup lên Drive sau khi thoát game và trong `saves:scanAndBackupAll` (vẫn backup cục bộ theo `autoBackupSaves`).
+  - Ngừng mirror ảnh chụp F6 sang ổ Google Drive (`G:`) trong `F6CaptureManager`.
+  - Ngừng tự gọi `syncUnsyncedSaveBackupsToDrive` / `uploadMediaToDrive` khi bấm đồng bộ thư viện hoặc gom ảnh F6 trong `SyncModal` và `GameDetail`, đồng thời cập nhật toast cho đúng trạng thái.
+  - Các nút thao tác Drive thủ công (Sao lưu lên Drive / Kéo từ Drive / Upload từng bản save) vẫn hoạt động bình thường.
+- Nâng phiên bản lên **`v1.0.65`**, cập nhật `src/shared/changelog.ts`, commit, push `dev` & `main` và gắn tag `v1.0.65`.
+
+### File chính đã thay đổi
+- `src/shared/types.ts`
+- `src/main/settings.ts`
+- `src/main/f6-capture.ts`
+- `src/main/main.ts`
+- `src/renderer/components/SettingsModal.tsx`
+- `src/renderer/components/SyncModal.tsx`
+- `src/renderer/components/GameDetail.tsx`
+- `tests/settings.test.js`
+- `tests/f6-capture.test.js`
+- `package.json`
+- `src/shared/changelog.ts`
+- `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS (exit 0)
+- `npm run build`: PASS (exit 0, built in 3.71s)
+- `$env:ELECTRON_RUN_AS_NODE='1'; npx electron --test tests/drive-media.test.js tests/settings-storage.test.js`: PASS (35/35)
+- Inline smoke test `loadAppSettings` / `saveAppSettings` cho `autoDriveSyncEnabled`: PASS (`{ defaultVal: false, afterOn: true, afterOff: false }`)
+- Lưu ý: `tests/settings.test.js` và `tests/f6-capture.test.js` gặp lỗi pre-existing trên `dev` do `src/main/cloud-db.ts` import `./poe2-catalog.js` (không liên quan thay đổi này).
+
+### Bàn giao cho máy kia (Notes / Next)
+- WIP trước khi pull đã được cất an toàn trong `git stash` (`wip-before-pull-drive-sync-toggle`) để không lẫn vào commit phát hành `v1.0.65`.
+- Tag `v1.0.65` đã được push lên GitHub để kích hoạt bản release mới.
 ## [2026-12-19 15:46] — Máy: DESKTOP-BU4IIOC — Branch: dev
 
 ### Tóm tắt công việc

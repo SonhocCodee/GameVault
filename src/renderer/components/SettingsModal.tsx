@@ -554,6 +554,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [shareNowPlayingEnabled, setShareNowPlayingEnabled] = useState<boolean>(true);
   const [highlightCaptureEnabled, setHighlightCaptureEnabled] = useState<boolean>(true);
   const [autoBackupSaves, setAutoBackupSaves] = useState<boolean>(true);
+  const [autoDriveSyncEnabled, setAutoDriveSyncEnabled] = useState<boolean>(false);
   const [fpsAutoCaptureEnabled, setFpsAutoCaptureEnabled] = useState<boolean>(true);
   const [fpsAutoShareEnabled, setFpsAutoShareEnabled] = useState<boolean>(false);
   const [themeMotionPaused, updateThemeMotionPaused] = useThemeMotionPaused();
@@ -682,6 +683,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         setShareNowPlayingEnabled(data.shareNowPlayingEnabled !== undefined ? data.shareNowPlayingEnabled : true);
         setHighlightCaptureEnabled(data.highlightCaptureEnabled !== undefined ? data.highlightCaptureEnabled : true);
         setAutoBackupSaves(data.autoBackupSaves !== undefined ? data.autoBackupSaves : true);
+        setAutoDriveSyncEnabled(data.autoDriveSyncEnabled === true);
         setFpsAutoCaptureEnabled(data.fpsAutoCaptureEnabled);
         setFpsAutoShareEnabled(data.fpsAutoShareEnabled);
         if (data.overlayConfig) {
@@ -1104,6 +1106,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           shareNowPlayingEnabled,
           highlightCaptureEnabled,
           autoBackupSaves,
+          autoDriveSyncEnabled,
           fpsAutoCaptureEnabled,
           fpsAutoShareEnabled: fpsAutoCaptureEnabled && fpsAutoShareEnabled,
           imageStorageProvider: 'google_drive',
@@ -3192,7 +3195,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           GameVault</code>. Cloudflare D1 chỉ giữ danh sách game, giờ chơi và dữ liệu cộng đồng.
                         </>
                       }
-                      badge={driveAccountEmail ? <Badge tone="zinc">{driveAccountEmail}</Badge> : undefined}
+                      badge={
+                        <div className="flex items-center gap-1.5">
+                          <Badge tone={autoDriveSyncEnabled ? 'emerald' : 'zinc'}>
+                            {autoDriveSyncEnabled ? 'Tự động bật' : 'Tự động tắt'}
+                          </Badge>
+                          {driveAccountEmail && <Badge tone="zinc">{driveAccountEmail}</Badge>}
+                        </div>
+                      }
                       action={
                         <button
                           type="button"
@@ -3206,7 +3216,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </button>
                       }
                     >
-                      <div className="space-y-1.5">
+                      <SettingRow
+                        bare
+                        title="Tự động đồng bộ Google Drive"
+                        description="Mặc định tắt. Khi bật, app tự đẩy backup save sau khi thoát game, mirror ảnh chụp F6 sang ổ Google Drive (G:) và tự đồng bộ Drive khi đồng bộ thư viện hoặc gom ảnh. Nút sao lưu thủ công bên dưới vẫn hoạt động khi cần."
+                      >
+                        <ToggleSwitch
+                          checked={autoDriveSyncEnabled}
+                          onChange={setAutoDriveSyncEnabled}
+                          label="Tự động đồng bộ Google Drive"
+                        />
+                      </SettingRow>
+                      <div className="border-t border-amd-border/60 pt-3 space-y-1.5">
                         <div className="flex items-center justify-between text-[11px]">
                           <span className="text-amd-muted">Dung lượng</span>
                           <span className="font-mono font-bold text-emerald-400">{quotaText}</span>

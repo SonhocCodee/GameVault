@@ -62,6 +62,7 @@ export class F6CaptureManager {
   public isF6Down: boolean = false;
   public isEnabled: boolean = true;
   public hddMode: boolean = true;
+  public driveSyncEnabled: boolean = false;
   public hotkeyVk: number = 0x75; // VK_F6
   public hotkeyName: string = 'F6';
   public lastCaptureTime: number = 0;
@@ -175,11 +176,19 @@ export class F6CaptureManager {
     console.log(`[F6Capture] HDD Mode ${mode ? 'ENABLED (buffer & sync)' : 'DISABLED (direct save / SSD)'}`);
   }
 
+  public setDriveSyncEnabled(enabled: boolean): void {
+    this.driveSyncEnabled = enabled;
+    console.log(`[F6Capture] Auto Google Drive mirror ${enabled ? 'ENABLED' : 'DISABLED'}`);
+  }
+
   /**
    * Instantly copies a screenshot from C: buffer to Google Drive Desktop (G:\My Drive\GameVault\<GameTitle>).
    * Leaves the original file on C: untouched.
    */
   public mirrorScreenshotToGoogleDrive(filename: string, fullPath: string, explicitTitle?: string): boolean {
+    if (!this.driveSyncEnabled) {
+      return false;
+    }
     if (!this.gdriveMediaDir) {
       this.gdriveMediaDir = getGoogleDriveDesktopMediaDir();
     }
@@ -532,14 +541,18 @@ $bmp.Dispose()
             return;
           }
 
-          // Step 1: Instantly mirror to Google Drive (G:)
-          this.mirrorScreenshotToGoogleDrive(filename, fullPath);
+          // Step 1: Instantly mirror to Google Drive (G:) when auto Drive sync is enabled
+          const mirroredToDrive = this.mirrorScreenshotToGoogleDrive(filename, fullPath);
 
           // Step 2: HDD Mode handling
           // When HDD Mode is ON: do NOT cut to HDD E: automatically!
           // HDD stays asleep. Screenshots stay buffered on C: until manual sync.
           if (this.hddMode) {
-            console.log('[F6Capture] HDD Mode ON: screenshot mirrored to Google Drive (G:) and buffered on C:. HDD E: stays asleep until manual sync in app.');
+            console.log(
+              mirroredToDrive
+                ? '[F6Capture] HDD Mode ON: screenshot mirrored to Google Drive (G:) and buffered on C:. HDD E: stays asleep until manual sync in app.'
+                : '[F6Capture] HDD Mode ON: screenshot buffered on C: (Drive mirror off or unavailable). HDD E: stays asleep until manual sync in app.'
+            );
             return;
           }
 

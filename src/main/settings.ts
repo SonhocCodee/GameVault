@@ -84,6 +84,7 @@ export function loadAppSettings(customDb?: DatabaseSync): AppSettings {
   const shareNowPlayingStr = getSetting('share_now_playing_enabled', customDb);
   const highlightCaptureStr = getSetting('highlight_capture_enabled', customDb);
   const autoBackupSavesStr = getSetting('auto_backup_saves', customDb);
+  const autoDriveSyncStr = getSetting('auto_drive_sync_enabled', customDb);
   const googleApiKey = decryptSecretString(getSetting('google_api_key', customDb) || '');
   const googleCseId = getSetting('google_cse_id', customDb) || '';
 
@@ -206,6 +207,9 @@ export function loadAppSettings(customDb?: DatabaseSync): AppSettings {
     shareNowPlayingEnabled: shareNowPlayingStr === null ? true : shareNowPlayingStr === 'true',
     highlightCaptureEnabled: highlightCaptureStr === null ? true : highlightCaptureStr === 'true',
     autoBackupSaves: autoBackupSavesStr === null ? true : autoBackupSavesStr === 'true',
+    // Google Drive auto-sync defaults OFF for everyone: users opt in explicitly
+    // while keeping local save backups and manual Drive buttons available.
+    autoDriveSyncEnabled: autoDriveSyncStr === 'true',
     googleApiKey,
     googleCseId,
     imageStorageProvider: provider === 'cloudflare_r2' ? 'cloudflare_r2' : (provider === 'google_photos' ? 'google_photos' : 'google_drive'),
@@ -386,6 +390,9 @@ export function saveAppSettings(patch: AppSettingsPatch, customDb?: DatabaseSync
   }
   if (patch.autoBackupSaves !== undefined) {
     setSetting('auto_backup_saves', patch.autoBackupSaves ? 'true' : 'false', customDb);
+  }
+  if (patch.autoDriveSyncEnabled !== undefined) {
+    setSetting('auto_drive_sync_enabled', patch.autoDriveSyncEnabled ? 'true' : 'false', customDb);
   }
   if (patch.googleApiKey !== undefined) {
     const apiKey = (patch.googleApiKey || '').trim();

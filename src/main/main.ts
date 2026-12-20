@@ -488,6 +488,7 @@ function startAccountServices(): void {
   f6.setEnabled(settings.screenshotEnabled);
   f6.setPaths(settings.screenshotsDir, settings.mediaBaseDir);
   f6.setHddMode(settings.hddMode);
+  f6.setDriveSyncEnabled(settings.autoDriveSyncEnabled === true);
   f6.start(50);
 }
 
@@ -1360,6 +1361,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     f6.setEnabled(updated.screenshotEnabled);
     f6.setPaths(updated.screenshotsDir, updated.mediaBaseDir);
     f6.setHddMode(updated.hddMode);
+    f6.setDriveSyncEnabled(updated.autoDriveSyncEnabled === true);
 
     const tracker = getTracker();
     tracker.autoDetectNewGames = updated.autoDetectGames;
@@ -1576,6 +1578,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
       const f6 = getF6CaptureManager();
       f6.setPaths(undefined, res.settings.mediaBaseDir);
       f6.setHddMode(res.settings.hddMode);
+      f6.setDriveSyncEnabled(res.settings.autoDriveSyncEnabled === true);
     }
     return res;
   });
@@ -1674,7 +1677,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     ensureSaveVault();
     const res = await scanAndBackupAllGames();
     let driveUploaded = 0;
-    if (!changingAccount && getAuthStatus().loggedIn) {
+    if (loadAppSettings().autoDriveSyncEnabled === true && !changingAccount && getAuthStatus().loggedIn) {
       try {
         const driveRes = await syncUnsyncedSaveBackupsToDrive();
         driveUploaded = driveRes.backupsUploaded;
@@ -2328,7 +2331,7 @@ app.whenReady().then(() => {
                   totalFiles: backupRes.totalFiles || 0,
                 });
               } catch {}
-              if (!changingAccount && getAuthStatus().loggedIn) {
+              if (loadAppSettings().autoDriveSyncEnabled === true && !changingAccount && getAuthStatus().loggedIn) {
                 try {
                   const driveRes = await uploadBackupToDrive(backupRes.backupId);
                   console.log(
@@ -2393,6 +2396,7 @@ app.whenReady().then(() => {
   f6Manager.setEnabled(appSettings.screenshotEnabled);
   f6Manager.setPaths(appSettings.screenshotsDir, appSettings.mediaBaseDir);
   f6Manager.setHddMode(appSettings.hddMode);
+  f6Manager.setDriveSyncEnabled(appSettings.autoDriveSyncEnabled === true);
   f6Manager.onScreenshotSynced = (info) => {
     recordHighlightF6Screenshot(info.gameTitle, info.targetPath);
     lifecycle.safeSend('screenshot:synced', info);
