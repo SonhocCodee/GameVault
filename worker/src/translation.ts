@@ -61,6 +61,20 @@ const POE2_SPECS: Record<string, TranslationAssetSpec> = {
     deltaSize: 25291238,
     endpoint: '/api/patches/poe2/27434897/latest',
   },
+  v4: {
+    version: 'v4',
+    tag: 'poe2-27434897-v4',
+    assetName: 'poe2-27434897-v4.bin',
+    expectedSize: 78430883,
+    build: '27434897',
+    original: '9602BED98E9179312EDC077A0920D33FC4BB345CAF34CA7CFB77F8A6D275F983',
+    patched: '42E4A09A491FBF4D5F833FDA50116F83F98D73696B22BED857A031683C084479',
+    patchedSize: 148181549,
+    bundle: 'F70DD20BB569E344C70283AE084B056B6024196AEF264BD9DFAA75AB2E511B49',
+    delta: '0C581A9B88478B02F4B86A5CF1CBF8660110D46DA1E36A5F66DBB1D0739F5A8D',
+    deltaSize: 59767955,
+    endpoint: '/api/patches/poe2/27434897/latest',
+  },
 };
 const ASSET_CACHE_TTL_MS = 5 * 60 * 1000;
 const REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -199,9 +213,9 @@ export const downloadTranslation: RouteHandler = makeTranslationHandler('v1');
 export const downloadTranslationV2: RouteHandler = makeTranslationHandler('v2');
 export const downloadTranslationLatest: RouteHandler = downloadTranslationV2;
 
-export const downloadTranslationV3 = makeTranslationHandler('v3');
+export const downloadTranslationV3 = makeTranslationHandler('v4');
 export const getTranslationManifest = manifestFor(POE2_SPECS.v2);
-export const getTranslationManifestV3 = manifestFor(POE2_SPECS.v3);
+export const getTranslationManifestV3 = manifestFor(POE2_SPECS.v4);
 
 function manifestFor(latest: TranslationAssetSpec): RouteHandler {
   return async (request, env, _ctx) => {
@@ -220,7 +234,7 @@ function manifestFor(latest: TranslationAssetSpec): RouteHandler {
           endpoint: latest.endpoint,
         },
         knownPatched: specs.map((s) => s.patched),
-        knownBundles: specs.map((s) => s.bundle),
+        knownBundles: [...new Set(specs.map((s) => s.bundle))],
       };
 
       return new Response(JSON.stringify(body), {
