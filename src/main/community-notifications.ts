@@ -71,12 +71,14 @@ interface SeenState {
 
 const MAX_SEEN_IDS = 200;
 const FIRST_POLL_DELAY_MS = 20_000;
+const POST_CREATED_POLL_DEBOUNCE_MS = 1_500;
 const DEFAULT_WS_RETRY_BASE_MS = 1_000;
 const DEFAULT_WS_RETRY_MAX_MS = 30_000;
 
 let timer: NodeJS.Timeout | null = null;
 let firstPollTimer: NodeJS.Timeout | null = null;
 let wsReconnectTimer: NodeJS.Timeout | null = null;
+let postCreatedPollTimer: NodeJS.Timeout | null = null;
 let liveSocket: LiveWebSocketLike | null = null;
 let liveSocketUrl: string | null = null;
 let wsRetryDelayMs = DEFAULT_WS_RETRY_BASE_MS;
@@ -179,8 +181,25 @@ function clearWsReconnectTimer(): void {
   }
 }
 
+function clearPostCreatedPollTimer(): void {
+  if (postCreatedPollTimer) {
+    clearTimeout(postCreatedPollTimer);
+    postCreatedPollTimer = null;
+  }
+}
+
+function schedulePostCreatedPoll(): void {
+  if (postCreatedPollTimer) return;
+  postCreatedPollTimer = setTimeout(() => {
+    postCreatedPollTimer = null;
+    void pollOnce();
+  }, POST_CREATED_POLL_DEBOUNCE_MS);
+  postCreatedPollTimer.unref?.();
+}
+
 function disconnectLiveSocket(): void {
   clearWsReconnectTimer();
+  clearPostCreatedPollTimer();
   const current = liveSocket;
   liveSocket = null;
   liveSocketUrl = null;
@@ -295,6 +314,13 @@ export function syncCommunityNotificationConnection(options?: {
           publishedAt: typeof payload.publishedAt === 'string' ? payload.publishedAt : undefined,
         });
       } catch {}
+      return;
+    }
+    if (payload?.type === 'post-created') {
+      if (!resolveSession()?.user?.uid) return;
+      if (!resolveSettings().communityNotifyEnabled) return;
+      wsRetryDelayMs = getWsRetryBaseMs();
+      schedulePostCreatedPoll();
       return;
     }
     if (payload?.type !== 'notify' || typeof payload.uid !== 'string') return;

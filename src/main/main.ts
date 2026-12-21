@@ -41,7 +41,6 @@ import { communityRequest, communityUploadImage } from './cloud-db.js';
 import {
   consumePendingCommunityNotifyContext,
   consumePendingCommunityNotifyOpen,
-  setCommunityNotificationsPaused,
   startCommunityNotifications,
   stopCommunityNotifications,
   syncCommunityNotificationConnection,
@@ -259,7 +258,6 @@ const quietMode = createGamingQuietModeController({
     isOverlayVisible: () => overlayManager?.isOverlayVisible() ?? false,
   }),
   setF6QuietMode: (active) => getF6CaptureManager().setQuietMode(active),
-  setCommunityNotificationsPaused: (paused) => setCommunityNotificationsPaused(paused),
   setPlaytimeWatchPaused: (paused) => getPlaytimeWatchImporter().setPaused(paused),
   setAmdWatcherPaused: (paused) => getAMDWatcher().setPaused(paused),
   setOverlayQuietMode: (active) => overlayManager?.setQuietMode(active),
@@ -1511,7 +1509,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
       }
       if (action === 'inspect') {
         const result = await showOpenDialogWithOptionalParent({
-          title: 'Chọn thư mục Path of Exile 2 (Steam, GGG hoặc Epic)',
+          title: 'Chọn thư mục Path of Exile 2 (Steam hoặc Epic Games)',
           properties: ['openDirectory'],
         });
         if (result.canceled || !result.filePaths[0]) return null;

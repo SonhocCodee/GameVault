@@ -204,6 +204,38 @@ export function getDailyPcUsage(
   });
 }
 
+export function summarizeDailyRange(
+  series: readonly Pick<PowerTimeBucketPoint, 'periodKey' | 'trackedHours' | 'totalKwh' | 'totalCostVnd'>[],
+  days: number,
+  today = new Date(),
+) {
+  const byDay = new Map(series.map((point) => [point.periodKey, point]));
+  const date = new Date(today);
+  date.setHours(12, 0, 0, 0);
+
+  let totalHours = 0;
+  let totalKwh = 0;
+  let totalCostVnd = 0;
+  let activeDays = 0;
+
+  const entries = Array.from({ length: days }, () => {
+    const day = PC_USAGE_DAY_KEY.format(date);
+    const point = byDay.get(day);
+    date.setDate(date.getDate() - 1);
+    if (!point) return { day, hours: null, kwh: null, costVnd: null };
+    const hours = Number.isFinite(point.trackedHours) && point.trackedHours >= 0 ? point.trackedHours : 0;
+    const kwh = Number.isFinite(point.totalKwh) && point.totalKwh >= 0 ? point.totalKwh : 0;
+    const costVnd = Number.isFinite(point.totalCostVnd) && point.totalCostVnd >= 0 ? point.totalCostVnd : 0;
+    totalHours += hours;
+    totalKwh += kwh;
+    totalCostVnd += costVnd;
+    if (hours > 0 || kwh > 0) activeDays += 1;
+    return { day, hours, kwh, costVnd };
+  });
+
+  return { entries, totalHours, totalKwh, totalCostVnd, activeDays };
+}
+
 function formatPcUsageHours(hours: number | null): string {
   if (hours === null) return 'Chưa có dữ liệu';
   if (hours > 0 && hours < 1 / 60) return 'Dưới 1 phút';
@@ -220,7 +252,63 @@ export function powerCalendarMonth(year: number, month: number) {
   };
 }
 
-function PowerCalendar({ series }: { series: readonly PowerTimeBucketPoint[] }) {
+export function formatDayKeyLabel(dayKey: string): string {
+  const parts = dayKey.split('-');
+  if (parts.length !== 3) return dayKey;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+export function buildDailyPeriodSummary(
+  point: PowerTimeBucketPoint | null | undefined,
+  rateVndPerKwh: number = 3000,
+): PowerPeriodSummary {
+  if (!point) return EMPTY_PERIOD_SUMMARY;
+  const vgaKwh = Math.max(0, Number.isFinite(point.vgaKwh) ? point.vgaKwh : 0);
+  const cpuKwh = Math.max(0, Number.isFinite(point.cpuKwh) ? point.cpuKwh : 0);
+  const monitorKwh = Math.max(0, Number.isFinite(point.monitorKwh) ? point.monitorKwh : 0);
+  const systemBaseKwh = Math.max(0, Number.isFinite(point.systemBaseKwh ?? 0) ? (point.systemBaseKwh ?? 0) : 0);
+  const fanLedKwh = Math.max(0, Number.isFinite(point.fanLedKwh ?? 0) ? (point.fanLedKwh ?? 0) : 0);
+  const psuLossKwh = Math.max(0, Number.isFinite(point.psuLossKwh) ? point.psuLossKwh : 0);
+  const totalKwh = Math.max(0, Number.isFinite(point.totalKwh) ? point.totalKwh : 0);
+  const totalCostVnd = Math.max(0, Number.isFinite(point.totalCostVnd) ? point.totalCostVnd : 0);
+  const sumCompKwh = vgaKwh + cpuKwh + monitorKwh + systemBaseKwh + fanLedKwh + psuLossKwh;
+  const safeRate = Number.isFinite(rateVndPerKwh) && rateVndPerKwh > 0 ? rateVndPerKwh : 3000;
+  const costFor = (kwh: number) =>
+    totalCostVnd > 0 && sumCompKwh > 0
+      ? (totalCostVnd * kwh) / sumCompKwh
+      : kwh * safeRate;
+
+  return {
+    totalKwh,
+    totalCostVnd,
+    vgaKwh,
+    cpuKwh,
+    monitorKwh,
+    systemBaseKwh,
+    fanLedKwh,
+    psuLossKwh,
+    vgaCostVnd: costFor(vgaKwh),
+    cpuCostVnd: costFor(cpuKwh),
+    monitorCostVnd: costFor(monitorKwh),
+    systemBaseCostVnd: costFor(systemBaseKwh),
+    fanLedCostVnd: costFor(fanLedKwh),
+    psuLossCostVnd: costFor(psuLossKwh),
+    avgWatts: Math.max(0, Number.isFinite(point.avgWatts) ? point.avgWatts : 0),
+    trackedHours: Math.max(0, Number.isFinite(point.trackedHours) ? point.trackedHours : 0),
+    gamingKwh: 0,
+    idleKwh: 0,
+  };
+}
+
+function PowerCalendar({
+  series,
+  selectedDayKey,
+  onSelectDay,
+}: {
+  series: readonly PowerTimeBucketPoint[];
+  selectedDayKey: string | null;
+  onSelectDay: (dayKey: string) => void;
+}) {
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [month, setMonth] = useState<Date | null>(null);
@@ -241,7 +329,7 @@ function PowerCalendar({ series }: { series: readonly PowerTimeBucketPoint[] }) 
     const { keys, offset } = powerCalendarMonth(year, index);
     const today = PC_USAGE_DAY_KEY.format(new Date());
     const byDay = new Map(series.map(point => [point.periodKey, point]));
-    const selected = preview || (keys.includes(today) ? today : [...keys].reverse().find(key => byDay.has(key)) || keys[0]);
+    const selected = preview || (selectedDayKey && keys.includes(selectedDayKey) ? selectedDayKey : (keys.includes(today) ? today : [...keys].reverse().find(key => byDay.has(key)) || keys[0]));
     const point = byDay.get(selected);
     function move(delta: number) {
       setPreview('');
@@ -263,9 +351,15 @@ function PowerCalendar({ series }: { series: readonly PowerTimeBucketPoint[] }) 
               style={i === 0 ? { gridColumnStart: offset + 1 } : undefined}
               aria-label={key.split('-').reverse().join('/')}
               aria-current={key === today ? 'date' : undefined}
-              onMouseEnter={() => setPreview(key)} onFocus={() => setPreview(key)} onClick={() => setPreview(key)}
+              onMouseEnter={() => setPreview(key)} onFocus={() => setPreview(key)}
+              onClick={() => {
+                onSelectDay(key);
+                setPreview('');
+                setMonth(null);
+              }}
               className={`h-8 rounded-md focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-25 ${
                 selected === key ? 'bg-emerald-600 font-bold text-white'
+                  : selectedDayKey === key ? 'bg-emerald-500/40 font-bold text-white ring-1 ring-emerald-400'
                   : byDay.has(key) ? 'bg-emerald-500/15 font-bold' : 'text-amd-muted'
               }`}
             >{i + 1}</button>
@@ -294,25 +388,54 @@ function PowerCalendar({ series }: { series: readonly PowerTimeBucketPoint[] }) 
         trigger.current?.focus();
       }
     }}>
-      <button ref={trigger} type="button" aria-expanded={open} title="Lịch điện năng theo ngày"
+      <button ref={trigger} type="button" aria-expanded={open} title={selectedDayKey ? `Đang xem ${formatDayKeyLabel(selectedDayKey)}` : 'Lịch điện năng theo ngày'}
         aria-label="Lịch điện năng theo ngày"
-        className="flex h-8 w-9 items-center justify-center rounded-lg border border-amd-border bg-amd-card text-amd-text hover:border-emerald-500 aria-expanded:bg-emerald-600 aria-expanded:text-white"
-        onClick={() => { setPreview(''); setMonth(open ? null : new Date()); }}>
+        className={`flex h-8 items-center justify-center gap-1.5 rounded-lg border px-2 text-xs font-semibold transition-colors aria-expanded:bg-emerald-600 aria-expanded:text-white ${
+          selectedDayKey
+            ? 'border-emerald-500 bg-emerald-500/15 text-emerald-300 [[data-gamevault-theme=\'theme-retro\']_&]:text-emerald-700'
+            : 'border-amd-border bg-amd-card text-amd-text hover:border-emerald-500'
+        }`}
+        onClick={() => {
+          setPreview('');
+          if (open) {
+            setMonth(null);
+            return;
+          }
+          if (selectedDayKey) {
+            const [y, m] = selectedDayKey.split('-').map(Number);
+            if (Number.isFinite(y) && Number.isFinite(m)) {
+              setMonth(new Date(y, m - 1, 1, 12));
+              return;
+            }
+          }
+          setMonth(new Date());
+        }}>
         <Calendar size={16} />
+        {selectedDayKey && <span className="tabular-nums">{formatDayKeyLabel(selectedDayKey)}</span>}
       </button>
       {month && panel(month)}
     </div>
   );
 }
 
-function DailyPcUsage({ series }: { series: readonly PowerTimeBucketPoint[] }) {
+function DailyPcUsage({
+  series,
+  selectedDayKey,
+  onSelectDay,
+}: {
+  series: readonly PowerTimeBucketPoint[];
+  selectedDayKey?: string | null;
+  onSelectDay?: (dayKey: string) => void;
+}) {
   const [days, setDays] = useState<(typeof PC_USAGE_PERIODS)[number]>(30);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
-  const usage = useMemo(() => getDailyPcUsage(series, days).reverse(), [series, days]);
+  const rangeSummary = useMemo(() => summarizeDailyRange(series, days), [series, days]);
+  const usage = useMemo(() => [...rangeSummary.entries].reverse(), [rangeSummary.entries]);
   const hasUsage = usage.some(({ hours }) => hours !== null);
   const latestIndex = usage.length - 1;
-  const selectedDayIndex = usage.findIndex(({ day }) => day === selectedDay);
+  const activeDayKey = selectedDayKey ?? selectedDay;
+  const selectedDayIndex = usage.findIndex(({ day }) => day === activeDayKey);
   const selectedIndex = selectedDayIndex < 0 ? latestIndex : selectedDayIndex;
   const activeIndex = hoveredIndex ?? selectedIndex;
   const active = usage[activeIndex];
@@ -368,14 +491,42 @@ function DailyPcUsage({ series }: { series: readonly PowerTimeBucketPoint[] }) {
         </div>
       </div>
 
-      <div className="mt-3 flex h-8 items-center gap-2 border-t border-amd-border/60 text-xs">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-amd-border/60 py-2 text-xs">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          {hasUsage && (
+            <>
+              <time dateTime={active.day} className="tabular-nums text-amd-muted">
+                {activeIndex === latestIndex ? 'Hôm nay' : formatChartPeriodLabel(active.day, 'daily')}
+              </time>
+              <span className="font-semibold tabular-nums text-amd-text">{formatPcUsageHours(active.hours)}</span>
+              {active.kwh !== null && (
+                <>
+                  <span className="text-amd-muted/60">·</span>
+                  <span className="font-mono tabular-nums text-amd-text">{formatKwh(active.kwh, 3)}</span>
+                </>
+              )}
+              {active.costVnd !== null && (
+                <>
+                  <span className="text-amd-muted/60">·</span>
+                  <span className="font-mono font-semibold tabular-nums text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
+                    {formatVnd(active.costVnd)}
+                  </span>
+                </>
+              )}
+            </>
+          )}
+        </div>
         {hasUsage && (
-          <>
-            <time dateTime={active.day} className="tabular-nums text-amd-muted">
-              {activeIndex === latestIndex ? 'Hôm nay' : formatChartPeriodLabel(active.day, 'daily')}
-            </time>
-            <span className="font-semibold tabular-nums text-amd-text">{formatPcUsageHours(active.hours)}</span>
-          </>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums text-amd-muted">
+            <span>Tổng {days} ngày ({rangeSummary.activeDays} ngày đo):</span>
+            <span className="font-semibold text-amd-text">{formatTrackedHours(rangeSummary.totalHours)}</span>
+            <span className="text-amd-muted/60">·</span>
+            <span className="font-mono text-amd-text">{formatKwh(rangeSummary.totalKwh, 3)}</span>
+            <span className="text-amd-muted/60">·</span>
+            <span className="font-mono font-bold text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
+              {formatVnd(rangeSummary.totalCostVnd)}
+            </span>
+          </div>
         )}
       </div>
 
@@ -399,17 +550,24 @@ function DailyPcUsage({ series }: { series: readonly PowerTimeBucketPoint[] }) {
               onPointerLeave={() => setHoveredIndex(null)}
               onKeyDown={handleChartKeyDown}
             >
-              {usage.map(({ day, hours }, index) => (
+              {usage.map(({ day, hours, kwh, costVnd }, index) => (
                 <button
                   key={day}
                   type="button"
                   tabIndex={index === selectedIndex ? 0 : -1}
-                  aria-label={`${day}, ${formatPcUsageHours(hours)}`}
+                  aria-label={
+                    kwh !== null && costVnd !== null
+                      ? `${day}, ${formatPcUsageHours(hours)}, ${formatKwh(kwh, 3)}, ${formatVnd(costVnd)}`
+                      : `${day}, ${formatPcUsageHours(hours)}`
+                  }
                   aria-pressed={index === selectedIndex}
                   onPointerEnter={(event) => {
                     if (event.pointerType === 'mouse') setHoveredIndex(index);
                   }}
-                  onClick={() => setSelectedDay(day)}
+                  onClick={() => {
+                    setSelectedDay(day);
+                    onSelectDay?.(day);
+                  }}
                   className={`flex h-full min-w-0 flex-1 cursor-pointer items-end justify-center focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-emerald-400 ${index === activeIndex ? 'bg-amd-text/8' : ''}`}
                 >
                   {hours !== null && (
@@ -774,6 +932,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
   const [hardwareRefreshVersion, setHardwareRefreshVersion] = useState(0);
 
   const [breakdownPeriod, setBreakdownPeriod] = useState<BreakdownPeriodKey>('today');
+  const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
   const [chartGranularity, setChartGranularity] = useState<ChartGranularity>('daily');
 
   // Sparkline interaction & measurement
@@ -880,20 +1039,46 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
     setFailedImages((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
   }, []);
 
+  const effectiveRate = live?.rateVndPerKwh ?? 3000;
+
+  const handleSelectDay = useCallback((dayKey: string | null) => {
+    const todayKey = PC_USAGE_DAY_KEY.format(new Date());
+    if (!dayKey || dayKey === todayKey) {
+      setSelectedDayKey(null);
+      setBreakdownPeriod('today');
+      return;
+    }
+    setSelectedDayKey(dayKey);
+  }, []);
+
   const periodLabel = useMemo(
-    () => PERIOD_OPTIONS.find((p) => p.id === breakdownPeriod)?.label ?? 'Hôm nay',
-    [breakdownPeriod],
+    () =>
+      selectedDayKey
+        ? formatDayKeyLabel(selectedDayKey)
+        : (PERIOD_OPTIONS.find((p) => p.id === breakdownPeriod)?.label ?? 'Hôm nay'),
+    [selectedDayKey, breakdownPeriod],
   );
 
   const todaySummary = dashboard?.today ?? EMPTY_PERIOD_SUMMARY;
   const monthSummary = dashboard?.thisMonth ?? EMPTY_PERIOD_SUMMARY;
   const allTimeSummary = dashboard?.allTime ?? EMPTY_PERIOD_SUMMARY;
 
+  const selectedDayPoint = useMemo(
+    () =>
+      selectedDayKey
+        ? dashboard?.dailySeries?.find((point) => point.periodKey === selectedDayKey) ?? null
+        : null,
+    [dashboard?.dailySeries, selectedDayKey],
+  );
+
   const selectedSummary = useMemo(() => {
+    if (selectedDayKey) {
+      return buildDailyPeriodSummary(selectedDayPoint, effectiveRate);
+    }
     if (breakdownPeriod === 'thisMonth') return monthSummary;
     if (breakdownPeriod === 'allTime') return allTimeSummary;
     return todaySummary;
-  }, [breakdownPeriod, todaySummary, monthSummary, allTimeSummary]);
+  }, [selectedDayKey, selectedDayPoint, effectiveRate, breakdownPeriod, todaySummary, monthSummary, allTimeSummary]);
 
   const breakdownItems = useMemo(
     () => computeComponentBreakdown(selectedSummary),
@@ -1103,7 +1288,6 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
     pinnedSessionItem ?? hoveredSessionItem ?? sessionChartItems[0] ?? null;
 
   const pricingMeta = getPricingLayerMeta(live?.pricingLayer);
-  const effectiveRate = live?.rateVndPerKwh ?? 3000;
 
   // Gaming vs Idle split bar math
   const gamingKwh = Math.max(0, selectedSummary.gamingKwh || 0);
@@ -1241,13 +1425,17 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
             aria-label="Chọn khoảng thời gian thống kê"
           >
             {PERIOD_OPTIONS.map((opt) => {
-              const active = breakdownPeriod === opt.id;
+              const active = !selectedDayKey && breakdownPeriod === opt.id;
               return (
                 <button
                   key={opt.id}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => setBreakdownPeriod(opt.id)}
+                  onClick={() => {
+                    setSelectedDayKey(null);
+                    setBreakdownPeriod(opt.id);
+                    if (chartGranularity === 'daily') setPinnedBarKey(null);
+                  }}
                   className={`rounded-md px-2.5 py-1.5 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                     active
                       ? 'bg-emerald-600 text-white shadow-sm'
@@ -1259,7 +1447,16 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
               );
             })}
           </div>
-          <PowerCalendar series={dashboard?.dailySeries ?? []} />
+          <PowerCalendar
+            series={dashboard?.dailySeries ?? []}
+            selectedDayKey={selectedDayKey}
+            onSelectDay={(key) => {
+              handleSelectDay(key);
+              if (chartGranularity === 'daily') {
+                setPinnedBarKey(key === PC_USAGE_DAY_KEY.format(new Date()) ? null : key);
+              }
+            }}
+          />
 
           <button
             type="button"
@@ -1319,6 +1516,9 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
         <PowerComponentsView
           period={periodLabel}
           refreshVersion={hardwareRefreshVersion}
+          selectedDayKey={selectedDayKey}
+          onClearDay={() => handleSelectDay(null)}
+          hasHistory={hasComponentHistory}
           rows={displayComponentRows.map((item) => {
             const { watts, source } = componentPower[item.id];
             const hasReading = watts != null && source != null && source !== 'unavailable';
@@ -1416,7 +1616,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
               {formatVnd(selectedSummary.totalCostVnd)}
             </div>
             <div className="mt-1 truncate text-[11px] text-amd-muted">
-              {breakdownPeriod === 'today' ? (
+              {!selectedDayKey && breakdownPeriod === 'today' ? (
                 <span>
                   Hôm nay live:{' '}
                   <span className="font-mono tabular-nums text-amd-text">
@@ -1465,26 +1665,41 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
               )}
             </div>
             <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-amd-muted">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-rose-500" />
-                Chơi game{' '}
-                <span className="font-mono font-semibold tabular-nums text-rose-400 [[data-gamevault-theme='theme-retro']_&]:text-rose-700">
-                  {formatKwh(gamingKwh, 3)}
-                </span>
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-sky-400" />
-                Idle{' '}
-                <span className="font-mono font-semibold tabular-nums text-sky-400 [[data-gamevault-theme='theme-retro']_&]:text-sky-700">
-                  {formatKwh(idleKwh, 3)}
-                </span>
-              </span>
+              {selectedDayKey && activitySplitTotal <= 0 ? (
+                <span>Chưa lưu tách Gaming / Idle cho từng ngày.</span>
+              ) : (
+                <>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-rose-500" />
+                    Chơi game{' '}
+                    <span className="font-mono font-semibold tabular-nums text-rose-400 [[data-gamevault-theme='theme-retro']_&]:text-rose-700">
+                      {formatKwh(gamingKwh, 3)}
+                    </span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-sky-400" />
+                    Idle{' '}
+                    <span className="font-mono font-semibold tabular-nums text-sky-400 [[data-gamevault-theme='theme-retro']_&]:text-sky-700">
+                      {formatKwh(idleKwh, 3)}
+                    </span>
+                  </span>
+                </>
+              )}
             </div>
           </div>
         </div>
       </section>
 
-      <DailyPcUsage series={dashboard?.dailySeries ?? []} />
+      <DailyPcUsage
+        series={dashboard?.dailySeries ?? []}
+        selectedDayKey={selectedDayKey}
+        onSelectDay={(day) => {
+          handleSelectDay(day);
+          if (chartGranularity === 'daily') {
+            setPinnedBarKey(day === PC_USAGE_DAY_KEY.format(new Date()) ? null : day);
+          }
+        }}
+      />
 
       {/* BAND 3: Primary Interactive Charts */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -2432,9 +2647,13 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                           aria-label={`${key}: ${formatKwh(bar.point.totalKwh, 3)}, ${formatVnd(bar.point.totalCostVnd)}, ${formatTrackedHours(bar.point.trackedHours)}`}
                           onMouseEnter={() => setHoveredBarKey(key)}
                           onFocus={() => setHoveredBarKey(key)}
-                          onClick={() =>
-                            setPinnedBarKey((prev) => (prev === key ? null : key))
-                          }
+                          onClick={() => {
+                            const nextKey = pinnedBarKey === key ? null : key;
+                            setPinnedBarKey(nextKey);
+                            if (chartGranularity === 'daily') {
+                              handleSelectDay(nextKey);
+                            }
+                          }}
                           className="h-full flex-1 cursor-pointer bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400"
                         />
                       );
@@ -2640,7 +2859,12 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                   {pinnedBar && (
                     <button
                       type="button"
-                      onClick={() => setPinnedBarKey(null)}
+                      onClick={() => {
+                        setPinnedBarKey(null);
+                        if (chartGranularity === 'daily') {
+                          handleSelectDay(null);
+                        }
+                      }}
                       className="inline-flex items-center gap-1 rounded border border-amd-border bg-amd-card px-1.5 py-0.5 font-sans text-[10px] font-semibold text-amd-muted hover:text-amd-text"
                     >
                       <X className="h-2.5 w-2.5" />

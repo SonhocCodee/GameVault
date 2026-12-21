@@ -157,11 +157,10 @@ export function VietnamesePatch() {
   return (
     <section aria-label="Việt hóa Path of Exile 2" className="my-5 rounded-2xl border border-amd-border bg-amd-card p-6 text-white">
       <h3 className="flex items-center gap-2 text-lg font-bold"><Languages size={21}/> Path of Exile 2 · Tiếng Việt</h3>
-      <p className="mt-1 text-sm text-amd-muted">Windows · Steam · Tự chọn gói theo dữ liệu game · {formatMiB(payloadSize)} MiB</p>
+      <p className="mt-1 text-sm text-amd-muted">Windows · Steam / Epic Games · Tự chọn gói theo dữ liệu game · {formatMiB(payloadSize)} MiB</p>
       <p className="mt-4 text-sm leading-6">Gồm kỹ năng, trang bị, nhiệm vụ và hội thoại. Nội dung mới hoặc đã thay đổi có thể còn tiếng Anh.</p>
       <div className="mt-3 space-y-1 text-sm text-amber-300">
-        <p><strong>GGG Launcher chưa được hỗ trợ.</strong> Khi khởi động, launcher tự xác minh tệp game và xóa bản Việt hóa.</p>
-        <p><strong>Epic Games</strong> chưa được kiểm thử thực tế.</p>
+        <p><strong>GGG Launcher không được hỗ trợ.</strong> Khi khởi động, launcher tự xác minh tệp game và xóa bản Việt hóa.</p>
       </div>
       <p className="mt-3 text-sm">Thoát game trước khi cài. GameVault tự cập nhật bản dịch khi game đã tắt. Gỡ Việt hóa trước khi cập nhật game.</p>
       <div className="mt-5 flex flex-wrap items-center gap-3">

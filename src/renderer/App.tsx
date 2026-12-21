@@ -71,7 +71,7 @@ import {
   isNonSteamSearchResult,
 } from '../shared/catalog-search.js';
 import { canonicalNonSteamGameKeyFromTitle } from '../shared/game-identity.js';
-import { getCatalogThumbSrc, handleNonSteamImgError } from './utils/catalog-thumb.js';
+import { CatalogThumb } from './components/CatalogThumb.js';
 import {
   Plus,
   Gamepad2,
@@ -117,37 +117,6 @@ const titleCollator = new Intl.Collator('vi', { sensitivity: 'base' });
 
 // Normalizes a title for alphanumeric matching (library titles vs Steam results)
 const normTitle = (s: string) => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-
-// Steam CDN asset fallbacks — the header can 404 for some appids, walk down
-// the capsule chain before giving up (all on the verified-working Fastly CDN)
-const steamImgFallbacks = (appId: number): string[] => [
-  `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appId}/header.jpg`,
-  `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appId}/capsule_231x87.jpg`,
-  `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appId}/capsule_sm_120.jpg`,
-];
-
-const handleSteamImgError = (e: React.SyntheticEvent<HTMLImageElement>, appId: number) => {
-  const img = e.currentTarget;
-  const step = Number(img.dataset.fbStep || '0');
-  const fallbacks = steamImgFallbacks(appId);
-  if (step + 1 < fallbacks.length) {
-    img.dataset.fbStep = String(step + 1);
-    img.src = fallbacks[step + 1];
-  } else {
-    img.style.visibility = 'hidden';
-  }
-};
-
-const handleExternalImgError = (
-  e: React.SyntheticEvent<HTMLImageElement>,
-  item: Pick<WishlistSearchResult, 'source' | 'appId'>
-) => {
-  if (isNonSteamSearchResult(item)) {
-    handleNonSteamImgError(e);
-    return;
-  }
-  handleSteamImgError(e, item.appId);
-};
 
 export default function App() {
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
@@ -2281,7 +2250,6 @@ export default function App() {
                         const rowKey = getSearchResultKey(r);
                         const isNonSteam = isNonSteamSearchResult(r);
                         const added = externalAdded[rowKey];
-                        const thumb = getCatalogThumbSrc(r);
                         return (
                           <div
                             key={rowKey}
@@ -2291,17 +2259,10 @@ export default function App() {
                                 : 'border-amd-border hover:border-amd-red/50'
                             }`}
                           >
-                            <div className="h-[52px] w-[93px] shrink-0 overflow-hidden rounded-md border border-amd-border bg-amd-dark">
-                              {thumb && (
-                                <img
-                                  src={thumb}
-                                  alt={r.name}
-                                  loading="lazy"
-                                  className="h-full w-full object-cover"
-                                  onError={(e) => handleExternalImgError(e, r)}
-                                />
-                              )}
-                            </div>
+                            <CatalogThumb
+                              item={r}
+                              className="h-[52px] w-[93px] rounded-md border border-amd-border"
+                            />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5">
                                 <p className="truncate text-sm font-bold text-white" title={r.name}>

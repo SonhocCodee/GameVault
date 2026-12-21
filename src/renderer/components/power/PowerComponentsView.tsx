@@ -88,10 +88,16 @@ export function PowerComponentsView({
   rows,
   period,
   refreshVersion,
+  selectedDayKey,
+  onClearDay,
+  hasHistory = true,
 }: {
   rows: PowerComponentRow[];
   period: string;
   refreshVersion: number;
+  selectedDayKey?: string | null;
+  onClearDay?: () => void;
+  hasHistory?: boolean;
 }) {
   const [inventory, setInventory] = useState<PowerHardwareInventory | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -118,9 +124,24 @@ export function PowerComponentsView({
   return (
     <div className="space-y-5">
       <section aria-labelledby="power-component-totals" className="rounded-2xl border border-amd-border bg-amd-card">
-        <header className="px-4 py-3.5 sm:px-5">
-          <h2 id="power-component-totals" className="text-sm font-bold text-amd-text">Điện năng theo linh kiện</h2>
-          <p className="mt-1 text-xs text-amd-muted">{period} · Lịch sử theo nhóm gồm số đo và ước tính, kể cả khi đổi linh kiện.</p>
+        <header className="flex flex-wrap items-start justify-between gap-2 px-4 py-3.5 sm:px-5">
+          <div>
+            <h2 id="power-component-totals" className="text-sm font-bold text-amd-text">Điện năng theo linh kiện</h2>
+            <p className="mt-1 text-xs text-amd-muted">
+              {period} · {hasHistory
+                ? 'Lịch sử theo nhóm gồm số đo và ước tính, kể cả khi đổi linh kiện.'
+                : 'Chưa có dữ liệu tiêu thụ được ghi nhận cho ngày này.'}
+            </p>
+          </div>
+          {selectedDayKey && onClearDay && (
+            <button
+              type="button"
+              onClick={onClearDay}
+              className="rounded-lg border border-amd-border bg-amd-dark px-2.5 py-1.5 text-[11px] font-semibold text-amd-text hover:border-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              Về hôm nay
+            </button>
+          )}
         </header>
         <table className="w-full table-fixed border-t border-amd-border text-left text-xs">
           <thead className="bg-amd-dark/45 text-amd-muted">

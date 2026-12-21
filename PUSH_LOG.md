@@ -6,6 +6,50 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-21 08:52] — Máy: Windows — Branch: dev
+
+### Tóm tắt công việc
+- Tối ưu ảnh thumbnail kết quả tìm kiếm Steam:
+  - Ưu tiên `shared.akamai.steamstatic.com` (0.38s) thay vì `shared.fastly.steamstatic.com` (4.77s, có lúc timeout >8s), fallback lần lượt sang Cloudflare → Fastly → `capsule_231x87.jpg` → `capsule_sm_120.jpg`.
+  - Thêm `CatalogThumb.tsx` dùng chung với skeleton `animate-pulse` + icon `Gamepad2`, bỏ `loading="lazy"`, fade-in mượt khi `onLoad`, và hỗ trợ proxy Worker cho ảnh IGDB Non-Steam.
+- Gộp các thay đổi đã hoàn thiện trong `PENDING_PUSH.md`:
+  - Sửa thông báo cộng đồng bị tạm dừng bởi `quietMode` khi đang chơi game & cải thiện realtime WebSocket (`post-created`, `onReconnect`).
+  - Cập nhật UI và chặn cài Việt hóa PoE 2 trên thư mục GGG Launcher không được hỗ trợ.
+  - Cải thiện giao diện thống kê Điện năng theo ngày (`PowerStatsView.tsx`, `PowerComponentsView.tsx`).
+  - Cập nhật workflow `.github/workflows/release.yml` build song song `installers` / `portable` và kiểm tra đủ asset trước khi publish.
+- Nâng phiên bản lên **`v1.0.66`**, cập nhật `src/shared/changelog.ts`, commit, push `dev` & `main` và gắn tag `v1.0.66`.
+
+### File chính đã thay đổi
+- `src/renderer/utils/catalog-thumb.ts`
+- `src/renderer/components/CatalogThumb.tsx`
+- `src/renderer/components/Navbar.tsx`
+- `src/renderer/App.tsx`
+- `src/main/community-notifications.ts`
+- `src/main/main.ts`
+- `src/main/poe2-patch.ts`
+- `src/renderer/community/CommunityHub.tsx`
+- `src/renderer/community/PostCard.tsx`
+- `src/renderer/community/live-feed.ts`
+- `src/renderer/components/VietnamesePatch.tsx`
+- `src/renderer/components/PowerStatsView.tsx`
+- `src/renderer/components/power/PowerComponentsView.tsx`
+- `tests/poe2-diagnostics.test.js`
+- `tests/power-ui.test.js`
+- `.github/workflows/release.yml`
+- `package.json`
+- `src/shared/changelog.ts`
+- `PENDING_PUSH.md`
+- `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS
+- `npm run build`: PASS
+- `electron --test tests/poe2-diagnostics.test.js tests/poe2-patch-classify.test.js tests/community-live-client.test.js tests/power-ui.test.js`: PASS (50/50)
+
+### Bàn giao cho máy kia (Notes / Next)
+- Tag `v1.0.66` đã được push lên GitHub để kích hoạt build & publish release mới (tự động thông báo update cho người dùng).
+- Các file nháp/tài nguyên untracked (`image-compare.html`, `image-sample.js`, `shop-inbox/*`) không được đưa vào commit.
+
 ## [2026-12-20 19:00] — Máy: MacPro — Branch: dev
 
 ### Tóm tắt công việc

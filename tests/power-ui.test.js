@@ -78,6 +78,42 @@ describe('M5 Power UI & Overlay Settings Suite', () => {
       assert.equal(powerStatsMod.powerCalendarMonth(2026, 1).keys.length, 28);
     });
 
+    it('builds a per-day period summary with proportional component costs', () => {
+      assert.equal(powerStatsMod.formatDayKeyLabel('2026-12-20'), '20/12/2026');
+      assert.equal(powerStatsMod.formatDayKeyLabel('invalid'), 'invalid');
+
+      const summary = powerStatsMod.buildDailyPeriodSummary({
+        periodKey: '2026-12-20',
+        vgaKwh: 1.0,
+        cpuKwh: 0.5,
+        monitorKwh: 0.5,
+        systemBaseKwh: 0.2,
+        fanLedKwh: 0.1,
+        psuLossKwh: 0.2,
+        totalKwh: 2.5,
+        totalCostVnd: 7500,
+        avgWatts: 125,
+        trackedHours: 20,
+      }, 3000);
+
+      assert.equal(summary.totalKwh, 2.5);
+      assert.equal(summary.totalCostVnd, 7500);
+      assert.equal(summary.trackedHours, 20);
+      assert.equal(summary.avgWatts, 125);
+      assert.ok(Math.abs(summary.vgaCostVnd - 3000) < 1e-9);
+      assert.ok(Math.abs(summary.cpuCostVnd - 1500) < 1e-9);
+      assert.ok(Math.abs(summary.monitorCostVnd - 1500) < 1e-9);
+      assert.ok(Math.abs(summary.systemBaseCostVnd - 600) < 1e-9);
+      assert.ok(Math.abs(summary.fanLedCostVnd - 300) < 1e-9);
+      assert.ok(Math.abs(summary.psuLossCostVnd - 600) < 1e-9);
+      assert.equal(summary.gamingKwh, 0);
+      assert.equal(summary.idleKwh, 0);
+
+      const empty = powerStatsMod.buildDailyPeriodSummary(null, 3000);
+      assert.equal(empty.totalKwh, 0);
+      assert.equal(empty.trackedHours, 0);
+    });
+
     it('formats watts, kWh, VND, and tracked hours cleanly', () => {
       assert.equal(powerStatsMod.formatWatts(0), '0.0 W');
       assert.equal(powerStatsMod.formatWatts(42.34), '42.3 W');
@@ -122,6 +158,22 @@ describe('M5 Power UI & Overlay Settings Suite', () => {
       const extended = powerStatsMod.getDailyPcUsage(series, 90, today);
       assert.equal(extended.length, 90);
       assert.deepEqual(extended.at(-1), { day: '2025-10-05', hours: 7.25 });
+
+      const summary = powerStatsMod.summarizeDailyRange(
+        [
+          { periodKey: '2026-01-02', trackedHours: 8.5, totalKwh: 1.0, totalCostVnd: 3000 },
+          { periodKey: '2025-12-31', trackedHours: 0, totalKwh: 0, totalCostVnd: 0 },
+          { periodKey: '2025-12-15', trackedHours: 4, totalKwh: 0.5, totalCostVnd: 1500 },
+          { periodKey: '2025-10-05', trackedHours: 7.25, totalKwh: 0.8, totalCostVnd: 2400 },
+        ],
+        90,
+        today,
+      );
+      assert.equal(summary.entries.length, 90);
+      assert.equal(summary.activeDays, 3);
+      assert.ok(Math.abs(summary.totalHours - 19.75) < 1e-9);
+      assert.ok(Math.abs(summary.totalKwh - 2.3) < 1e-9);
+      assert.equal(summary.totalCostVnd, 6900);
     });
 
     it('computeComponentBreakdown reconciles percentages cleanly to 100.0% with and without PSU loss', () => {

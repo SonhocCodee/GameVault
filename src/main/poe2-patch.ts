@@ -232,6 +232,9 @@ export async function managePatch(
     const platform = epic || candidates.some(name => /Epic|EGS/i.test(name)) ? 'Epic'
       : candidates.some(name => /Steam/i.test(name)) ? 'Steam' : hasClient ? 'GGG (dự đoán)' : 'Không rõ';
     details.push(`Nền tảng: ${platform}`);
+    if (platform === 'GGG (dự đoán)' && action !== 'remove') {
+      throw Error('GGG Launcher không được hỗ trợ. Khi khởi động, launcher tự xác minh tệp game và xóa bản Việt hóa. Vui lòng dùng bản Steam hoặc Epic Games.');
+    }
     const hasRoot = (await stat(root))?.isDirectory();
     const hasIndex = hasRoot && (await stat(index))?.isFile();
     if (!hasClient || !hasIndex) {

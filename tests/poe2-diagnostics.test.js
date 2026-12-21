@@ -65,3 +65,17 @@ test('a future server-only build installs and restores its own index', async t =
   assert.equal(await run('remove'), 'clean');
   assert.deepEqual(await fs.readFile(index), raw);
 });
+
+test('GGG Launcher installs are explicitly rejected as unsupported', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'poe2-ggg-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  await fs.writeFile(path.join(dir, 'PathOfExile.exe'), '');
+  await assert.rejects(
+    managePatch(dir, 'inspect', () => assert.fail('unexpected download')),
+    error => {
+      assert.match(error.message, /GGG Launcher không được hỗ trợ/);
+      assert.match(patchDiagnostic(error), /GGG \(dự đoán\)/);
+      return true;
+    },
+  );
+});

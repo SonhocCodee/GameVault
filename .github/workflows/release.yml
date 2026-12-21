@@ -84,8 +84,11 @@ jobs:
           "
 
   build-windows:
-    needs: deploy-worker
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [installers, portable]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -104,27 +107,79 @@ jobs:
         shell: pwsh
         run: |
           npx tsc --noEmit
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -cne "v$version") { throw "Tag does not match package version $version" }
           Remove-Item -Force -ErrorAction SilentlyContinue dist-electron/cloud-config.json, dist-electron/*.map
 
-      - name: Build and upload draft Windows release
+      # Only the installers job owns the draft and auto-update metadata.
+      - name: Build and upload draft Windows installers
+        if: matrix.package == 'installers'
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          $existing = gh release view $env:GITHUB_REF_NAME --json isDraft 2>$null
+          if (!$LASTEXITCODE -and !($existing | ConvertFrom-Json).isDraft) { throw "Release already published" }
           node -e "const fs=require('fs'); const p=JSON.parse(fs.readFileSync('package.json','utf8')); if(Array.isArray(p.build?.publish)&&p.build.publish[0]) p.build.publish[0].releaseType='draft'; fs.writeFileSync('package.json', JSON.stringify(p, null, 2));"
-          npx electron-builder --win --publish always
+          npx electron-builder --win nsis-web nsis --x64 --publish always
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          gh release upload $env:GITHUB_REF_NAME release/latest.yml --clobber
 
-      - name: Publish release after all artifacts are uploaded
+      - name: Build portable executable
+        if: matrix.package == 'portable'
+        run: npx electron-builder --win portable --x64 --publish never
+
+      - name: Stage portable executable
+        if: matrix.package == 'portable'
+        uses: actions/upload-artifact@v4
+        with:
+          name: portable
+          path: release/GameVault-Portable-*.exe
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
+
+  publish:
+    needs: [deploy-worker, build-windows]
+    runs-on: ubuntu-latest
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: portable
+
+      - name: Upload portable and verify draft before publishing
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if (Test-Path "release/latest.yml") {
-            gh release upload "v$version" "release/latest.yml" --clobber
+          $tag = $env:GITHUB_REF_NAME
+          $version = $tag.Substring(1)
+          $portable = "GameVault-Portable-$version.exe"
+          $draft = gh release view $tag --json isDraft | ConvertFrom-Json
+          if ($LASTEXITCODE -or !$draft.isDraft) { throw "Expected a draft for $tag" }
+          gh release upload $tag $portable --clobber
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $release = gh release view $tag --json isDraft,assets | ConvertFrom-Json
+          if ($LASTEXITCODE -or !$release.isDraft) { throw "Expected a draft for $tag" }
+          $required = @(
+            $portable
+            "GameVault-Setup-$version.exe"
+            "GameVault-Setup-$version.exe.blockmap"
+            "GameVault-Web-Setup-$version.exe"
+            "game-vault-$version-x64.nsis.7z"
+            "latest.yml"
+          )
+          $uploaded = $release.assets | Where-Object { $_.state -eq 'uploaded' -and $_.size -gt 0 }
+          foreach ($file in $required) {
+            if ($file -cnotin $uploaded.name) { throw "Missing or incomplete asset: $file" }
           }
-          gh release edit "v$version" --draft=false
+          gh release edit $tag --draft=false
 
       - name: Notify live clients of new release
         shell: pwsh
@@ -136,7 +191,7 @@ jobs:
             Write-Host "RELEASE_NOTIFY_SECRET is not set; skipping real-time update broadcast."
             exit 0
           }
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $version = $env:GITHUB_REF_NAME.Substring(1)
           Start-Sleep -Seconds 5
           $body = @{
             version = $version

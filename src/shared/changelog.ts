@@ -14,6 +14,25 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.66',
+    date: '2026-12-21',
+    summary: 'Tối ưu ảnh tìm kiếm Steam đa CDN, cải thiện thông báo cộng đồng realtime, chặn cài Việt hóa PoE 2 trên GGG Launcher và nâng cấp thống kê Điện năng.',
+    features: [
+      'Thêm component CatalogThumb dùng chung cho kết quả tìm kiếm: hiệu ứng skeleton animate-pulse + icon Gamepad2 khi đang tải và fallback tự động.',
+    ],
+    improvements: [
+      'Ưu tiên tải ảnh tìm kiếm Steam từ Akamai CDN và fallback lần lượt sang Cloudflare → Fastly → capsule, giúp giảm đáng kể tình trạng ảnh đen/chậm tải.',
+      'Bỏ loading="lazy" ở kết quả tìm kiếm trong thanh điều hướng và trang thư viện để ảnh hiển thị ngay lập tức.',
+      'Cải thiện realtime cộng đồng: tự làm mới thông báo khi có bài viết mới và tự đồng bộ lại feed/bình luận đang mở sau khi WebSocket kết nối lại.',
+      'Cải thiện giao diện thống kê Điện năng theo ngày (tóm tắt khoảng ngày và chi tiết chi phí từng linh kiện).',
+      'Cập nhật quy trình phát hành CI để build song song bản cài đặt & bản portable và kiểm tra đủ file trước khi publish.',
+    ],
+    fixes: [
+      'Gỡ việc tạm dừng thông báo cộng đồng khỏi quiet mode để không bị bỏ lỡ thông báo khi đang chơi game.',
+      'Chặn rõ ràng thao tác cài Việt hóa Path of Exile 2 trên thư mục GGG Launcher không được hỗ trợ và cập nhật chỉ dẫn Steam / Epic Games.',
+    ],
+  },
+  {
     version: '1.0.65',
     date: '2026-12-20',
     summary: 'Thêm công tắc Tự động đồng bộ Google Drive (mặc định tắt cho tất cả người dùng).',

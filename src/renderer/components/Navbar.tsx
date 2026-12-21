@@ -32,7 +32,7 @@ import {
   isNonSteamSearchResult,
 } from '../../shared/catalog-search.js';
 import { canonicalNonSteamGameKeyFromTitle } from '../../shared/game-identity.js';
-import { getCatalogThumbSrc, handleNonSteamImgError } from '../utils/catalog-thumb.js';
+import { CatalogThumb } from './CatalogThumb.js';
 import { AuthBadge } from './AuthBadge.js';
 import { CommunitySearch } from '../community/CommunitySearch.tsx';
 import { gameToPublic } from '../community/desktop-adapter.ts';
@@ -659,7 +659,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                   ) : (() => {
                     const renderQuickRow = (r: WishlistSearchResult) => {
                       const isNonSteam = isNonSteamSearchResult(r);
-                      const thumb = getCatalogThumbSrc(r);
                       return (
                         <button
                           key={getSearchResultKey(r)}
@@ -677,21 +676,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                           }}
                           className="group flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-[#1e2230]"
                         >
-                          {thumb && (
-                            <img
-                              src={thumb}
-                              alt={r.name}
-                              className="h-10 w-[72px] shrink-0 rounded border border-amd-border object-cover bg-amd-dark"
-                              loading="lazy"
-                              onError={(e) => {
-                                if (isNonSteam) {
-                                  handleNonSteamImgError(e);
-                                } else {
-                                  (e.currentTarget as HTMLImageElement).style.display = 'none';
-                                }
-                              }}
-                            />
-                          )}
+                          <CatalogThumb
+                            item={r}
+                            className="h-10 w-[72px] rounded border border-amd-border"
+                          />
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
                               <span className="truncate text-xs font-bold text-white group-hover:text-sky-400">

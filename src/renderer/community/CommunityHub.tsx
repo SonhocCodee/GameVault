@@ -946,7 +946,7 @@ export function CommunityHub({
   const addNewFeedPostRef = useRef(addNewFeedPost);
   addNewFeedPostRef.current = addNewFeedPost;
   const livePostEnabledRef = useRef(false);
-  livePostEnabledRef.current = Boolean(feedLoadedRef.current) && !saved;
+  livePostEnabledRef.current = Boolean(feedLoadedRef.current) && tab === "feed" && !hasRoute && !saved;
 
   const loadNowPlaying = useCallback(async () => {
     setNowPlayingLoading(true);
@@ -1025,13 +1025,34 @@ export function CommunityHub({
 
   useEffect(() => {
     if (!liveFeedActive || !api.publicBase) return;
-    return subscribeToFeed(api.publicBase, {
+    let postNotifyRefreshTimer: number | undefined;
+    const unsubscribe = subscribeToFeed(api.publicBase, {
       onPost: (postId) => {
         currentCache.current.invalidate("feed:");
-        if (meUidRef.current) notificationsDirtyRef.current = true;
+        if (meUidRef.current) {
+          notificationsDirtyRef.current = true;
+          if (postNotifyRefreshTimer === undefined) {
+            postNotifyRefreshTimer = window.setTimeout(() => {
+              postNotifyRefreshTimer = undefined;
+              if (meUidRef.current) void loadNotificationsRef.current(false, true);
+            }, 1_500);
+          }
+        }
         if (livePostEnabledRef.current) {
           void addNewFeedPostRef.current(postId);
+        } else {
+          feedLoadedRef.current = null;
         }
+      },
+      onReconnect: () => {
+        currentCache.current.invalidate("feed:");
+        if (!livePostEnabledRef.current) {
+          feedLoadedRef.current = null;
+        }
+        if (meUidRef.current && notificationsDirtyRef.current) {
+          void loadNotificationsRef.current(false, true);
+        }
+        livePostBus.emitReconnect();
       },
       onPostDeleted: (postId) => {
         currentCache.current.invalidate("feed:");
@@ -1110,7 +1131,13 @@ export function CommunityHub({
         setNowPlayingLoaded(true);
       },
     });
-  }, [api.publicBase, liveFeedActive]);
+    return () => {
+      if (postNotifyRefreshTimer !== undefined) {
+        window.clearTimeout(postNotifyRefreshTimer);
+      }
+      unsubscribe();
+    };
+  }, [api.publicBase, liveFeedActive, livePostBus]);
 
   useEffect(() => {
     if (hasRoute) return;

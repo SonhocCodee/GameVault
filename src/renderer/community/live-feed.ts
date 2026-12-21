@@ -19,17 +19,21 @@ export interface LiveFeedHandlers {
   onCommentDeleted?: (event: CommunityCommentDeleted) => void;
   onNotify?: (uid: string, event?: CommunityLiveNotifyEvent) => void;
   onNowPlaying?: (snapshot: CommunityNowPlayingSnapshot) => void;
+  onReconnect?: () => void;
 }
 
 export interface LivePostBus {
   emit: (event: CommunityLivePostEvent) => void;
   subscribe: (postId: string, fn: (event: CommunityLivePostEvent) => void) => () => void;
   subscribeAll: (fn: (event: CommunityLivePostEvent) => void) => () => void;
+  emitReconnect: () => void;
+  subscribeReconnect: (fn: () => void) => () => void;
 }
 
 export function createLivePostBus(): LivePostBus {
   const byPost = new Map<string, Set<(event: CommunityLivePostEvent) => void>>();
   const allListeners = new Set<(event: CommunityLivePostEvent) => void>();
+  const reconnectListeners = new Set<() => void>();
 
   return {
     emit(event) {
@@ -61,6 +65,17 @@ export function createLivePostBus(): LivePostBus {
       allListeners.add(fn);
       return () => {
         allListeners.delete(fn);
+      };
+    },
+    emitReconnect() {
+      for (const listener of reconnectListeners) {
+        listener();
+      }
+    },
+    subscribeReconnect(fn) {
+      reconnectListeners.add(fn);
+      return () => {
+        reconnectListeners.delete(fn);
       };
     },
   };
@@ -184,6 +199,7 @@ export function subscribeToFeed(
   let socket: WebSocket | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let sequence: number | undefined;
+  let hadReady = false;
   let retryDelay = 1000;
   let closed = false;
 
@@ -324,8 +340,13 @@ export function subscribeToFeed(
       }
       if (!Number.isSafeInteger(event?.sequence) || event.sequence < 0) return;
       if (event.type === "ready") {
+        const isReconnect = hadReady;
+        hadReady = true;
         sequence = event.sequence;
         retryDelay = 1000;
+        if (isReconnect) {
+          handlers.onReconnect?.();
+        }
       } else if (event.type === "post-created" && typeof event.postId === "string" &&
                  COMMUNITY_POST_ID.test(event.postId) &&
                  (sequence === undefined || event.sequence > sequence)) {

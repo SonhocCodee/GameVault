@@ -175,7 +175,7 @@ export function PostCard({
 
   useEffect(() => {
     if (!commentsOpen || !livePostBus) return;
-    return livePostBus.subscribe(post.id, (event) => {
+    const unsubscribeEvents = livePostBus.subscribe(post.id, (event) => {
       if (event.type === "comment-created") {
         setComments((prev) =>
           applyLiveCommentCreatedToPage(prev, event.comment),
@@ -192,6 +192,13 @@ export function PostCard({
         );
       }
     });
+    const unsubscribeReconnect = livePostBus.subscribeReconnect(() => {
+      void loadComments();
+    });
+    return () => {
+      unsubscribeEvents();
+      unsubscribeReconnect();
+    };
   }, [commentsOpen, livePostBus, post.id]);
 
   useEffect(() => {
