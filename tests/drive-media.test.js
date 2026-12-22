@@ -18,7 +18,7 @@ import {
   isValidDriveFileId,
   isAllowedGoogleThumbUrl,
 } from '../src/main/drive.ts';
-import { deleteLocalMediaFile } from '../src/main/media.ts';
+import { deleteLocalMediaFile, setMediaBaseDir, getGameMedia } from '../src/main/media.ts';
 import { handleDriveProtocolRequest } from '../src/main/protocol.ts';
 import { configureAuth, persistSession, clearSession } from '../src/main/auth.ts';
 
@@ -341,6 +341,55 @@ describe('Google Drive Media (Screenshots) Cloud Sync Suite', () => {
     // Second upload: should detect existing files and skip re-uploading
     const uploadRes2 = await uploadMediaToDrive({ localMediaBaseDir: localMediaDir });
     assert.equal(uploadRes2.filesUploaded, 0, 'Should skip already-uploaded files on Drive');
+  });
+
+  test('API-only PC finds PBZ directly under GameVault alongside Media and duplicate roots', async () => {
+    const source = newTmp('cloud-source');
+    fs.mkdirSync(path.join(source, 'PBZ'));
+    fs.writeFileSync(path.join(source, 'PBZ', 'shot.png'), 'from-drive');
+    await uploadMediaToDrive({ localMediaBaseDir: source });
+    const cloud = [...mockDrive.files.values()];
+    const root = cloud.find(f => f.name === 'GameVault');
+    const pbz = cloud.find(f => f.name === 'PBZ');
+    const dest = newTmp('api-only');
+    mockDrive.files.set('empty', { ...pbz, id: 'empty', name: 'Phantom Blade Zero' });
+    for (const parent of [root.id, 'second']) {
+      if (parent === 'second') mockDrive.files.set(parent, { ...root, id: parent });
+      pbz.parents = [parent];
+      assert.deepEqual((await listDriveMediaGames(dest)).map(g => g.folderName), ['PBZ']);
+      const preview = await getDriveGameMedia('Phantom Blade Zero', dest);
+      assert.equal(preview.folderName, 'PBZ');
+      assert.equal(preview.items.length, 1);
+    }
+    const options = { gameTitle: 'Phantom Blade Zero', localMediaBaseDir: dest };
+    assert.equal((await downloadMediaFromDrive(options)).filesDownloaded, 1);
+    assert.equal(fs.readFileSync(path.join(dest, options.gameTitle, 'shot.png'), 'utf8'), 'from-drive');
+    const repeat = await downloadMediaFromDrive(options);
+    assert.equal(repeat.filesDownloaded, 0);
+    assert.equal(repeat.gamesRestored, 1);
+    assert.equal((await downloadMediaFromDrive({ ...options, gameTitle: 'Unknown' })).gamesRestored, 0);
+  });
+
+  test('single-game restore uses the configured gallery root without a path override', async () => {
+    const title = 'Phantom Blade Zero';
+    const source = newTmp('source');
+    fs.mkdirSync(path.join(source, title));
+    fs.writeFileSync(path.join(source, title, 'shot.png'), 'screenshot');
+    await uploadMediaToDrive({ localMediaBaseDir: source });
+
+    const root = newTmp('gallery');
+    setMediaBaseDir(root);
+    try {
+      fs.mkdirSync(path.join(root, title));
+      assert.equal((await getGameMedia(title)).length, 0);
+      const result = await downloadMediaFromDrive({ gameTitle: title });
+      assert.equal(result.localBaseDir, root);
+      assert.equal(result.filesDownloaded, 1);
+      assert.equal(fs.readFileSync(path.join(root, title, 'shot.png'), 'utf8'), 'screenshot');
+      assert.equal((await getGameMedia(title)).length, 1);
+    } finally {
+      setMediaBaseDir(null);
+    }
   });
 
   test('downloadMediaFromDrive pulls all screenshots from Drive to a fresh PC', async () => {

@@ -372,8 +372,8 @@ const electronAPI: ElectronAPI = {
   getDriveMediaStats: (): Promise<DriveMediaStats> => {
     return ipcRenderer.invoke('drive:getMediaStats');
   },
-  listDriveMediaGames: (): Promise<DriveMediaGameEntry[]> => {
-    return ipcRenderer.invoke('drive:listMediaGames');
+  listDriveMediaGames: (requestAccess?: boolean): Promise<DriveMediaGameEntry[]> => {
+    return ipcRenderer.invoke('drive:listMediaGames', requestAccess);
   },
   cancelDriveMediaSync: (): Promise<boolean> => {
     return ipcRenderer.invoke('drive:cancelMediaSync');
@@ -647,5 +647,7 @@ const electronAPI: ElectronAPI = {
     };
   },
 };
+
+ipcRenderer.on('storage:changed', () => window.dispatchEvent(new Event('gamevault:storage-changed')));
 
 contextBridge.exposeInMainWorld('electronAPI', electronAPI);

@@ -210,7 +210,7 @@ const LAST_TAB_KEY = 'gv.settings.lastTab';
 
 function deriveSiblingSaveVaultPath(mediaDir: string): string {
   const cleaned = mediaDir.trim().replace(/[\\/]+$/, '');
-  if (!cleaned) return 'E:\\SaveVault';
+  if (!cleaned) return '';
   if (/^[A-Za-z]:$/.test(cleaned)) return `${cleaned}\\SaveVault`;
   const sepIdx = Math.max(cleaned.lastIndexOf('\\'), cleaned.lastIndexOf('/'));
   if (sepIdx <= 0) return `${cleaned}\\SaveVault`;
@@ -655,6 +655,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }, [isOpen]);
 
   // Load settings on open
+  useEffect(() => {
+    if (!isOpen) return;
+    const refreshPaths = () => {
+      window.electronAPI?.getSettings?.().then((settings) => {
+        setMediaBaseDir(settings.mediaBaseDir);
+        setScreenshotsDir(settings.screenshotsDir);
+        setVaultRoot(settings.vaultRoot);
+      });
+    };
+    window.addEventListener('gamevault:storage-changed', refreshPaths);
+    return () => window.removeEventListener('gamevault:storage-changed', refreshPaths);
+  }, [isOpen]);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setStatusMsg(null);
@@ -1483,8 +1496,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <div className="text-[10px] font-bold uppercase tracking-wider text-amd-muted">
                               Thư mục hiện tại
                             </div>
-                            <div className="truncate font-mono text-[11px] text-zinc-200" title={mediaBaseDir || 'E:\\Game'}>
-                              {mediaBaseDir || 'E:\\Game'}
+                            <div className="truncate font-mono text-[11px] text-zinc-200" title={mediaBaseDir || 'Chưa chọn thư mục'}>
+                              {mediaBaseDir || 'Chưa chọn thư mục'}
                             </div>
                           </div>
                           <div className="rounded-lg border border-amd-border/70 bg-amd-dark px-3 py-2">
@@ -1577,7 +1590,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <div className="rounded-lg border border-amd-border/80 bg-amd-dark/60 p-3">
                               <Field
                                 label="Bước 2 · Lưu trữ chính sau khi chơi xong (HDD)"
-                                hint={<>Mặc định <code className="font-mono text-white">E:\Game</code>.</>}
+                                hint={<>Chọn thư mục trên máy này rồi bấm “Lưu cài đặt”.</>}
                                 extra={<BrowseButton onClick={() => handleBrowseFolder('media')} />}
                               >
                                 <input
@@ -1593,7 +1606,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         ) : (
                           <Field
                             label="Thư mục lưu ảnh & video"
-                            hint={<>Mặc định <code className="font-mono text-white">E:\Game</code>.</>}
+                            hint={<>Chọn thư mục trên máy này rồi bấm “Lưu cài đặt”.</>}
                             extra={<BrowseButton onClick={() => handleBrowseFolder('media')} />}
                           >
                             <input
@@ -1621,14 +1634,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           hint={
                             <>
                               Mặc định nằm cạnh thư mục Media (vd:{' '}
-                              <code className="font-mono text-white">{deriveSiblingSaveVaultPath(mediaBaseDir || 'E:\\Game')}</code>).
+                              <code className="font-mono text-white">{deriveSiblingSaveVaultPath(mediaBaseDir)}</code>).
                             </>
                           }
                           extra={
                             <>
                               <button
                                 type="button"
-                                onClick={() => setVaultRoot(deriveSiblingSaveVaultPath(mediaBaseDir || 'E:\\Game'))}
+                                onClick={() => setVaultRoot(deriveSiblingSaveVaultPath(mediaBaseDir))}
                                 className="rounded-lg border border-amd-border bg-amd-dark px-2.5 py-1.5 text-[11px] font-semibold text-emerald-400 transition-colors hover:border-emerald-500/50 hover:bg-emerald-500/10"
                                 title="Đặt Save Vault nằm cùng cấp với thư mục Media Game"
                               >
@@ -1720,11 +1733,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handleApplyGdrive('E:\\Game')}
+                                  onClick={() => handleBrowseFolder('media')}
                                   disabled={applyingGdrive}
                                   className="rounded-md border border-amd-border bg-[#1a1d28] px-2 py-1 text-[11px] text-amd-muted transition-colors hover:bg-[#202433] hover:text-white disabled:opacity-50"
                                 >
-                                  Chuyển về ổ E:\Game
+                                  Chọn thư mục trên máy
                                 </button>
                               </div>
                             </div>
@@ -3179,8 +3192,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       flush
                     >
                       <div className="px-4 py-3">
-                        <div className="truncate font-mono text-[11px] text-zinc-200" title={mediaBaseDir || 'E:\\Game'}>
-                          {mediaBaseDir || 'E:\\Game'}
+                        <div className="truncate font-mono text-[11px] text-zinc-200" title={mediaBaseDir || 'Chưa chọn thư mục'}>
+                          {mediaBaseDir || 'Chưa chọn thư mục'}
                         </div>
                       </div>
                     </SettingsCard>

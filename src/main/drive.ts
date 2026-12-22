@@ -3,10 +3,11 @@ import fs from 'node:fs';
 import { getGameById, getLatestUnsyncedSaveBackups, getSaveBackupById, markSaveBackupDriveSynced } from './db.ts';
 import { isOnlineOnlyGameTitle } from './save-manager.ts';
 import { getValidGoogleAccessToken, type FetchLike } from './auth.ts';
-import { loadAppSettings } from './settings.ts';
 import {
+  resolveMediaRoot,
   sanitizeTitleForFolder,
   matchGameFolderName,
+  resolveFolderAlias,
   findGameFolder,
   scanMediaFiles,
   deleteLocalMediaFile,
@@ -119,10 +120,10 @@ export interface DriveFileEntry {
   webViewLink?: string;
 }
 
-async function listFolder(folderId: string, useAppData = false): Promise<DriveFileEntry[]> {
+async function listFolder(folderId: string, useAppData = false, vaultRootsOnly = false): Promise<DriveFileEntry[]> {
   const doFetch = await driveFetch();
   const headers = await authedHeaders();
-  const q = `'${folderId}' in parents and trashed = false`;
+  const q = `'${folderId}' in parents and trashed = false` + (vaultRootsOnly ? " and name = 'GameVault'" : "");
   const spacesClause = useAppData ? '&spaces=appDataFolder' : '';
   const allFiles: DriveFileEntry[] = [];
   let pageToken: string | undefined;
@@ -956,9 +957,12 @@ function resolveMatchingFolders<T extends { name: string }>(
   for (const req of requestedNames) {
     const trimmed = req.trim();
     if (!trimmed) continue;
-    const exact = available.find((f) => f.name.toLowerCase() === trimmed.toLowerCase());
-    if (exact) {
-      selectedLower.add(exact.name.toLowerCase());
+    const aliases = new Set([trimmed.toLowerCase(), resolveFolderAlias(trimmed).toLowerCase()]);
+    const equivalent = available.filter(f =>
+      aliases.has(f.name.toLowerCase()) || aliases.has(resolveFolderAlias(f.name).toLowerCase())
+    );
+    if (equivalent.length) {
+      for (const folder of equivalent) selectedLower.add(folder.name.toLowerCase());
       continue;
     }
     const matched = matchGameFolderName(trimmed, candidateNames);
@@ -969,29 +973,24 @@ function resolveMatchingFolders<T extends { name: string }>(
   return available.filter((f) => selectedLower.has(f.name.toLowerCase()));
 }
 
-async function resolveDriveMediaRootApi(): Promise<{
-  rootId: string;
-  isAppData: boolean;
-  folders: DriveFileEntry[];
-} | null> {
-  let gameVaultId = await findChild(null, 'GameVault', false);
-  let isAppData = false;
-  if (!gameVaultId) {
-    gameVaultId = await findChild(null, 'GameVault', true);
-    if (gameVaultId) isAppData = true;
+async function resolveDriveMediaRootApi() {
+  // Desktop writes directly under GameVault. API uploads use GameVault/Media.
+  const folders: DriveFileEntry[] = [];
+  for (const isAppData of [false, true]) {
+    const roots = await listFolder(isAppData ? 'appDataFolder' : 'root', isAppData, true);
+    for (const root of roots.filter(f => f.mimeType === FOLDER_MIME && f.name === 'GameVault')) {
+      for (const entry of await listFolder(root.id, isAppData)) {
+        if (entry.mimeType !== FOLDER_MIME || entry.name.toLowerCase() === 'save game') continue;
+        if (entry.name.toLowerCase() === 'media') {
+          folders.push(...(await listFolder(entry.id, isAppData)).filter(f => f.mimeType === FOLDER_MIME));
+        } else {
+          folders.push(entry);
+        }
+      }
+    }
+    if (folders.length) return { isAppData, folders };
   }
-  if (!gameVaultId) return null;
-
-  const mediaRootId = await findChild(gameVaultId, 'Media', isAppData);
-  if (mediaRootId) {
-    const folders = (await listFolder(mediaRootId, isAppData)).filter((f) => f.mimeType === FOLDER_MIME);
-    return { rootId: mediaRootId, isAppData, folders };
-  }
-
-  const rootFolders = (await listFolder(gameVaultId, isAppData)).filter(
-    (f) => f.mimeType === FOLDER_MIME && f.name.toLowerCase() !== 'save game'
-  );
-  return { rootId: gameVaultId, isAppData, folders: rootFolders };
+  return null;
 }
 
 /**
@@ -1171,7 +1170,7 @@ export async function uploadMediaToDrive(options: {
   }
 
   const runUpload = async (): Promise<DriveMediaSyncResult> => {
-    const baseDir = options.localMediaBaseDir || loadAppSettings().mediaBaseDir || 'E:\\Game';
+    const baseDir = resolveMediaRoot(options.localMediaBaseDir);
     if (!fs.existsSync(baseDir)) {
       return { gamesProcessed: 0, filesUploaded: 0, bytesUploaded: 0, errors: [`Thư mục media ${baseDir} không tồn tại`] };
     }
@@ -1464,7 +1463,7 @@ export async function downloadMediaFromDrive(options: {
   const signal = abortController.signal;
 
   const runDownload = async (): Promise<DriveMediaRestoreResult> => {
-    const baseDir = options.localMediaBaseDir || loadAppSettings().mediaBaseDir || 'E:\\Game';
+    const baseDir = resolveMediaRoot(options.localMediaBaseDir);
     fs.mkdirSync(baseDir, { recursive: true });
 
     // When Google Drive for Desktop is installed, restore directly from the local virtual drive
@@ -1495,10 +1494,15 @@ export async function downloadMediaFromDrive(options: {
       targetFilePath: string;
     }
     const downloadTasks: DownloadTask[] = [];
+    const queued = new Set<string>();
+    const visibleGames = new Set<string>();
 
     for (const gameFolder of targetFolders) {
       if (signal.aborted) break;
-      const localGameDir = findGameFolder(gameFolder.name, baseDir) || path.join(baseDir, gameFolder.name);
+      const localTitle = options.gameTitle && !options.gameTitles?.length ? options.gameTitle : gameFolder.name;
+      const localGameDir = findGameFolder(localTitle, baseDir) || path.join(baseDir, sanitizeTitleForFolder(localTitle));
+      const relative = path.relative(baseDir, localGameDir);
+      if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) continue;
       const driveFiles = (await listFolder(gameFolder.id, rootInfo.isAppData)).filter((f) => {
         if (f.mimeType === FOLDER_MIME) return false;
         return MEDIA_EXTS.has(path.extname(f.name).toLowerCase());
@@ -1507,7 +1511,11 @@ export async function downloadMediaFromDrive(options: {
       for (const file of driveFiles) {
         cacheDriveFileMeta(file);
         const targetFilePath = path.join(localGameDir, file.name);
-        if (!fs.existsSync(targetFilePath)) {
+        if (path.basename(file.name) !== file.name || /[\\/:]/.test(file.name)) continue;
+        visibleGames.add(localGameDir.toLowerCase());
+        const key = targetFilePath.toLowerCase();
+        if (!fs.existsSync(targetFilePath) && !queued.has(key)) {
+          queued.add(key);
           downloadTasks.push({
             gameName: gameFolder.name,
             fileName: file.name,
@@ -1542,7 +1550,7 @@ export async function downloadMediaFromDrive(options: {
         formattedTotal: '0 MB',
       });
       return {
-        gamesRestored: targetFolders.length,
+        gamesRestored: visibleGames.size,
         filesDownloaded: 0,
         localBaseDir: baseDir,
         cancelled: signal.aborted,
@@ -1635,6 +1643,9 @@ export async function downloadMediaFromDrive(options: {
 
     const downloadWorkers = Array.from({ length: Math.min(CONCURRENCY, downloadTasks.length) }, () => runDownloadWorker());
     await Promise.all(downloadWorkers);
+    if (!signal.aborted && filesDownloaded < totalFiles) {
+      throw new Error('Chỉ tải được ' + filesDownloaded + '/' + totalFiles + ' tệp. Kiểm tra kết nối và quyền tải tệp trên Drive.');
+    }
 
     options.onProgress?.({
       type: 'download',
@@ -1652,7 +1663,7 @@ export async function downloadMediaFromDrive(options: {
     });
 
     return {
-      gamesRestored: signal.aborted ? restoredGamesSet.size : Math.max(targetFolders.length, restoredGamesSet.size),
+      gamesRestored: signal.aborted ? restoredGamesSet.size : visibleGames.size,
       filesDownloaded,
       localBaseDir: baseDir,
       cancelled: signal.aborted,
@@ -1674,7 +1685,7 @@ export async function downloadMediaFromDrive(options: {
 }
 
 export async function listDriveMediaGames(localMediaBaseDir?: string): Promise<DriveMediaGameEntry[]> {
-  const baseDir = localMediaBaseDir || loadAppSettings().mediaBaseDir || 'E:\\Game';
+  const baseDir = resolveMediaRoot(localMediaBaseDir);
 
   const desktopMediaDir = !driveFetchOverride ? getGoogleDriveDesktopMediaDir() : null;
   if (desktopMediaDir && fs.existsSync(desktopMediaDir)) {
@@ -1776,7 +1787,7 @@ export async function getDriveGameMedia(
   gameTitle: string,
   localMediaBaseDir?: string
 ): Promise<DriveGameMediaPreviewResult> {
-  const baseDir = localMediaBaseDir || loadAppSettings().mediaBaseDir || 'E:\\Game';
+  const baseDir = resolveMediaRoot(localMediaBaseDir);
 
   const desktopMediaDir = !driveFetchOverride ? getGoogleDriveDesktopMediaDir() : null;
   if (desktopMediaDir && fs.existsSync(desktopMediaDir)) {
@@ -1823,16 +1834,21 @@ export async function getDriveGameMedia(
     return { folderName: null, source: 'none', items: [] };
   }
 
-  const matchedName = matchGameFolderName(gameTitle, rootInfo.folders.map((f) => f.name));
-  const folder = matchedName ? rootInfo.folders.find((f) => f.name === matchedName) : null;
-  if (!folder) {
-    return { folderName: null, source: 'none', items: [] };
+  const matches = resolveMatchingFolders(rootInfo.folders, [gameTitle]);
+  if (!matches.length) return { folderName: null, source: 'none', items: [] };
+  const driveFiles: Array<DriveFileEntry & { parentName: string }> = [];
+  const names = new Set<string>();
+  let folder = matches[0];
+  for (const candidate of matches) {
+    for (const file of await listFolder(candidate.id, rootInfo.isAppData)) {
+      if (file.mimeType === FOLDER_MIME || !MEDIA_EXTS.has(path.extname(file.name).toLowerCase())) continue;
+      const name = file.name.toLowerCase();
+      if (names.has(name)) continue;
+      if (!driveFiles.length) folder = candidate;
+      names.add(name);
+      driveFiles.push({ ...file, parentName: candidate.name });
+    }
   }
-
-  const driveFiles = (await listFolder(folder.id, rootInfo.isAppData)).filter((f) => {
-    if (f.mimeType === FOLDER_MIME) return false;
-    return MEDIA_EXTS.has(path.extname(f.name).toLowerCase());
-  });
 
   const items: MediaItem[] = driveFiles.map((f) => {
     cacheDriveFileMeta(f);
@@ -1852,7 +1868,7 @@ export async function getDriveGameMedia(
       source: 'drive',
       driveFileId: f.id,
       driveWebViewLink: rootInfo.isAppData ? undefined : (f.webViewLink || `https://drive.google.com/file/d/${f.id}/view`),
-      driveFolderName: folder.name,
+      driveFolderName: f.parentName,
     };
   });
 
@@ -1954,7 +1970,7 @@ export async function downloadSingleDriveFile(payload: {
     }
     const safeFolder = sanitizeTitleForFolder(rawFolder);
 
-    const baseDir = payload.localMediaBaseDir || loadAppSettings().mediaBaseDir || 'E:\\Game';
+    const baseDir = resolveMediaRoot(payload.localMediaBaseDir);
     const destDir = findGameFolder(safeFolder, baseDir) || path.join(baseDir, safeFolder);
     const destPath = path.join(destDir, safeFile);
 
@@ -2125,7 +2141,7 @@ export async function deleteMediaFiles(payload: {
     };
   }
 
-  const baseDir = payload.localMediaBaseDir || loadAppSettings().mediaBaseDir || 'E:\\Game';
+  const baseDir = resolveMediaRoot(payload.localMediaBaseDir);
   const results: DeleteMediaFileItemResult[] = new Array(items.length);
   let deletedLocalCount = 0;
   let deletedDriveCount = 0;
@@ -2220,27 +2236,8 @@ export async function getDriveMediaStats(): Promise<DriveMediaStats> {
     } catch {}
   }
 
-  let gameVaultId = await findChild(null, 'GameVault', false);
-  let isAppData = false;
-  if (!gameVaultId) {
-    gameVaultId = await findChild(null, 'GameVault', true);
-    if (gameVaultId) isAppData = true;
-  }
-  if (!gameVaultId) return { gamesCount: 0, filesCount: 0 };
-  const mediaRootId = await findChild(gameVaultId, 'Media', isAppData);
-  if (!mediaRootId) return { gamesCount: 0, filesCount: 0 };
-
-  const gameFolders = (await listFolder(mediaRootId, isAppData)).filter((f) => f.mimeType === FOLDER_MIME);
-  let filesCount = 0;
-  for (const gf of gameFolders) {
-    const files = await listFolder(gf.id, isAppData);
-    filesCount += files.filter((f) => f.mimeType !== FOLDER_MIME).length;
-  }
-
-  return {
-    gamesCount: gameFolders.length,
-    filesCount,
-  };
+  const games = await listDriveMediaGames();
+  return { gamesCount: games.length, filesCount: games.reduce((n, g) => n + g.filesCount, 0) };
 }
 
 export async function getDriveStorageQuota(): Promise<DriveStorageQuota> {

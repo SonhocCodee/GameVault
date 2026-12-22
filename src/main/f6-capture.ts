@@ -58,6 +58,7 @@ export class F6CaptureManager {
   private db: DatabaseSync;
   public screenshotsDir: string;
   public mediaDir: string;
+  public prepareCaptureFolder?: (kind: 'screenshotsDir' | 'mediaBaseDir') => Promise<string>;
   public gdriveMediaDir: string | null = null;
   public isF6Down: boolean = false;
   public isEnabled: boolean = true;
@@ -294,7 +295,8 @@ $bmp.Dispose()
   public async captureToBufferFolder(now: Date = new Date()): Promise<string | null> {
     try {
       const filename = `Screenshot-F6-${this.formatTimestamp(now)}.png`;
-      const targetPath = path.join(this.screenshotsDir, filename);
+      const buffer = await this.prepareCaptureFolder?.('screenshotsDir') ?? this.screenshotsDir;
+      const targetPath = path.join(buffer, filename);
       if (await this.captureScreenToFile(targetPath)) {
         console.log(`[F6Capture] HDD Mode buffer capture saved: ${targetPath}`);
         return targetPath;
@@ -316,7 +318,8 @@ $bmp.Dispose()
     captureId?: number
   ): Promise<F6SyncResult | null> {
     try {
-      const { fullPath: destFolder } = ensureGameFolder(gameTitle, this.mediaDir);
+      const root = await this.prepareCaptureFolder?.('mediaBaseDir') ?? this.mediaDir;
+      const { fullPath: destFolder } = ensureGameFolder(gameTitle, root);
       const filename = `Screenshot-F6-${this.formatTimestamp(now)}.png`;
       const targetPath = path.join(destFolder, filename);
 

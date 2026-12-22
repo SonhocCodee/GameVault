@@ -34,6 +34,17 @@ export function resolveMediaRoot(explicit?: string | null): string {
   return DEFAULT_MEDIA_ROOT;
 }
 
+export function usableStorageFolder(dir?: string | null): dir is string {
+  if (!dir || !path.isAbsolute(dir)) return false;
+  try {
+    if (!fs.statSync(dir).isDirectory()) return false;
+    fs.accessSync(dir, fs.constants.R_OK | fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // Common aliases mapping shorthand or folder names to canonical titles and vice versa
 export const FOLDER_ALIASES: Record<string, string> = {
   // Alias -> Canonical

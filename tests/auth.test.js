@@ -21,6 +21,7 @@ import {
   maybeRefreshSessionInBackground,
   configureAuth,
   getAuthStatus,
+  hasDriveReadAccess,
   login,
   logout,
 } from '../src/main/auth.ts';
@@ -77,6 +78,13 @@ describe('Cloud Auth (Google OAuth loopback + Cloudflare Worker Session)', () =>
     assert.match(verifier, /^[A-Za-z0-9_-]+$/);
     const expected = crypto.createHash('sha256').update(verifier).digest('base64url');
     assert.equal(challenge, expected);
+  });
+
+  test('Drive read access requires an explicit opt-in', () => {
+    const scopes = (optIn) => new URL(buildAuthUrl(CONFIG, 'http://127.0.0.1/callback', 'state', 'challenge', optIn)).searchParams.get('scope');
+    assert.doesNotMatch(scopes(), /drive\.readonly/);
+    assert.match(scopes(true), /drive\.readonly/);
+    assert.match(scopes(true), /drive\.file/);
   });
 
   test('buildAuthUrl: PKCE S256, offline access, drive.appdata and openid scope', () => {
@@ -379,6 +387,45 @@ describe('Cloud Auth (Google OAuth loopback + Cloudflare Worker Session)', () =>
     assert.equal(config.workerApiUrl, 'http://127.0.0.1:8787');
   });
 
+  test('Drive opt-in checks the signed-in account before replacing the session', async () => {
+    const userDataDir = newTmp('drive-optin');
+    let uid = 'owner';
+    let initial = true;
+    const { impl } = recordingFetch([
+      { match: 'oauth2.googleapis.com/token', response: () => ({
+        ok: true, json: async () => ({
+          access_token: 'access', refresh_token: initial ? 'refresh' : undefined, expires_in: initial ? 3600 : 1,
+          scope: initial ? 'openid' : 'openid https://www.googleapis.com/auth/drive.readonly', id_token: 'test-google',
+        }),
+      }) },
+      { match: '/api/auth/google', response: () => ({
+        ok: true, json: async () => ({
+          token: 'session', expiresAt: Date.now() + 86400000, user: { uid, email: 'test@example.com' },
+        }),
+      }) },
+    ]);
+    configureAuth({ config: CONFIG, userDataDir, fetchImpl: impl, openExternal: (url) => {
+      const params = new URL(url).searchParams;
+      const callback = new URL(params.get('redirect_uri'));
+      callback.searchParams.set('code', 'test');
+      callback.searchParams.set('state', params.get('state'));
+      void fetch(callback).then(res => res.text());
+    } });
+    await login();
+    assert.equal(hasDriveReadAccess(), false);
+    initial = false;
+    uid = 'other';
+    await assert.rejects(login({ driveRead: true }), /đúng tài khoản/);
+    assert.equal(getAuthStatus().profile.uid, 'owner');
+    uid = 'owner';
+    await login({ driveRead: true });
+    assert.ok(hasDriveReadAccess());
+    assert.equal(loadSession({ userDataDir }).google.refreshToken, 'refresh');
+    await getValidGoogleAccessToken();
+    assert.ok(hasDriveReadAccess());
+    assert.equal(getAuthStatus().driveReadGranted, true);
+  });
+
   test('loopback server: /favicon.ico returns 404 without closing server, subsequent /callback succeeds', async () => {
     const userDataDir = newTmp('login-favicon');
     let capturedAuthUrl = null;
@@ -453,7 +500,8 @@ describe('Cloud Auth (Google OAuth loopback + Cloudflare Worker Session)', () =>
     const callbackRes = await fetch(`http://127.0.0.1:${port}/callback?code=good-code&state=${state}`);
     assert.equal(callbackRes.status, 200, '/callback should return 200');
     const bodyText = await callbackRes.text();
-    assert.ok(bodyText.includes('Đăng nhập thành công'), 'callback response should contain success text');
+    assert.ok(bodyText.includes('Đã nhận phản hồi từ Google'));
+    assert.ok(!bodyText.includes('Đăng nhập thành công'));
 
     // 3. Login promise should resolve with user profile
     const profile = await loginPromise;

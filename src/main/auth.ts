@@ -26,6 +26,7 @@ const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const GOOGLE_REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
 
 // OpenID + Profile for Worker Auth, Drive for Save Vault & Screenshot backup (visible My Drive + appData)
+const DRIVE_READ = 'https://www.googleapis.com/auth/drive.readonly';
 const OAUTH_SCOPE =
   'openid email profile https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata';
 
@@ -250,12 +251,12 @@ export function createPkcePair(): { verifier: string; challenge: string } {
   return { verifier, challenge };
 }
 
-export function buildAuthUrl(config: CloudConfig, redirectUri: string, state: string, challenge: string): string {
+export function buildAuthUrl(config: CloudConfig, redirectUri: string, state: string, challenge: string, driveRead = false): string {
   const params = new URLSearchParams({
     client_id: config.oauthClientId,
     redirect_uri: redirectUri,
     response_type: 'code',
-    scope: OAUTH_SCOPE,
+    scope: driveRead ? OAUTH_SCOPE + ' ' + DRIVE_READ : OAUTH_SCOPE,
     state,
     code_challenge: challenge,
     code_challenge_method: 'S256',
@@ -316,7 +317,7 @@ export async function refreshGoogleTokens(
   config: CloudConfig,
   refreshToken: string,
   fetchImpl: FetchLike = defaultFetch()
-): Promise<{ accessToken: string; expiresAt: number; idToken?: string }> {
+): Promise<{ accessToken: string; expiresAt: number; idToken?: string; scope?: string }> {
   const params: Record<string, string> = {
     grant_type: 'refresh_token',
     refresh_token: refreshToken,
@@ -338,6 +339,7 @@ export async function refreshGoogleTokens(
     accessToken: data.access_token,
     expiresAt: Date.now() + Number(data.expires_in || 3600) * 1000,
     idToken: data.id_token,
+    ...(data.scope ? { scope: data.scope } : {}),
   };
 }
 
@@ -451,17 +453,18 @@ export function getAuthStatus(): AuthStatus {
   const config = authOptions.config || loadCloudConfig(authOptions);
   return {
     loggedIn: session !== null,
+    driveReadGranted: hasDriveReadAccess(session),
     profile: session ? session.user : null,
     configPresent: config !== null,
   };
 }
 
-function buildSuccessHtml(): string {
+function buildCallbackHtml(): string {
   return `<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="utf-8">
-  <title>Đăng nhập thành công — GameVault</title>
+  <title>Đã nhận phản hồi từ Google — GameVault</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <style>
     * { box-sizing: border-box; }
@@ -506,8 +509,8 @@ function buildSuccessHtml(): string {
       <svg viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
     </div>
     <div class="badge">GameVault Cloud ✓</div>
-    <h1>Đăng nhập thành công!</h1>
-    <p>Tài khoản Google đã kết nối an toàn với GameVault.<br>Cửa sổ GameVault đã tự động mở lại — bạn có thể đóng tab trình duyệt này.</p>
+    <h1>Đã nhận phản hồi từ Google!</h1>
+    <p>GameVault đang kiểm tra và lưu quyền truy cập.<br>Bạn có thể đóng tab này và xem kết quả trong ứng dụng.</p>
     <button class="btn" type="button" onclick="closeTab()">Đóng tab này</button>
     <div id="close-hint" class="hint hidden">Trình duyệt chặn tự đóng tab — bạn có thể nhấn <strong>Ctrl+W</strong> hoặc đóng tab thủ công.</div>
   </div>
@@ -598,9 +601,16 @@ function buildErrorHtml(errorMessage: string): string {
  * Full browser login: loopback HTTP server + system browser (PKCE). Resolves
  * with the signed-in profile once Google redirects back.
  */
-export async function login(options?: { onCallbackReceived?: () => void }): Promise<UserProfile> {
+export function hasDriveReadAccess(session = getCurrentSession()): boolean {
+  const scopes = session?.google.scope?.split(/\s+/) || [];
+  return scopes.includes(DRIVE_READ) || scopes.includes('https://www.googleapis.com/auth/drive');
+}
+
+export async function login(options?: { onCallbackReceived?: () => void; driveRead?: boolean }): Promise<UserProfile> {
   const config = requireConfig();
-  if (loadSession(authOptions)) {
+  const previous = loadSession(authOptions);
+  if (options?.driveRead && !previous) throw new Error('Hãy đăng nhập GameVault trước.');
+  if (previous && !options?.driveRead) {
     const status = getAuthStatus();
     if (status.profile) return status.profile; // already signed in
   }
@@ -665,7 +675,7 @@ export async function login(options?: { onCallbackReceived?: () => void }): Prom
           return;
         }
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(buildSuccessHtml());
+        res.end(buildCallbackHtml());
         try { options?.onCallbackReceived?.(); } catch {}
         const redirectUri = `http://127.0.0.1:${(server.address() as any)?.port}/callback`;
         resolve({ code: returnedCode, redirectUri });
@@ -699,7 +709,9 @@ export async function login(options?: { onCallbackReceived?: () => void }): Prom
         return;
       }
       const redirectUri = `http://127.0.0.1:${address.port}/callback`;
-      const authUrl = buildAuthUrl(config, redirectUri, state, verifierPair.challenge);
+      const url = new URL(buildAuthUrl(config, redirectUri, state, verifierPair.challenge, options?.driveRead));
+      if (options?.driveRead && previous?.user.email) url.searchParams.set('login_hint', previous.user.email);
+      const authUrl = url.toString();
       if (authOptions.openExternal) {
         authOptions.openExternal(authUrl);
       } else {
@@ -725,6 +737,16 @@ export async function login(options?: { onCallbackReceived?: () => void }): Prom
   );
 
   const workerAuth = await exchangeGoogleIdTokenForSession(config, tokens.idToken, fetchImpl);
+
+  if (options?.driveRead && previous) {
+    assertSameSession(previous);
+    if (workerAuth.user.uid !== previous.user.uid) throw new Error('Hãy chọn đúng tài khoản Google đang đăng nhập GameVault.');
+    // Google may omit a new refresh token on a repeat grant for the same account.
+    tokens.refreshToken ||= previous.google.refreshToken;
+    if (!tokens.scope.split(/\s+/).includes(DRIVE_READ) || !tokens.refreshToken) {
+      throw new Error('Chưa cấp quyền đọc Google Drive. Phiên đăng nhập cũ vẫn được giữ.');
+    }
+  }
 
   const session: AuthSession = {
     sessionToken: workerAuth.token,
@@ -827,7 +849,7 @@ export async function getValidSessionToken(options?: {
     }
 
     let idToken = session.google.idToken;
-    let refreshedGoogle: { accessToken: string; expiresAt: number; idToken?: string } | null = null;
+    let refreshedGoogle: { accessToken: string; expiresAt: number; idToken?: string; scope?: string } | null = null;
 
     if (session.google.refreshToken) {
       try {
@@ -863,6 +885,7 @@ export async function getValidSessionToken(options?: {
         ...(refreshedGoogle
           ? {
               accessToken: refreshedGoogle.accessToken,
+              scope: refreshedGoogle.scope || session.google.scope,
               expiresAt: refreshedGoogle.expiresAt,
               idToken: refreshedGoogle.idToken || session.google.idToken,
             }
@@ -948,6 +971,7 @@ export async function getValidGoogleAccessToken(): Promise<string> {
       google: {
         ...session.google,
         accessToken: refreshed.accessToken,
+        scope: refreshed.scope || session.google.scope,
         expiresAt: refreshed.expiresAt,
         ...(refreshed.idToken ? { idToken: refreshed.idToken } : {}),
       },

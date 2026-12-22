@@ -126,13 +126,14 @@ export const SyncModal: React.FC<SyncModalProps> = ({
   };
 
   // Fetch per-game list from Google Drive
-  const fetchDriveGames = async () => {
+  const fetchDriveGames = async (requestAccess = false) => {
     if (!window.electronAPI?.listDriveMediaGames) return;
     setDriveGamesLoading(true);
     setDriveGamesError(null);
     try {
-      const list = await window.electronAPI.listDriveMediaGames();
+      const list = await window.electronAPI.listDriveMediaGames(requestAccess);
       setDriveGames(list || []);
+      if (window.electronAPI.getAuthStatus) setAuthStatus(await window.electronAPI.getAuthStatus());
     } catch (err: any) {
       console.warn('Failed to list Drive media games:', err);
       setDriveGamesError(err?.message || 'Không thể tải danh sách game trên Google Drive.');
@@ -336,6 +337,8 @@ export const SyncModal: React.FC<SyncModalProps> = ({
           setDriveResult(
             `Đã dừng kéo ảnh từ Drive (đã tải ${res.filesDownloaded} file về "${res.localBaseDir}").`
           );
+        } else if (!res.gamesRestored) {
+          setDriveError('Drive chưa trả về ảnh trong GameVault hoặc GameVault/Media.');
         } else {
           setDriveResult(
             `Đã kéo thành công ${res.filesDownloaded} file media về thư mục "${res.localBaseDir}" (từ ${res.gamesRestored} game)!`
@@ -481,9 +484,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
             }`}
           >
             <Zap className="h-4 w-4 text-amber-400" />
-            <span>
-              Gom ảnh (C: ➔ E:{driveDesktopStatus?.mountedDrive ? ` & ${driveDesktopStatus.mountedDrive}` : ' & Drive'})
-            </span>
+            <span>Gom ảnh F6</span>
           </button>
         </div>
 
@@ -863,6 +864,14 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                         </div>
                         <button
                           type="button"
+                          disabled={driveGamesLoading || authStatus?.driveReadGranted}
+                          onClick={() => void fetchDriveGames(true)}
+                          className="shrink-0 rounded-lg border border-sky-500/40 px-2.5 py-1 text-[11px] text-sky-300 hover:bg-sky-500/10 disabled:opacity-50"
+                        >
+                          {authStatus?.driveReadGranted ? 'Đã cấp quyền đọc Drive' : 'Cấp quyền đọc Drive'}
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => void fetchDriveGames()}
                           disabled={driveGamesLoading}
                           className="flex items-center gap-1 rounded-lg border border-amd-border bg-amd-card px-2.5 py-1 text-[11px] text-amd-muted hover:text-white disabled:opacity-50"
@@ -921,7 +930,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                       ) : visibleDriveGames.length === 0 ? (
                         <div className="py-4 text-center text-xs text-amd-muted">
                           {driveGames.length === 0
-                            ? 'Chưa tìm thấy thư mục ảnh/video nào trên Google Drive (GameVault/Media).'
+                            ? 'Drive chưa trả về ảnh trong GameVault hoặc GameVault/Media.'
                             : 'Không có game nào khớp từ khóa tìm kiếm.'}
                         </div>
                       ) : (
@@ -1057,7 +1066,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                         <span className="text-[10px] font-normal text-amd-muted text-center">
                           {totalMissingFiles > 0
                             ? `Còn thiếu ${totalMissingFiles} file (${formatBytes(totalMissingBytes)})`
-                            : 'Tải toàn bộ thư mục về E:\\Game'}
+                            : 'Tải toàn bộ về thư mục đã chọn'}
                         </span>
                       </button>
                     </div>
@@ -1110,7 +1119,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                     <span>
                       {dryRun
                         ? `Kết quả quét thử nghiệm: Khớp ${f6Summary.matched} ảnh.`
-                        : `Gom ảnh thành công! Đã cut ${f6Summary.moved} ảnh từ C: sang E:\\Game và đồng bộ lên Google Drive (G:).`}
+                        : `Gom ảnh thành công! Đã chuyển ${f6Summary.moved} ảnh vào thư mục đã chọn.`}
                     </span>
                   </div>
 
@@ -1186,12 +1195,11 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                 <div className="rounded-xl border border-amd-border bg-amd-dark p-4 text-xs text-amd-muted space-y-2">
                   <div className="flex items-center gap-2 font-bold text-white">
                     <Zap className="h-4 w-4 text-amber-400" />
-                    <span>Quy trình Gom ảnh màn hình (C: ➔ E:\Game &amp; Ổ G:):</span>
+                    <span>Cách gom ảnh màn hình</span>
                   </div>
                   <ul className="list-disc pl-5 space-y-1 text-[11px]">
-                    <li>Khi chụp ảnh: Lưu tạm trên ổ SSD C: (<code className="text-white">Pictures\Screenshots</code>) và tự động đẩy ngay 1 bản sang Google Drive G: (<code className="text-white">G:\My Drive\GameVault</code>).</li>
-                    <li>Khi bấm nút gom ảnh: App đối chiếu thời gian chơi game, tự động <strong className="text-white">Cut (di chuyển)</strong> toàn bộ ảnh từ C: sang ổ HDD <code className="text-white">E:\Game\&lt;Tên Game&gt;</code> để lưu trữ vĩnh viễn và dọn sạch ổ C:.</li>
-                    <li>Ổ HDD E: hoàn toàn ngủ (spin-down) khi đang chơi game, chỉ khởi động khi bạn chủ động bấm nút dưới đây.</li>
+                    <li>GameVault đối chiếu thời gian chụp với phiên chơi để đưa ảnh vào thư mục từng game.</li>
+                    <li>Bạn có thể đổi thư mục nguồn và nơi lưu trong Cài đặt → Thư mục &amp; Lưu trữ.</li>
                   </ul>
                 </div>
               )}
@@ -1211,7 +1219,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                     <>
                       <Zap className="h-4 w-4" />
                       <span>
-                        {dryRun ? 'Chạy thử nghiệm (Xem trước kết quả)' : 'Bắt đầu Gom ảnh từ C: sang E: & G:'}
+                        {dryRun ? 'Chạy thử nghiệm (Xem trước kết quả)' : 'Bắt đầu gom ảnh'}
                       </span>
                     </>
                   )}

@@ -87,6 +87,8 @@ import {
   getGameMedia,
   getGameFolderPath,
   findGameFolder,
+  sanitizeTitleForFolder,
+  usableStorageFolder,
   resolveMediaRoot,
   setMediaBaseDir,
   normalizeForMatch,
@@ -119,7 +121,7 @@ import {
 } from './wishlist.js';
 import { getF6CaptureManager } from './f6-capture.js';
 import { getAMDWatcher } from './amd-watcher.js';
-import { getAuthStatus, login, logout, getValidSessionToken, maybeRefreshSessionInBackground, getCloudConfig, getWorkerBaseUrl } from './auth.js';
+import { getAuthStatus, hasDriveReadAccess, login, logout, getValidSessionToken, maybeRefreshSessionInBackground, getCloudConfig, getWorkerBaseUrl } from './auth.js';
 import { openAccountLibrary, persistDevicePreferences, assertLibraryAccount } from './account-library.ts';
 import {
   detectGoogleDriveDesktop,
@@ -879,6 +881,51 @@ async function resolveShopThemeVideo(videoPath: string): Promise<string | null> 
 }
 
 // Register all IPC handlers
+type StorageKind = 'mediaBaseDir' | 'screenshotsDir' | 'vaultRoot';
+const storageLabels = {
+  mediaBaseDir: 'Chọn thư mục lưu ảnh và video trên máy này',
+  screenshotsDir: 'Chọn thư mục ảnh chụp F6 trên máy này',
+  vaultRoot: 'Chọn thư mục lưu bản sao save trên máy này',
+};
+const pendingFolders = new Map<StorageKind, Promise<string>>();
+
+function notifyStorageChanged(): void {
+  persistDevicePreferences(app.getPath('userData'));
+  const settings = loadAppSettings();
+  setMediaBaseDir(settings.mediaBaseDir);
+  getF6CaptureManager().setPaths(settings.screenshotsDir, settings.mediaBaseDir);
+  lifecycle.safeSend('storage:changed');
+}
+
+async function chooseStorage(kind: StorageKind): Promise<string> {
+  const db = getDb();
+  const current = loadAppSettings()[kind];
+  if (usableStorageFolder(current) && (kind !== 'mediaBaseDir' || getSetting('media_base_dir'))) {
+    return current;
+  }
+  const result = await showOpenDialogWithOptionalParent({
+    title: storageLabels[kind],
+    buttonLabel: 'Dùng thư mục này',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (getDb() !== db) throw new Error('Tài khoản đã thay đổi.');
+  const selected = result.filePaths[0];
+  if (result.canceled || !selected) throw new Error('Đã hủy chọn thư mục.');
+  if (!usableStorageFolder(selected)) throw new Error('Không thể ghi vào thư mục đã chọn.');
+  if (kind === 'vaultRoot') setVaultRoot(selected);
+  else saveAppSettings({ [kind]: selected });
+  notifyStorageChanged();
+  return selected;
+}
+
+function requireStorage(kind: StorageKind): Promise<string> {
+  const pending = pendingFolders.get(kind);
+  if (pending) return pending;
+  const selection = chooseStorage(kind).finally(() => pendingFolders.delete(kind));
+  pendingFolders.set(kind, selection);
+  return selection;
+}
+
 function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   ipcMain.handle('chat:notify', (_event, uid: string, peer: string, name: string) => {
     notifyChatMessage(uid, peer, name);
@@ -989,7 +1036,9 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
 
   // Screenshot Sync
   ipcMain.handle('sync:screenshots', async (_event, options) => {
-    return syncScreenshots(options);
+    const sourceDir = await requireStorage('screenshotsDir');
+    const mediaBaseDir = await requireStorage('mediaBaseDir');
+    return syncScreenshots({ ...options, sourceDir, mediaBaseDir });
   });
 
   ipcMain.handle('media:openFolder', async (_event, gameTitle: string) => {
@@ -998,7 +1047,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     if (game && game.status === 'backlog') {
       return false;
     }
-    return openMediaFolder(gameTitle);
+    return openMediaFolder(gameTitle, await requireStorage('mediaBaseDir'));
   });
 
   ipcMain.handle('media:getFolderPath', async (_event, gameTitle: string) => {
@@ -1007,7 +1056,10 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     if (game && game.status === 'backlog') {
       return { fullPath: '', folderName: '' };
     }
-    return getGameFolderPath(gameTitle);
+    const root = getSetting('media_base_dir');
+    if (!root || !usableStorageFolder(root)) return { fullPath: '', folderName: '' };
+    const fullPath = findGameFolder(gameTitle, root) || path.join(root, sanitizeTitleForFolder(gameTitle));
+    return { fullPath, folderName: path.basename(fullPath) };
   });
 
   ipcMain.handle('media:getMedia', async (_event, gameTitle: string) => {
@@ -1119,6 +1171,8 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   });
 
   ipcMain.handle('f6:syncNow', async () => {
+    await requireStorage('screenshotsDir');
+    await requireStorage('mediaBaseDir');
     return getF6CaptureManager().scanAndSync();
   });
 
@@ -1259,11 +1313,13 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
 
   ipcMain.handle('saves:backupNow', async (_event, gameId: number, note?: string) => {
     ensureSaveVault();
+    await requireStorage('vaultRoot');
     return backupSavesNow(gameId, note);
   });
 
   ipcMain.handle('saves:restore', async (_event, backupId: number) => {
     ensureSaveVault();
+    await requireStorage('vaultRoot');
     return restoreSaveBackup(backupId);
   });
 
@@ -1284,7 +1340,9 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
 
   ipcMain.handle('saves:setVaultRoot', async (_event, rootPath: string) => {
     ensureSaveVault();
-    return setVaultRoot(rootPath);
+    const vault = setVaultRoot(rootPath);
+    notifyStorageChanged();
+    return vault;
   });
 
   ipcMain.handle('saves:getProfileInfo', async (_event, gameId: number) => {
@@ -1299,16 +1357,19 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
 
   ipcMain.handle('saves:switchToMySave', async (_event, gameId: number, options?: { targetBackupId?: number }) => {
     ensureSaveVault();
+    await requireStorage('vaultRoot');
     return switchToMySave(gameId, options);
   });
 
   ipcMain.handle('saves:revertToHostSave', async (_event, gameId: number) => {
     ensureSaveVault();
+    await requireStorage('vaultRoot');
     return revertToHostSave(gameId);
   });
 
   ipcMain.handle('saves:applyBackup', async (_event, gameId: number, backupId: number, asProfile?: any) => {
     ensureSaveVault();
+    await requireStorage('vaultRoot');
     return applySaveBackup(gameId, backupId, asProfile);
   });
 
@@ -1348,10 +1409,23 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
 
   // Settings & System Preferences
   ipcMain.handle('settings:get', async () => {
-    return maskSettingsSecrets(loadAppSettings());
+    const settings = maskSettingsSecrets(loadAppSettings());
+    // A legacy fallback is not a folder selected on this computer.
+    if (!getSetting('media_base_dir')) {
+      settings.mediaBaseDir = '';
+      if (!getSetting('save_vault_root')) settings.vaultRoot = '';
+    }
+    return settings;
   });
 
   ipcMain.handle('settings:save', async (_event, patch: AppSettingsPatch) => {
+    if (!patch.mediaBaseDir?.trim()) delete patch.mediaBaseDir;
+    if (!patch.vaultRoot?.trim()) delete patch.vaultRoot;
+    if (patch.mediaBaseDir && patch.mediaBaseDir !== getSetting('media_base_dir')) {
+      if (!path.isAbsolute(patch.mediaBaseDir)) throw new Error('Hãy chọn đường dẫn đầy đủ cho thư mục ảnh.');
+      fs.mkdirSync(patch.mediaBaseDir, { recursive: true });
+      if (!usableStorageFolder(patch.mediaBaseDir)) throw new Error('Không thể ghi vào thư mục ảnh đã chọn.');
+    }
     const updated = saveAppSettings(patch);
     persistDevicePreferences(app.getPath('userData'));
     const f6 = getF6CaptureManager();
@@ -1364,14 +1438,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     const tracker = getTracker();
     tracker.autoDetectNewGames = updated.autoDetectGames;
 
-    // Media storage drive (đổi ổ lưu ảnh): re-route resolvers + create the
-    // folder so a typo doesn't silently break screenshot/media sync
-    if (patch.mediaBaseDir !== undefined) {
-      setMediaBaseDir(updated.mediaBaseDir);
-      try {
-        fs.mkdirSync(updated.mediaBaseDir, { recursive: true });
-      } catch {}
-    }
+    if (patch.mediaBaseDir !== undefined) setMediaBaseDir(updated.mediaBaseDir);
 
     // Tray behavior + Windows auto-start + playtime watchdog
     if (patch.closeToTray !== undefined) {
@@ -1413,6 +1480,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
       broadcastOverlayConfig(updated.overlayConfig);
     }
 
+    if (patch.mediaBaseDir !== undefined) lifecycle.safeSend('storage:changed');
     return maskSettingsSecrets(updated);
   });
 
@@ -1574,7 +1642,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     const res = await applyGoogleDriveDesktopStorage(customPath);
     if (res.ok) {
       const f6 = getF6CaptureManager();
-      f6.setPaths(undefined, res.settings.mediaBaseDir);
+      notifyStorageChanged();
       f6.setHddMode(res.settings.hddMode);
       f6.setDriveSyncEnabled(res.settings.autoDriveSyncEnabled === true);
     }
@@ -1673,6 +1741,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
 
   ipcMain.handle('saves:scanAndBackupAll', async () => {
     ensureSaveVault();
+    await requireStorage('vaultRoot');
     const res = await scanAndBackupAllGames();
     let driveUploaded = 0;
     if (loadAppSettings().autoDriveSyncEnabled === true && !changingAccount && getAuthStatus().loggedIn) {
@@ -1690,6 +1759,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
 
   ipcMain.handle('drive:downloadCloudBackup', async (_event, gameId: number, drivePath: string) => {
     ensureSaveVault();
+    await requireStorage('vaultRoot');
     return downloadAndAdoptDriveBackup(gameId, drivePath);
   });
 
@@ -1809,6 +1879,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     try {
       return await uploadMediaToDrive({
         ...options,
+        localMediaBaseDir: await requireStorage('mediaBaseDir'),
         onProgress: (prog) => {
           lifecycle.safeSend('drive:mediaProgress', prog);
         },
@@ -1830,10 +1901,28 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
       });
     }
   });
+  const requestDriveRead = async () => {
+    if (hasDriveReadAccess()) return false;
+    const db = getDb();
+    const { response } = await dialog.showMessageBox({
+      type: 'question',
+      message: 'Cho phép GameVault đọc ảnh được tải lên từ thiết bị khác?',
+      detail: 'Google cấp quyền xem và tải xuống tất cả tệp trên Drive. GameVault sẽ tìm ảnh trong GameVault và GameVault/Media. Chọn đúng tài khoản đang đăng nhập khi trình duyệt mở.',
+      buttons: ['Tiếp tục với Google', 'Hủy'],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (response !== 0 || db !== getDb()) return false;
+    await login({ driveRead: true, onCallbackReceived: () => lifecycle.showMainWindow() });
+    return true;
+  };
+
   ipcMain.handle('drive:downloadMedia', async (_event, options?: { gameTitle?: string; gameTitles?: string[]; localMediaBaseDir?: string }) => {
     try {
+      const localMediaBaseDir = await requireStorage('mediaBaseDir');
       return await downloadMediaFromDrive({
         ...options,
+        localMediaBaseDir,
         onProgress: (prog) => {
           lifecycle.safeSend('drive:mediaProgress', prog);
         },
@@ -1858,7 +1947,8 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   ipcMain.handle('drive:getMediaStats', async () => {
     return getDriveMediaStats();
   });
-  ipcMain.handle('drive:listMediaGames', async () => {
+  ipcMain.handle('drive:listMediaGames', async (_event, requestAccess?: boolean) => {
+    if (requestAccess === true) await requestDriveRead();
     return listDriveMediaGames();
   });
   ipcMain.handle('drive:cancelMediaSync', async () => {
@@ -1873,7 +1963,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     gameFolderName: string;
     fileName: string;
   }) => {
-    return downloadSingleDriveFile(payload);
+    return downloadSingleDriveFile({ ...payload, localMediaBaseDir: await requireStorage('mediaBaseDir') });
   });
   ipcMain.handle('media:deleteFiles', async (_event, payload: { items: import('../shared/types.js').DeleteMediaFileTarget[] }) => {
     return deleteMediaFiles(payload);
@@ -2390,6 +2480,7 @@ app.whenReady().then(() => {
 
   // Start Hotkey Screenshot Capture & Auto-sync Engine
   const f6Manager = getF6CaptureManager();
+  f6Manager.prepareCaptureFolder = requireStorage;
   f6Manager.setHotkey(appSettings.screenshotHotkey, appSettings.screenshotHotkeyVk);
   f6Manager.setEnabled(appSettings.screenshotEnabled);
   f6Manager.setPaths(appSettings.screenshotsDir, appSettings.mediaBaseDir);

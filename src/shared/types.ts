@@ -371,6 +371,7 @@ export interface HardwareProfile {
 }
 
 export interface AuthStatus {
+  driveReadGranted?: boolean;
   loggedIn: boolean;
   profile: UserProfile | null;
   configPresent: boolean;
@@ -980,7 +981,7 @@ export interface ElectronAPI {
   uploadMediaToDrive?(options?: { gameTitle?: string; localMediaBaseDir?: string }): Promise<DriveMediaSyncResult>;
   downloadMediaFromDrive?(options?: { gameTitle?: string; gameTitles?: string[]; localMediaBaseDir?: string }): Promise<DriveMediaRestoreResult>;
   getDriveMediaStats?(): Promise<DriveMediaStats>;
-  listDriveMediaGames?(): Promise<DriveMediaGameEntry[]>;
+  listDriveMediaGames?(requestAccess?: boolean): Promise<DriveMediaGameEntry[]>;
   cancelDriveMediaSync?(): Promise<boolean>;
   getDriveGameMedia?(gameTitle: string): Promise<DriveGameMediaPreviewResult>;
   downloadSingleDriveFile?(payload: {

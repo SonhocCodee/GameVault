@@ -55,6 +55,28 @@ test('logout opens an empty guest library; another account receives no games, se
   assertLibraryAccount('account-a');
 });
 
+test('device paths do not follow an account database or preferences from another computer', () => {
+  openAccountLibrary('same-user', directory);
+  const paths = ['media_base_dir', 'screenshots_dir', 'save_vault_root'];
+  for (const key of paths) setSetting(key, 'E:/Home');
+  setSetting('screenshot_hotkey', 'F8');
+  persistDevicePreferences(directory);
+  const file = path.join(directory, 'device-preferences.json');
+  const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, JSON.stringify({ ...settings, storageHost: 'other-' + os.hostname() }));
+  openAccountLibrary('same-user', directory);
+  for (const key of paths) assert.equal(getSetting(key), null);
+  assert.equal(getSetting('screenshot_hotkey'), 'F8');
+
+  setSetting('media_base_dir', 'D:/test');
+  persistDevicePreferences(directory);
+  openAccountLibrary('same-user', directory);
+  assert.equal(getSetting('media_base_dir'), 'D:/test');
+  fs.unlinkSync(file);
+  openAccountLibrary('same-user', directory);
+  assert.equal(getSetting('media_base_dir'), null);
+});
+
 test('unowned legacy data is preserved and never silently claimed by the next login', () => {
   initDb(path.join(directory, 'gamevault.db'));
   createGame({ title: 'Legacy personal data', playtime_minutes: 100 });

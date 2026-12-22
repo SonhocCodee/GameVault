@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { closeDb, getDb, getDefaultDbPath, getSetting, initDb, setSetting } from './db.ts';
+import { hostname } from 'node:os';
+import { closeDb, deleteSetting, getDb, getDefaultDbPath, getSetting, initDb, setSetting } from './db.ts';
 
 export const LIBRARY_ACCOUNT_KEY = 'library_account_uid';
 const GUEST = '__guest__';
@@ -30,9 +31,10 @@ function recordAccountInterval(uid: string | null, directory: string, legacyOwne
 
 // Only device preferences cross account boundaries. Sync checkpoints, reviews,
 // save identities, graphics and other personal settings stay in their own DB.
+const STORAGE_KEYS = ['screenshots_dir', 'media_base_dir', 'save_vault_root'];
 const DEVICE_SETTINGS = new Set([
   'screenshot_enabled', 'screenshot_hotkey', 'screenshot_hotkey_vk',
-  'screenshots_dir', 'media_base_dir', 'save_vault_root', 'auto_detect_games',
+  ...STORAGE_KEYS, 'auto_detect_games',
   'poll_interval_seconds', 'amd_watcher_enabled', 'auto_enrich_covers',
   'close_to_tray', 'auto_update_in_background', 'app_startup_enabled', 'setup_completed',
   'playtime_watch_enabled', 'hdd_mode',
@@ -63,7 +65,7 @@ export function persistDevicePreferences(directory = path.dirname(getDefaultDbPa
   const preferences = Object.fromEntries(rows.filter(row => DEVICE_SETTINGS.has(row.key)).map(row => [row.key, row.value]));
   fs.mkdirSync(directory, { recursive: true });
   const file = path.join(directory, 'device-preferences.json');
-  fs.writeFileSync(`${file}.tmp`, JSON.stringify(preferences), 'utf8');
+  fs.writeFileSync(`${file}.tmp`, JSON.stringify({ ...preferences, storageHost: hostname() }), 'utf8');
   fs.renameSync(`${file}.tmp`, file);
 }
 
@@ -107,10 +109,19 @@ function initializeAccountLibrary(uid: string | null, directory: string): Databa
   const preferencesFile = path.join(directory, 'device-preferences.json');
   if (fs.existsSync(preferencesFile)) {
     const saved = JSON.parse(fs.readFileSync(preferencesFile, 'utf8'));
+    // Once device preferences exist, legacy paths must not reappear after a reset.
+    for (const key of STORAGE_KEYS) delete preferences[key];
     preferences = { ...preferences, ...saved };
+    if (saved.storageHost && saved.storageHost !== hostname()) {
+      for (const key of STORAGE_KEYS) delete preferences[key];
+    }
   }
   // Guest data is deliberately ephemeral; background importers are disabled.
   const db = initDb(uid ? accountLibraryPath(uid, directory) : ':memory:');
+  // An imported account database cannot supply paths for this computer.
+  for (const key of STORAGE_KEYS) {
+    if (!(key in preferences)) deleteSetting(key, db);
+  }
   for (const [key, value] of Object.entries(preferences)) {
     if (DEVICE_SETTINGS.has(key) && typeof value === 'string') setSetting(key, value, db);
   }

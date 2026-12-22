@@ -218,6 +218,11 @@ export const GameDetail: React.FC<GameDetailProps> = ({
     const reqId = ++mediaReqIdRef.current;
     setMediaLoading(true);
     setDrivePreview(null);
+    window.electronAPI?.getMediaFolderPath?.(title).then((folder) => {
+      if (mediaReqIdRef.current === reqId) setMediaFolderPath(folder?.fullPath || '');
+    }).catch(() => {
+      if (mediaReqIdRef.current === reqId) setMediaFolderPath('');
+    });
 
     const localPromise = (async () => {
       try {
@@ -262,13 +267,16 @@ export const GameDetail: React.FC<GameDetailProps> = ({
     if (!game || pullingDriveGame || !window.electronAPI?.downloadMediaFromDrive) return;
     setPullingDriveGame(true);
     try {
-      const targetName = drivePreview?.folderName || game.title;
-      const res = await window.electronAPI.downloadMediaFromDrive({ gameTitle: targetName });
-      await loadMedia(game.title);
-      if (res.filesDownloaded > 0) {
+      const res = await window.electronAPI.downloadMediaFromDrive({ gameTitle: game.title });
+      void loadMedia(game.title);
+      if (res.cancelled) {
+        onShowToast?.('Đã dừng tải ảnh từ Drive.');
+      } else if (!res.gamesRestored) {
+        onShowToast?.('Drive chưa trả về ảnh cho game này trong GameVault hoặc GameVault/Media.');
+      } else if (res.filesDownloaded > 0) {
         onShowToast?.(`☁️ Đã kéo ${res.filesDownloaded} ảnh/video của "${game.title}" từ Drive về máy!`);
       } else {
-        onShowToast?.(`✨ Toàn bộ ảnh/video của "${game.title}" đã có sẵn trên máy.`);
+        onShowToast?.(`Không tìm thấy ảnh/video mới để tải về cho "${game.title}".`);
       }
     } catch (err: any) {
       onShowToast?.(`❌ Không thể kéo ảnh từ Drive: ${err?.message || 'Lỗi không xác định'}`);
@@ -488,21 +496,22 @@ const latestMediaDate = useMemo(() => {
   useEffect(() => {
     if (!initialGame) return;
     const { title, status, id, playtime_minutes } = initialGame;
-    void loadMedia(title);
-    if (status !== 'backlog') {
-      if (window.electronAPI?.getMediaFolderPath) {
-        window.electronAPI.getMediaFolderPath(title).then((res) => {
-          if (res?.fullPath) setMediaFolderPath(res.fullPath);
-        }).catch(() => {});
-      } else {
-        setMediaFolderPath('E:\\Game\\' + title);
-      }
-    }
+    const refreshStorage = () => {
+      setMediaFolderPath('');
+      setLocalMediaItems([]);
+      void loadMedia(title);
+    };
+    refreshStorage();
+    window.addEventListener('gamevault:storage-changed', refreshStorage);
     if (!playtime_minutes || status !== 'completed') {
       window.electronAPI?.inspectSaveProgress?.(id).then((info) => {
         if (info) setSaveProgress(info);
       }).catch(() => {});
     }
+    return () => {
+      window.removeEventListener('gamevault:storage-changed', refreshStorage);
+      mediaReqIdRef.current++;
+    };
   }, [initialGame]);
 
   const savedRating = game?.user_rating && game.user_rating > 0 ? game.user_rating : null;
@@ -724,13 +733,13 @@ const latestMediaDate = useMemo(() => {
         if (res && res.moved > 0) {
           onShowToast?.(
             autoDriveSync
-              ? `📸 Đã gom ${res.moved} ảnh vào ổ E: & tự động đẩy lên Google Drive thành công!`
+              ? `📸 Đã gom ${res.moved} ảnh vào thư mục đã chọn. Đang đồng bộ lên Google Drive.`
               : `📸 Đã gom ${res.moved} ảnh vào ổ cục bộ thành công!`
           );
         } else {
           onShowToast?.(
             autoDriveSync
-              ? `✨ Toàn bộ ảnh của "${game.title}" đã được lưu trên ổ E: & Google Drive!`
+              ? `✨ Toàn bộ ảnh của "${game.title}" đã được lưu trong thư mục đã chọn.`
               : `✨ Toàn bộ ảnh của "${game.title}" đã được lưu trên máy!`
           );
         }
@@ -783,6 +792,23 @@ const filteredMedia = useMemo(() => {
       setMediaFilter('all');
     }
   }, [mediaFilter, drivePreviewLoading, driveOnlyCount]);
+
+  const pullDriveButton = (
+    <button
+      type="button"
+      onClick={() => void handlePullGameFromDrive()}
+      disabled={pullingDriveGame}
+      className="flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-bold text-sky-300 transition-colors hover:bg-sky-500 hover:text-white disabled:opacity-50"
+      title="Quét Google Drive và tải ảnh/video còn thiếu của game này về máy"
+    >
+      {pullingDriveGame ? (
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      ) : (
+        <DownloadCloud className="h-3.5 w-3.5" />
+      )}
+      <span>{pullingDriveGame ? 'Đang kéo...' : driveOnlyCount > 0 ? `Kéo ảnh từ Drive (${driveOnlyCount})` : 'Kéo ảnh từ Drive'}</span>
+    </button>
+  );
 
   const deleteModalBreakdown = useMemo(() => {
     if (!deleteModalItems) {
@@ -908,8 +934,8 @@ const filteredMedia = useMemo(() => {
                 <div className="flex items-center gap-2 rounded-lg border border-amd-border bg-amd-dark px-3 py-1.5 font-mono shadow-inner">
                   <FolderOpen className="h-4 w-4 text-amd-red shrink-0" />
                   <span className="text-amd-muted font-sans font-medium">Thư mục ảnh:</span>
-                  <span className="font-bold text-amd-text selection:bg-amd-red selection:text-white" title={mediaFolderPath || `E:\\Game\\${game.title}`}>
-                    {mediaFolderPath || `E:\\Game\\${game.title}`}
+                  <span className="font-bold text-amd-text selection:bg-amd-red selection:text-white" title={mediaFolderPath || 'Chưa chọn thư mục trên máy này'}>
+                    {mediaFolderPath || 'Chưa chọn thư mục trên máy này'}
                   </span>
                   <button
                     type="button"
@@ -968,12 +994,12 @@ const filteredMedia = useMemo(() => {
                 </button>
               </div>
 
-              {/* Action: Open E:\Game folder — wishlist games have no folder yet */}
+              {/* Action: Open media folder — wishlist games have no folder yet */}
               {game.status !== 'backlog' ? (
                 <button
                   onClick={handleOpenFolder}
                   className="flex items-center gap-2 rounded-xl border border-amd-red/50 bg-amd-red/15 px-4 py-3 text-xs font-bold text-white shadow transition-all hover:bg-amd-red hover:shadow-[0_0_15px_rgba(255,42,68,0.35)]"
-                  title={`Mở thư mục lưu trữ ảnh trong File Explorer: ${mediaFolderPath || `E:\\Game\\${game.title}`}`}
+                  title={`Mở thư mục lưu trữ ảnh trong File Explorer: ${mediaFolderPath || 'Chưa chọn thư mục trên máy này'}`}
                 >
                   <FolderOpen className="h-4 w-4 text-amd-red" />
                   <span>Mở thư mục ảnh Explorer</span>
@@ -994,7 +1020,7 @@ const filteredMedia = useMemo(() => {
                   onClick={handleTriggerSync}
                   disabled={syncingF6}
                   className="flex items-center gap-2 rounded-xl border border-amd-border bg-amd-card px-4 py-3 text-xs font-bold text-white transition-all hover:border-amber-400 hover:bg-amd-card-hover disabled:opacity-50"
-                  title="Cut ảnh chụp F6 từ C: sang E:\Game và tự động đẩy lên Google Drive"
+                  title="Gom ảnh F6 vào thư mục đã chọn và đồng bộ nếu đã bật Google Drive"
                 >
                   {syncingF6 ? (
                     <>
@@ -1009,6 +1035,8 @@ const filteredMedia = useMemo(() => {
                   )}
                 </button>
               )}
+
+              {pullDriveButton}
 
               {/* Action: Open Community Reviews & Details */}
               {onOpenCommunity && (
@@ -1184,7 +1212,7 @@ const filteredMedia = useMemo(() => {
                       type="button"
                       onClick={() => handleCompletedDateChange(latestMediaDate)}
                       className="text-[10px] font-bold text-amber-400 hover:text-amber-300 underline"
-                      title="Lấy theo ngày chụp ảnh/clip cuối cùng trong E:\Game"
+                      title="Lấy theo ngày chụp ảnh/clip cuối cùng trong thư mục ảnh"
                     >
                       📸 Lấy ngày ảnh cuối ({latestMediaDate})
                     </button>
@@ -1422,22 +1450,7 @@ const filteredMedia = useMemo(() => {
                 </button>
               )}
 
-              {driveOnlyCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => void handlePullGameFromDrive()}
-                  disabled={pullingDriveGame}
-                  className="flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-bold text-sky-300 transition-colors hover:bg-sky-500 hover:text-white disabled:opacity-50"
-                  title={`Tải ${driveOnlyCount} ảnh/video còn thiếu của game này từ Google Drive về máy`}
-                >
-                  {pullingDriveGame ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <DownloadCloud className="h-3.5 w-3.5" />
-                  )}
-                  <span>{pullingDriveGame ? 'Đang kéo...' : `Kéo từ Drive (${driveOnlyCount})`}</span>
-                </button>
-              )}
+              {(mediaLoading || filteredMedia.length > 0) && pullDriveButton}
 
               {hasDriveFolderLink && (
                 <button
@@ -1535,7 +1548,7 @@ const filteredMedia = useMemo(() => {
               <ImageIcon className="h-12 w-12 text-amd-border mx-auto mb-2" />
               <p className="text-sm font-semibold text-white">Chưa có tệp hình ảnh hoặc video trong thư mục</p>
               <p className="mt-1 font-mono text-xs text-amd-muted">
-                Đường dẫn thư mục: <span className="font-bold text-amd-red">{mediaFolderPath || `E:\\Game\\${game.title}`}</span>
+                Đường dẫn thư mục: <span className="font-bold text-amd-red">{mediaFolderPath || 'Chưa chọn thư mục trên máy này'}</span>
               </p>
               <p className="mt-1 text-xs text-amd-muted">
                 Bạn có thể copy ảnh/video trực tiếp vào thư mục này, hoặc nhấn phím F6 trong game rồi dùng nút "Đồng bộ ảnh F6".
@@ -1564,7 +1577,7 @@ const filteredMedia = useMemo(() => {
                   onClick={handleTriggerSync}
                   disabled={syncingF6}
                   className="flex items-center gap-2 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-2 text-xs font-bold text-amber-300 transition-all hover:bg-amber-400 hover:text-black disabled:opacity-50"
-                  title="Cut ảnh chụp F6 từ C: sang E:\Game và tự động đẩy lên Google Drive"
+                  title="Gom ảnh F6 vào thư mục đã chọn và đồng bộ nếu đã bật Google Drive"
                 >
                   {syncingF6 ? (
                     <>
@@ -1578,6 +1591,7 @@ const filteredMedia = useMemo(() => {
                     </>
                   )}
                 </button>
+                {pullDriveButton}
               </div>
             </div>
           ) : (
