@@ -6,6 +6,34 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-22 16:41] — Máy: MacPro — Branch: dev → main (tag `v1.0.68`)
+
+### Tóm tắt công việc
+- Phát hành **GameVault v1.0.68**: gộp đồng bộ ảnh/video Google Drive về 1 bản duy nhất `My Drive/GameVault/Media/<Game>` (dùng chung cho cả Google Drive for Desktop và máy không cài Drive Desktop), hiển thị dung lượng trống Google Drive ngay trên các tab cửa sổ Đồng bộ, gỡ hoàn toàn scope `drive.readonly`, cùng các bản sửa đường dẫn lưu trữ theo từng thiết bị đã có trên `dev`.
+- Nâng version trong `package.json` và `package-lock.json` từ `1.0.67` → `1.0.68`, thêm mục release notes `1.0.68` vào `src/shared/changelog.ts`.
+- Fast-forward `main` lên `dev` và đẩy tag `v1.0.68` để kích hoạt GitHub Actions release workflow (deploy Worker + build Windows installers/portable + publish release).
+
+### File chính đã thay đổi
+- `package.json`
+- `package-lock.json`
+- `src/shared/changelog.ts`
+- `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS (exit 0)
+- `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `ELECTRON_RUN_AS_NODE=1 electron.cmd --test tests/auth.test.js tests/drive-media.test.js`: **34/34 PASS**
+- `npm run build`: PASS (`7.57s`)
+- `npm run build:admin`: PASS (`5.17s`)
+- `npm run build:community`: PASS (`5.66s`)
+
+### Bàn giao cho máy kia (Notes / Next)
+- Theo dõi tiến trình build release `v1.0.68` tại GitHub Actions (`https://github.com/SonhocCodee/GameVault/actions`).
+- Sau khi `v1.0.68` publish xong, cập nhật trực tiếp trong app trên cả 2 máy. Trên `MacPro`, bấm **Đồng bộ → Ảnh & Video → Sao lưu lên Drive** 1 lần để đẩy vào `GameVault/Media`, kiểm tra đủ file rồi xóa các thư mục game cũ ngoài `H:\My Drive\GameVault\Media`.
+- Không stage/commit 4 file untracked sẵn có trên `MacPro`.
+
+---
+
 ## [2026-12-22 16:38] — Máy: MacPro — Branch: dev
 
 ### Tóm tắt công việc

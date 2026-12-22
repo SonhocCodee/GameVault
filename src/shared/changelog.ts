@@ -14,6 +14,23 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.68',
+    date: '2026-12-22',
+    summary: 'Đồng bộ ảnh Google Drive 1 bản duy nhất (dùng chung Drive Desktop & API), hiển thị dung lượng trống ngay trong cửa sổ Đồng bộ và gỡ quyền nhạy cảm Google.',
+    features: [
+      'Gộp toàn bộ ảnh & video sao lưu về 1 thư mục duy nhất My Drive/GameVault/Media/<Game> qua drive.file API — dùng chung cho cả máy có Google Drive for Desktop (ổ ảo) và máy không cài Drive Desktop (kéo trực tiếp qua API), không bị nhân đôi dung lượng.',
+    ],
+    improvements: [
+      'Hiển thị thanh dung lượng Google Drive (đã dùng / còn trống) và đúng ổ đĩa Drive Desktop đang gắn ngay phía trên các tab trong cửa sổ Đồng bộ.',
+      'Khi chưa có Google Drive for Desktop và chưa thấy ảnh trên Drive API, hiển thị hướng dẫn kèm nút tải Google Drive for Desktop và nút Quét lại ổ Drive.',
+      'Ưu tiên đọc thư mục GameVault/Media/<Game> trên ổ Google Drive Desktop và vẫn tương thích ngược với thư mục GameVault/<Game> cũ.',
+    ],
+    fixes: [
+      'Gỡ hoàn toàn scope drive.readonly để không còn màn hình cảnh báo đỏ "Google chưa xác minh ứng dụng này" và không bị giới hạn 100 người dùng.',
+      'Sửa lỗi đếm thống kê media trên Drive Desktop và lỗi tách đường dẫn lưu trữ theo từng thiết bị.',
+    ],
+  },
+  {
     version: '1.0.67',
     date: '2026-12-22',
     summary: 'Cập nhật thông báo từ quản trị viên, Việt hóa PoE 2 và nhận diện trò chơi.',
