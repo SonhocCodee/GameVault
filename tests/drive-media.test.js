@@ -14,6 +14,7 @@ import {
   downloadSingleDriveFile,
   deleteDriveMediaFile,
   deleteMediaFiles,
+  listDesktopMediaFolders,
   openDriveDesktopGameFolder,
   isValidDriveFileId,
   isAllowedGoogleThumbUrl,
@@ -836,7 +837,7 @@ describe('Google Drive Media (Screenshots) Cloud Sync Suite', () => {
     assert.equal(previewAfter.items.length, 0);
   });
 
-  test('uploadMediaToDrive({ forceApi: true }) uploads via drive.file API and download reports source/desktopDriveMissing', async () => {
+  test('uploadMediaToDrive() defaults to drive.file API (GameVault/Media) and download reports source/desktopDriveMissing', async () => {
     const emptyRes = await downloadMediaFromDrive({
       gameTitle: 'Missing Game',
       localMediaBaseDir: newTmp('empty-restore'),
@@ -846,14 +847,20 @@ describe('Google Drive Media (Screenshots) Cloud Sync Suite', () => {
     assert.equal(emptyRes.source, 'none');
     assert.equal(emptyRes.desktopDriveMissing, true);
 
-    const pcAMediaDir = newTmp('force-api-a');
+    const pcAMediaDir = newTmp('unified-api-a');
     fs.mkdirSync(path.join(pcAMediaDir, 'The Last of Us Part I'), { recursive: true });
     fs.writeFileSync(path.join(pcAMediaDir, 'The Last of Us Part I', 'ellie.png'), 'ellie-bytes');
 
-    const upRes = await uploadMediaToDrive({ localMediaBaseDir: pcAMediaDir, forceApi: true });
+    // Without forceApi, uploads go through Drive API into GameVault/Media/<Game>
+    const upRes = await uploadMediaToDrive({ localMediaBaseDir: pcAMediaDir });
     assert.equal(upRes.filesUploaded, 1);
+    const createdFiles = Array.from(mockDrive.files.values());
+    const mediaFolder = createdFiles.find((f) => f.name === 'Media' && f.mimeType === 'application/vnd.google-apps.folder');
+    assert.ok(mediaFolder, 'Expected GameVault/Media folder to be created');
+    const gameFolder = createdFiles.find((f) => f.name === 'The Last of Us Part I' && f.parents.includes(mediaFolder.id));
+    assert.ok(gameFolder, 'Expected game folder under GameVault/Media');
 
-    const pcBMediaDir = newTmp('force-api-b');
+    const pcBMediaDir = newTmp('unified-api-b');
     const dlRes = await downloadMediaFromDrive({
       gameTitle: 'The Last of Us Part I',
       localMediaBaseDir: pcBMediaDir,
@@ -866,5 +873,25 @@ describe('Google Drive Media (Screenshots) Cloud Sync Suite', () => {
       fs.readFileSync(path.join(pcBMediaDir, 'The Last of Us Part I', 'ellie.png'), 'utf-8'),
       'ellie-bytes'
     );
+  });
+
+  test('listDesktopMediaFolders prefers GameVault/Media/<Game> over legacy GameVault/<Game>', () => {
+    const desktopRoot = newTmp('desktop-priority');
+    const legacyDir = path.join(desktopRoot, 'Elden Ring');
+    const canonicalDir = path.join(desktopRoot, 'Media', 'Elden Ring');
+    const legacyOnlyDir = path.join(desktopRoot, 'Cyberpunk 2077');
+    const saveGameDir = path.join(desktopRoot, 'Save Game');
+    fs.mkdirSync(legacyDir, { recursive: true });
+    fs.mkdirSync(canonicalDir, { recursive: true });
+    fs.mkdirSync(legacyOnlyDir, { recursive: true });
+    fs.mkdirSync(saveGameDir, { recursive: true });
+
+    const folders = listDesktopMediaFolders(desktopRoot);
+    const byName = new Map(folders.map((f) => [f.name.toLowerCase(), f.dirPath]));
+
+    assert.equal(byName.get('elden ring'), canonicalDir);
+    assert.equal(byName.get('cyberpunk 2077'), legacyOnlyDir);
+    assert.equal(byName.has('media'), false);
+    assert.equal(byName.has('save game'), false);
   });
 });

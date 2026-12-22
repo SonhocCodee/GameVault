@@ -273,7 +273,7 @@ export const GameDetail: React.FC<GameDetailProps> = ({
         onShowToast?.('Đã dừng tải ảnh từ Drive.');
       } else if (!res.gamesRestored) {
         if (res.desktopDriveMissing) {
-          onShowToast?.('Chưa tìm thấy ảnh trên Drive API. Hãy cài Google Drive for Desktop (để kéo từ ổ Drive) hoặc bấm "Đẩy qua Drive API" trên máy gốc.');
+          onShowToast?.('Chưa tìm thấy ảnh trên Drive API. Hãy cài Google Drive for Desktop hoặc bấm "Sao lưu lên Drive" trên máy gốc (1 bản GameVault/Media dùng chung mọi máy).');
           setDriveDesktopPromptOpen(true);
         } else {
           onShowToast?.('Chưa tìm thấy ảnh/video của game này trên Drive API (GameVault/Media) hoặc ổ Google Drive Desktop.');
@@ -1955,7 +1955,7 @@ const filteredMedia = useMemo(() => {
         message={
           'Chưa phát hiện Google Drive for Desktop trên máy này và cũng chưa thấy ảnh trong Drive API (GameVault/Media).\n\n' +
           '• Cách 1: Cài Google Drive for Desktop và đăng nhập cùng Gmail để app tự nhận ổ Drive và kéo đúng cấu trúc thư mục game.\n' +
-          '• Cách 2: Trên máy gốc, mở Đồng bộ → Ảnh & Video và bấm "Đẩy qua Drive API" để máy này kéo trực tiếp không cần cài Drive Desktop.'
+          '• Cách 2: Trên máy gốc, mở Đồng bộ → Ảnh & Video và bấm "Sao lưu lên Drive" để đẩy 1 bản duy nhất vào GameVault/Media — dùng chung cho cả máy có và không có Drive Desktop.'
         }
         confirmText="Tải Google Drive for Desktop"
         onConfirm={() => {

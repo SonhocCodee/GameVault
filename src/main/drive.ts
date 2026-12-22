@@ -709,202 +709,11 @@ export function getActiveMediaSyncStatus(): ActiveMediaSyncStatus {
 }
 
 /**
- * Fast local mirror to Google Drive for Desktop (e.g. G:\My Drive\GameVault).
- * Avoids network latency, API rate limits, and 403 token scope restrictions.
+ * Lists game media folders on Google Drive for Desktop.
+ * Scans canonical `GameVault/Media/<Game>` first, then falls back to legacy
+ * `GameVault/<Game>` folders (skipping `Save Game` and `Media`).
  */
-async function syncMediaToLocalGoogleDrive(
-  desktopMediaDir: string,
-  baseDir: string,
-  options: {
-    gameTitle?: string;
-    onProgress?: (progress: DriveMediaProgress) => void;
-  }
-): Promise<DriveMediaSyncResult> {
-  options.onProgress?.({
-    type: 'upload',
-    current: 0,
-    total: 0,
-    percent: 0,
-    currentFile: 'Đang kiểm tra file media mới...',
-    currentGame: 'Đang quét Google Drive ảo (G:)...',
-    bytesTransferred: 0,
-    totalBytes: 0,
-    speedBytesPerSec: 0,
-    formattedSpeed: '0 KB/s',
-    formattedTransferred: '0 MB',
-    formattedTotal: '0 MB',
-  });
-
-  let foldersToProcess: string[] = [];
-  if (options.gameTitle) {
-    foldersToProcess = [options.gameTitle];
-  } else {
-    try {
-      foldersToProcess = fs.readdirSync(baseDir, { withFileTypes: true })
-        .filter((d) => d.isDirectory())
-        .map((d) => d.name);
-    } catch {
-      foldersToProcess = [];
-    }
-  }
-
-  interface LocalTask {
-    gameName: string;
-    fileName: string;
-    srcPath: string;
-    destPath: string;
-    size: number;
-  }
-  const tasks: LocalTask[] = [];
-
-  for (const gameName of foldersToProcess) {
-    const srcDir = path.join(baseDir, gameName);
-    if (!fs.existsSync(srcDir)) continue;
-    const destDir = path.join(desktopMediaDir, gameName);
-
-    let files: fs.Dirent[] = [];
-    try {
-      files = fs.readdirSync(srcDir, { withFileTypes: true })
-        .filter((f) => f.isFile() && MEDIA_EXTS.has(path.extname(f.name).toLowerCase()));
-    } catch {
-      continue;
-    }
-
-    for (const f of files) {
-      const srcPath = path.join(srcDir, f.name);
-      const destPath = path.join(destDir, f.name);
-      let size = 0;
-      let needCopy = true;
-      try {
-        const srcStat = fs.statSync(srcPath);
-        size = srcStat.size;
-        if (fs.existsSync(destPath)) {
-          const destStat = fs.statSync(destPath);
-          if (destStat.size === srcStat.size) {
-            needCopy = false;
-          }
-        }
-      } catch {}
-
-      if (needCopy) {
-        tasks.push({
-          gameName,
-          fileName: f.name,
-          srcPath,
-          destPath,
-          size,
-        });
-      }
-    }
-  }
-
-  const totalFiles = tasks.length;
-  const totalBytes = tasks.reduce((sum, t) => sum + t.size, 0);
-
-  if (totalFiles === 0) {
-    options.onProgress?.({
-      type: 'upload',
-      current: 0,
-      total: 0,
-      percent: 100,
-      currentFile: 'Đã đồng bộ đầy đủ',
-      currentGame: 'Toàn bộ file đã có trên Google Drive',
-      bytesTransferred: 0,
-      totalBytes: 0,
-      speedBytesPerSec: 0,
-      formattedSpeed: '0 KB/s',
-      formattedTransferred: '0 MB',
-      formattedTotal: '0 MB',
-    });
-    return {
-      gamesProcessed: foldersToProcess.length,
-      filesUploaded: 0,
-      bytesUploaded: 0,
-    };
-  }
-
-  let filesUploaded = 0;
-  let bytesUploaded = 0;
-  const errors: string[] = [];
-  const processedGames = new Set<string>();
-
-  const syncStartTime = Date.now();
-  let lastSpeedSampleTime = syncStartTime;
-  let lastBytesSample = 0;
-  let currentSpeed = 0;
-
-  const emitProgress = (fileName: string, gameName: string, processedCount: number) => {
-    const now = Date.now();
-    const elapsed = (now - lastSpeedSampleTime) / 1000;
-    if (elapsed >= 0.2) {
-      currentSpeed = Math.max(0, (bytesUploaded - lastBytesSample) / elapsed);
-      lastSpeedSampleTime = now;
-      lastBytesSample = bytesUploaded;
-    }
-    const { formattedTransferred, formattedTotal } = formatDualSize(bytesUploaded, totalBytes);
-    const percent = totalBytes > 0
-      ? Math.min(100, Math.round((bytesUploaded / totalBytes) * 100))
-      : Math.min(100, Math.round((processedCount / totalFiles) * 100));
-
-    const prog: DriveMediaProgress = {
-      type: 'upload',
-      current: processedCount,
-      total: totalFiles,
-      percent,
-      currentFile: fileName,
-      currentGame: gameName,
-      bytesTransferred: bytesUploaded,
-      totalBytes,
-      speedBytesPerSec: Math.round(currentSpeed),
-      formattedSpeed: formatTransferSpeed(currentSpeed),
-      formattedTransferred,
-      formattedTotal,
-    };
-    if (activeMediaSync) {
-      activeMediaSync.progress = prog;
-    }
-    options.onProgress?.(prog);
-  };
-
-  for (let i = 0; i < tasks.length; i++) {
-    const task = tasks[i];
-    emitProgress(task.fileName, task.gameName, i);
-    try {
-      fs.mkdirSync(path.dirname(task.destPath), { recursive: true });
-      fs.copyFileSync(task.srcPath, task.destPath);
-      bytesUploaded += task.size;
-      filesUploaded++;
-      processedGames.add(task.gameName);
-    } catch (err: any) {
-      errors.push(`Lỗi sao lưu ${task.fileName}: ${err.message}`);
-    }
-    emitProgress(task.fileName, task.gameName, i + 1);
-  }
-
-  options.onProgress?.({
-    type: 'upload',
-    current: totalFiles,
-    total: totalFiles,
-    percent: 100,
-    currentFile: 'Hoàn tất',
-    currentGame: 'Đồng bộ Google Drive thành công',
-    bytesTransferred: bytesUploaded,
-    totalBytes,
-    speedBytesPerSec: 0,
-    formattedSpeed: '0 KB/s',
-    formattedTransferred: formatDualSize(bytesUploaded, totalBytes).formattedTransferred,
-    formattedTotal: formatDualSize(bytesUploaded, totalBytes).formattedTotal,
-  });
-
-  return {
-    gamesProcessed: Math.max(foldersToProcess.length, processedGames.size),
-    filesUploaded,
-    bytesUploaded,
-    errors: errors.length > 0 ? errors : undefined,
-  };
-}
-
-function listDesktopMediaFolders(desktopMediaDir: string): Array<{ name: string; dirPath: string }> {
+export function listDesktopMediaFolders(desktopMediaDir: string): Array<{ name: string; dirPath: string }> {
   const result: Array<{ name: string; dirPath: string }> = [];
   const seen = new Set<string>();
 
@@ -923,11 +732,11 @@ function listDesktopMediaFolders(desktopMediaDir: string): Array<{ name: string;
     } catch {}
   };
 
-  scanRoot(desktopMediaDir, true);
   const nestedMediaDir = path.join(desktopMediaDir, 'Media');
   if (fs.existsSync(nestedMediaDir)) {
     scanRoot(nestedMediaDir, false);
   }
+  scanRoot(desktopMediaDir, true);
   return result;
 }
 
@@ -1176,14 +985,8 @@ export async function uploadMediaToDrive(options: {
       return { gamesProcessed: 0, filesUploaded: 0, bytesUploaded: 0, errors: [`Thư mục media ${baseDir} không tồn tại`] };
     }
 
-    // When Google Drive for Desktop is installed and running, use the fast local virtual drive mirror
-    // unless the caller explicitly requests uploading via the drive.file API.
-    const desktopMediaDir = !driveFetchOverride && !options.forceApi ? getGoogleDriveDesktopMediaDir() : null;
-    if (desktopMediaDir && fs.existsSync(desktopMediaDir)) {
-      return syncMediaToLocalGoogleDrive(desktopMediaDir, baseDir, options);
-    }
-
-    // Ensure root folder GameVault/Media in appDataFolder
+    // Always upload via the drive.file API into the single canonical My Drive/GameVault/Media/<Game>
+    // folder so BOTH Google Drive for Desktop (virtual drive) and non-Drive-Desktop PCs (API pull) share one copy.
     const mediaRootId = await ensureFolderPath(['GameVault', 'Media']);
 
     // Emit initial scanning status
@@ -2233,20 +2036,21 @@ export async function getDriveMediaStats(): Promise<DriveMediaStats> {
   const desktopMediaDir = !driveFetchOverride ? getGoogleDriveDesktopMediaDir() : null;
   if (desktopMediaDir && fs.existsSync(desktopMediaDir)) {
     try {
-      const folders = fs.readdirSync(desktopMediaDir, { withFileTypes: true }).filter((d) => d.isDirectory());
-      let filesCount = 0;
-      for (const f of folders) {
-        const gameDir = path.join(desktopMediaDir, f.name);
-        try {
-          const files = fs.readdirSync(gameDir, { withFileTypes: true })
-            .filter((file) => file.isFile() && MEDIA_EXTS.has(path.extname(file.name).toLowerCase()));
-          filesCount += files.length;
-        } catch {}
+      const folders = listDesktopMediaFolders(desktopMediaDir);
+      if (folders.length > 0) {
+        let filesCount = 0;
+        for (const f of folders) {
+          try {
+            const files = fs.readdirSync(f.dirPath, { withFileTypes: true })
+              .filter((file) => file.isFile() && MEDIA_EXTS.has(path.extname(file.name).toLowerCase()));
+            filesCount += files.length;
+          } catch {}
+        }
+        return {
+          gamesCount: folders.length,
+          filesCount,
+        };
       }
-      return {
-        gamesCount: folders.length,
-        filesCount,
-      };
     } catch {}
   }
 

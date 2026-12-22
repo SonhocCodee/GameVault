@@ -295,8 +295,8 @@ export const SyncModal: React.FC<SyncModalProps> = ({
     }
   };
 
-  // Handler: Upload Media to Google Drive (auto Drive Desktop or forced drive.file API)
-  const handleUploadMediaToDrive = async (forceApi = false) => {
+  // Handler: Upload Media to Google Drive (always via drive.file API into single GameVault/Media copy)
+  const handleUploadMediaToDrive = async () => {
     setDriveUploading(true);
     setDriveProgress(null);
     setDriveError(null);
@@ -304,21 +304,15 @@ export const SyncModal: React.FC<SyncModalProps> = ({
 
     try {
       if (window.electronAPI?.uploadMediaToDrive) {
-        const res: DriveMediaSyncResult = await window.electronAPI.uploadMediaToDrive(
-          forceApi ? { forceApi: true } : undefined
-        );
+        const res: DriveMediaSyncResult = await window.electronAPI.uploadMediaToDrive();
         const formattedSize = res.bytesUploaded >= 1024 * 1024 * 1024
           ? `${(res.bytesUploaded / (1024 * 1024 * 1024)).toFixed(2)} GB`
           : `${(res.bytesUploaded / (1024 * 1024)).toFixed(1)} MB`;
         let msg = '';
         if (res.filesUploaded > 0) {
-          msg = forceApi
-            ? `Đã đẩy ${res.filesUploaded} file media (${formattedSize}) từ ${res.gamesProcessed} game lên Drive API (GameVault/Media)!`
-            : `Đã sao lưu thành công ${res.filesUploaded} file media (${formattedSize}) từ ${res.gamesProcessed} game lên Google Drive!`;
+          msg = `Đã sao lưu ${res.filesUploaded} file media (${formattedSize}) từ ${res.gamesProcessed} game lên GameVault/Media (dùng chung cho cả Drive Desktop & API)!`;
         } else {
-          msg = forceApi
-            ? `Toàn bộ ảnh & video từ ${res.gamesProcessed} game đã có trên Drive API (GameVault/Media).`
-            : `Toàn bộ ảnh & video từ ${res.gamesProcessed} game đã đồng bộ trên Google Drive từ trước.`;
+          msg = `Toàn bộ ảnh & video từ ${res.gamesProcessed} game đã có trên GameVault/Media (dùng chung cho cả Drive Desktop & API).`;
         }
         if (res.errors && res.errors.length > 0) {
           msg += ` (Có ${res.errors.length} file gặp lỗi tải)`;
@@ -1058,7 +1052,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                     {/* 3 Action Buttons: Upload, Pull Selected, Pull All */}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
                       <button
-                        onClick={() => void handleUploadMediaToDrive(false)}
+                        onClick={() => void handleUploadMediaToDrive()}
                         disabled={driveUploading || driveDownloading || !isLoggedIn}
                         className="flex flex-col items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-3.5 text-xs font-bold text-white hover:bg-emerald-500/25 active:scale-95 disabled:opacity-50 transition-all"
                       >
@@ -1071,7 +1065,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                         <span className="text-[10px] font-normal text-amd-muted text-center">
                           {driveUploading && driveProgress
                             ? `${driveProgress.percent}% • ${driveProgress.formattedSpeed || ''}`
-                            : 'Đẩy ảnh & video mới lên'}
+                            : 'Đẩy vào GameVault/Media (dùng chung mọi máy)'}
                         </span>
                       </button>
 
@@ -1119,19 +1113,6 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                         </span>
                       </button>
                     </div>
-
-                    {driveDesktopStatus?.mountedDrive && (
-                      <button
-                        type="button"
-                        onClick={() => void handleUploadMediaToDrive(true)}
-                        disabled={driveUploading || driveDownloading || !isLoggedIn}
-                        className="w-full flex items-center justify-center gap-2 rounded-xl border border-sky-500/35 bg-sky-500/10 px-4 py-2 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/20 disabled:opacity-50 transition-colors"
-                        title="Đẩy trực tiếp vào GameVault/Media qua Google Drive API (drive.file) để máy không cài Google Drive for Desktop cũng kéo được"
-                      >
-                        <UploadCloud className="h-3.5 w-3.5 text-sky-300" />
-                        <span>Đẩy qua Drive API (cho máy không cài Drive Desktop)</span>
-                      </button>
-                    )}
                   </>
                 );
               })()}

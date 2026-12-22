@@ -6,6 +6,37 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-22 16:38] — Máy: MacPro — Branch: dev
+
+### Tóm tắt công việc
+- Gộp toàn bộ luồng upload ảnh/video Google Drive về **1 bản duy nhất** tại `My Drive/GameVault/Media/<Game>` qua `drive.file` API để **cả Google Drive for Desktop** (ổ ảo `H:\My Drive\GameVault\Media\<Game>`) **lẫn máy không cài Drive Desktop** (kéo trực tiếp qua API) đều dùng chung 1 nguồn, không bị x2 dung lượng Drive.
+- `src/main/drive.ts`:
+  - `uploadMediaToDrive()` luôn đẩy qua Google Drive API vào `GameVault/Media/<Game>` (bỏ nhánh copy thẳng ra `syncMediaToLocalGoogleDrive` và xóa hàm chết này). Vẫn giữ `forceApi?: boolean` trên type để tương thích ngược.
+  - `listDesktopMediaFolders()` (export để test) quét `GameVault/Media/<Game>` **trước**, sau đó mới fallback sang các thư mục cũ `GameVault/<Game>`.
+  - `getDriveMediaStats()` dùng `listDesktopMediaFolders()` thay vì `fs.readdirSync` thô (tránh đếm nhầm thư mục `Media` thành 1 game rỗng), và fallback sang `listDriveMediaGames()` nếu Drive Desktop chưa có thư mục game nào.
+- `src/renderer/components/SyncModal.tsx`: Đơn giản hóa `handleUploadMediaToDrive()` (bỏ `forceApi`), gỡ nút phụ `"Đẩy qua Drive API"`, cập nhật nút chính **"Sao lưu lên Drive"** và mô tả `'Đẩy vào GameVault/Media (dùng chung mọi máy)'`.
+- `src/renderer/components/GameDetail.tsx`: Cập nhật toast và hộp thoại hướng dẫn Cách 2 trỏ sang **"Sao lưu lên Drive"** (1 bản `GameVault/Media` dùng chung cho cả máy có và không có Drive Desktop).
+- `tests/drive-media.test.js`: Đổi test mặc định kiểm tra `uploadMediaToDrive()` (không cần `forceApi`) tạo `GameVault/Media/<Game>`, và thêm test `listDesktopMediaFolders` ưu tiên `GameVault/Media/<Game>` hơn thư mục cũ `GameVault/<Game>`.
+
+### File chính đã thay đổi
+- `src/main/drive.ts`
+- `src/renderer/components/SyncModal.tsx`
+- `src/renderer/components/GameDetail.tsx`
+- `tests/drive-media.test.js`
+- `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS (exit 0)
+- `ELECTRON_RUN_AS_NODE=1 electron.cmd --test tests/auth.test.js tests/drive-media.test.js`: **34/34 PASS**
+- `npm run build`: PASS (exit 0, `3.28s`)
+
+### Bàn giao cho máy kia (Notes / Next)
+- Trên máy gốc (`MacPro`), mở app → **Đồng bộ** → **Ảnh & Video** → bấm **"Sao lưu lên Drive"** 1 lần để đẩy vào `GameVault/Media`.
+- Sau khi kiểm tra đủ ảnh trong `H:\My Drive\GameVault\Media`, có thể xóa các thư mục game cũ nằm ngoài `H:\My Drive\GameVault\Media` để giải phóng dung lượng (tránh x2).
+- Không stage/commit 4 file untracked sẵn có trên `MacPro` (`HANDOFF_POE2_LAUNCHER.md`, `scripts/pack-poe2-patch.mjs`, `scripts/test-poe2-patch.mjs`, `tests/worker-discovery-igdb.test.js`).
+
+---
+
 ## [2026-12-22 16:24] — Máy: MacPro — Branch: dev
 
 ### Tóm tắt công việc
