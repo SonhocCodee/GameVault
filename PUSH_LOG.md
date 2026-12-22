@@ -6,6 +6,36 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-22 17:09] — Máy: MacPro — Branch: dev → main (tag `v1.0.69`)
+
+### Tóm tắt công việc
+- Phát hành **GameVault v1.0.69**:
+  - **Tối đa tốc độ sao lưu ảnh & video lên Google Drive (`src/main/drive.ts`):** nâng `CONCURRENCY` từ `3` → `10` luồng song song, tăng `CHUNK_SIZE` resumable upload từ `8 MB` → `32 MB` (dùng `Buffer.allocUnsafe(Math.min(CHUNK_SIZE, fileSize))`), chuyển đọc tệp sang bất đồng bộ (`fs.promises.open/read` & `fs.promises.readFile`), và thêm retry tối đa 4 lần kèm exponential backoff cho lỗi tạm thời (`429`, `rateLimitExceeded`, `userRateLimitExceeded`, `500/502/503/504`, lỗi mạng) với hoàn trừ `bytesUploaded` chính xác trước khi retry.
+  - Gồm luôn bản sửa chống treo `Not Responding` khi kéo/quét ảnh từ ổ ảo Google Drive Desktop (`769ad16`) và hiển thị rõ lỗi phiên Google hết hạn trên thanh dung lượng Drive.
+- Nâng version `1.0.68` → `1.0.69` trong `package.json`, `package-lock.json` và thêm mục release notes trong `src/shared/changelog.ts`.
+
+### File chính đã thay đổi
+- `src/main/drive.ts`
+- `package.json`
+- `package-lock.json`
+- `src/shared/changelog.ts`
+- `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS (exit 0)
+- `npx tsc --noEmit -p worker/tsconfig.json`: PASS (exit 0)
+- `ELECTRON_RUN_AS_NODE=1 electron.cmd --test tests/auth.test.js tests/drive-media.test.js`: **35/35 PASS**
+- `npm run build`: PASS (`3.32s`)
+- `npm run build:admin`: PASS (`2.27s`)
+- `npm run build:community`: PASS (`2.47s`)
+
+### Bàn giao cho máy kia (Notes / Next)
+- GitHub Actions đã được kích hoạt từ tag `v1.0.69` (`https://github.com/SonhocCodee/GameVault/actions`).
+- Trên `MacPro` có thể tắt bản `v1.0.68` rồi chạy `npm run dev` để đẩy ngay với tốc độ 10 luồng + chunk 32 MB (dùng chung DB, login Google và thư mục `GameVault/Media`; file đã lên tự bỏ qua).
+- Không stage/commit 4 file untracked sẵn có trên `MacPro`.
+
+---
+
 ## [2026-12-22 16:57] — Máy: MacPro — Branch: dev
 
 ### Tóm tắt công việc

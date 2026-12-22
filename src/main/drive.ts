@@ -508,17 +508,17 @@ async function uploadResumableFile(
     throw new Error(`Drive resumable init returned no Location header for ${name}`);
   }
 
-  // 2. Upload chunks (8 MB chunks, multiple of 256 KiB)
-  const CHUNK_SIZE = 8 * 1024 * 1024;
-  const fd = fs.openSync(filePath, 'r');
+  // 2. Upload chunks (32 MB chunks, multiple of 256 KiB) with async disk reads
+  const CHUNK_SIZE = 32 * 1024 * 1024;
+  const fh = await fs.promises.open(filePath, 'r');
   let start = 0;
   let fileId = '';
 
   try {
-    const buffer = Buffer.alloc(CHUNK_SIZE);
+    const buffer = Buffer.allocUnsafe(Math.min(CHUNK_SIZE, fileSize));
     while (start < fileSize) {
       const bytesToRead = Math.min(CHUNK_SIZE, fileSize - start);
-      fs.readSync(fd, buffer, 0, bytesToRead, start);
+      await fh.read(buffer, 0, bytesToRead, start);
       const chunk = buffer.subarray(0, bytesToRead);
       const end = start + bytesToRead - 1;
 
@@ -545,7 +545,7 @@ async function uploadResumableFile(
       }
     }
   } finally {
-    fs.closeSync(fd);
+    await fh.close();
   }
 
   return fileId;
@@ -560,7 +560,7 @@ async function uploadMediaItem(
   onChunkUploaded?: (bytesUploadedDelta: number) => void
 ): Promise<string> {
   if (fileSize < RESUMABLE_THRESHOLD_BYTES) {
-    const content = fs.readFileSync(filePath);
+    const content = await fs.promises.readFile(filePath);
     const id = await uploadFile(name, parentId, content, mimeType);
     onChunkUploaded?.(content.length);
     return id;
@@ -1206,7 +1206,24 @@ export async function uploadMediaToDrive(options: {
       return p;
     };
 
-    const CONCURRENCY = 3;
+    const CONCURRENCY = 10;
+    const MAX_UPLOAD_ATTEMPTS = 4;
+    const isTransientUploadError = (err: any): boolean => {
+      const msg = String(err?.message || err || '').toLowerCase();
+      return (
+        msg.includes('429') ||
+        msg.includes('ratelimitexceeded') ||
+        msg.includes('userratelimitexceeded') ||
+        msg.includes(' 500') ||
+        msg.includes(' 502') ||
+        msg.includes(' 503') ||
+        msg.includes(' 504') ||
+        msg.includes('econnreset') ||
+        msg.includes('etimedout') ||
+        msg.includes('fetch failed') ||
+        msg.includes('network')
+      );
+    };
     let uploadIndex = 0;
 
     const runUploadWorker = async () => {
@@ -1219,17 +1236,36 @@ export async function uploadMediaToDrive(options: {
 
         try {
           const driveFolderId = task.driveFolderId || (await getOrCreateGameFolder(task.gameName));
-          await uploadMediaItem(
-            task.fileName,
-            driveFolderId,
-            task.filePath,
-            task.size,
-            getMimeType(task.fileName),
-            (delta) => {
-              bytesUploaded += delta;
-              emitUploadProgress(task.fileName, task.gameName);
+          let lastErr: any;
+          for (let attempt = 1; attempt <= MAX_UPLOAD_ATTEMPTS; attempt++) {
+            let attemptBytes = 0;
+            try {
+              await uploadMediaItem(
+                task.fileName,
+                driveFolderId,
+                task.filePath,
+                task.size,
+                getMimeType(task.fileName),
+                (delta) => {
+                  attemptBytes += delta;
+                  bytesUploaded += delta;
+                  emitUploadProgress(task.fileName, task.gameName);
+                }
+              );
+              lastErr = undefined;
+              break;
+            } catch (err: any) {
+              bytesUploaded = Math.max(0, bytesUploaded - attemptBytes);
+              lastErr = err;
+              if (attempt < MAX_UPLOAD_ATTEMPTS && isTransientUploadError(err)) {
+                const backoffMs = 1000 * (2 ** (attempt - 1)) + Math.floor(Math.random() * 400);
+                await new Promise((resolve) => setTimeout(resolve, backoffMs));
+                continue;
+              }
+              throw err;
             }
-          );
+          }
+          if (lastErr) throw lastErr;
           filesUploaded++;
           processedFiles++;
           processedGamesSet.add(task.gameName);

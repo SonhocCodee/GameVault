@@ -14,6 +14,18 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.69',
+    date: '2026-12-22',
+    summary: 'Sửa lỗi treo ứng dụng khi kéo ảnh từ ổ Google Drive Desktop, đẩy tốc độ sao lưu lên Drive tối đa (10 luồng, chunk 32 MB) và báo rõ khi phiên Google hết hạn.',
+    improvements: [
+      'Tối đa tốc độ sao lưu ảnh & video lên Google Drive: nâng lên 10 luồng song song, chunk 32 MB, đọc tệp bất đồng bộ và tự động thử lại khi Google giới hạn tạm thời (429/5xx).',
+      'Hiển thị rõ thông báo "Phiên Google hết hạn — hãy Đăng xuất & Đăng nhập lại" ngay trên thanh dung lượng Drive khi token bị thu hồi.',
+    ],
+    fixes: [
+      'Chuyển toàn bộ thao tác quét và kéo ảnh từ ổ ảo Google Drive for Desktop sang bất đồng bộ (stream), sửa triệt để lỗi treo ứng dụng (Not Responding) và hỗ trợ hủy ngay lập tức.',
+    ],
+  },
+  {
     version: '1.0.68',
     date: '2026-12-22',
     summary: 'Đồng bộ ảnh Google Drive 1 bản duy nhất (dùng chung Drive Desktop & API), hiển thị dung lượng trống ngay trong cửa sổ Đồng bộ và gỡ quyền nhạy cảm Google.',
