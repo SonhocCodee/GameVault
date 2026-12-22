@@ -15,6 +15,7 @@ import {
   deleteDriveMediaFile,
   deleteMediaFiles,
   listDesktopMediaFolders,
+  copyFileAsync,
   openDriveDesktopGameFolder,
   isValidDriveFileId,
   isAllowedGoogleThumbUrl,
@@ -893,5 +894,23 @@ describe('Google Drive Media (Screenshots) Cloud Sync Suite', () => {
     assert.equal(byName.get('cyberpunk 2077'), legacyOnlyDir);
     assert.equal(byName.has('media'), false);
     assert.equal(byName.has('save game'), false);
+  });
+
+  test('copyFileAsync copies atomically and removes .part file when aborted', async () => {
+    const dir = newTmp('async-copy');
+    const src = path.join(dir, 'src.bin');
+    const dest = path.join(dir, 'nested', 'dest.bin');
+    fs.writeFileSync(src, 'async-payload-123');
+
+    await copyFileAsync(src, dest);
+    assert.equal(fs.readFileSync(dest, 'utf-8'), 'async-payload-123');
+    assert.equal(fs.existsSync(`${dest}.part`), false);
+
+    const abortedDest = path.join(dir, 'nested', 'aborted.bin');
+    const ac = new AbortController();
+    ac.abort();
+    await assert.rejects(() => copyFileAsync(src, abortedDest, ac.signal));
+    assert.equal(fs.existsSync(abortedDest), false);
+    assert.equal(fs.existsSync(`${abortedDest}.part`), false);
   });
 });

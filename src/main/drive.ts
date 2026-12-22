@@ -1,5 +1,6 @@
 import path from 'node:path';
 import fs from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 import { getGameById, getLatestUnsyncedSaveBackups, getSaveBackupById, markSaveBackupDriveSynced } from './db.ts';
 import { isOnlineOnlyGameTitle } from './save-manager.ts';
 import { getValidGoogleAccessToken, type FetchLike } from './auth.ts';
@@ -803,7 +804,35 @@ async function resolveDriveMediaRootApi() {
 }
 
 /**
- * Fast local restore from Google Drive for Desktop (e.g. G:\My Drive\GameVault) to local directory.
+ * Streams a file copy asynchronously via a `.part` temp file and renames atomically.
+ * Prevents blocking the Electron main thread when reading from slow virtual drives (e.g. Google DriveFS).
+ */
+export async function copyFileAsync(srcPath: string, destPath: string, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    throw new Error('Aborted');
+  }
+  await fs.promises.mkdir(path.dirname(destPath), { recursive: true });
+  const partPath = `${destPath}.part`;
+  try {
+    const readStream = fs.createReadStream(srcPath);
+    const writeStream = fs.createWriteStream(partPath);
+    if (signal) {
+      await pipeline(readStream, writeStream, { signal });
+    } else {
+      await pipeline(readStream, writeStream);
+    }
+    if (signal?.aborted) {
+      throw new Error('Aborted');
+    }
+    await fs.promises.rename(partPath, destPath);
+  } catch (err) {
+    await fs.promises.unlink(partPath).catch(() => {});
+    throw err;
+  }
+}
+
+/**
+ * Fast local restore from Google Drive for Desktop (e.g. H:\My Drive\GameVault) to local directory.
  */
 async function syncMediaFromLocalGoogleDrive(
   desktopMediaDir: string,
@@ -821,7 +850,7 @@ async function syncMediaFromLocalGoogleDrive(
     total: 0,
     percent: 0,
     currentFile: 'Đang kiểm tra ảnh từ Google Drive...',
-    currentGame: 'Đang quét Google Drive ảo (G:)...',
+    currentGame: 'Đang quét ổ Google Drive Desktop...',
     bytesTransferred: 0,
     totalBytes: 0,
     speedBytesPerSec: 0,
@@ -850,31 +879,31 @@ async function syncMediaFromLocalGoogleDrive(
   for (const folder of foldersToProcess) {
     if (options.signal?.aborted) break;
     const srcDir = folder.dirPath;
-    if (!fs.existsSync(srcDir)) continue;
     const destDir = findGameFolder(folder.name, baseDir) || path.join(baseDir, folder.name);
 
     let files: fs.Dirent[] = [];
     try {
-      files = fs.readdirSync(srcDir, { withFileTypes: true })
+      files = (await fs.promises.readdir(srcDir, { withFileTypes: true }))
         .filter((f) => f.isFile() && MEDIA_EXTS.has(path.extname(f.name).toLowerCase()));
     } catch {
       continue;
     }
 
     for (const f of files) {
+      if (options.signal?.aborted) break;
       const srcPath = path.join(srcDir, f.name);
       const destPath = path.join(destDir, f.name);
       let size = 0;
       let needCopy = true;
       try {
-        const srcStat = fs.statSync(srcPath);
+        const srcStat = await fs.promises.stat(srcPath);
         size = srcStat.size;
-        if (fs.existsSync(destPath)) {
-          const destStat = fs.statSync(destPath);
+        try {
+          const destStat = await fs.promises.stat(destPath);
           if (destStat.size === srcStat.size) {
             needCopy = false;
           }
-        }
+        } catch {}
       } catch {}
 
       if (needCopy) {
@@ -948,14 +977,14 @@ async function syncMediaFromLocalGoogleDrive(
     const task = tasks[i];
     emitProgress(task.fileName, task.gameName, i);
     try {
-      fs.mkdirSync(path.dirname(task.destPath), { recursive: true });
-      const partPath = `${task.destPath}.part`;
-      fs.copyFileSync(task.srcPath, partPath);
-      fs.renameSync(partPath, task.destPath);
+      await copyFileAsync(task.srcPath, task.destPath, options.signal);
       bytesDownloaded += task.size;
       filesDownloaded++;
       restoredGames.add(task.gameName);
     } catch (err: any) {
+      if (options.signal?.aborted || err?.name === 'AbortError' || err?.code === 'ABORT_ERR') {
+        break;
+      }
       console.error(`Lỗi copy về ${task.fileName}:`, err);
     }
     emitProgress(task.fileName, task.gameName, i + 1);
@@ -1514,12 +1543,12 @@ export async function listDriveMediaGames(localMediaBaseDir?: string): Promise<D
       let missingFilesCount = 0;
       let missingBytes = 0;
       try {
-        const files = fs.readdirSync(folder.dirPath, { withFileTypes: true })
+        const files = (await fs.promises.readdir(folder.dirPath, { withFileTypes: true }))
           .filter((f) => f.isFile() && MEDIA_EXTS.has(path.extname(f.name).toLowerCase()));
         for (const f of files) {
           let size = 0;
           try {
-            size = fs.statSync(path.join(folder.dirPath, f.name)).size;
+            size = (await fs.promises.stat(path.join(folder.dirPath, f.name))).size;
           } catch {}
           filesCount++;
           totalBytes += size;

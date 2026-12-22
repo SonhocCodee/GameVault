@@ -6,6 +6,33 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-22 16:57] — Máy: MacPro — Branch: dev
+
+### Tóm tắt công việc
+- Sửa lỗi **treo app (`Not Responding`)** khi bấm kéo/quét ảnh từ ổ ảo Google Drive for Desktop (`H:\My Drive\GameVault`):
+  - `src/main/drive.ts`: Thêm `copyFileAsync()` dùng `node:stream/promises` `pipeline()` + ghi `.part` rồi rename nguyên tử (tự xóa `.part` khi abort). Chuyển toàn bộ thao tác quét/stat/copy trong `syncMediaFromLocalGoogleDrive()` và `listDriveMediaGames()` từ đồng bộ (`fs.readdirSync`, `fs.statSync`, `fs.copyFileSync`) sang bất đồng bộ (`fs.promises.*`, stream) để không bao giờ khóa main thread của Electron.
+  - Sửa luôn chuỗi hardcoded `'Đang quét Google Drive ảo (G:)...'` thành `'Đang quét ổ Google Drive Desktop...'`.
+- Sửa thanh dung lượng Google Drive trong `SyncModal.tsx` khi refresh token hết hạn/bị thu hồi: hiện rõ lỗi `"Phiên Google hết hạn — hãy Đăng xuất & Đăng nhập lại"` (kèm `AlertCircle`) thay vì nuốt lỗi im lặng ở nút *"Kiểm tra dung lượng"*.
+- Thêm unit test `copyFileAsync copies atomically and removes .part file when aborted` trong `tests/drive-media.test.js`.
+
+### File chính đã thay đổi
+- `src/main/drive.ts`
+- `src/renderer/components/SyncModal.tsx`
+- `tests/drive-media.test.js`
+- `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS (exit 0)
+- `ELECTRON_RUN_AS_NODE=1 electron.cmd --test tests/auth.test.js tests/drive-media.test.js`: **35/35 PASS**
+- `npm run build`: PASS (exit 0, `4.31s`)
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã push lên `origin/dev`; chưa cắt tag mới (chờ người dùng test thực tế trên `MacPro`).
+- Trên `MacPro` (v1.0.68 hiện tại), nhớ **Đăng xuất → Đăng nhập lại bằng Google** trước để cấp lại refresh token mới và hiện dung lượng 5 TB.
+- Không stage/commit 4 file untracked sẵn có trên `MacPro`.
+
+---
+
 ## [2026-12-22 16:41] — Máy: MacPro — Branch: dev → main (tag `v1.0.68`)
 
 ### Tóm tắt công việc

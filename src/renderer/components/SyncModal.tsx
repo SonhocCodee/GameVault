@@ -92,6 +92,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
   const [driveError, setDriveError] = useState<string | null>(null);
   const [storageQuota, setStorageQuota] = useState<DriveStorageQuota | null>(null);
   const [quotaLoading, setQuotaLoading] = useState<boolean>(false);
+  const [quotaError, setQuotaError] = useState<string | null>(null);
   const [driveDesktopStatus, setDriveDesktopStatus] = useState<GoogleDriveDesktopStatus | null>(null);
   const [driveProgress, setDriveProgress] = useState<DriveMediaProgress | null>(null);
   const [driveGames, setDriveGames] = useState<DriveMediaGameEntry[]>([]);
@@ -114,11 +115,24 @@ export const SyncModal: React.FC<SyncModalProps> = ({
   const fetchQuota = async () => {
     if (window.electronAPI?.getDriveStorageQuota) {
       setQuotaLoading(true);
+      setQuotaError(null);
       try {
         const q = await window.electronAPI.getDriveStorageQuota();
         setStorageQuota(q);
-      } catch (err) {
+      } catch (err: any) {
         console.warn('Failed to fetch Drive storage quota:', err);
+        const raw = String(err?.message || err || '').toLowerCase();
+        if (
+          raw.includes('expired') ||
+          raw.includes('revoked') ||
+          raw.includes('refresh failed') ||
+          raw.includes('401') ||
+          raw.includes('403')
+        ) {
+          setQuotaError('Phiên Google hết hạn — hãy Đăng xuất & Đăng nhập lại');
+        } else {
+          setQuotaError('Không đọc được dung lượng Drive');
+        }
       } finally {
         setQuotaLoading(false);
       }
@@ -539,6 +553,15 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                         {pct}%
                       </span>
                     </>
+                  ) : quotaError ? (
+                    <button
+                      onClick={fetchQuota}
+                      className="text-[11px] text-amber-300 hover:text-amber-200 hover:underline flex items-center gap-1"
+                      title="Bấm để thử đọc lại dung lượng Google Drive"
+                    >
+                      <AlertCircle className="h-3 w-3 shrink-0" />
+                      <span>{quotaError}</span>
+                    </button>
                   ) : (
                     <button
                       onClick={fetchQuota}
