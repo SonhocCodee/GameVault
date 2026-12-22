@@ -2003,13 +2003,24 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   ipcMain.handle('drive:downloadMedia', async (_event, options?: { gameTitle?: string; gameTitles?: string[]; localMediaBaseDir?: string }) => {
     try {
       const localMediaBaseDir = await requireStorage('mediaBaseDir');
-      return await downloadMediaFromDrive({
-        ...options,
-        localMediaBaseDir,
-        onProgress: (prog) => {
-          lifecycle.safeSend('drive:mediaProgress', prog);
-        },
-      });
+      const runDownload = () =>
+        downloadMediaFromDrive({
+          ...options,
+          localMediaBaseDir,
+          onProgress: (prog) => {
+            lifecycle.safeSend('drive:mediaProgress', prog);
+          },
+        });
+      let res = await runDownload();
+      // If nothing was found (e.g. folders were created by Google Drive for Desktop on another PC
+      // and drive.file scope can't see them), offer explicit drive.readonly consent and retry once.
+      if (!res.gamesRestored && !res.cancelled && !hasDriveReadAccess()) {
+        const granted = await requestDriveRead();
+        if (granted) {
+          res = await runDownload();
+        }
+      }
+      return res;
     } finally {
       lifecycle.safeSend('drive:mediaProgress', {
         type: 'download',

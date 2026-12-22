@@ -1466,10 +1466,14 @@ export async function downloadMediaFromDrive(options: {
     const baseDir = resolveMediaRoot(options.localMediaBaseDir);
     fs.mkdirSync(baseDir, { recursive: true });
 
-    // When Google Drive for Desktop is installed, restore directly from the local virtual drive
+    // When Google Drive for Desktop is installed, restore directly from the local virtual drive first.
+    // Fall back to Drive API when the local Drive folder is empty or doesn't contain the requested game.
     const desktopMediaDir = !driveFetchOverride ? getGoogleDriveDesktopMediaDir() : null;
     if (desktopMediaDir && fs.existsSync(desktopMediaDir)) {
-      return syncMediaFromLocalGoogleDrive(desktopMediaDir, baseDir, { ...options, signal });
+      const desktopRes = await syncMediaFromLocalGoogleDrive(desktopMediaDir, baseDir, { ...options, signal });
+      if (desktopRes.gamesRestored > 0 || signal.aborted) {
+        return desktopRes;
+      }
     }
 
     const rootInfo = await resolveDriveMediaRootApi();
@@ -1728,7 +1732,9 @@ export async function listDriveMediaGames(localMediaBaseDir?: string): Promise<D
         });
       }
     }
-    return entries.sort((a, b) => b.missingBytes - a.missingBytes || a.folderName.localeCompare(b.folderName));
+    if (entries.length > 0) {
+      return entries.sort((a, b) => b.missingBytes - a.missingBytes || a.folderName.localeCompare(b.folderName));
+    }
   }
 
   const rootInfo = await resolveDriveMediaRootApi();

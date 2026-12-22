@@ -6,6 +6,31 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-22 16:10] — Máy: MacPro — Branch: dev
+
+### Tóm tắt công việc
+- Sửa triệt để luồng kéo ảnh/video từ Google Drive để hoạt động tốt cho **cả 2 trường hợp** (có cài Google Drive for Desktop và không cài):
+  - `src/main/drive.ts`:
+    - `downloadMediaFromDrive()`: ưu tiên đọc ổ ảo Google Drive for Desktop nếu có, nhưng nếu thư mục Drive Desktop trống hoặc không có game đang tìm (`gamesRestored === 0`), **tự fallback sang Google Drive API**.
+    - `listDriveMediaGames()`: nếu quét ổ Drive Desktop không thấy game nào (`entries.length === 0`), **tự fallback sang Google Drive API**.
+  - `src/main/main.ts`:
+    - `drive:downloadMedia`: nếu kéo không thấy game nào (`!res.gamesRestored && !res.cancelled`) và phiên hiện tại chưa có quyền đọc `drive.readonly`, tự bật hộp thoại `requestDriveRead()` (xin quyền rõ ràng từ Google) và **tự thử kéo lại ngay** sau khi người dùng chấp nhận.
+
+### File chính đã thay đổi
+- `src/main/drive.ts`
+- `src/main/main.ts`
+- `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS (exit 0)
+- `tests/drive-media.test.js` + `tests/auth.test.js`: PASS (33/33)
+- `npm run build`: PASS (exit 0, built in 3.32s)
+
+### Bàn giao cho máy kia (Notes / Next)
+- Trên máy **không cài Google Drive Desktop** (hoặc cài nhưng ổ Drive trống), khi bấm **"Kéo từ Drive"** nếu chưa cấp quyền `drive.readonly`, app sẽ tự hiện hộp thoại hỏi quyền đọc Drive rồi kéo lại luôn.
+- Đảm bảo scope `https://www.googleapis.com/auth/drive.readonly` đã được bật trong Google Cloud Console (OAuth Consent Screen) để Google không chặn khi bấm cấp quyền.
+- Đã push lên `origin/dev` (chưa tạo tag release mới).
+
 ## [2026-12-22 15:46] — Máy: MacPro — Branch: dev
 
 ### Tóm tắt công việc
