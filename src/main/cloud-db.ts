@@ -1,4 +1,4 @@
-import { parsePoe2Catalog } from './poe2-catalog.js';
+import { parsePoe2Catalog } from './poe2-catalog.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';

@@ -1289,6 +1289,91 @@ describe('Zero-Impact Playtime Tracker Suite (R2)', () => {
       assert.equal(tracker.activeSessions.size, 0);
       assert.equal(tracker.getStatus().isTracking, false);
     });
+
+    it('blocks Intel Local Management Service (LMS.exe) from false-matching Last Man Standing', () => {
+      setDiscordDetectableEntries([
+        { id: '363411421553360896', name: 'Last Man Standing', steamId: 506540, exes: ['lms.exe'] },
+      ]);
+
+      // Bare or system/Intel paths must NOT match
+      assert.equal(matchDiscordDetectableGame('LMS.exe', null, 'Lms'), null);
+      assert.equal(matchDiscordDetectableGame('LMS.exe', 'C:\\Program Files (x86)\\Intel\\Intel(R) Management Engine Components\\LMS\\LMS.exe', 'Lms'), null);
+      assert.equal(matchDiscordDetectableGame('LMS.exe', 'C:\\Windows\\System32\\DriverStore\\FileRepository\\lms.exe', 'Lms'), null);
+
+      // Genuine game folder launch SHOULD still disambiguate
+      const genuine = matchDiscordDetectableGame(
+        'LMS.exe',
+        'C:\\SteamLibrary\\steamapps\\common\\Last Man Standing\\LMS.exe',
+        'Lms',
+      );
+      assert.equal(genuine?.title, 'Last Man Standing');
+      assert.equal(genuine?.confidence, 'disambiguated');
+
+      // Tracker treats LMS.exe as ignored system process even if a stale DB row exists
+      db.prepare(`
+        INSERT INTO games (title, exe_name, exe_path, steam_id, status, playtime_minutes)
+        VALUES ('Last Man Standing', 'LMS.exe', NULL, 506540, 'playing', 120)
+      `).run();
+
+      const tracker = new PlaytimeTracker(db, {
+        autoDetectNewGames: true,
+        getForegroundProcess: () => ({ exeName: 'chrome.exe', pid: 100, exePath: null }),
+        getRunningProcesses: () => [
+          { exeName: 'chrome.exe', pid: 100 },
+          { exeName: 'LMS.exe', pid: 701 },
+        ],
+      });
+      assert.equal(tracker.isSystemProcess('LMS.exe'), true);
+
+      tracker.pollOnce(new Date('2026-12-21T04:00:00.000Z'));
+      assert.equal(tracker.activeSessions.size, 0);
+      assert.equal(tracker.getStatus().isTracking, false);
+    });
+
+    it('skips background Discord Detectable auto-registration when process path is in an ignored directory', () => {
+      setDiscordDetectableEntries([
+        { id: 'fake-svc', name: 'Some Random Game', steamId: 999999, exes: ['helpertool.exe'] },
+      ]);
+
+      const paths = new Map([
+        [801, 'C:\\Windows\\System32\\helpertool.exe'],
+        [802, 'C:\\Program Files (x86)\\Intel\\SomeDriver\\helpertool.exe'],
+      ]);
+      const tracker = new PlaytimeTracker(db, {
+        autoDetectNewGames: true,
+        getForegroundProcess: () => ({ exeName: 'chrome.exe', pid: 100, exePath: null }),
+        getRunningProcesses: () => [
+          { exeName: 'chrome.exe', pid: 100 },
+          { exeName: 'helpertool.exe', pid: 801 },
+          { exeName: 'helpertool.exe', pid: 802 },
+        ],
+        getProcessPathByPid: (pid) => paths.get(pid) || null,
+      });
+
+      tracker.pollOnce(new Date('2026-12-21T04:05:00.000Z'));
+      assert.equal(db.prepare('SELECT COUNT(*) as c FROM games').get().c, 0);
+      assert.equal(tracker.activeSessions.size, 0);
+    });
+
+    it('purges misdetected Last Man Standing (LMS.exe) with empty or ignored path while preserving genuine game path', () => {
+      db.prepare(`
+        INSERT INTO games (title, exe_name, exe_path, steam_id, status, playtime_minutes)
+        VALUES
+          ('Last Man Standing', 'LMS.exe', NULL, 506540, 'playing', 400),
+          ('Last Man Standing Intel', 'LMS.exe', 'C:\\Program Files (x86)\\Intel\\Intel(R) Management Engine Components\\LMS\\LMS.exe', 506540, 'playing', 200),
+          ('Last Man Standing Real', 'LMS.exe', 'D:\\SteamLibrary\\steamapps\\common\\Last Man Standing\\LMS.exe', 506540, 'playing', 50)
+      `).run();
+
+      const removed = cleanupNonGameEntries(db);
+      assert.equal(removed, 2);
+
+      const remaining = db.prepare('SELECT title FROM games').all();
+      assert.deepEqual(remaining.map((r) => r.title), ['Last Man Standing Real']);
+
+      const tombstone = db.prepare('SELECT title, exe_name FROM deleted_games WHERE title = ?').get('Last Man Standing');
+      assert.ok(tombstone);
+      assert.equal(tombstone.exe_name, 'LMS.exe');
+    });
   });
 
   describe('Auto-Pause (>=14 days idle) & Auto-Resume on Play', () => {

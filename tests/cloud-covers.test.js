@@ -49,7 +49,7 @@ describe('Central Cloud Game Covers & Image Persistence Architecture', () => {
       {
         sessionToken: adminToken,
         expiresAt: Date.now() + 3600 * 1000,
-        user: { uid: 'admin_pawpaw', email: 'son6232000@gmail.com', displayName: 'PawPaw', photoUrl: '' },
+        user: { uid: 'admin_pawpaw', email: 'son62320@gmail.com', displayName: 'PawPaw', photoUrl: '' },
         google: { accessToken: '', refreshToken: '', expiresAt: 0, scope: '' },
         updatedAt: new Date().toISOString(),
       },
@@ -74,7 +74,7 @@ describe('Central Cloud Game Covers & Image Persistence Architecture', () => {
     );
 
     adminToken = await createTestSessionToken(
-      { uid: 'admin_pawpaw', email: 'son6232000@gmail.com', displayName: 'PawPaw' },
+      { uid: 'admin_pawpaw', email: 'son62320@gmail.com', displayName: 'PawPaw' },
       env.SESSION_SECRET
     );
 
@@ -419,7 +419,7 @@ describe('Central Cloud Game Covers & Image Persistence Architecture', () => {
       assert.ok(data.error.includes('Admin access required'));
     });
 
-    test('3.3: Admin user (son6232000@gmail.com) can list and search game covers with pagination', async () => {
+    test('3.3: Admin user (son62320@gmail.com) can list and search game covers with pagination', async () => {
       // Seed some game covers
       await d1.prepare(`
         INSERT INTO game_covers (game_key, title, steam_id, cover_url, banner_url, updated_at)
@@ -526,7 +526,7 @@ describe('Central Cloud Game Covers & Image Persistence Architecture', () => {
           expiresAt: Date.now() + 3600 * 1000,
           user: {
             uid: 'admin_pawpaw',
-            email: 'son6232000@gmail.com',
+            email: 'son62320@gmail.com',
             displayName: 'PawPaw',
           },
         },
@@ -738,7 +738,7 @@ describe('Central Cloud Game Covers & Image Persistence Architecture', () => {
         {
           sessionToken: adminToken,
           expiresAt: Date.now() + 3600 * 1000,
-          user: { uid: 'admin_pawpaw', email: 'son6232000@gmail.com', displayName: 'PawPaw' },
+          user: { uid: 'admin_pawpaw', email: 'son62320@gmail.com', displayName: 'PawPaw' },
         },
         { userDataDir: tmpUserDataDir }
       );

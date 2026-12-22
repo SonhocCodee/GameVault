@@ -1,3 +1,4 @@
+import { isAdminEmail } from '../../src/shared/types.ts';
 import type { Env, AuthUser, UserProfile } from './types.ts';
 import { jsonResponse, errorResponse, PayloadTooLargeError, readJsonBody } from './utils.ts';
 
@@ -226,8 +227,7 @@ export function isAdminUser(user: AuthUser | null, env?: Env): boolean {
   const configured = env?.ADMIN_EMAILS
     ? env.ADMIN_EMAILS.split(',').map(s => s.trim().toLowerCase())
     : [];
-  const allowed = new Set(['son6232000@gmail.com', 'dlhoangsonw@gmail.com', ...configured]);
-  return allowed.has(user.email.toLowerCase().trim());
+  return isAdminEmail(user.email) || configured.includes(user.email.toLowerCase().trim());
 }
 
 export async function verifyGoogleIdToken(

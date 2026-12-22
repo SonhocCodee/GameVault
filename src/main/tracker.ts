@@ -181,6 +181,44 @@ export function getForegroundProcessInfo(): {
   return { exeName: null, pid: 0, exePath: null };
 }
 
+/**
+ * Resolves the full executable path for a running PID via `QueryFullProcessImageNameW`.
+ * Returns `null` if unavailable (non-Windows, insufficient privilege, or exited process).
+ */
+export function getProcessPathByPid(pid: number): string | null {
+  if (!win32Ready || !OpenProcess || !QueryFullProcessImageNameW || !CloseHandle) {
+    return null;
+  }
+  if (!pid || pid <= 4) {
+    return null;
+  }
+
+  let hProcess: any = null;
+  try {
+    hProcess = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+    if (!hProcess) return null;
+
+    const buf = Buffer.alloc(1024);
+    const sizePtr = [512];
+    if (QueryFullProcessImageNameW(hProcess, 0, buf, sizePtr)) {
+      const fullPath = buf
+        .toString('utf16le', 0, sizePtr[0] * 2)
+        .replace(/\0.*$/, '')
+        .trim();
+      return fullPath || null;
+    }
+  } catch {
+    // Non-throwing guarantee for background polling
+  } finally {
+    if (hProcess) {
+      try {
+        CloseHandle(hProcess);
+      } catch {}
+    }
+  }
+  return null;
+}
+
 export interface RunningProcessInfo {
   exeName: string;
   pid: number;
@@ -379,6 +417,8 @@ export function isNonGameAppDirectory(exePath?: string | null): boolean {
     lower.includes('\\syswow64') ||
     lower.includes('\\program files\\common files') ||
     lower.includes('\\program files (x86)\\common files') ||
+    lower.includes('\\program files\\intel\\') ||
+    lower.includes('\\program files (x86)\\intel\\') ||
     lower.includes('\\microsoft\\') ||
     lower.includes('\\windowsapps\\') ||
     lower.includes('\\appdata\\local\\programs\\') ||
@@ -533,6 +573,7 @@ export interface TrackerOptions {
   maxMissingPollsBeforeClose?: number;
   getForegroundProcess?: () => { exeName: string | null; pid: number; exePath: string | null };
   getRunningProcesses?: () => RunningProcessInfo[] | null;
+  getProcessPathByPid?: (pid: number) => string | null;
 }
 
 /**
@@ -553,6 +594,7 @@ export class PlaytimeTracker {
   private foregroundProcessProvider: () => { exeName: string | null; pid: number; exePath: string | null } =
     getForegroundProcessInfo;
   private runningProcessesProvider: () => RunningProcessInfo[] | null = getRunningProcesses;
+  private processPathProvider: (pid: number) => string | null = getProcessPathByPid;
   public onGameAutoDetected?: (game: Game) => void;
   /** Fired when a tracked game's cover art resolves in the background. */
   public onCoversUpdated?: (game: Game) => void;
@@ -806,6 +848,7 @@ export class PlaytimeTracker {
     'language_server.exe',
     'tailscale-ipn.exe',
     'onedrive.sync.service.exe',
+    'lms.exe', // Intel Local Management Service (collides with Last Man Standing)
   ]);
 
   constructor(customDb?: DatabaseSync, options?: TrackerOptions) {
@@ -821,6 +864,9 @@ export class PlaytimeTracker {
     }
     if (options?.getRunningProcesses) {
       this.runningProcessesProvider = options.getRunningProcesses;
+    }
+    if (options?.getProcessPathByPid) {
+      this.processPathProvider = options.getProcessPathByPid;
     }
   }
 
@@ -1702,7 +1748,11 @@ export class PlaytimeTracker {
                 (discordMatch.confidence === 'exe' ||
                   (isNamedUnrealShipping && discordMatch.confidence === 'disambiguated'))
               ) {
-                game = this.autoRegisterNewGame(proc.exeName, null);
+                const procExePath = this.processPathProvider(proc.pid);
+                if (procExePath && this.isPathIgnored(procExePath)) {
+                  continue;
+                }
+                game = this.autoRegisterNewGame(proc.exeName, procExePath);
                 if (game) {
                   const list = byExe.get(exeKey);
                   if (list) list.push(game);
@@ -1947,8 +1997,14 @@ export function cleanupNonGameEntries(customDb?: DatabaseSync): number {
 
   try {
     const rows = db
-      .prepare('SELECT id, title, exe_name, steam_id FROM games')
-      .all() as Array<{ id: number; title: string; exe_name: string | null; steam_id: number | null }>;
+      .prepare('SELECT id, title, exe_name, exe_path, steam_id FROM games')
+      .all() as Array<{
+      id: number;
+      title: string;
+      exe_name: string | null;
+      exe_path: string | null;
+      steam_id: number | null;
+    }>;
 
     const cols = db.prepare('PRAGMA table_info(deleted_games)').all() as Array<{ name: string }>;
     const hasExtendedTombstone =
@@ -1976,19 +2032,24 @@ export function cleanupNonGameEntries(customDb?: DatabaseSync): number {
     for (const row of rows) {
       const title = String(row.title || '').trim();
       const exeName = String(row.exe_name || '').trim();
+      const exePath = String(row.exe_path || '').trim();
       const hasValidSteamId =
         typeof row.steam_id === 'number' && row.steam_id > 0 && row.steam_id < 2147483647;
       const isNonGameTitle = title.length > 0 && NON_GAME_TITLE_REGEX.test(title);
       const isNonGameExe =
         exeName.length > 0 &&
         (KNOWN_LAUNCHER_OR_CLIENT_REGEX.test(exeName) || INSTALLER_OR_TOOL_EXE_REGEX.test(exeName));
+      const isFalseMatchedService =
+        exeName.toLowerCase() === 'lms.exe' && (!exePath || isIgnoredDesktopPath(exePath));
 
-      if (hasValidSteamId && !isNonGameTitle) continue;
-      if (!isNonGameTitle && !isNonGameExe) continue;
+      if (!isFalseMatchedService) {
+        if (hasValidSteamId && !isNonGameTitle) continue;
+        if (!isNonGameTitle && !isNonGameExe) continue;
+      }
 
       if (title) {
         // Never blacklist a shared runtime exe (like nw.exe) when purging a title-only junk row.
-        const tombstoneExe = isNonGameExe ? (row.exe_name || null) : null;
+        const tombstoneExe = isNonGameExe || isFalseMatchedService ? (row.exe_name || null) : null;
         if (hasExtendedTombstone) {
           const steamId = hasValidSteamId ? row.steam_id : null;
           const slug = title.toLowerCase().replace(/[^a-z0-9]/g, '');

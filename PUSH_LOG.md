@@ -6,6 +6,12 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## 2026-12-22 | v1.0.67
+
+- Share the admin email check across desktop and Worker. Deliver admin posts to all eligible accounts while preserving blocks and suspensions.
+- Include the PoE2 v5 catalog and prevent Intel LMS.exe from being tracked as a game.
+- Keep the pending game key migration and catalog consolidation out of this release.
+
 ## [2026-12-21 08:52] — Máy: Windows — Branch: dev
 
 ### Tóm tắt công việc

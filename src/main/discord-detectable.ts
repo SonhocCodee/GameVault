@@ -150,6 +150,8 @@ export const GENERIC_GAME_EXE_NAMES = new Set([
   'ffprobe.exe',
   'magick.exe',
   'convert.exe',
+  // System services / CLI tools whose short exe names collide with Discord Detectable games
+  'lms.exe', // Intel Local Management Service / LM Studio CLI vs. Last Man Standing
 ]);
 
 /** Non-game titles that sometimes appear in Discord's detectable list */

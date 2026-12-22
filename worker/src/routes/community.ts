@@ -2904,8 +2904,8 @@ async function handleNowPlayingActivityAction(
        WHERE p.id=? AND COALESCE(cp.suspended,0)=0
          AND NOT EXISTS(SELECT 1 FROM community_blocks b WHERE
            (b.uid=u.uid AND b.blocked_uid=p.uid) OR (b.uid=p.uid AND b.blocked_uid=u.uid))
-       LIMIT 500`,
-    ).bind(id));
+       LIMIT ?`,
+    ).bind(id, isAdminUser(user, env) ? -1 : 500));
     const result = await env.DB.batch(stmts);
     // Cloudflare D1 meta.changes includes rows written by AFTER INSERT triggers
     // (e.g. shop_post_reward on the user's first post of the day), so a single

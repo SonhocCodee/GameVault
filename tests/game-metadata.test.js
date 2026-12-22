@@ -21,7 +21,7 @@ async function fixture(extraEnv = {}) {
   for (const uid of ["alice", "admin"]) {
     tokens[uid] = await createTestSessionToken({
       uid,
-      email: uid === "admin" ? "son6232000@gmail.com" : `${uid}@example.com`,
+      email: uid === "admin" ? "son62320@gmail.com" : `${uid}@example.com`,
       displayName: `${uid}@example.com`,
     });
     d1.sqlite

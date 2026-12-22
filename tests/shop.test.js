@@ -12,7 +12,7 @@ async function fixture() {
   const tokens = {};
   const users = ['alice', 'bob', 'carol', 'dave', 'new-player', 'admin'];
   for (const uid of users) {
-    const email = uid === 'admin' ? 'son6232000@gmail.com' : `${uid}@example.com`;
+    const email = uid === 'admin' ? 'son62320@gmail.com' : `${uid}@example.com`;
     tokens[uid] = await createTestSessionToken({ uid, email });
     d1.sqlite.prepare(`INSERT INTO users(uid,email,display_name,created_at)
       VALUES (?,?,?,CASE WHEN ?='new-player' THEN datetime('now') ELSE datetime('now','-2 days') END)`)

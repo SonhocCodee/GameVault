@@ -10,7 +10,7 @@ async function fixture(t) {
   t.after(() => d1.sqlite.close());
   const adminToken = await createTestSessionToken({
     uid: "sticker-admin",
-    email: "son6232000@gmail.com",
+    email: "son62320@gmail.com",
     displayName: "Sticker admin",
   });
   const userToken = await createTestSessionToken({

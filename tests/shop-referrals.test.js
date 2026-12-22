@@ -13,7 +13,7 @@ async function fixture(shared = false) {
   db.exec("UPDATE shop_config SET enabled=1,launched_at=datetime('now','-6 days')");
   const tokens = {};
   for (const uid of ['a','b','admin']) {
-    const email = uid==='admin'?'son6232000@gmail.com':uid+'@example.com';
+    const email = uid==='admin'?'son62320@gmail.com':uid+'@example.com';
     db.prepare('INSERT INTO users(uid,email) VALUES(?,?)').run(uid,email);
     tokens[uid] = await createTestSessionToken({uid,email});
   }

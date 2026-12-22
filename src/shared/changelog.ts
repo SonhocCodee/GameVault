@@ -14,6 +14,19 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.67',
+    date: '2026-12-22',
+    summary: 'Cập nhật thông báo từ quản trị viên, Việt hóa PoE 2 và nhận diện trò chơi.',
+    improvements: [
+      'Bài đăng của quản trị viên hiện gửi thông báo đến mọi thành viên đủ điều kiện, kể cả khi cộng đồng vượt 500 người.',
+    ],
+    fixes: [
+      'Đồng bộ danh sách quản trị viên giữa ứng dụng và máy chủ.',
+      'Việt hóa PoE 2 v5 giữ nguyên tên nhóm vật phẩm tiếng Anh để tương thích với bộ lọc NeverSink.',
+      'Sửa lỗi nhận nhầm dịch vụ Intel LMS.exe thành trò chơi Last Man Standing.',
+    ],
+  },
+  {
     version: '1.0.66',
     date: '2026-12-21',
     summary: 'Tối ưu ảnh tìm kiếm Steam đa CDN, cải thiện thông báo cộng đồng realtime, chặn cài Việt hóa PoE 2 trên GGG Launcher và nâng cấp thống kê Điện năng.',

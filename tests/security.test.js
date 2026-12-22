@@ -256,7 +256,7 @@ describe('Security Hardening Regression Suite', () => {
         new Request('http://localhost/api/auth/google', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ idToken: 'mock:{"uid":"attacker","email":"son6232000@gmail.com"}' }),
+          body: JSON.stringify({ idToken: 'mock:{"uid":"attacker","email":"son62320@gmail.com"}' }),
         }),
         prodEnv
       );

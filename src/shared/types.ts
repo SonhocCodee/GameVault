@@ -797,7 +797,7 @@ export interface AdminUpdateCoverPayload {
   sourceBannerUrl?: string | null;
 }
 
-export const ADMIN_EMAILS = ['son6232000@gmail.com', 'dlhoangsonw@gmail.com'];
+export const ADMIN_EMAILS = ['son62320@gmail.com', 'dlhoangsonw@gmail.com'];
 
 export function isAdminEmail(email?: string | null): boolean {
   if (!email) return false;

@@ -19,7 +19,7 @@ async function fixture() {
   for (const uid of ["alice", "bob", "carol", "admin"]) {
     tokens[uid] = await createTestSessionToken({
       uid,
-      email: uid === "admin" ? "son6232000@gmail.com" : `${uid}@example.com`,
+      email: uid === "admin" ? "son62320@gmail.com" : `${uid}@example.com`,
       displayName: `${uid}@example.com`,
     });
     d1.sqlite
@@ -791,6 +791,24 @@ test("post ownership, numeric limits and duplicate likes are enforced", async ()
     400,
   );
 });
+test("both admins reach every eligible reader beyond 500 without notifying blocked or suspended users", async () => {
+  for (const email of ["son62320@gmail.com", "dlhoangsonw@gmail.com"]) {
+    const { d1, tokens, call } = await fixture();
+    tokens.admin = await createTestSessionToken({ uid: "admin", email, displayName: "Admin" });
+    d1.sqlite.exec(`INSERT INTO community_blocks(uid,blocked_uid) VALUES ('bob','admin'),('admin','carol');
+      INSERT INTO community_profiles(uid,nickname,suspended) VALUES ('alice','alice',1);
+      WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<502)
+      INSERT INTO users(uid) SELECT 'reader_' || i FROM n;`);
+    const response = await call("/posts", "POST", post, "admin");
+    assert.equal(response.status, 201);
+    const { id } = await response.json();
+    const rows = d1.sqlite.prepare("SELECT uid FROM community_notifications WHERE post_id=? AND kind='new_post'").all(id);
+    assert.equal(rows.length, 502);
+    assert.equal(new Set(rows.map(r => r.uid)).size, 502);
+    assert.ok(rows.every(r => r.uid.startsWith("reader_")));
+  }
+});
+
 test("publishing notifies up to 500 eligible users in one statement and read markers are idempotent", async () => {
   const f = await fixture();
   const db = f.d1.sqlite;
