@@ -6,6 +6,27 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-22 15:46] — Máy: MacPro — Branch: dev
+
+### Tóm tắt công việc
+- Cải thiện giao diện dung lượng Google Drive trong `SyncModal.tsx`:
+  - Đưa thanh **dung lượng Google Drive** ra cố định ngay dưới thanh tab của modal Đồng bộ (mở vào thấy ngay, không còn bị giấu trong tab 2).
+  - Hiển thị thêm nhãn **Còn trống ...** (`limitBytes - usageBytes`) bên cạnh `Đã dùng / Tổng` và `%`.
+  - Gọi `detectGoogleDriveDesktop()` khi mở modal để hiển thị đúng đường dẫn ổ Google Drive thực tế (vd: `H:\My Drive\GameVault`) và nhãn tab `Gom ảnh` thay vì hardcode `G:`.
+  - Bỏ card dung lượng bị lặp trong tab `Ảnh & Video (Google Drive)`.
+
+### File chính đã thay đổi
+- `src/renderer/components/SyncModal.tsx`
+- `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS (exit 0)
+- `npm run build`: PASS (exit 0, built in 3.82s)
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã push lên nhánh `dev` (chưa tạo tag release mới).
+- Các file untracked có sẵn (`HANDOFF_POE2_LAUNCHER.md`, `scripts/pack-poe2-patch.mjs`, `scripts/test-poe2-patch.mjs`, `tests/worker-discovery-igdb.test.js`) không được đưa vào commit.
+
 ## 2026-12-22 | v1.0.67
 
 - Share the admin email check across desktop and Worker. Deliver admin posts to all eligible accounts while preserving blocks and suspensions.

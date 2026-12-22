@@ -31,6 +31,7 @@ import type {
   DriveStorageQuota,
   DriveMediaProgress,
   AuthStatus,
+  GoogleDriveDesktopStatus,
 } from '../../shared/types.js';
 
 function formatBytes(bytes: number): string {
@@ -40,6 +41,16 @@ function formatBytes(bytes: number): string {
   const mb = bytes / (1024 * 1024);
   if (mb >= 1) return `${mb.toFixed(1)} MB`;
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function formatQuotaFree(limitBytes: number, usageBytes: number): string | null {
+  if (!limitBytes || limitBytes <= 0) return null;
+  const freeBytes = Math.max(0, limitBytes - usageBytes);
+  const tb = freeBytes / (1024 * 1024 * 1024 * 1024);
+  if (tb >= 1) return `${tb.toFixed(2)} TB`;
+  const gb = freeBytes / (1024 * 1024 * 1024);
+  if (gb >= 1) return `${gb.toFixed(2)} GB`;
+  return formatBytes(freeBytes);
 }
 
 export interface SyncModalProps {
@@ -81,6 +92,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
   const [driveError, setDriveError] = useState<string | null>(null);
   const [storageQuota, setStorageQuota] = useState<DriveStorageQuota | null>(null);
   const [quotaLoading, setQuotaLoading] = useState<boolean>(false);
+  const [driveDesktopStatus, setDriveDesktopStatus] = useState<GoogleDriveDesktopStatus | null>(null);
   const [driveProgress, setDriveProgress] = useState<DriveMediaProgress | null>(null);
   const [driveGames, setDriveGames] = useState<DriveMediaGameEntry[]>([]);
   const [driveGamesLoading, setDriveGamesLoading] = useState<boolean>(false);
@@ -141,6 +153,11 @@ export const SyncModal: React.FC<SyncModalProps> = ({
       if (window.electronAPI?.getGames) {
         window.electronAPI.getGames().then((games) => {
           setGamesList(games || []);
+        }).catch(console.error);
+      }
+      if (window.electronAPI?.detectGoogleDriveDesktop) {
+        window.electronAPI.detectGoogleDriveDesktop().then((st) => {
+          setDriveDesktopStatus(st);
         }).catch(console.error);
       }
 
@@ -464,9 +481,81 @@ export const SyncModal: React.FC<SyncModalProps> = ({
             }`}
           >
             <Zap className="h-4 w-4 text-amber-400" />
-            <span>Gom ảnh (C: ➔ E: &amp; G:)</span>
+            <span>
+              Gom ảnh (C: ➔ E:{driveDesktopStatus?.mountedDrive ? ` & ${driveDesktopStatus.mountedDrive}` : ' & Drive'})
+            </span>
           </button>
         </div>
+
+        {/* Always-visible Google Drive Storage Quota Strip */}
+        {isLoggedIn && (() => {
+          const freeText = storageQuota ? formatQuotaFree(storageQuota.limitBytes, storageQuota.usageBytes) : null;
+          const drivePathLabel = driveDesktopStatus?.suggestedMediaDir || 'Drive của tôi / GameVault';
+          const pct = storageQuota?.percentUsed || 0;
+          return (
+            <div className="border-b border-amd-border bg-amd-dark/90 px-6 py-2.5 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <HardDrive className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                  <span className="font-bold text-white shrink-0">Google Drive</span>
+                  <span className="hidden sm:inline text-[11px] text-amd-muted truncate" title={drivePathLabel}>
+                    ({drivePathLabel})
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {quotaLoading ? (
+                    <span className="text-[11px] text-amd-muted flex items-center gap-1.5 font-mono">
+                      <Loader2 className="h-3 w-3 animate-spin text-emerald-400" />
+                      <span>Đang đọc dung lượng...</span>
+                    </span>
+                  ) : storageQuota ? (
+                    <>
+                      <span className="font-mono text-[11px] text-amd-muted">
+                        Đã dùng <strong className="text-white">{storageQuota.formattedUsage}</strong> / {storageQuota.formattedLimit}
+                      </span>
+                      {freeText && (
+                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[11px] font-bold text-emerald-300 border border-emerald-500/30">
+                          Còn trống {freeText}
+                        </span>
+                      )}
+                      <span className="rounded bg-amd-card px-1.5 py-0.5 font-mono text-[10px] font-bold text-amd-muted border border-amd-border">
+                        {pct}%
+                      </span>
+                    </>
+                  ) : (
+                    <button
+                      onClick={fetchQuota}
+                      className="text-[11px] text-emerald-400 hover:underline flex items-center gap-1"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      <span>Kiểm tra dung lượng</span>
+                    </button>
+                  )}
+                  <button
+                    onClick={fetchQuota}
+                    disabled={quotaLoading}
+                    className="rounded p-1 text-amd-muted hover:text-emerald-400 hover:bg-amd-card disabled:opacity-50 transition-colors"
+                    title="Làm mới dung lượng Drive"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${quotaLoading ? 'animate-spin' : ''}`} />
+                  </button>
+                </div>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1e2230]">
+                <div
+                  className={`h-full transition-all duration-300 ${
+                    pct > 90
+                      ? 'bg-rose-500'
+                      : pct > 75
+                      ? 'bg-amber-500'
+                      : 'bg-emerald-500'
+                  }`}
+                  style={{ width: `${Math.min(100, Math.max(storageQuota ? 1 : 0, pct))}%` }}
+                />
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Content Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-5">
@@ -652,67 +741,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                 </div>
               )}
 
-              {/* Drive Storage Quota Card (Dung lượng X GB / Y GB, %) */}
-              {isLoggedIn && (
-                <div className="rounded-xl border border-amd-border bg-amd-dark p-4 space-y-3">
-                  <div className="flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2">
-                      <HardDrive className="h-4 w-4 text-emerald-400" />
-                      <span className="font-bold text-white">Dung lượng Google Drive cá nhân</span>
-                    </div>
-                    {quotaLoading ? (
-                      <span className="text-xs text-amd-muted flex items-center gap-1.5 font-mono">
-                        <Loader2 className="h-3 w-3 animate-spin text-emerald-400" />
-                        <span>Đang đọc dung lượng...</span>
-                      </span>
-                    ) : storageQuota ? (
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-bold text-emerald-400">
-                          {storageQuota.formattedUsage} / {storageQuota.formattedLimit}
-                        </span>
-                        <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-400 border border-emerald-500/30">
-                          {storageQuota.percentUsed}%
-                        </span>
-                      </div>
-                    ) : (
-                      <button
-                        onClick={fetchQuota}
-                        className="text-xs text-emerald-400 hover:underline flex items-center gap-1"
-                      >
-                        <RefreshCw className="h-3 w-3" />
-                        <span>Kiểm tra dung lượng</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Quota Progress Bar */}
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-[#1e2230]">
-                    <div
-                      className={`h-full transition-all duration-300 ${
-                        (storageQuota?.percentUsed || 0) > 90
-                          ? 'bg-rose-500'
-                          : (storageQuota?.percentUsed || 0) > 75
-                          ? 'bg-amber-500'
-                          : 'bg-emerald-500'
-                      }`}
-                      style={{ width: `${Math.min(100, Math.max(storageQuota ? 1 : 0, storageQuota?.percentUsed || 0))}%` }}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between text-[11px] text-amd-muted">
-                    <span>Thư mục hiển thị: <strong className="text-emerald-400">Drive của tôi / GameVault</strong> (hoặc ổ ảo <strong className="text-emerald-400">G:\My Drive\GameVault</strong>)</span>
-                    <button
-                      onClick={fetchQuota}
-                      disabled={quotaLoading}
-                      className="text-emerald-400 hover:text-emerald-300 hover:underline flex items-center gap-1 text-[11px] disabled:opacity-50"
-                      title="Làm mới dung lượng Drive"
-                    >
-                      <RefreshCw className={`h-3 w-3 ${quotaLoading ? 'animate-spin' : ''}`} />
-                      <span>Làm mới</span>
-                    </button>
-                  </div>
-                </div>
-              )}
+              {/* Drive Storage Quota is shown in the persistent header strip above */}
 
               {/* Real-time Transfer Progress Box (Upload or Download) */}
               {(driveUploading || driveDownloading) && (
