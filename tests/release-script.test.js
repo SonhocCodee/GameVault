@@ -34,14 +34,14 @@ test('parseArgs parses flags and values', () => {
   assert.throws(() => parseArgs(['--patch']), /Thieu duong dan/);
 });
 
-test('parseLatestPoe2Spec reads v3 spec consistently from translation.ts and poe2-patch.ts', () => {
+test('parseLatestPoe2Spec selects the v5 Worker release over the embedded fallback', () => {
   const spec = parseLatestPoe2Spec(REPO_ROOT);
-  assert.equal(spec.version, 'v3');
-  assert.equal(spec.tag, 'poe2-27434897-v3');
-  assert.equal(spec.assetName, 'poe2-27434897-v3.bin');
-  assert.equal(spec.expectedSize, 43954166);
-  assert.equal(spec.payloadSize, 43954166);
-  assert.equal(spec.deltaSize, 25291238);
+  assert.equal(spec.version, 'v5');
+  assert.equal(spec.tag, 'poe2-27434897-v5');
+  assert.equal(spec.assetName, 'poe2-27434897-v5.bin');
+  assert.equal(spec.expectedSize, 78430882);
+  assert.equal(spec.payloadSize, 78430882);
+  assert.equal(spec.deltaSize, 59767954);
 });
 
 test('verifyPatchPayload rejects wrong length and wrong hash', () => {
