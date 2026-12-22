@@ -13,17 +13,22 @@ const statsSql = `SELECT
     date(?, 'weekday 0','-6 days') AND date(?, 'weekday 0')) AS weeklyDays
   FROM shop_activity WHERE uid=?`;
 
-export async function missionProgress(env: Env, uid: string, day: string): Promise<NonNullable<ShopState['missions']>> {
-  const [stats, earned] = await Promise.all([
-    env.DB.prepare(statsSql).bind(day, day, uid).first<{ totalSeconds: number; activeDays: number; weeklyDays: number }>(),
-    env.DB.prepare("SELECT source_id FROM shop_ledger WHERE uid=? AND reason='onboarding'")
-      .bind(uid).all<{ source_id: string }>(),
-  ]);
+export function missionQueries(env: Env, uid: string, day: string) {
+  return [
+    env.DB.prepare(statsSql).bind(day, day, uid),
+    env.DB.prepare("SELECT source_id FROM shop_ledger WHERE uid=? AND reason='onboarding'").bind(uid),
+  ];
+}
+
+export function missionProgress(
+  stats: { totalSeconds: number; activeDays: number; weeklyDays: number } | undefined,
+  earned: { source_id: string }[],
+): NonNullable<ShopState['missions']> {
   return {
     weeklyDays: stats?.weeklyDays ?? 0,
     totalMinutes: Math.floor((stats?.totalSeconds ?? 0) / 60),
     activeDays: stats?.activeDays ?? 0,
-    onboarding: earned.results?.map(row => row.source_id) ?? [],
+    onboarding: earned.map(row => row.source_id),
   };
 }
 

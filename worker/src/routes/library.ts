@@ -16,11 +16,16 @@ import {
   normalizePlaytimeTotal,
 } from '../../../src/shared/playtime.ts';
 import { isNonGameEntry, isNonGameKey } from '../../../src/shared/non-game-filter.ts';
+import { isBannedPubgGame } from '../../../src/shared/banned-games.ts';
+import { isAccountBanned } from '../account-bans.ts';
 import { getBlockedGameKeysForList } from '../blocked-games.ts';
 import {
+  canonicalGameKey,
   canonicalNonSteamGameKey,
   canonicalNonSteamGameKeySql,
   canonicalNonSteamGameTitle,
+  isValidSteamId,
+  normalizeTitleForDedup,
 } from '../../../src/shared/game-identity.ts';
 
 const VALID_STATUSES = new Set<GameLibraryStatus>([
@@ -342,6 +347,9 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
   if (!user) {
     return errorResponse('Unauthorized', 401);
   }
+  if (await isAccountBanned(env, user.uid)) {
+    return errorResponse('ACCOUNT_BANNED: Tài khoản đang bị cấm do phát hiện chơi PUBG.', 403);
+  }
   const limited = await checkRateLimit(env.ACCOUNT_WRITE_RATE_LIMITER, `library-sync:${user.uid}`);
   if (limited) return limited;
 
@@ -501,6 +509,13 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
       AND LOWER(TRIM(title)) = LOWER(TRIM(?))
   `);
 
+  const dedupeSteamAliasStmt = env.DB.prepare(`
+    DELETE FROM user_library
+    WHERE uid = ?
+      AND game_key = ?
+      AND game_key != ?
+  `);
+
   const propagateSteamDeleteStmt = env.DB.prepare(`
     UPDATE user_library
     SET is_deleted = 1,
@@ -526,19 +541,17 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
   `);
 
   const steamIdByLowerTitle = new Map<string, number>();
-  const unresolvedTitles = Array.from(
-    new Set(
-      items
-        .filter(
-          (it: any) =>
-            typeof it?.gameKey === 'string' &&
-            it.gameKey.trim().startsWith('t_') &&
-            !(Number(it?.steamId) > 0) &&
-            typeof it?.title === 'string' &&
-            it.title.trim().length >= 3
-        )
-        .map((it: any) => it.title.trim().toLowerCase())
-    )
+  const steamIdByNormTitle = new Map<string, number>();
+  const unresolvedItems = items.filter(
+    (it: any) =>
+      typeof it?.gameKey === 'string' &&
+      it.gameKey.trim().startsWith('t_') &&
+      !isValidSteamId(it?.steamId) &&
+      typeof it?.title === 'string' &&
+      it.title.trim().length >= 3
+  );
+  const unresolvedTitles: string[] = Array.from(
+    new Set<string>(unresolvedItems.map((it: any) => String(it.title).trim().toLowerCase()))
   ).slice(0, 60);
   if (unresolvedTitles.length > 0) {
     try {
@@ -547,14 +560,42 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
         `SELECT LOWER(TRIM(title)) AS ltitle, steam_id FROM game_covers WHERE steam_id > 0 AND steam_id < 2147483647 AND LOWER(TRIM(title)) IN (${ph})`
       ).bind(...unresolvedTitles).all<{ ltitle: string; steam_id: number }>();
       for (const row of coverMatches.results || []) {
-        if (row.ltitle && row.steam_id && !steamIdByLowerTitle.has(row.ltitle)) {
-          steamIdByLowerTitle.set(row.ltitle, Number(row.steam_id));
+        const sid = isValidSteamId(row.steam_id);
+        if (row.ltitle && sid && !steamIdByLowerTitle.has(row.ltitle)) {
+          steamIdByLowerTitle.set(row.ltitle, sid);
+        }
+      }
+      const stillUnresolved = unresolvedTitles.filter((t) => !steamIdByLowerTitle.has(t));
+      if (stillUnresolved.length > 0) {
+        const wantedNorms = new Set(stillUnresolved.map((t) => normalizeTitleForDedup(t)).filter((n) => n.length >= 4));
+        if (wantedNorms.size > 0) {
+          const allSteamCovers = await env.DB.prepare(
+            'SELECT title, steam_id FROM game_covers WHERE steam_id > 0 AND steam_id < 2147483647'
+          ).all<{ title: string; steam_id: number }>();
+          for (const row of allSteamCovers.results || []) {
+            const sid = isValidSteamId(row.steam_id);
+            if (!sid || !row.title) continue;
+            const norm = normalizeTitleForDedup(row.title);
+            if (wantedNorms.has(norm) && !steamIdByNormTitle.has(norm)) {
+              steamIdByNormTitle.set(norm, sid);
+            }
+          }
         }
       }
     } catch {
       // Non-fatal: continue with client-provided keys if lookup fails
     }
   }
+
+  const lookupResolvedSteamId = (rawKey: string, rawTitle: string, rawSteamId: number | null): number | null => {
+    const valid = isValidSteamId(rawSteamId);
+    if (valid) return valid;
+    if (!rawKey.startsWith('t_') || !rawTitle) return null;
+    const exact = steamIdByLowerTitle.get(rawTitle.toLowerCase());
+    if (exact) return exact;
+    const norm = normalizeTitleForDedup(rawTitle);
+    return norm ? steamIdByNormTitle.get(norm) ?? null : null;
+  };
 
   const candidateBlockedKeys: string[] = [];
   for (const item of items) {
@@ -565,10 +606,8 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
       candidateBlockedKeys.push(canonicalNonSteamGameKey(rawKey));
     }
     const rawTitle = typeof item.title === 'string' ? item.title.trim() : '';
-    const mappedSteamId = rawKey.startsWith('t_') && rawTitle
-      ? steamIdByLowerTitle.get(rawTitle.toLowerCase())
-      : null;
-    if (mappedSteamId && mappedSteamId > 0 && mappedSteamId < 2147483647) {
+    const mappedSteamId = lookupResolvedSteamId(rawKey, rawTitle, null);
+    if (mappedSteamId) {
       candidateBlockedKeys.push(String(mappedSteamId), `s_${mappedSteamId}`);
     }
   }
@@ -576,12 +615,12 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
     if (!s || typeof s.gameKey !== 'string' || !s.gameKey.trim()) continue;
     const rawKey = s.gameKey.trim();
     candidateBlockedKeys.push(rawKey);
-    if (rawKey.startsWith('t_')) {
-      candidateBlockedKeys.push(canonicalNonSteamGameKey(rawKey));
-    }
+    const canonicalSession = canonicalGameKey(rawKey);
+    candidateBlockedKeys.push(canonicalSession.gameKey);
   }
   const blockedGameKeys = await getBlockedGameKeysForList(env, candidateBlockedKeys);
 
+  const sessionKeyRemap = new Map<string, string>();
   const libStmts: any[] = [];
   for (const item of items) {
     if (!item || typeof item.gameKey !== 'string' || !item.gameKey.trim()) {
@@ -591,25 +630,24 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
     const rawGameKey = item.gameKey.trim();
     const rawTitle = typeof item.title === 'string' && item.title.trim() ? item.title.trim() : 'Unknown Game';
     const rawSteamId = item.steamId != null && !isNaN(Number(item.steamId)) ? Number(item.steamId) : null;
-    const resolvedCatalogSteamId =
-      rawSteamId && rawSteamId > 0
-        ? rawSteamId
-        : rawGameKey.startsWith('t_')
-          ? steamIdByLowerTitle.get(rawTitle.toLowerCase()) ?? null
-          : null;
-    const steamId = resolvedCatalogSteamId;
-    const canonicalKey = rawGameKey.startsWith('t_')
-      ? canonicalNonSteamGameKey(rawGameKey)
-      : rawGameKey;
-    const gameKey =
-      rawGameKey.startsWith('t_') && steamId && steamId > 0 && steamId < 2147483647
-        ? (existingByKey.has(String(steamId)) ? String(steamId) : `s_${steamId}`)
-        : canonicalKey;
+    const resolvedCatalogSteamId = lookupResolvedSteamId(rawGameKey, rawTitle, rawSteamId);
+    const canonical = canonicalGameKey(rawGameKey, {
+      title: rawTitle,
+      steamId: resolvedCatalogSteamId,
+    });
+    const steamId = canonical.steamId;
+    const gameKey = canonical.gameKey;
+    if (rawGameKey !== gameKey) {
+      sessionKeyRemap.set(rawGameKey, gameKey);
+      sessionKeyRemap.set(rawGameKey.toLowerCase(), gameKey);
+    }
     const title = gameKey.startsWith('t_')
       ? canonicalNonSteamGameTitle(gameKey, rawTitle)
       : rawTitle;
     if (
       isNonGameEntry({ gameKey, title, steamId }) ||
+      isBannedPubgGame({ gameKey, title, steamId }) ||
+      isBannedPubgGame({ gameKey: rawGameKey, title: rawTitle, steamId: resolvedCatalogSteamId }) ||
       blockedGameKeys.has(rawGameKey.toLowerCase()) ||
       blockedGameKeys.has(gameKey.toLowerCase())
     ) {
@@ -638,7 +676,7 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
       ? item.clientUpdatedAt.trim()
       : new Date().toISOString();
 
-    const prev = existingByKey.get(gameKey);
+    const prev = existingByKey.get(gameKey) || (rawGameKey !== gameKey ? existingByKey.get(rawGameKey) : undefined);
     if (prev) {
       const prevSteamId = prev.steam_id != null ? Number(prev.steam_id) : null;
       const mergedSteamId = steamId ?? prevSteamId;
@@ -748,8 +786,14 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
         hasRecordedPlaytime ? 1 : 0
       )
     );
-    if (isDeleted === 0 && steamId && steamId > 0 && title !== 'Unknown Game') {
-      libStmts.push(dedupeNonSteamStmt.bind(user.uid, gameKey, title));
+    if (isDeleted === 0 && steamId && steamId > 0) {
+      libStmts.push(dedupeSteamAliasStmt.bind(user.uid, `s_${steamId}`, gameKey));
+      if (title !== 'Unknown Game') {
+        libStmts.push(dedupeNonSteamStmt.bind(user.uid, gameKey, title));
+      }
+      if (rawGameKey !== gameKey && rawGameKey.startsWith('t_')) {
+        libStmts.push(dedupeSteamAliasStmt.bind(user.uid, rawGameKey, gameKey));
+      }
     }
     if (isDeleted === 1) {
       if (steamId && steamId > 0) {
@@ -813,10 +857,13 @@ export const handleSyncLibrary: RouteHandler = async (request, env) => {
       for (const s of rawSessions) {
         if (!s || typeof s.gameKey !== 'string' || !s.gameKey.trim()) continue;
         const rawKey = s.gameKey.trim();
-        const gameKey = rawKey.startsWith('t_') ? canonicalNonSteamGameKey(rawKey) : rawKey;
+        const remapped = sessionKeyRemap.get(rawKey) || sessionKeyRemap.get(rawKey.toLowerCase());
+        const gameKey = remapped || canonicalGameKey(rawKey).gameKey;
         if (
           isNonGameKey(rawKey) ||
           isNonGameKey(gameKey) ||
+          isBannedPubgGame({ gameKey: rawKey }) ||
+          isBannedPubgGame({ gameKey }) ||
           blockedGameKeys.has(rawKey.toLowerCase()) ||
           blockedGameKeys.has(gameKey.toLowerCase())
         ) {

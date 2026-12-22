@@ -84,9 +84,9 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
 
   <!-- Unified Header -->
   <header class="border-b border-white/[0.08] bg-[#0c0e13]/85 backdrop-blur-md sticky top-0 z-50">
-    <div class="max-w-6xl mx-auto px-5 h-16 flex items-center justify-between gap-4">
-      <a href="/" class="flex items-center gap-3 group shrink-0">
-        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#ff2a44] to-[#be123c] flex items-center justify-center font-black text-sm text-white shadow-lg shadow-[#ff2a44]/30">
+    <div class="max-w-6xl mx-auto px-5 h-16 flex items-center justify-between gap-3">
+      <a href="/" class="flex items-center gap-3 group shrink-0 whitespace-nowrap">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#ff2a44] to-[#be123c] flex items-center justify-center font-black text-sm text-white shadow-lg shadow-[#ff2a44]/30 shrink-0">
           GV
         </div>
         <div>
@@ -94,51 +94,51 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
             <span class="font-extrabold text-base tracking-wide text-white">GAMEVAULT</span>
             <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#ff2a44]/15 text-[#ff5c70] border border-[#ff2a44]/35">PRO</span>
           </div>
-          <div class="text-[11px] text-slate-400 hidden sm:block">Permanent Playtime &amp; Media</div>
+          <div class="text-[11px] text-slate-400 hidden lg:block">Permanent Playtime &amp; Media</div>
         </div>
       </a>
 
-      <nav class="hidden md:flex items-center gap-1 text-sm font-semibold" aria-label="Primary">
-        <a href="/" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors" data-i18n="navHome">Trang chủ</a>
-        <a href="__API_URL__/community/" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors" data-i18n="navCommunity">Cộng đồng ↗</a>
-        <a href="/privacy" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors" data-i18n="navPrivacy">Bảo mật</a>
-        <a href="/terms" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors" data-i18n="navTerms">Điều khoản</a>
+      <nav class="hidden md:flex items-center gap-1 text-sm font-semibold shrink-0" aria-label="Primary">
+        <a href="/" class="px-2.5 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors whitespace-nowrap shrink-0" data-i18n="navHome">Trang chủ</a>
+        <a href="__API_URL__/community/" class="px-2.5 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors whitespace-nowrap shrink-0" data-i18n="navCommunity">Cộng đồng ↗</a>
+        <a href="/privacy" class="px-2.5 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors whitespace-nowrap shrink-0" data-i18n="navPrivacy">Bảo mật</a>
+        <a href="/terms" class="px-2.5 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors whitespace-nowrap shrink-0" data-i18n="navTerms">Điều khoản</a>
       </nav>
 
-      <div class="flex items-center gap-2">
-        <div class="inline-flex bg-[#13161f] border border-white/[0.08] rounded-lg p-0.5" role="group" aria-label="Language">
-          <button type="button" id="btn-lang-vi" class="px-2.5 py-1 rounded-md text-xs font-bold transition-all bg-[#191d28] text-white shadow-sm">
+      <div class="flex items-center gap-2 shrink-0">
+        <div class="inline-flex bg-[#13161f] border border-white/[0.08] rounded-lg p-0.5 shrink-0" role="group" aria-label="Language">
+          <button type="button" id="btn-lang-vi" class="px-2.5 py-1 rounded-md text-xs font-bold transition-all bg-[#191d28] text-white shadow-sm whitespace-nowrap">
             VI
           </button>
-          <button type="button" id="btn-lang-en" class="px-2.5 py-1 rounded-md text-xs font-bold transition-all text-slate-400 hover:text-white">
+          <button type="button" id="btn-lang-en" class="px-2.5 py-1 rounded-md text-xs font-bold transition-all text-slate-400 hover:text-white whitespace-nowrap">
             EN
           </button>
         </div>
 
-        <a id="nav-auth-pill" href="/dashboard?tab=profile" aria-current="page" class="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#ff2a44]/40 bg-[#ff2a44]/15 text-white text-xs font-semibold transition-all max-w-[190px]">
+        <a id="nav-auth-pill" href="/dashboard?tab=profile" aria-current="page" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#ff2a44]/40 bg-[#ff2a44]/15 text-white text-xs font-semibold transition-all max-w-[160px] whitespace-nowrap shrink-0">
           <span id="nav-auth-pill-label" class="truncate" data-i18n="navLogin">Đăng nhập / Hồ sơ</span>
         </a>
 
-        <button id="logout-btn" type="button" class="hidden px-3 py-1.5 rounded-lg border border-white/10 bg-[#191d28] hover:bg-[#222736] text-slate-200 text-xs font-semibold transition-all cursor-pointer" data-i18n="btnSignOut">
+        <a id="admin-portal-link" class="hidden px-2.5 py-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-xs font-semibold transition-all whitespace-nowrap shrink-0" href="__API_URL__/admin/">
+          Admin
+        </a>
+
+        <button id="logout-btn" type="button" class="hidden px-2.5 py-1.5 rounded-lg border border-white/10 bg-[#191d28] hover:bg-[#222736] text-slate-200 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0" data-i18n="btnSignOut">
           Đăng xuất
         </button>
 
-        <a id="admin-portal-link" class="hidden px-3 py-1.5 rounded-lg border border-white/10 bg-[#191d28] hover:bg-[#222736] text-slate-200 text-xs font-semibold transition-all" href="__API_URL__/admin/">
-          Admin Covers ↗
-        </a>
-
-        <a href="/downloads/latest" class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#ff2a44] hover:bg-[#e11d48] text-white font-bold text-xs sm:text-sm transition-all shadow-lg shadow-[#ff2a44]/30">
+        <a href="/downloads/latest" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#ff2a44] hover:bg-[#e11d48] text-white font-bold text-xs sm:text-sm transition-all shadow-lg shadow-[#ff2a44]/30 whitespace-nowrap shrink-0">
           <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
           <span data-i18n="navDownload">Tải về</span>
         </a>
       </div>
     </div>
     <nav class="md:hidden border-t border-white/[0.06] bg-[#0c0e13]/95 px-5 py-2 flex items-center gap-2 overflow-x-auto text-xs font-semibold" aria-label="Mobile navigation">
-      <a href="/" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0" data-i18n="navHome">Trang chủ</a>
-      <a href="__API_URL__/community/" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0" data-i18n="navCommunity">Cộng đồng ↗</a>
-      <a id="nav-auth-mobile" href="/dashboard?tab=profile" aria-current="page" class="px-2.5 py-1 rounded-md bg-white/[0.07] text-white shrink-0" data-i18n="navProfileShort">Hồ sơ</a>
-      <a href="/privacy" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0" data-i18n="navPrivacy">Bảo mật</a>
-      <a href="/terms" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0" data-i18n="navTerms">Điều khoản</a>
+      <a href="/" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0 whitespace-nowrap" data-i18n="navHome">Trang chủ</a>
+      <a href="__API_URL__/community/" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0 whitespace-nowrap" data-i18n="navCommunity">Cộng đồng ↗</a>
+      <a id="nav-auth-mobile" href="/dashboard?tab=profile" aria-current="page" class="px-2.5 py-1 rounded-md bg-white/[0.07] text-white shrink-0 whitespace-nowrap" data-i18n="navProfileShort">Hồ sơ</a>
+      <a href="/privacy" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0 whitespace-nowrap" data-i18n="navPrivacy">Bảo mật</a>
+      <a href="/terms" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white shrink-0 whitespace-nowrap" data-i18n="navTerms">Điều khoản</a>
     </nav>
   </header>
 
@@ -147,7 +147,6 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       <div class="flex flex-wrap items-center gap-2 mb-6" role="tablist">
         <button type="button" class="gv-tab active" id="tab-btn-profile" data-tab="profile" data-i18n="tabProfile">Đăng nhập / Hồ sơ</button>
         <button type="button" class="gv-tab" id="tab-btn-intro" data-tab="intro" data-i18n="tabIntro">Giới thiệu &amp; BXH</button>
-        <button type="button" class="gv-tab hidden" id="admin-tab-btn" data-tab="admin" data-i18n="tabAdmin">Quản trị Server</button>
       </div>
 
       <div id="delete-success-banner" class="hidden mb-6 p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/35 text-emerald-200 text-sm">
@@ -280,55 +279,6 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
           </div>
         </div>
       </section>
-
-      <!-- TAB 3: ADMIN SERVER MONITOR (Strict Admin Only) -->
-      <section id="tab-admin" class="hidden space-y-5">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <span class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-[#191d28] border border-white/[0.08] text-xs font-semibold text-slate-200">
-            <span class="w-2 h-2 rounded-full bg-slate-400" id="health-dot"></span>
-            <span id="health-text">Đang kiểm tra server...</span>
-          </span>
-          <button type="button" id="admin-refresh-btn" class="px-4 py-2 rounded-xl bg-[#191d28] hover:bg-[#222736] border border-white/10 text-xs sm:text-sm font-semibold text-slate-200 transition-all" data-i18n="adminRefresh">Làm mới số liệu Server</button>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div class="p-5 rounded-2xl gv-card">
-            <div class="text-xs text-slate-400 mb-1.5">D1 Rows Written (24h / Free 100k)</div>
-            <div class="text-2xl font-extrabold text-white" id="m-written">—</div>
-            <div class="gv-bar" id="b-written"><i style="width:0%"></i></div>
-            <div class="text-xs text-slate-400 mt-2" id="s-written">Đang tải...</div>
-          </div>
-          <div class="p-5 rounded-2xl gv-card">
-            <div class="text-xs text-slate-400 mb-1.5">D1 Rows Read (24h / Free 5M)</div>
-            <div class="text-2xl font-extrabold text-white" id="m-read">—</div>
-            <div class="gv-bar ok" id="b-read"><i style="width:0%"></i></div>
-            <div class="text-xs text-slate-400 mt-2" id="s-read">Đang tải...</div>
-          </div>
-          <div class="p-5 rounded-2xl gv-card">
-            <div class="text-xs text-slate-400 mb-1.5">D1 Storage (Free 5 GB)</div>
-            <div class="text-2xl font-extrabold text-white" id="m-size">—</div>
-            <div class="gv-bar ok" id="b-size"><i style="width:0%"></i></div>
-            <div class="text-xs text-slate-400 mt-2" id="s-size">Đang tải...</div>
-          </div>
-          <div class="p-5 rounded-2xl gv-card">
-            <div class="text-xs text-slate-400 mb-1.5">Worker Invocations (24h / Free 100k)</div>
-            <div class="text-2xl font-extrabold text-white" id="m-req">—</div>
-            <div class="gv-bar ok" id="b-req"><i style="width:0%"></i></div>
-            <div class="text-xs text-slate-400 mt-2" id="s-req">Đang tải...</div>
-          </div>
-        </div>
-
-        <div id="admin-db-box" class="p-5 rounded-2xl gv-card">
-          <h3 class="text-base font-bold text-white mb-2">Thống kê nội bộ GameVault D1</h3>
-          <div class="text-sm text-slate-400" id="admin-db-text">—</div>
-        </div>
-
-        <div id="cf-setup-box" class="hidden p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-sm text-amber-100">
-          <strong>Chưa gắn Cloudflare API Token (Read-only) trên Worker:</strong> Để xem trực tiếp số liệu D1 &amp; Worker, quản trị viên cần đặt secret <code>CF_API_TOKEN</code> cho Worker bằng lệnh:
-          <code class="inline-block mt-2">npx wrangler secret put CF_API_TOKEN</code>
-          <div class="text-xs text-amber-200/80 mt-2">Token quyền đọc (<em>D1:Read + Account Analytics:Read</em>) chỉ được cấu hình phía máy chủ và không bao giờ lưu hoặc nhập từ trình duyệt.</div>
-        </div>
-      </section>
     </div>
   </main>
 
@@ -386,7 +336,6 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       retryBtn: 'Retry',
       tabProfile: 'Sign in / Profile',
       tabIntro: 'Overview & Rankings',
-      tabAdmin: 'Server Admin',
       loginTitle: 'Sign in to your GameVault Account',
       loginDesc: 'Sign in with the Google account linked to GameVault to inspect your game library, playtime stats, PC hardware profiles, or permanently delete your account.',
       googleBtnLabel: 'Sign in with Google',
@@ -508,7 +457,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       if (signedIn) {
         $('tab-btn-profile').textContent = (currentLang === 'vi' ? 'Hồ sơ: ' : 'Profile: ') + activeUserName;
         if (pill) {
-          pill.className = 'hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-emerald-500/40 bg-[#191d28] hover:bg-[#222736] text-white text-xs font-semibold transition-all max-w-[190px]';
+          pill.className = 'hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-emerald-500/40 bg-[#191d28] hover:bg-[#222736] text-white text-xs font-semibold transition-all max-w-[160px] whitespace-nowrap shrink-0';
           pill.title = activeUserEmail || activeUserName;
           const initial = escapeHtml((activeUserName || 'G').trim().charAt(0).toUpperCase() || 'G');
           const avatarHtml = activeUserAvatar && (activeUserAvatar.startsWith('https://') || activeUserAvatar.startsWith('/'))
@@ -520,7 +469,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       } else {
         $('tab-btn-profile').textContent = msg('tabProfile', 'Đăng nhập / Hồ sơ', 'Sign in / Profile');
         if (pill) {
-          pill.className = 'hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#ff2a44]/40 bg-[#ff2a44]/15 text-white text-xs font-semibold transition-all max-w-[190px]';
+          pill.className = 'hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#ff2a44]/40 bg-[#ff2a44]/15 text-white text-xs font-semibold transition-all max-w-[160px] whitespace-nowrap shrink-0';
           pill.removeAttribute('title');
           pill.innerHTML = '<span class="truncate">' + escapeHtml(msg('navLogin', 'Đăng nhập / Hồ sơ', 'Sign in / Profile')) + '</span>';
         }
@@ -551,17 +500,14 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     }
 
     function switchTab(name) {
-      if (name === 'admin' && !isAdminUser) name = 'profile';
-      for (const t of ['intro', 'profile', 'admin']) {
+      if (name !== 'intro') name = 'profile';
+      for (const t of ['intro', 'profile']) {
         const tabEl = $('tab-' + t);
         if (tabEl) tabEl.classList.toggle('hidden', t !== name);
       }
       document.querySelectorAll('.gv-tab').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.tab === name);
       });
-      if (name === 'admin' && isAdminUser) {
-        loadAdminServerStatus();
-      }
     }
 
     document.querySelectorAll('.gv-tab').forEach((btn) => {
@@ -667,66 +613,8 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       } catch {}
     }
 
-    async function loadAdminServerStatus() {
-      if (!isAdminUser) return;
-
-      const res = await fetch('/api/status', { credentials: 'include' });
-      if (!res.ok) return;
-      const data = await res.json();
-
-      if (data.health?.ok) {
-        $('health-dot').className = 'w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981]';
-        $('health-text').textContent = 'Worker Online · ' + data.health.latencyMs + 'ms';
-      } else {
-        $('health-dot').className = 'w-2 h-2 rounded-full bg-red-500';
-        $('health-text').textContent = 'Worker Error (' + (data.health?.status || 'offline') + ')';
-      }
-
-      const cf = data.cloudflare;
-      if (!cf?.configured || (!cf.d1 && !cf.worker)) {
-        $('cf-setup-box').classList.remove('hidden');
-        $('s-written').textContent = cf?.d1Error ? 'CF Token Error: ' + cf.d1Error : 'Missing CF Token';
-        $('s-read').textContent = 'Missing CF Token';
-        $('s-size').textContent = 'Missing CF Token';
-        $('s-req').textContent = 'Missing CF Token';
-      } else {
-        $('cf-setup-box').classList.add('hidden');
-      }
-
-      if (cf?.d1) {
-        const d1 = cf.d1;
-        $('m-written').textContent = fmtNum(d1.rowsWritten24h);
-        setBar('b-written', (d1.rowsWritten24h / 100000) * 100);
-        $('s-written').textContent = fmtNum(d1.writeQueries24h) + ' writes · ' + ((d1.rowsWritten24h / 100000) * 100).toFixed(1) + '%';
-
-        $('m-read').textContent = fmtNum(d1.rowsRead24h);
-        setBar('b-read', (d1.rowsRead24h / 5000000) * 100);
-        $('s-read').textContent = fmtNum(d1.readQueries24h) + ' reads · ' + ((d1.rowsRead24h / 5000000) * 100).toFixed(2) + '%';
-
-        $('m-size').textContent = fmtMb(d1.databaseSizeBytes);
-        setBar('b-size', (d1.databaseSizeBytes / (5 * 1024 * 1024 * 1024)) * 100);
-        $('s-size').textContent = d1.numTables + ' tables · ' + (d1.region || 'APAC');
-      }
-
-      if (cf?.worker) {
-        const w = cf.worker;
-        $('m-req').textContent = fmtNum(w.requests24h);
-        setBar('b-req', (w.requests24h / 100000) * 100);
-        $('s-req').textContent = w.errors24h + ' errors · CPU p50 ' + w.cpuTimeP50Ms + 'ms';
-      } else if (cf?.configured && cf?.workerError) {
-        $('s-req').textContent = 'Analytics: ' + cf.workerError;
-      }
-
-      if (data.admin?.stats) {
-        const a = data.admin.stats;
-        $('admin-db-text').textContent =
-          'Covers: ' + a.totalCovers + ' (Cloud: ' + a.cloudCovers + ', Missing: ' + a.missingCovers + ') · Library rows: ' + a.libraryGamesCount + ' · Reviews: ' + a.reviewsCount + ' · Images in D1: ' + a.storedImagesCount;
-      }
-    }
-
     function showSignedOutState() {
       clearWebSession(false);
-      $('admin-tab-btn').classList.add('hidden');
       $('admin-portal-link').classList.add('hidden');
       $('p-admin-badge').classList.add('hidden');
       $('auth-guest').classList.remove('hidden');
@@ -756,7 +644,6 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       $('p-name').textContent = activeUserName;
       $('p-email').textContent = activeUserEmail || '—';
       $('p-avatar').removeAttribute('src');
-      $('admin-tab-btn').classList.toggle('hidden', !isAdminUser);
       $('admin-portal-link').classList.toggle('hidden', !isAdminUser);
       $('p-admin-badge').classList.toggle('hidden', !isAdminUser);
       syncSignedInChrome();
@@ -796,7 +683,6 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
           $('profile-warning').classList.remove('hidden');
         }
 
-        $('admin-tab-btn').classList.toggle('hidden', !isAdminUser);
         $('admin-portal-link').classList.toggle('hidden', !isAdminUser);
         $('p-admin-badge').classList.toggle('hidden', !isAdminUser);
 
@@ -941,7 +827,6 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') closeDeleteModal();
     });
-    $('admin-refresh-btn').addEventListener('click', () => loadAdminServerStatus());
     $('logout-btn').addEventListener('click', async () => {
       try {
         await fetch(API_URL + '/api/auth/logout', { method: 'POST', credentials: 'include' });
@@ -956,17 +841,13 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     let initialTab = 'profile';
     if (searchParams.get('tab') === 'intro' || hash === '#intro') {
       initialTab = 'intro';
-    } else if (searchParams.get('tab') === 'admin' || hash === '#admin') {
-      initialTab = 'admin';
     }
 
     cleanupLegacyWebAuthStorage();
     setLang(currentLang);
     switchTab(initialTab);
     loadPublicCommunity();
-    loadUserProfile().then(() => {
-      if (initialTab === 'admin') switchTab('admin');
-    });
+    loadUserProfile();
     initGoogleSignIn();
 
     window.addEventListener('pageshow', (event) => {

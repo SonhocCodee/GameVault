@@ -238,4 +238,58 @@ describe('Cloud cover persistence failures', () => {
     assert.equal(npJson.playing, false);
     assert.equal(npJson.filtered, true);
   });
+
+  test('admin discover merges s_<id> and title-matching t_* duplicates across all tables while preserving cloud artwork', async () => {
+    await d1.exec(`
+      INSERT INTO game_covers (game_key, title, steam_id, cover_url, banner_url) VALUES
+        ('t_residentevilrequiem', 'Resident Evil Requiem', NULL, '/api/images/re9_cloud_poster.jpg', '/api/images/re9_cloud_banner.jpg'),
+        ('s_3764200', 'Resident Evil Requiem', 3764200, 'https://shared.fastly.steamstatic.com/ext_poster.jpg', 'https://shared.fastly.steamstatic.com/ext_banner.jpg'),
+        ('418370', 'Resident Evil 7: Biohazard', 418370, '/api/images/re7_poster.jpg', '/api/images/re7_banner.jpg'),
+        ('t_residentevil7biohazardgoldedition', 'Resident Evil 7 Biohazard Gold Edition', NULL, '/api/images/re7_gold_poster.jpg', '/api/images/re7_gold_banner.jpg');
+      INSERT INTO user_library (uid, game_key, title, steam_id, status, playtime_minutes, recorded_playtime_minutes) VALUES
+        ('u1', 't_residentevilrequiem', 'Resident Evil Requiem', NULL, 'playing', 60, 60),
+        ('u1', 's_3764200', 'Resident Evil Requiem', 3764200, 'playing', 150, 150),
+        ('u2', 't_residentevil7biohazardgoldedition', 'Resident Evil 7 Biohazard Gold Edition', NULL, 'completed', 400, 400);
+      INSERT INTO community_library (uid, game_key, title, steam_id, status, playtime_minutes, recorded_playtime_minutes) VALUES
+        ('u1', 't_residentevilrequiem', 'Resident Evil Requiem', NULL, 'playing', 60, 60),
+        ('u1', 's_3764200', 'Resident Evil Requiem', 3764200, 'playing', 150, 150);
+      INSERT INTO user_sessions (uid, game_key, source, start_time, end_time, duration_minutes) VALUES
+        ('u1', 't_residentevilrequiem', 'tracker', '2026-12-01T10:00:00Z', '2026-12-01T11:00:00Z', 60),
+        ('u1', 's_3764200', 'tracker', '2026-12-02T10:00:00Z', '2026-12-02T11:30:00Z', 90);
+      INSERT INTO ratings (id, uid, game_key, game_title, score, review, playtime_minutes) VALUES
+        ('r1', 'u1', 's_3764200', 'Resident Evil Requiem', 9, 'Great', 150);
+      INSERT INTO community_rank_snapshots (kind, part, expires_at, items) VALUES
+        ('games', 0, unixepoch() + 3600, '[]');
+    `);
+
+    const res = await worker.fetch(new Request('http://localhost/api/admin/covers/discover', {
+      method: 'POST',
+      headers: { ...authHeader(token), 'Content-Type': 'application/json' },
+      body: '{}',
+    }), env);
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.success, true);
+    assert.ok(json.merged.coversMerged >= 2);
+
+    const coverRows = (await d1.prepare('SELECT game_key, steam_id, cover_url, banner_url FROM game_covers ORDER BY game_key').all()).results;
+    assert.deepEqual(coverRows.map((r) => r.game_key), ['3764200', '418370', 'test-game']);
+    assert.equal(coverRows[0].cover_url, '/api/images/re9_cloud_poster.jpg');
+    assert.equal(coverRows[0].banner_url, '/api/images/re9_cloud_banner.jpg');
+
+    const libRows = (await d1.prepare('SELECT uid, game_key, playtime_minutes FROM user_library ORDER BY uid, game_key').all()).results;
+    assert.deepEqual(
+      libRows.map((r) => [r.uid, r.game_key, r.playtime_minutes]),
+      [['u1', '3764200', 150], ['u2', '418370', 400], ['user', 'test-game', 0]]
+    );
+
+    const sessionRows = (await d1.prepare('SELECT DISTINCT game_key FROM user_sessions').all()).results;
+    assert.deepEqual(sessionRows.map((r) => r.game_key), ['3764200']);
+
+    const ratingRow = await d1.prepare('SELECT game_key FROM ratings WHERE id = ?').bind('r1').first();
+    assert.equal(ratingRow.game_key, '3764200');
+
+    const snapRow = await d1.prepare('SELECT * FROM community_rank_snapshots').first();
+    assert.equal(snapRow, null);
+  });
 });

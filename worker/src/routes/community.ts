@@ -3622,8 +3622,7 @@ async function handleNowPlayingActivityAction(
     if (!["all", "online", "hybrid", "offline", "unknown"].includes(classification))
       throw new CommunityError("Invalid game classification");
     const query = text(ctx.url.searchParams.get("q"), 80);
-    const isPubgQuery = /^(pubg|bubg|bupg|bugb)(\s+.*)?$/i.test(query);
-    const search = `%${(isPubgQuery ? "pubg" : query).replace(/[\\%_]/g, "\\$&")}%`;
+    const search = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
     if (!["players", "hours", "completed", "score"].includes(sort))
       throw new CommunityError("Invalid ranking sort");
     const order =
@@ -3705,7 +3704,8 @@ async function handleNowPlayingActivityAction(
       && await ensureRankingSnapshot(env.DB, "games", aggregates);
     const rows = (await env.DB.prepare(`
       SELECT * FROM (${shared ? snapshotSql("games") : aggregates})
-      WHERE ${isPubgQuery ? "(gameKey='578080' OR steamId=578080 OR title LIKE ? ESCAPE '\\')" : "title LIKE ? ESCAPE '\\'"}
+      WHERE title LIKE ? ESCAPE '\\'
+        AND LOWER(gameKey) NOT IN ('578080','s_578080','622590','s_622590','750170','s_750170','t_pubg','t_pubgbattlegrounds','t_playerunknownsbattlegrounds')
         ${sort === "score" ? "AND reviewCount>=1" : ""}
         ${classification === "offline" ? "AND classification IN ('offline','hybrid')" : classification !== "all" ? "AND classification=?" : ""}
       ORDER BY ${order},title COLLATE NOCASE,gameKey LIMIT ? OFFSET ?`)

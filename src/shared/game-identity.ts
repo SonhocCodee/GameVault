@@ -132,6 +132,86 @@ for (const identity of NON_STEAM_GAME_IDENTITIES) {
   }
 }
 
+/** Validate a positive 32-bit signed Steam AppID (excluding INT32_MAX placeholder). */
+export function isValidSteamId(value: unknown): number | null {
+  const id = Number(value);
+  if (!Number.isInteger(id) || id <= 0 || id >= 2147483647) return null;
+  return id;
+}
+
+/**
+ * Resolve any raw gameKey (e.g. `s_3764200`, `3764200`, `t_residentevilrequiem`,
+ * `t_fconlinevietnam`) to a single canonical key without ever emitting `s_`.
+ */
+export function canonicalGameKey(
+  rawGameKey: string,
+  options?: { title?: string | null; steamId?: number | null },
+): { gameKey: string; steamId: number | null } {
+  const cleanTitle = typeof options?.title === "string" ? options.title.trim() : "";
+  const knownNonSteam = cleanTitle ? findNonSteamIdentityByTitle(cleanTitle) : null;
+  const optSteamId = isValidSteamId(options?.steamId);
+
+  if (knownNonSteam && (!optSteamId || optSteamId === 1361330)) {
+    return { gameKey: knownNonSteam.gameKey, steamId: null };
+  }
+  if (optSteamId) {
+    return { gameKey: String(optSteamId), steamId: optSteamId };
+  }
+
+  const trimmed = String(rawGameKey || "").trim();
+  const sMatch = /^s_(\d+)$/i.exec(trimmed);
+  if (sMatch) {
+    const id = isValidSteamId(sMatch[1]);
+    if (id) {
+      if (knownNonSteam && id === 1361330) {
+        return { gameKey: knownNonSteam.gameKey, steamId: null };
+      }
+      return { gameKey: String(id), steamId: id };
+    }
+  }
+  if (/^\d+$/.test(trimmed)) {
+    const id = isValidSteamId(trimmed);
+    if (id) {
+      if (knownNonSteam && id === 1361330) {
+        return { gameKey: knownNonSteam.gameKey, steamId: null };
+      }
+      return { gameKey: String(id), steamId: id };
+    }
+  }
+
+  if (knownNonSteam) {
+    return { gameKey: knownNonSteam.gameKey, steamId: null };
+  }
+
+  return { gameKey: canonicalNonSteamGameKey(trimmed), steamId: null };
+}
+
+const TRAILING_EDITION_NOISE_RE =
+  /[\s:–—\-_()[\]]+\b(?:digital\s+deluxe|deluxe|gold|ultimate|complete|standard|launch|collector'?s|goty|game\s+of\s+the\s+year)(?:\s+edition)?\b[\s:–—\-_()[\]]*$/i;
+
+/**
+ * Normalize a game title for duplicate detection across punctuation and trailing
+ * edition labels (e.g. "Gold Edition", "Deluxe Edition", "GOTY") while keeping
+ * Remastered/Remake distinct because they often have separate Steam AppIDs.
+ */
+export function normalizeTitleForDedup(title: string): string {
+  let clean = String(title || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[đĐ]/g, "d")
+    .replace(/[®™©]/g, "")
+    .toLowerCase()
+    .trim();
+
+  for (let i = 0; i < 3; i++) {
+    const next = clean.replace(TRAILING_EDITION_NOISE_RE, "").trim();
+    if (next === clean || next.length < 3) break;
+    clean = next;
+  }
+
+  return clean.replace(/[^a-z0-9]/g, "");
+}
+
 /** Preserve the historic fallback key for non-Steam titles. */
 export function canonicalNonSteamGameKeyFromTitle(title: string): string {
   const key = `t_${legacyTitleToken(String(title || ""))}`;

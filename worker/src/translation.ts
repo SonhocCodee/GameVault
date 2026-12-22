@@ -1,3 +1,4 @@
+import { isAccountBanned } from './account-bans.ts';
 import { requireUser, communityFailure } from './community-common.ts';
 import { checkRateLimit } from './request-limits.ts';
 import type { RouteHandler } from './types.ts';
@@ -170,6 +171,9 @@ function makeTranslationHandler(versionKey: string): RouteHandler {
   return async (request, env, _ctx) => {
     try {
       const user = await requireUser(request, env);
+      if (await isAccountBanned(env, user.uid)) {
+        return errorResponse('Tài khoản đang bị cấm do phát hiện chơi PUBG. Không thể sử dụng Việt hóa Path of Exile 2.', 403);
+      }
       const limited = await checkRateLimit(env.EXPENSIVE_RATE_LIMITER, 'poe2:' + user.uid);
       if (limited) return limited;
 
@@ -235,7 +239,10 @@ export const getTranslationManifestV3 = manifestFor(POE2_SPECS.v5);
 function manifestFor(latest: TranslationAssetSpec): RouteHandler {
   return async (request, env, _ctx) => {
     try {
-      await requireUser(request, env);
+      const user = await requireUser(request, env);
+      if (await isAccountBanned(env, user.uid)) {
+        return errorResponse('Tài khoản đang bị cấm do phát hiện chơi PUBG. Không thể sử dụng Việt hóa Path of Exile 2.', 403);
+      }
       const specs = Object.values(POE2_SPECS).filter(s => s.build === latest.build);
       const body = {
         latest: {
@@ -274,7 +281,10 @@ export const translationRoutes = Object.keys(POE2_SPECS).map(key => ({
 
 export const getTranslationCatalog: RouteHandler = async (request, env) => {
   try {
-    await requireUser(request, env);
+    const user = await requireUser(request, env);
+    if (await isAccountBanned(env, user.uid)) {
+      return errorResponse('Tài khoản đang bị cấm do phát hiện chơi PUBG. Không thể sử dụng Việt hóa Path of Exile 2.', 403);
+    }
     const versions = Object.values(POE2_SPECS).map(spec => ({
       id: spec.version, build: spec.build, original: spec.original,
       patched: spec.patched, patchedSize: spec.patchedSize,

@@ -461,10 +461,10 @@ export function registerDiscoveryRoutes(router: Router) {
         return communityFailure(error);
       }
     });
-  const PUBG_STEAM_ID = 578080;
   const PUBG_QUERY_RE = /^(pubg|bubg|bupg|bugb)(\s+.*)?$/i;
-  const isPubgTitle = (name: string) => /\bpubg\b/i.test(name);
+  const isPubgTitle = (name: string) => /\b(?:pubg|playerunknown'?s?\s*battlegrounds)\b/i.test(name);
   const isJunkPubgClone = (name: string) => /\b(bubg|bupg|bugb)\b/i.test(name);
+  const BANNED_PUBG_IDS = new Set([578080, 622590, 750170]);
 
   add("GET", "/search", async (request, env, ctx) => {
     const rawQ = text(ctx.url.searchParams.get("q"), 80, true);
@@ -474,24 +474,9 @@ export function registerDiscoveryRoutes(router: Router) {
         upstreamAvailable: true,
       });
     await discoveryRate(request, env);
-    const isPubgQuery = PUBG_QUERY_RE.test(rawQ);
-    if (isPubgQuery) {
-      const pubgRow = await env.DB.prepare(
-        "SELECT game_key,title,steam_id,cover_url FROM game_covers WHERE game_key=? OR steam_id=? LIMIT 1",
-      )
-        .bind(String(PUBG_STEAM_ID), PUBG_STEAM_ID)
-        .first<any>();
+    if (PUBG_QUERY_RE.test(rawQ)) {
       return jsonResponse({
-        items: [
-          {
-            gameKey: String(PUBG_STEAM_ID),
-            title: "Game Chó Rách",
-            steamId: PUBG_STEAM_ID,
-            coverUrl:
-              publicUrl(pubgRow?.cover_url) ||
-              `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${PUBG_STEAM_ID}/header.jpg`,
-          },
-        ],
+        items: [],
         upstreamAvailable: true,
       });
     }
@@ -506,16 +491,18 @@ export function registerDiscoveryRoutes(router: Router) {
           .all<any>()
       ).results || [];
     const local: PublicGame[] = rows
-      .filter((r) => !isJunkPubgClone(String(r.title || "")))
+      .filter((r) => {
+        const steamId = r.steam_id && r.steam_id > 0 ? Number(r.steam_id) : null;
+        const title = String(r.title || "");
+        if (steamId && BANNED_PUBG_IDS.has(steamId)) return false;
+        if (isPubgTitle(title) || isJunkPubgClone(title)) return false;
+        return true;
+      })
       .map((r) => {
         const steamId = r.steam_id && r.steam_id > 0 ? r.steam_id : null;
-        const title =
-          steamId === PUBG_STEAM_ID || isPubgTitle(String(r.title || ""))
-            ? "Game Chó Rách"
-            : r.title;
         return {
           gameKey: r.game_key,
-          title,
+          title: r.title,
           steamId,
           coverUrl: publicUrl(r.cover_url),
         };
@@ -542,15 +529,11 @@ export function registerDiscoveryRoutes(router: Router) {
       for (const h of hits) {
         const id = String(h.id);
         const rawTitle = String(h.name).slice(0, 160);
-        if (isJunkPubgClone(rawTitle)) continue;
-        const title =
-          Number(h.id) === PUBG_STEAM_ID || isPubgTitle(rawTitle)
-            ? "Game Chó Rách"
-            : rawTitle;
+        if (BANNED_PUBG_IDS.has(Number(h.id)) || isPubgTitle(rawTitle) || isJunkPubgClone(rawTitle)) continue;
         if (!map.has(id))
           map.set(id, {
             gameKey: id,
-            title,
+            title: rawTitle,
             steamId: h.id,
             coverUrl: publicUrl(h.tiny_image),
           });
@@ -714,7 +697,7 @@ export function registerDiscoveryRoutes(router: Router) {
         const offline: SteamTopGame[] = [];
         const online: SteamTopGame[] = [];
         for (const r of ranks) {
-          if (r.appid === PUBG_STEAM_ID) continue;
+          if (BANNED_PUBG_IDS.has(Number(r.appid))) continue;
           const meta = metaByAppId.get(r.appid);
           if (!meta) continue;
           if (isPubgTitle(meta.title) || isJunkPubgClone(meta.title)) continue;

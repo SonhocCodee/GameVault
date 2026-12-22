@@ -9,11 +9,24 @@ import { getGames } from './db.js';
 import { parseVdfText, resolveSteamRoot } from './local-game-scanner.js';
 import {
   CURRENT_POE2_VERSION,
+  POE2_VERSIONS,
   ensureClosed,
   isPoe2PatchBusy,
   managePatch,
   patchDiagnostic,
 } from './poe2-patch.js';
+
+const EXTRA_KNOWN_POE2_HASHES = {
+  // Include all historical PoE2 patch hashes (v1-v5) so banned-account revocation works 100% offline.
+  patched: [
+    '42E4A09A491FBF4D5F833FDA50116F83F98D73696B22BED857A031683C084479', // v4
+    '78FEF6E94D52BBF888D74598E19556F7226C88B4156CEDD3118DE855D35CC543', // v5
+  ],
+  bundles: [
+    'F70DD20BB569E344C70283AE084B056B6024196AEF264BD9DFAA75AB2E511B49', // v3-v5
+  ],
+  versions: POE2_VERSIONS,
+};
 
 const STORAGE_FILE = 'poe2-patch.json';
 const POE2_STEAM_ID = 2694490;
@@ -217,6 +230,63 @@ export async function detectPoe2PatchStatus(): Promise<DetectPoe2Result> {
 
 export function isPoe2AutoUpgradePending(): boolean {
   return upgradePending;
+}
+
+export async function revokePoe2TranslationForBannedAccount(): Promise<{
+  removedDirs: string[];
+  deferred: boolean;
+}> {
+  if (isPoe2PatchBusy()) return { removedDirs: [], deferred: true };
+  const removedDirs: string[] = [];
+  let deferred = false;
+  const { dirs } = await collectCandidatePoe2Dirs();
+  const offlineLoader = async (): Promise<Buffer> => {
+    throw Error('Tài khoản đang bị cấm.');
+  };
+  for (const dir of dirs) {
+    let state: Poe2PatchState;
+    try {
+      state = await managePatch(
+        dir,
+        'inspect',
+        offlineLoader,
+        undefined,
+        undefined,
+        CURRENT_POE2_VERSION,
+        EXTRA_KNOWN_POE2_HASHES,
+      );
+    } catch {
+      continue;
+    }
+    if (state === 'clean') continue;
+    try {
+      await ensureClosed();
+    } catch {
+      deferred = true;
+      continue;
+    }
+    try {
+      const next = await managePatch(
+        dir,
+        'remove',
+        offlineLoader,
+        undefined,
+        undefined,
+        CURRENT_POE2_VERSION,
+        EXTRA_KNOWN_POE2_HASHES,
+      );
+      if (next === 'clean') {
+        await forgetPoe2Dir(dir).catch(() => {});
+        removedDirs.push(dir);
+      }
+    } catch (err) {
+      console.warn(
+        `[poe2-auto-upgrade] Revoke failed for ${dir}:`,
+        err instanceof Error ? err.message : err,
+      );
+    }
+  }
+  return { removedDirs, deferred };
 }
 
 export async function runPoe2AutoUpgrade(

@@ -35,7 +35,6 @@ import {
   MessageSquareText,
   Users,
   HardDrive,
-  LayoutGrid,
   Cloud,
   Languages,
   DownloadCloud,
@@ -103,13 +102,13 @@ export const GameDetail: React.FC<GameDetailProps> = ({
   const [syncingF6, setSyncingF6] = useState<boolean>(false);
 
   // Active detail tab
-  const [activeTab, setActiveTab] = useState<'overview' | 'saves' | 'vietnamese'>('overview');
+  const [activeTab, setActiveTab] = useState<'review' | 'media' | 'saves' | 'vietnamese'>('review');
   const [saveProgress, setSaveProgress] = useState<SaveProgressInspection | null>(null);
   const [saveProgressDismissed, setSaveProgressDismissed] = useState<boolean>(false);
   const [applyingSaveProgress, setApplyingSaveProgress] = useState<boolean>(false);
 
   useEffect(() => {
-    setActiveTab('overview');
+    setActiveTab('review');
     setSelectMode(false);
     setSelectedMediaPaths(new Set());
     setDeleteModalItems(null);
@@ -1136,16 +1135,29 @@ const filteredMedia = useMemo(() => {
         <nav aria-label="Tab chi tiết game" className="mt-8 flex flex-wrap items-center gap-2 border-b border-amd-border pb-3">
           <button
             type="button"
-            aria-pressed={activeTab === 'overview'}
-            onClick={() => setActiveTab('overview')}
+            aria-pressed={activeTab === 'review'}
+            onClick={() => setActiveTab('review')}
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
-              activeTab === 'overview'
+              activeTab === 'review'
                 ? 'bg-amd-red text-white shadow-md shadow-amd-red/25'
                 : 'border border-amd-border bg-amd-card text-amd-muted hover:border-[#373c4e] hover:text-white'
             }`}
           >
-            <LayoutGrid className="h-4 w-4" />
-            <span>Tổng quan &amp; Media</span>
+            <Star className="h-4 w-4" />
+            <span>Đánh giá</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={activeTab === 'media'}
+            onClick={() => setActiveTab('media')}
+            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
+              activeTab === 'media'
+                ? 'bg-amd-red text-white shadow-md shadow-amd-red/25'
+                : 'border border-amd-border bg-amd-card text-amd-muted hover:border-[#373c4e] hover:text-white'
+            }`}
+          >
+            <ImageIcon className="h-4 w-4" />
+            <span>Ảnh</span>
           </button>
           <button
             type="button"
@@ -1158,7 +1170,7 @@ const filteredMedia = useMemo(() => {
             }`}
           >
             <HardDrive className="h-4 w-4" />
-            <span>Lưu trữ Save</span>
+            <span>Save</span>
           </button>
           {hasVietnamesePatch(game.title, game.steam_id) && (
             <button type="button" aria-pressed={activeTab === 'vietnamese'} onClick={() => setActiveTab('vietnamese')}
@@ -1174,7 +1186,7 @@ const filteredMedia = useMemo(() => {
             <SaveVaultSection gameId={game.id} />
           </div>
         )}
-        <div className={activeTab === 'overview' ? '' : 'hidden'} hidden={activeTab !== 'overview'}>
+        <div className={activeTab === 'review' ? '' : 'hidden'} hidden={activeTab !== 'review'}>
         {/* Status, Score & Impression Hub */}
         <div className="mt-8 grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Status & Rating Panel */}
@@ -1358,8 +1370,74 @@ const filteredMedia = useMemo(() => {
           </div>
         </div>
 
+        <FrameLimitPanel key={game.id} gameId={game.id} />
+        <PerformancePanel gameId={game.id} status={game.status} />
+
+        {/* Performance & Historic Sessions Section */}
+        {sessions.length > 0 && (
+          <div className="mt-12 space-y-4">
+            {/* Aggregate FPS stat (dữ liệu cho bảng xếp hạng hiệu năng) */}
+            {gameFpsStats && (
+              <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-emerald-500/25 bg-emerald-500/5 p-4">
+                <div className="flex items-center gap-2">
+                  <Zap className="h-5 w-5 text-emerald-400" />
+                  <div>
+                    <div className="text-[10px] uppercase font-bold text-amd-muted">FPS trung bình (tổng hợp)</div>
+                    <div className="font-mono text-lg font-black text-emerald-400">
+                      {gameFpsStats.avg.toFixed(1)}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-4 text-xs text-amd-muted">
+                  <span>1% low: <b className="font-mono text-amd-text">{gameFpsStats.low1pct?.toFixed(1) ?? '—'}</b></span>
+                  <span>Cao nhất: <b className="font-mono text-amd-text">{gameFpsStats.best.toFixed(0)}</b></span>
+                  <span>Thấp nhất: <b className="font-mono text-amd-text">{gameFpsStats.worst.toFixed(0)}</b></span>
+                  <span>Phiên đoán: <b className="font-mono text-amd-text">{gameFpsStats.sessions}</b></span>
+                </div>
+              </div>
+            )}
+
+            <h2 className="text-base font-bold text-white flex items-center gap-2">
+              <History className="h-4 w-4 text-amber-400" />
+              <span>Lịch sử các phiên chơi ({sessions.length})</span>
+            </h2>
+            <div className="max-h-60 overflow-y-auto rounded-2xl border border-amd-border bg-amd-card p-4 space-y-2">
+              {sessions.map((s) => (
+                <div
+                  key={s.id}
+                  className="flex items-center justify-between rounded-lg bg-amd-dark px-4 py-2 text-xs border border-amd-border/50"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="font-mono text-amd-muted">
+                      {new Date(s.start_time).toLocaleString('vi-VN')}
+                    </span>
+                    <span className="rounded bg-amd-border px-2 py-0.5 text-[10px] text-amd-muted">
+                      {s.source === 'amd_import' ? 'AMD Import' : s.source === 'tracker' ? 'Zero-Impact Tracker' : 'Thủ công'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    {s.fps_avg != null && s.fps_avg > 0 && (
+                      <span
+                        className="rounded bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-400 border border-emerald-500/30"
+                        title={`1% low: ${s.fps_1pct_low != null ? s.fps_1pct_low.toFixed(0) : '—'} FPS · ${s.fps_samples ?? 0} frame`}
+                      >
+                        {s.fps_avg.toFixed(0)} FPS
+                      </span>
+                    )}
+                    <div className="font-mono font-bold text-amd-text">
+                      {s.duration_minutes} phút
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        </div>
+
+        <div className={activeTab === 'media' ? '' : 'hidden'} hidden={activeTab !== 'media'}>
         {/* Media Gallery Section */}
-        <div className="mt-10 space-y-4">
+        <div className="mt-8 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-amd-border pb-3">
             <div className="flex flex-wrap items-center gap-3">
               <h2 className="text-lg font-black text-white flex items-center gap-2">
@@ -1752,71 +1830,7 @@ const filteredMedia = useMemo(() => {
           )}
         </div>
 
-        {/* Share & Performance */}
         <ScreenshotShare game={game} media={mediaItems} />
-        <FrameLimitPanel key={game.id} gameId={game.id} />
-        <PerformancePanel gameId={game.id} status={game.status} />
-
-        {/* Performance & Historic Sessions Section */}
-        {sessions.length > 0 && (
-          <div className="mt-12 space-y-4">
-            {/* Aggregate FPS stat (dữ liệu cho bảng xếp hạng hiệu năng) */}
-            {gameFpsStats && (
-              <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-emerald-500/25 bg-emerald-500/5 p-4">
-                <div className="flex items-center gap-2">
-                  <Zap className="h-5 w-5 text-emerald-400" />
-                  <div>
-                    <div className="text-[10px] uppercase font-bold text-amd-muted">FPS trung bình (tổng hợp)</div>
-                    <div className="font-mono text-lg font-black text-emerald-400">
-                      {gameFpsStats.avg.toFixed(1)}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-4 text-xs text-amd-muted">
-                  <span>1% low: <b className="font-mono text-amd-text">{gameFpsStats.low1pct?.toFixed(1) ?? '—'}</b></span>
-                  <span>Cao nhất: <b className="font-mono text-amd-text">{gameFpsStats.best.toFixed(0)}</b></span>
-                  <span>Thấp nhất: <b className="font-mono text-amd-text">{gameFpsStats.worst.toFixed(0)}</b></span>
-                  <span>Phiên đoán: <b className="font-mono text-amd-text">{gameFpsStats.sessions}</b></span>
-                </div>
-              </div>
-            )}
-
-            <h2 className="text-base font-bold text-white flex items-center gap-2">
-              <History className="h-4 w-4 text-amber-400" />
-              <span>Lịch sử các phiên chơi ({sessions.length})</span>
-            </h2>
-            <div className="max-h-60 overflow-y-auto rounded-2xl border border-amd-border bg-amd-card p-4 space-y-2">
-              {sessions.map((s) => (
-                <div
-                  key={s.id}
-                  className="flex items-center justify-between rounded-lg bg-amd-dark px-4 py-2 text-xs border border-amd-border/50"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-amd-muted">
-                      {new Date(s.start_time).toLocaleString('vi-VN')}
-                    </span>
-                    <span className="rounded bg-amd-border px-2 py-0.5 text-[10px] text-amd-muted">
-                      {s.source === 'amd_import' ? 'AMD Import' : s.source === 'tracker' ? 'Zero-Impact Tracker' : 'Thủ công'}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    {s.fps_avg != null && s.fps_avg > 0 && (
-                      <span
-                        className="rounded bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-400 border border-emerald-500/30"
-                        title={`1% low: ${s.fps_1pct_low != null ? s.fps_1pct_low.toFixed(0) : '—'} FPS · ${s.fps_samples ?? 0} frame`}
-                      >
-                        {s.fps_avg.toFixed(0)} FPS
-                      </span>
-                    )}
-                    <div className="font-mono font-bold text-amd-text">
-                      {s.duration_minutes} phút
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
         </div>
       </div>
 

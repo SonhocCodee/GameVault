@@ -40,6 +40,7 @@ import { AddGameDetailsModal, type PendingAddGame } from './components/AddGameDe
 import { AddGameModal } from './components/AddGameModal.js';
 import { GameRowSection } from './components/GameRowSection.js';
 import { ConfirmModal } from './components/ConfirmModal.js';
+import { AccountBannedOverlay } from './components/AccountBannedOverlay.js';
 import { ScanReviewModal } from './components/ScanReviewModal.js';
 import {
   capturePostUpdateScanPrompt,
@@ -120,6 +121,23 @@ const normTitle = (s: string) => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '
 
 export default function App() {
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
+  const [accountBanStatus, setAccountBanStatus] = useState<import('../shared/types.js').AccountBanStatus | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const api = window.electronAPI;
+    if (!api?.getAccountBanStatus) return;
+    api.getAccountBanStatus().then((st) => {
+      if (active && st) setAccountBanStatus(st);
+    }).catch(() => {});
+    const off = api.onAccountBanStatusChanged?.((st) => {
+      if (active && st) setAccountBanStatus(st);
+    });
+    return () => {
+      active = false;
+      off?.();
+    };
+  }, [authStatus?.loggedIn]);
   useShopTheme(authStatus?.profile?.uid);
   const [games, setGames] = useState<Game[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -2743,6 +2761,34 @@ export default function App() {
         }}
         onClose={() => setQuickInviteModalOpen(false)}
       />
+
+      {accountBanStatus?.banned && (
+        <AccountBannedOverlay
+          status={accountBanStatus}
+          loggedIn={Boolean(authStatus?.loggedIn)}
+          onRefresh={async () => {
+            const st = await window.electronAPI?.getAccountBanStatus?.();
+            if (st) setAccountBanStatus(st);
+          }}
+          onSubmitAppeal={async (msg) => {
+            if (!window.electronAPI?.submitUnbanAppeal) {
+              return { ok: false, error: 'Tính năng chưa sẵn sàng.' };
+            }
+            const res = await window.electronAPI.submitUnbanAppeal(msg);
+            if (res.ok && res.status) setAccountBanStatus(res.status);
+            return { ok: res.ok, error: res.error };
+          }}
+          onLogout={() => {
+            void window.electronAPI?.logout?.().then(() => {
+              setAuthStatus((prev) => ({
+                configPresent: prev?.configPresent ?? true,
+                loggedIn: false,
+                profile: null,
+              }));
+            }).catch(() => {});
+          }}
+        />
+      )}
 
       {/* Real-time Floating Toast Notification */}
       {toastMsg && (

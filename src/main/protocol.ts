@@ -28,6 +28,10 @@ const protocol = electron.protocol || {
 export function registerMediaProtocolScheme(): void {
   protocol.registerSchemesAsPrivileged([
     {
+      scheme: 'theme-video',
+      privileges: { standard: true, secure: true, stream: true },
+    },
+    {
       scheme: 'game-media',
       privileges: {
         standard: true,

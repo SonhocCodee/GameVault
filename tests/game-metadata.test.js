@@ -81,7 +81,14 @@ test("providers merge so a thin Steam page does not hide online multiplayer", ()
   assert.equal(mergeClassifications([null]).classification, "unknown");
 
   const onlineOnly = classifySteam({ categories: [{ id: 1 }, { id: 36 }] });
-  assert.equal(mergeClassifications([onlineOnly, thinSteam]).classification, "hybrid");
+  const igdbWithBots = classifyIgdb({
+    id: 10,
+    game_modes: [1, 2],
+    multiplayer_modes: [{ onlinemax: 10 }],
+  });
+  assert.equal(mergeClassifications([onlineOnly, igdbWithBots]).classification, "online");
+  assert.equal(classifyIgdb({ id: 9, game_modes: [1, 5] }).classification, "online");
+  assert.equal(mergeClassifications([onlineOnly, thinSteam]).classification, "online");
 });
 
 test("ensureGameMetadata resolves Steam, IGDB fallback, ambiguous matches, missing creds, outages, TTL, manual overrides, and aliases", async (t) => {

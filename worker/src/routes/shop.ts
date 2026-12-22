@@ -7,7 +7,7 @@ import { invalidateShopCatalogCache } from '../public-cache.ts';
 import type { Router } from '../router.ts';
 import type { D1PreparedStatement, Env, RouteHandler } from '../types.ts';
 import { jsonResponse } from '../utils.ts';
-import { accountMissions, missionProgress, playMissions } from '../shop-missions.ts';
+import { accountMissions, missionProgress, missionQueries, playMissions } from '../shop-missions.ts';
 import { registerReferralRoutes, settleReferral } from './referrals.ts';
 
 const MAX_WINDOWS = 180;
@@ -102,28 +102,30 @@ const unionSql = `SELECT coalesce(sum(max(0,ends-max(starts,coalesce(previous_en
 
 async function snapshot(env: Env, uid: string): Promise<ShopState> {
   const day = shopDayKey(shopDayNumber(NOW()));
-  await accountMissions(env, uid, day).run();
-  const [balance, owned, equipped, play, progress, history, missions] = await Promise.all([
-    env.DB.prepare('SELECT coalesce(sum(amount),0) AS balance FROM shop_ledger WHERE uid=?').bind(uid).first<number>('balance'),
-    env.DB.prepare('SELECT item_id FROM shop_owned WHERE uid=? ORDER BY item_id').bind(uid).all<{ item_id: string }>(),
-    env.DB.prepare('SELECT slot,item_id FROM shop_equipped WHERE uid=?').bind(uid).all<EquippedRow>(),
-    env.DB.prepare(unionSql).bind(uid, day).first<number>('seconds'),
-    env.DB.prepare('SELECT reason,count(*) AS total FROM shop_ledger WHERE uid=? AND day=? GROUP BY reason').bind(uid, day).all<{ reason: string; total: number }>(),
+  // Run reward reconciliation before reads in the same D1 transaction.
+  const [, balance, owned, equipped, play, progress, history, stats, earned] = await env.DB.batch([
+    accountMissions(env, uid, day),
+    env.DB.prepare('SELECT coalesce(sum(amount),0) AS balance FROM shop_ledger WHERE uid=?').bind(uid),
+    env.DB.prepare('SELECT item_id FROM shop_owned WHERE uid=? ORDER BY item_id').bind(uid),
+    env.DB.prepare('SELECT slot,item_id FROM shop_equipped WHERE uid=?').bind(uid),
+    env.DB.prepare(unionSql).bind(uid, day),
+    env.DB.prepare('SELECT reason,count(*) AS total FROM shop_ledger WHERE uid=? AND day=? GROUP BY reason').bind(uid, day),
     env.DB.prepare(`SELECT event_id AS id,reason,amount,created_at AS createdAt,item_id AS itemId
-      FROM shop_ledger WHERE uid=? ORDER BY created_at DESC,event_id DESC LIMIT 20`).bind(uid).all<ShopState['history'][number]>(),
-    missionProgress(env, uid, day),
+      FROM shop_ledger WHERE uid=? ORDER BY created_at DESC,event_id DESC LIMIT 20`).bind(uid),
+    ...missionQueries(env, uid, day),
   ]);
-  const daily = new Map(progress.results?.map((r) => [r.reason, Number(r.total)]));
+  const daily = new Map<string, number>(progress.results?.map((r) => [r.reason, Number(r.total)]));
   const look: ShopLook = {};
-  for (const { slot, item_id } of equipped.results ?? []) {
+  for (const { slot, item_id } of (equipped.results ?? []) as EquippedRow[]) {
     if (shopItem(item_id, slot)) look[slot] = item_id;
   }
   const freeIds = SHOP_ITEMS.filter((item) => item.price === 0).map((item) => item.id);
   const ownedSet = new Set([...freeIds, ...(owned.results?.map((row) => row.item_id) ?? [])]);
   return {
-    day, balance: Number(balance ?? 0),
+    day, balance: Number(balance.results?.[0]?.balance ?? 0),
     owned: [...ownedSet].sort(), look,
-    missions, playMinutes: Math.floor(Number(play ?? 0) / 60),
+    missions: missionProgress(stats.results?.[0], earned.results ?? []),
+    playMinutes: Math.floor(Number(play.results?.[0]?.seconds ?? 0) / 60),
     posts: daily.get('post') ?? 0, comments: daily.get('comment') ?? 0,
     received: daily.get('like_received') ?? 0, given: daily.get('like_given') ?? 0,
     history: history.results ?? [],

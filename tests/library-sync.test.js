@@ -996,5 +996,41 @@ describe('Multi-Device Game Library Sync Suite (Cloudflare D1 + Worker)', () => 
       assert.equal(second.pushed, 0);
       assert.equal(second.updated, 0);
     });
+
+    test('POST /api/library/sync canonicalizes s_<steamId> and title-matched t_* games to bare <steamId> without emitting s_ keys', async () => {
+      await d1.prepare(
+        `INSERT INTO game_covers (game_key, title, steam_id, cover_url, banner_url)
+         VALUES ('3764200', 'Resident Evil Requiem', 3764200, '/api/images/re9_p.jpg', '/api/images/re9_b.jpg'),
+                ('418370', 'Resident Evil 7: Biohazard', 418370, '/api/images/re7_p.jpg', '/api/images/re7_b.jpg')`
+      ).run();
+
+      const res = await worker.fetch(
+        new Request('http://localhost/api/library/sync', {
+          method: 'POST',
+          headers: { ...authHeader(sessionToken), 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            delta: true,
+            items: [
+              { gameKey: 't_residentevilrequiem', title: 'Resident Evil Requiem', status: 'playing', playtimeMinutes: 90, recordedPlaytimeMinutes: 90 },
+              { gameKey: 's_3764200', title: 'Resident Evil Requiem', steamId: 3764200, status: 'playing', playtimeMinutes: 120, recordedPlaytimeMinutes: 120 },
+              { gameKey: 't_residentevil7biohazardgoldedition', title: 'Resident Evil 7 Biohazard Gold Edition', status: 'backlog', playtimeMinutes: 30, recordedPlaytimeMinutes: 30 },
+            ],
+            sessions: [
+              { gameKey: 't_residentevilrequiem', source: 'tracker', startTime: '2026-12-10T10:00:00Z', endTime: '2026-12-10T11:30:00Z', durationMinutes: 90 },
+              { gameKey: 's_3764200', source: 'tracker', startTime: '2026-12-11T10:00:00Z', endTime: '2026-12-11T10:30:00Z', durationMinutes: 30 },
+            ],
+          }),
+        }),
+        env
+      );
+
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.deepEqual(data.games.map((g) => g.gameKey).sort(), ['3764200', '418370']);
+      assert.ok(data.sessions.every((s) => s.gameKey === '3764200'));
+      assert.equal(data.sessions.length, 2);
+      const re9 = data.games.find((g) => g.gameKey === '3764200');
+      assert.equal(re9.playtimeMinutes, 120);
+    });
   });
 });

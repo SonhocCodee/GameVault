@@ -226,22 +226,28 @@ export const Navbar: React.FC<NavbarProps> = ({
   }, []);
 
   // Sync shop coins & missions when logged in (cached, no polling)
-  const fetchShopSummary = async (force = false) => {
+  const shopRequest = useRef<symbol | null>(null);
+  const fetchShopSummary = React.useCallback(async (force = false) => {
     if (!loggedIn || !window.electronAPI?.communityRequest) return;
     const now = Date.now();
     if (!force && now - lastShopFetchRef.current < 60_000 && shopState) return;
+    if (!force && shopRequest.current) return;
+    const request = shopRequest.current = Symbol();
     lastShopFetchRef.current = now;
     setShopLoading(true);
     setShopError('');
     try {
       const next = await window.electronAPI.communityRequest<ShopState>('/api/community/shop/me', 'GET');
-      if (next) setShopState(next);
+      if (next && shopRequest.current === request) setShopState(next);
     } catch {
-      if (!shopState) setShopError('Không tải được tiến trình xu.');
+      if (shopRequest.current === request && !shopState) setShopError('Không tải được tiến trình xu.');
     } finally {
-      setShopLoading(false);
+      if (shopRequest.current === request) {
+        shopRequest.current = null;
+        setShopLoading(false);
+      }
     }
-  };
+  }, [loggedIn, userUid, shopState]);
 
   const fetchReferralSummary = async (force = false) => {
     if (!loggedIn || !window.electronAPI?.communityRequest) return;
@@ -258,8 +264,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
 
   useEffect(() => {
+    shopRequest.current = null;
+    setShopState(null);
     if (!loggedIn) {
-      setShopState(null);
       setReferralState(null);
       setShopError('');
       lastShopFetchRef.current = 0;
@@ -273,6 +280,8 @@ export const Navbar: React.FC<NavbarProps> = ({
     const onShopUpdated = (event: Event) => {
       const detail = (event as CustomEvent<ShopState>).detail;
       if (detail && typeof detail.balance === 'number') {
+        shopRequest.current = null;
+        setShopLoading(false);
         setShopState(detail);
         lastShopFetchRef.current = Date.now();
       }
@@ -899,6 +908,9 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Google login / avatar */}
           <div className="shrink-0">
               <AuthBadge
+                shopUid={userUid}
+                ownedItems={shopState?.owned}
+                onRefreshShop={fetchShopSummary}
                 onOpenSettingsModal={onOpenSettingsModal}
                 onOpenAdminModal={onOpenAdminModal}
                 onChanged={onAuthChanged}

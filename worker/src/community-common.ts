@@ -346,8 +346,15 @@ export async function rateLimit(
   }
 }
 export async function refreshSharedLibrary(env: Env, uid: string) {
+  const steamTitleMatch = (titleExpr: string) =>
+    `(SELECT CAST(g2.steam_id AS TEXT) FROM game_covers g2
+      WHERE g2.steam_id>0 AND g2.steam_id<2147483647
+        AND LOWER(TRIM(g2.title))=LOWER(TRIM(${titleExpr}))
+      ORDER BY g2.steam_id ASC LIMIT 1)`;
   const sharedGameKey = `CASE WHEN l.steam_id>0 AND l.steam_id<2147483647 THEN CAST(l.steam_id AS TEXT)
     WHEN l.game_key GLOB 's_[0-9]*' THEN SUBSTR(l.game_key,3)
+    WHEN l.game_key LIKE 't_%' OR l.game_key='2147483647'
+      THEN COALESCE(${steamTitleMatch("l.title")},${canonicalNonSteamGameKeySql("l.game_key")})
     ELSE ${canonicalNonSteamGameKeySql("l.game_key")} END`;
   const sharedGameTitle = canonicalNonSteamGameTitleSql(sharedGameKey, "l.title");
   await env.DB.batch([

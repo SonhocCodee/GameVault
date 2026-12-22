@@ -1,9 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  canonicalGameKey,
   canonicalNonSteamGameKey,
   canonicalNonSteamGameKeyFromTitle,
   canonicalNonSteamGameTitle,
+  isValidSteamId,
+  normalizeTitleForDedup,
 } from "../src/shared/game-identity.ts";
 import { isNonGameEntry } from "../src/shared/non-game-filter.ts";
 
@@ -61,4 +64,23 @@ test("Teamfight Tactics and TFT aliases converge on t_teamfighttactics", () => {
   assert.equal(canonicalNonSteamGameKeyFromTitle("DTCL"), "t_teamfighttactics");
   assert.equal(canonicalNonSteamGameKey("t_tft"), "t_teamfighttactics");
   assert.equal(canonicalNonSteamGameTitle("t_tft", "TFT"), "Teamfight Tactics");
+});
+
+test("canonicalGameKey strips s_ prefix and respects valid Steam IDs and known non-Steam overrides", () => {
+  assert.equal(isValidSteamId(3764200), 3764200);
+  assert.equal(isValidSteamId(2147483647), null);
+  assert.equal(isValidSteamId(0), null);
+  assert.deepEqual(canonicalGameKey("s_3764200"), { gameKey: "3764200", steamId: 3764200 });
+  assert.deepEqual(canonicalGameKey("3764200", { title: "Resident Evil Requiem" }), { gameKey: "3764200", steamId: 3764200 });
+  assert.deepEqual(canonicalGameKey("t_residentevilrequiem", { title: "Resident Evil Requiem", steamId: 3764200 }), { gameKey: "3764200", steamId: 3764200 });
+  assert.deepEqual(canonicalGameKey("1361330", { title: "FC Online", steamId: 1361330 }), { gameKey: "t_fconline", steamId: null });
+});
+
+test("normalizeTitleForDedup merges punctuation and trailing edition noise without merging remasters or sequels", () => {
+  assert.equal(normalizeTitleForDedup("Resident Evil 7: Biohazard"), "residentevil7biohazard");
+  assert.equal(normalizeTitleForDedup("Resident Evil 7 Biohazard Gold Edition"), "residentevil7biohazard");
+  assert.equal(normalizeTitleForDedup("Resident Evil Requiem"), "residentevilrequiem");
+  assert.equal(normalizeTitleForDedup("Resident Evil: Requiem Deluxe Edition"), "residentevilrequiem");
+  assert.notEqual(normalizeTitleForDedup("Resident Evil 2"), normalizeTitleForDedup("Resident Evil 3"));
+  assert.notEqual(normalizeTitleForDedup("Dark Souls"), normalizeTitleForDedup("Dark Souls Remastered"));
 });

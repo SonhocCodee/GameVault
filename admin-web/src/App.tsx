@@ -289,9 +289,13 @@ export default function App() {
     setBusyAction('discover');
     try {
       const res = await discoverGamesFromDb();
+      const mergedNote =
+        res.merged && (res.merged.coversMerged > 0 || res.merged.libraryMerged > 0 || res.merged.sessionsMerged > 0)
+          ? ` • Đã gộp ${res.merged.coversMerged} bản trùng catalog, ${res.merged.libraryMerged} library, ${res.merged.sessionsMerged} session`
+          : '';
       setBannerMsg({
         type: 'ok',
-        text: `🔍 Đã quét toàn DB server: thêm ${res.discovered} game mới vào Master Catalog (Tổng: ${res.totalCovers}).`,
+        text: `🔍 Đã quét toàn DB server: thêm ${res.discovered} game mới vào Master Catalog (Tổng: ${res.totalCovers})${mergedNote}.`,
       });
       await loadCovers(query, filter);
     } catch (err: any) {
@@ -436,10 +440,15 @@ export default function App() {
     setBusyAction('syncall');
     try {
       const res = await syncAllCovers();
+      const mergedNote =
+        res.merged && (res.merged.coversMerged > 0 || res.merged.libraryMerged > 0 || res.merged.sessionsMerged > 0)
+          ? ` • Đã gộp ${res.merged.coversMerged} bản trùng catalog, ${res.merged.libraryMerged} library, ${res.merged.sessionsMerged} session`
+          : '';
       setBannerMsg({
         type: 'ok',
-        text: `🔄 Đã đồng bộ ${res.gamesSynced} Master Covers sang toàn bộ server (${res.syncStats.userLibraryUpdated} library, ${res.syncStats.ratingsUpdated} reviews, ${res.syncStats.picksUpdated + res.syncStats.votesUpdated} picks/votes).`,
+        text: `🔄 Đã đồng bộ ${res.gamesSynced} Master Covers sang toàn bộ server (${res.syncStats.userLibraryUpdated} library, ${res.syncStats.ratingsUpdated} reviews, ${res.syncStats.picksUpdated + res.syncStats.votesUpdated} picks/votes)${mergedNote}.`,
       });
+      await loadCovers(query, filter);
     } catch (err: any) {
       setBannerMsg({ type: 'err', text: err?.message || 'Lỗi đồng bộ toàn server' });
     } finally {

@@ -9,6 +9,7 @@ import { searchSteamCovers, detectSteamAppIdFromExe, resolveSteamAppId, CURATED_
 import { matchDiscordDetectableGame } from './discord-detectable.ts';
 import { canonicalNonSteamGameKey, findNonSteamIdentityByTitle } from '../shared/game-identity.ts';
 import { NON_GAME_TITLE_REGEX } from '../shared/non-game-filter.ts';
+import { isBannedPubgGame, isBannedPubgProcess } from '../shared/banned-games.ts';
 import type { TrackerStatus, ActiveTrackedGame, Game } from '../shared/types.js';
 
 // Native Win32 API binding via koffi for zero-impact polling (0.0001ms / 0.000004% CPU)
@@ -608,6 +609,17 @@ export class PlaytimeTracker {
   public shouldDeferBackgroundWork?: () => boolean;
   /** Called when background cover enrichment is deferred due to quiet mode. */
   public onDeferredCoverEnrich?: () => void;
+  /** Fired (throttled) when a permanently banned game process (PUBG) is detected, even if deleted from the library. */
+  public onBannedGameDetected?: (info: { exeName: string; exePath?: string | null }) => void;
+  private lastBannedAlertAt: number = 0;
+  private emitBannedGameDetected(exeName: string, exePath?: string | null): void {
+    const now = Date.now();
+    if (now - this.lastBannedAlertAt < 60_000) return;
+    this.lastBannedAlertAt = now;
+    try {
+      this.onBannedGameDetected?.({ exeName, exePath });
+    } catch {}
+  }
   private lastConfirmedPlay: { gameId: number; at: number } | null = null;
   private lastActiveGamesSignature: string = '';
   private suppressActiveGamesEvent: boolean = false;
@@ -958,6 +970,10 @@ export class PlaytimeTracker {
       if (!foregroundExe || !foregroundExe.toLowerCase().endsWith('.exe')) {
         return null;
       }
+      if (isBannedPubgProcess(foregroundExe, exePath)) {
+        this.emitBannedGameDetected(foregroundExe, exePath);
+        return null;
+      }
       const extractedTitle = extractTitleFromExe(exePath || foregroundExe);
       const discordMatch = matchDiscordDetectableGame(foregroundExe, exePath, extractedTitle);
       const cleanTitle = discordMatch?.title || extractedTitle;
@@ -975,6 +991,17 @@ export class PlaytimeTracker {
       }
       if (detectedSteamId <= 0 && discordMatch?.steamId) {
         detectedSteamId = discordMatch.steamId;
+      }
+      if (
+        isBannedPubgGame({
+          title: cleanTitle,
+          steamId: detectedSteamId > 0 ? detectedSteamId : null,
+          exeName: foregroundExe,
+          exePath,
+        })
+      ) {
+        this.emitBannedGameDetected(foregroundExe, exePath);
+        return null;
       }
 
       // Check if user previously deleted or dismissed this game (including canonical non-Steam aliases)
@@ -1692,14 +1719,31 @@ export class PlaytimeTracker {
         { game: Game; pid: number; exeName: string; isFocused: boolean }
       >();
 
+      // 0. Always check for permanently banned game processes (PUBG), even if
+      // the user deleted it from the library or disabled autoDetectNewGames.
+      if (exeName && isBannedPubgProcess(exeName, exePath)) {
+        this.emitBannedGameDetected(exeName, exePath);
+      } else if (running !== null) {
+        for (const proc of running) {
+          if (proc.exeName && isBannedPubgProcess(proc.exeName, null)) {
+            this.emitBannedGameDetected(proc.exeName, null);
+            break;
+          }
+        }
+      }
+
       // 1. Check foreground window (supports auto-detecting brand-new games if enabled)
       let matchedForegroundGame: Game | null = null;
       if (exeName && pid > 0) {
-        matchedForegroundGame = this.matchGameFromMap(exeName, exePath, byExe);
-        if (!matchedForegroundGame && this.autoDetectNewGames) {
-          if (!this.isSystemProcess(exeName) && !this.isPathIgnored(exePath)) {
-            if (this.isLikelyGameCandidate(exeName, exePath)) {
-              matchedForegroundGame = this.autoRegisterNewGame(exeName, exePath);
+        if (isBannedPubgProcess(exeName, exePath)) {
+          matchedForegroundGame = null;
+        } else {
+          matchedForegroundGame = this.matchGameFromMap(exeName, exePath, byExe);
+          if (!matchedForegroundGame && this.autoDetectNewGames) {
+            if (!this.isSystemProcess(exeName) && !this.isPathIgnored(exePath)) {
+              if (this.isLikelyGameCandidate(exeName, exePath)) {
+                matchedForegroundGame = this.autoRegisterNewGame(exeName, exePath);
+              }
             }
           }
         }
@@ -1727,6 +1771,7 @@ export class PlaytimeTracker {
         for (const proc of running) {
           if (!proc.exeName || proc.pid <= 4) continue;
           if (!proc.exeName.toLowerCase().endsWith('.exe')) continue;
+          if (isBannedPubgProcess(proc.exeName, null)) continue;
           if (this.isSystemProcess(proc.exeName)) continue;
 
           let game = this.matchGameFromMap(proc.exeName, null, byExe);
@@ -2041,15 +2086,21 @@ export function cleanupNonGameEntries(customDb?: DatabaseSync): number {
         (KNOWN_LAUNCHER_OR_CLIENT_REGEX.test(exeName) || INSTALLER_OR_TOOL_EXE_REGEX.test(exeName));
       const isFalseMatchedService =
         exeName.toLowerCase() === 'lms.exe' && (!exePath || isIgnoredDesktopPath(exePath));
+      const isBannedPubg = isBannedPubgGame({
+        title,
+        steamId: hasValidSteamId ? row.steam_id : null,
+        exeName,
+        exePath,
+      });
 
-      if (!isFalseMatchedService) {
+      if (!isFalseMatchedService && !isBannedPubg) {
         if (hasValidSteamId && !isNonGameTitle) continue;
         if (!isNonGameTitle && !isNonGameExe) continue;
       }
 
       if (title) {
         // Never blacklist a shared runtime exe (like nw.exe) when purging a title-only junk row.
-        const tombstoneExe = isNonGameExe || isFalseMatchedService ? (row.exe_name || null) : null;
+        const tombstoneExe = isNonGameExe || isFalseMatchedService || isBannedPubg ? (row.exe_name || null) : null;
         if (hasExtendedTombstone) {
           const steamId = hasValidSteamId ? row.steam_id : null;
           const slug = title.toLowerCase().replace(/[^a-z0-9]/g, '');

@@ -334,7 +334,19 @@ export async function deleteAdminCover(gameKey: string): Promise<{ success: bool
   return apiRequest(`/api/admin/covers/${encodeURIComponent(gameKey)}`, { method: 'DELETE' }, true);
 }
 
-export async function discoverGamesFromDb(): Promise<{ success: boolean; discovered: number; totalCovers: number }> {
+export interface ServerDedupeStats {
+  coversMerged: number;
+  libraryMerged: number;
+  sessionsMerged: number;
+  otherTablesUpdated: number;
+}
+
+export async function discoverGamesFromDb(): Promise<{
+  success: boolean;
+  discovered: number;
+  totalCovers: number;
+  merged?: ServerDedupeStats;
+}> {
   return apiRequest('/api/admin/covers/discover', { method: 'POST', body: '{}' }, true);
 }
 
@@ -378,6 +390,7 @@ export async function syncAllCovers(gameKey?: string): Promise<{
   success: boolean;
   gamesSynced: number;
   syncStats: PropagationStats;
+  merged?: ServerDedupeStats;
 }> {
   return apiRequest('/api/admin/covers/sync-all', {
     method: 'POST',
@@ -932,6 +945,54 @@ export async function updateAdminMonitor(
       method: 'PUT',
       body: JSON.stringify(payload),
     },
+    true
+  );
+}
+
+export interface AdminBanItem {
+  uid: string;
+  reason: string;
+  detectedExe: string | null;
+  detectedTitle: string | null;
+  bannedAt: string;
+  active: number;
+  offenseCount: number;
+  permanent: number;
+  unbannedAt: string | null;
+  unbannedBy: string | null;
+  email: string | null;
+  displayName: string | null;
+  photoUrl: string | null;
+  appealId: number | null;
+  appealStatus: 'pending' | 'approved' | 'rejected' | null;
+  appealMessage: string | null;
+  appealAdminNote: string | null;
+  appealCreatedAt: string | null;
+  appealReviewedAt: string | null;
+}
+
+export async function fetchAdminBans(): Promise<{ bans: AdminBanItem[] }> {
+  return apiRequest('/api/admin/bans', { method: 'GET' }, true);
+}
+
+export async function unbanAdminUser(
+  uid: string,
+  adminNote?: string
+): Promise<{ success: boolean; uid: string }> {
+  return apiRequest(
+    `/api/admin/bans/${encodeURIComponent(uid)}/unban`,
+    { method: 'POST', body: JSON.stringify({ adminNote }) },
+    true
+  );
+}
+
+export async function rejectAdminBanAppeal(
+  uid: string,
+  adminNote?: string
+): Promise<{ success: boolean; uid: string }> {
+  return apiRequest(
+    `/api/admin/bans/${encodeURIComponent(uid)}/reject`,
+    { method: 'POST', body: JSON.stringify({ adminNote }) },
     true
   );
 }

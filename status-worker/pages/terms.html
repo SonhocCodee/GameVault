@@ -45,9 +45,9 @@
 
   <!-- Header -->
   <header class="border-b border-white/[0.08] bg-[#0c0e13]/85 backdrop-blur-md sticky top-0 z-50">
-    <div class="max-w-6xl mx-auto px-5 h-16 flex items-center justify-between gap-4">
-      <a href="/" class="flex items-center gap-3 group shrink-0">
-        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#ff2a44] to-[#be123c] flex items-center justify-center font-black text-sm text-white shadow-lg shadow-[#ff2a44]/30">
+    <div class="max-w-6xl mx-auto px-5 h-16 flex items-center justify-between gap-3">
+      <a href="/" class="flex items-center gap-3 group shrink-0 whitespace-nowrap">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#ff2a44] to-[#be123c] flex items-center justify-center font-black text-sm text-white shadow-lg shadow-[#ff2a44]/30 shrink-0">
           GV
         </div>
         <div>
@@ -55,33 +55,33 @@
             <span class="font-extrabold text-base tracking-wide text-white">GAMEVAULT</span>
             <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#ff2a44]/15 text-[#ff5c70] border border-[#ff2a44]/35">PRO</span>
           </div>
-          <div class="text-[11px] text-slate-400 hidden sm:block">Permanent Playtime &amp; Media</div>
+          <div class="text-[11px] text-slate-400 hidden lg:block">Permanent Playtime &amp; Media</div>
         </div>
       </a>
 
-      <nav class="hidden md:flex items-center gap-1 text-sm font-semibold" aria-label="Primary">
-        <a href="/" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors" data-i18n="navHome">Trang chủ</a>
-        <a href="/community/" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors" data-i18n="navCommunity">Cộng đồng ↗</a>
-        <a href="/privacy" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors" data-i18n="navPrivacy">Bảo mật</a>
-        <a href="/terms" aria-current="page" class="px-3 py-1.5 rounded-lg bg-white/[0.07] text-white transition-colors" data-i18n="navTerms">Điều khoản</a>
+      <nav class="hidden md:flex items-center gap-1 text-sm font-semibold shrink-0" aria-label="Primary">
+        <a href="/" class="px-2.5 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors whitespace-nowrap shrink-0" data-i18n="navHome">Trang chủ</a>
+        <a href="/community/" class="px-2.5 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors whitespace-nowrap shrink-0" data-i18n="navCommunity">Cộng đồng ↗</a>
+        <a href="/privacy" class="px-2.5 py-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.04] transition-colors whitespace-nowrap shrink-0" data-i18n="navPrivacy">Bảo mật</a>
+        <a href="/terms" aria-current="page" class="px-2.5 py-1.5 rounded-lg bg-white/[0.07] text-white transition-colors whitespace-nowrap shrink-0" data-i18n="navTerms">Điều khoản</a>
       </nav>
 
-      <div class="flex items-center gap-2">
-        <div class="inline-flex bg-[#13161f] border border-white/[0.08] rounded-lg p-0.5" role="group" aria-label="Language">
-          <button type="button" id="btn-lang-vi" class="px-2.5 py-1 rounded-md text-xs font-bold transition-all bg-[#191d28] text-white shadow-sm">
+      <div class="flex items-center gap-2 shrink-0">
+        <div class="inline-flex bg-[#13161f] border border-white/[0.08] rounded-lg p-0.5 shrink-0" role="group" aria-label="Language">
+          <button type="button" id="btn-lang-vi" class="px-2.5 py-1 rounded-md text-xs font-bold transition-all bg-[#191d28] text-white shadow-sm whitespace-nowrap">
             VI
           </button>
-          <button type="button" id="btn-lang-en" class="px-2.5 py-1 rounded-md text-xs font-bold transition-all text-slate-400 hover:text-white">
+          <button type="button" id="btn-lang-en" class="px-2.5 py-1 rounded-md text-xs font-bold transition-all text-slate-400 hover:text-white whitespace-nowrap">
             EN
           </button>
         </div>
 
-        <span id="nav-auth-slot" class="hidden sm:inline-flex items-center gap-1.5">
-          <a href="/dashboard?tab=profile" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-white/10 bg-[#191d28] hover:bg-[#222736] text-slate-200 text-xs font-semibold transition-all">
+        <span id="nav-auth-slot" class="hidden sm:inline-flex items-center gap-1.5 shrink-0">
+          <a href="/dashboard?tab=profile" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/10 bg-[#191d28] hover:bg-[#222736] text-slate-200 text-xs font-semibold transition-all whitespace-nowrap shrink-0">
             <span data-i18n="navLogin">Đăng nhập / Hồ sơ</span>
           </a>
         </span>
-        <a href="/downloads/latest" class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#ff2a44] hover:bg-[#e11d48] text-white font-bold text-xs sm:text-sm transition-all shadow-lg shadow-[#ff2a44]/30">
+        <a href="/downloads/latest" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#ff2a44] hover:bg-[#e11d48] text-white font-bold text-xs sm:text-sm transition-all shadow-lg shadow-[#ff2a44]/30 whitespace-nowrap shrink-0">
           <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
           <span data-i18n="navDownload">Tải về</span>
         </a>
@@ -396,20 +396,20 @@
             ? '<img src="' + escAuth(user.avatarUrl) + '" alt="" class="w-5 h-5 rounded-full object-cover border border-[#ff2a44]/60 shrink-0">'
             : '<span class="w-5 h-5 rounded-full bg-[#ff2a44]/25 text-[#ff8594] text-[10px] font-bold inline-flex items-center justify-center shrink-0">' + initial + '</span>';
           const adminHtml = user.isAdmin
-            ? '<a href="/admin/" class="px-2.5 py-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-xs font-semibold transition-all">Admin</a>'
+            ? '<a href="/admin/" class="px-2.5 py-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-xs font-semibold transition-all whitespace-nowrap shrink-0">Admin</a>'
             : '';
           slot.innerHTML =
-            '<a href="/dashboard?tab=profile" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-emerald-500/35 bg-[#191d28] hover:bg-[#222736] text-white text-xs font-semibold transition-all max-w-[190px]" title="' + escAuth(user.email || user.displayName) + '">' +
+            '<a href="/dashboard?tab=profile" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-emerald-500/35 bg-[#191d28] hover:bg-[#222736] text-white text-xs font-semibold transition-all max-w-[160px] whitespace-nowrap shrink-0" title="' + escAuth(user.email || user.displayName) + '">' +
               safeAvatar +
               '<span class="truncate">' + escAuth(user.displayName) + '</span>' +
             '</a>' +
             adminHtml +
-            '<button type="button" data-auth-signout class="px-2.5 py-1.5 rounded-lg border border-white/10 bg-[#13161f] hover:bg-[#222736] text-slate-300 text-xs font-semibold transition-all cursor-pointer">' +
+            '<button type="button" data-auth-signout class="px-2.5 py-1.5 rounded-lg border border-white/10 bg-[#13161f] hover:bg-[#222736] text-slate-300 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0">' +
               (isEn ? 'Sign out' : 'Đăng xuất') +
             '</button>';
         } else {
           slot.innerHTML =
-            '<a href="/dashboard?tab=profile" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-white/10 bg-[#191d28] hover:bg-[#222736] text-slate-200 text-xs font-semibold transition-all">' +
+            '<a href="/dashboard?tab=profile" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/10 bg-[#191d28] hover:bg-[#222736] text-slate-200 text-xs font-semibold transition-all whitespace-nowrap shrink-0">' +
               '<span>' + (isEn ? 'Sign in / Profile' : 'Đăng nhập / Hồ sơ') + '</span>' +
             '</a>';
         }

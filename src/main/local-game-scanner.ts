@@ -28,6 +28,7 @@ import {
 } from './save-manager.ts';
 import { inspectSaveProgressForTarget } from './save-playtime-reader.ts';
 import { canonicalNonSteamGameKey, findNonSteamIdentityByTitle } from '../shared/game-identity.ts';
+import { isBannedPubgGame } from '../shared/banned-games.ts';
 import {
   INSTALLER_OR_TOOL_EXE_REGEX,
   KNOWN_LAUNCHER_OR_CLIENT_REGEX,
@@ -343,6 +344,7 @@ function isUtilityExeOrTitle(title: string, exePath?: string | null): boolean {
 
   if (
     !cleanTitle ||
+    isBannedPubgGame({ title: cleanTitle, exeName: exeBase, exePath }) ||
     NON_GAME_TITLE_REGEX.test(cleanTitle) ||
     SYSTEM_MEDIA_APP_REGEX.test(cleanTitle) ||
     lowerTitle.includes('codex_retention_probe') ||

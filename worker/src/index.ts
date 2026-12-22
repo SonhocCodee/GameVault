@@ -39,6 +39,14 @@ import { handleGoogleAuth, handleRefreshSession, handleGetSession, handleLogout 
 import { handleLeaderboard } from './routes/leaderboard.ts';
 import { handleGetReviews, handleSubmitReview, handleDeleteReview } from './routes/reviews.ts';
 import { handleGetUser, handleUpdateHardware, handleUserHeartbeat, handleAdminGetUsers, handleDeleteAccount } from './routes/users.ts';
+import {
+  handleGetBanStatus,
+  handleReportPubgViolation,
+  handleSubmitUnbanAppeal,
+  handleAdminListBans,
+  handleAdminUnbanUser,
+  handleAdminRejectAppeal,
+} from './account-bans.ts';
 import { handleGetCurrentPick, handleVotePick, handleUnvotePick } from './routes/picks.ts';
 import { handleImageUpload, handleImageGet } from './routes/images.ts';
 import { handleGetLibrary, handleSyncLibrary } from './routes/library.ts';
@@ -112,6 +120,14 @@ router.get('/api/users/:uid', handleGetUser);
 router.put('/api/users/me/hardware', handleUpdateHardware);
 router.post('/api/users/me/heartbeat', handleUserHeartbeat);
 router.delete('/api/users/me', handleDeleteAccount);
+
+// Account bans & unban appeals
+router.get('/api/account/ban-status', handleGetBanStatus);
+router.post('/api/account/ban/pubg', handleReportPubgViolation);
+router.post('/api/account/unban-appeal', handleSubmitUnbanAppeal);
+router.get('/api/admin/bans', handleAdminListBans);
+router.post('/api/admin/bans/:uid/unban', handleAdminUnbanUser);
+router.post('/api/admin/bans/:uid/reject', handleAdminRejectAppeal);
 
 // Community picks & voting
 router.get('/api/picks/current', handleGetCurrentPick);

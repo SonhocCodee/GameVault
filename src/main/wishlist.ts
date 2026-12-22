@@ -159,24 +159,17 @@ export async function searchWishlistGames(
     // remain in addWishlistGame, after the user explicitly confirms the add.
     const isPubgQuery = /^(pubg|bubg|bupg|bugb)(\s+.*)?$/i.test(clean);
     const pending = isPubgQuery
-      ? Promise.resolve<WishlistSearchResult[]>([
-          {
-            appId: 578080,
-            name: 'Game Chó Rách',
-            headerUrl: `${STEAM_HEADER_CDN_BASE}/578080/header.jpg`,
-            source: 'steam',
-            resultKey: 'steam:578080',
-          },
-        ])
+      ? Promise.resolve<WishlistSearchResult[]>([])
       : searchSteamApps(clean, { ...opts, fetchImpl, limit }).then(async (results) => {
           const steamMapped = results
-            .filter((r) => !/\b(bubg|bupg|bugb)\b/i.test(r.name))
+            .filter(
+              (r) =>
+                ![578080, 622590, 750170].includes(r.appid) &&
+                !/\b(?:pubg|playerunknown'?s?\s*battlegrounds|bubg|bupg|bugb)\b/i.test(r.name),
+            )
             .map<WishlistSearchResult>((r) => ({
               appId: r.appid,
-              name:
-                r.appid === 578080 || /\bpubg\b/i.test(r.name)
-                  ? 'Game Chó Rách'
-                  : r.name,
+              name: r.name,
               headerUrl: r.headerUrl || `${STEAM_HEADER_CDN_BASE}/${r.appid}/header.jpg`,
               source: 'steam',
               resultKey: `steam:${r.appid}`,

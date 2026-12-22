@@ -9,8 +9,19 @@ import {
   MessageSquare,
   Clock,
   AlertCircle,
+  ShieldAlert,
 } from 'lucide-react';
-import { type AdminUserListItem, type AdminUserSummary, type NowPlayingPlayer, fetchAdminUsers, fetchAdminUserDetail } from '../api.ts';
+import {
+  type AdminBanItem,
+  type AdminUserListItem,
+  type AdminUserSummary,
+  type NowPlayingPlayer,
+  fetchAdminUsers,
+  fetchAdminUserDetail,
+  fetchAdminBans,
+  unbanAdminUser,
+  rejectAdminBanAppeal,
+} from '../api.ts';
 
 function formatPlaytime(minutes: number): string {
   if (!minutes || minutes <= 0) return '0m';
@@ -64,6 +75,18 @@ export const UsersPanel: React.FC<{
   const [onlineOnly, setOnlineOnly] = useState<boolean>(false);
   const [playingOnly, setPlayingOnly] = useState<boolean>(false);
   const [query, setQuery] = useState<string>('');
+  const [bans, setBans] = useState<AdminBanItem[]>([]);
+  const [banBusyUid, setBanBusyUid] = useState<string>('');
+  const [banNote, setBanNote] = useState<string>('');
+  const loadBans = useCallback(async () => {
+    try {
+      const res = await fetchAdminBans();
+      setBans(res.bans || []);
+    } catch {}
+  }, []);
+  useEffect(() => {
+    void loadBans();
+  }, [loadBans]);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -212,6 +235,108 @@ export const UsersPanel: React.FC<{
         <div className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-300">
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{error}</span>
+        </div>
+      )}
+
+      {/* Banned Accounts & Unban Appeals */}
+      {bans.length > 0 && (
+        <div className="rounded-2xl border border-red-500/30 bg-[#17121a] p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 text-red-400" />
+              <h3 className="text-xs font-bold text-red-200">
+                Tài khoản bị cấm / Yêu cầu mở khóa ({bans.filter((b) => b.active).length} đang cấm)
+              </h3>
+            </div>
+            <input
+              type="text"
+              value={banNote}
+              onChange={(e) => setBanNote(e.target.value)}
+              placeholder="Ghi chú admin (tùy chọn)..."
+              className="w-56 rounded-lg border border-red-500/30 bg-[#100d13] px-2.5 py-1 text-[11px] text-white placeholder-[#7f7488] focus:outline-none"
+            />
+          </div>
+          <div className="space-y-2">
+            {bans.map((b) => (
+              <div
+                key={b.uid}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#12101a] px-3 py-2.5 text-xs"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-white">
+                      {b.displayName || b.email || b.uid}
+                    </span>
+                    <span className="text-[11px] text-[#8e95a5]">{b.email || b.uid}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        b.permanent
+                          ? 'bg-red-700/30 text-red-200 border border-red-400/60'
+                          : b.active
+                          ? 'bg-red-500/20 text-red-300 border border-red-500/40'
+                          : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                      }`}
+                    >
+                      {b.permanent ? 'CẤM VĨNH VIỄN (Tái phạm)' : b.active ? 'ĐANG CẤM' : 'ĐÃ MỞ KHÓA'}
+                    </span>
+                    <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-[#c6cde0]">
+                      Vi phạm lần {b.offenseCount || 1}
+                    </span>
+                    {b.detectedExe && (
+                      <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-amber-300">
+                        {b.detectedExe}
+                      </span>
+                    )}
+                  </div>
+                  {b.appealMessage && (
+                    <p className="text-[11px] text-[#d5cee0]">
+                      Yêu cầu ({b.appealStatus}): {b.appealMessage}
+                    </p>
+                  )}
+                </div>
+                {b.active && !b.permanent ? (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={banBusyUid === b.uid}
+                      onClick={async () => {
+                        setBanBusyUid(b.uid);
+                        try {
+                          await unbanAdminUser(b.uid, banNote.trim() || undefined);
+                          setBanNote('');
+                          await loadBans();
+                        } finally {
+                          setBanBusyUid('');
+                        }
+                      }}
+                      className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                    >
+                      Mở khóa
+                    </button>
+                    {b.appealStatus === 'pending' && (
+                      <button
+                        type="button"
+                        disabled={banBusyUid === b.uid}
+                        onClick={async () => {
+                          setBanBusyUid(b.uid);
+                          try {
+                            await rejectAdminBanAppeal(b.uid, banNote.trim() || undefined);
+                            setBanNote('');
+                            await loadBans();
+                          } finally {
+                            setBanBusyUid('');
+                          }
+                        }}
+                        className="rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-red-200 hover:bg-red-500/25 disabled:opacity-50"
+                      >
+                        Từ chối
+                      </button>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

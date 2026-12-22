@@ -404,3 +404,22 @@ test("monthly player top games merge non-Steam aliases and overlapping session s
     ["t_leagueoflegends", "League of Legends", 60],
   ]);
 });
+
+test("monthly game rankings merge Steam, s_<id>, and title-matched t_* players into one game entry", async () => {
+  const f = await fixture();
+  f.user("p1"); f.user("p2"); f.user("p3");
+  f.game("3764200", "offline", "Resident Evil Requiem");
+  f.db.prepare("INSERT INTO community_library(uid,game_key,title,steam_id,status,playtime_minutes) VALUES ('p1','3764200','Resident Evil Requiem',3764200,'playing',60)").run();
+  f.db.prepare("INSERT INTO community_library(uid,game_key,title,steam_id,status,playtime_minutes) VALUES ('p2','s_3764200','Resident Evil Requiem',3764200,'playing',90)").run();
+  f.db.prepare("INSERT INTO community_library(uid,game_key,title,steam_id,status,playtime_minutes) VALUES ('p3','t_residentevilrequiem','Resident Evil Requiem',NULL,'playing',120)").run();
+  f.db.prepare("INSERT INTO user_library(uid,game_key,title,steam_id,status,playtime_minutes) VALUES ('p3','t_residentevilrequiem','Resident Evil Requiem',NULL,'playing',120)").run();
+  f.session("p1", "3764200", "2026-12-02T10:00:00", 60);
+  f.session("p2", "s_3764200", "2026-12-02T10:00:00", 90);
+  f.session("p3", "t_residentevilrequiem", "2026-12-02T10:00:00", 120);
+
+  const result = await getMonthlyRankings(f.env, "2026-12", 20, now);
+  assert.equal(result.singlePlayer.length, 1);
+  assert.equal(result.singlePlayer[0].gameKey, "3764200");
+  assert.equal(result.singlePlayer[0].players, 3);
+  assert.equal(result.singlePlayer[0].totalMinutes, 270);
+});

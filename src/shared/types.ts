@@ -947,6 +947,9 @@ export interface ElectronAPI {
   >;
   onPoe2PatchProgress?(cb: (progress: Poe2PatchProgress) => void): () => void;
   onPoe2PatchUpdated?(cb: (payload: { dir: string }) => void): () => void;
+  getAccountBanStatus?(): Promise<AccountBanStatus>;
+  submitUnbanAppeal?(message: string): Promise<{ ok: boolean; status?: AccountBanStatus; error?: string }>;
+  onAccountBanStatusChanged?(cb: (status: AccountBanStatus) => void): () => void;
   browseFolder?(defaultPath?: string): Promise<string | null>;
   toggleAppStartup?(enable: boolean): Promise<boolean>;
   getPlaytimeWatchStatus?(): Promise<PlaytimeWatchStatus>;
@@ -1148,6 +1151,27 @@ export interface CreateBugReportResult {
   ok: boolean;
   bug?: BugReportItem;
   error?: string;
+}
+
+export interface AccountUnbanAppealInfo {
+  id: number;
+  status: 'pending' | 'approved' | 'rejected';
+  message: string;
+  adminNote: string | null;
+  createdAt: string;
+  reviewedAt: string | null;
+}
+
+export interface AccountBanStatus {
+  banned: boolean;
+  reason: string | null;
+  detectedExe: string | null;
+  bannedAt: string | null;
+  offenseCount?: number;
+  permanent?: boolean;
+  message?: string;
+  poe2Revoked?: boolean;
+  appeal: AccountUnbanAppealInfo | null;
 }
 
 declare global {

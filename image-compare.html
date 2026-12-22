@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GameVault · So sánh ảnh</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0e1015;color:#edf0f6;font:15px system-ui}
+main{max-width:1800px;margin:auto;padding:2vw}
+header,nav,footer,.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,footer,.bar{justify-content:space-between}
+h1{font-size:23px;margin:0}
+strong{color:#83efd0}
+small,p,footer,span{color:#a8b1c2}
+button,a,.pick{font:inherit;border:1px solid #343946;background:#1b1e27;color:inherit;padding:9px 14px;border-radius:9px;cursor:pointer;text-decoration:none}
+.pick,a{background:#83efd0;color:#102620;font-weight:650}
+button:hover,.pick:hover,a:hover{border-color:#83efd0;filter:brightness(1.13)}
+#empty{display:grid;place-content:center;text-align:center;height:60vh;border:2px dashed #414857;border-radius:18px;margin-top:24px;background:radial-gradient(ellipse at center,#1d3334,transparent 72%);cursor:pointer}
+[hidden]{display:none!important}
+#pair{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:12px 0}
+section{min-width:0;background:#191c24;border-radius:12px;overflow:hidden}
+.bar{padding:12px;font-size:14px}
+canvas{display:block;width:100%;height:clamp(260px,53vh,950px);background:#07090d;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+#options{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:8px;margin:18px 0}
+#options button{text-align:left;line-height:1.65;padding:10px}
+button[aria-pressed=true]{background:#153431;border-color:#83efd0}
+small{display:block}
+nav{margin-top:16px}
+output{min-width:60px;text-align:center}
+@media(max-width:700px){canvas{height:36vh}header{font-size:13px}.bar{font-size:12px}button{padding:7px}}
+</style>
+<main>
+<header><h1><strong>GameVault</strong> / So sánh ảnh</h1>
+<div><button id="sample">Ảnh mẫu 2K</button> <button class="pick" id="choose">＋ Chọn ảnh gốc</button></div></header>
+<input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden>
+<p id="status" role="status">Ảnh được xử lý trên máy của bạn. Không tải lên máy chủ.</p>
+<button id="empty" style="width:100%"><strong style="font-size:23px">Thả ảnh vào đây hoặc nhấn để chọn</strong>
+<p>PNG · JPEG · WebP &nbsp; / &nbsp; Có thể dán ảnh bằng Ctrl + V</p>
+<span>Tự tạo 6 bản nén để so với ảnh gốc</span></button>
+<div id="lab" hidden>
+<nav><button id="fit">Vừa khung</button><button id="minus">−</button><output id="zoom"></output><button id="plus">＋</button>
+<button data-z="1">100%</button><button data-z="2">200%</button><button data-z="4">400%</button>
+<span>Cuộn để zoom · Kéo để di chuyển cả hai ảnh</span></nav>
+<div id="pair">
+<section><div class="bar"><b>Ảnh gốc</b><span id="left"></span></div><canvas></canvas></section>
+<section><div class="bar"><strong id="title"></strong><span id="right"></span></div><canvas></canvas></section>
+</div>
+<div id="options"></div>
+<footer><div id="note"></div><a id="save" hidden>Tải bản nén ↓</a></footer>
+</div>
+</main>
+<script src="image-sample.js"></script>
+<script>
+const $ = id => document.getElementById(id)
+const panes = [...document.querySelectorAll('canvas')]
+const presets = [
+  ['GameVault hiện tại',1920,[84,76,65],'Dừng khi đạt 1 MiB. Nếu vẫn vượt, GameVault sẽ từ chối ảnh.'],
+  ['Giữ độ phân giải',Infinity,[84],'So với GameVault để xem tác động của việc thu nhỏ ảnh.'],
+  ['Ưu tiên độ nét',Infinity,[96],'Giữ nguyên kích thước và tăng chất lượng WebP.'],
+  ['Cân bằng',2560,[92],'Gợi ý cho screenshot 2K có nhiều chi tiết.'],
+  ['Dưới 1 MiB',2560,[96,94,92,90,88,85,80,75,70,65],'Chọn mức cao nhất vừa giới hạn trong các mức thử từ 96 xuống 65.'],
+  ['JPEG đối chiếu',2560,[94],'So với WebP trên cùng kích thước. Vùng trong suốt dùng nền trắng.','jpeg']
+]
+let generation=0, original, compressed, selected, scale, cx, cy, fitting, drag, url
+const size = n => n>=1048576 ? (n/1048576).toFixed(2)+' MiB' : (n/1024).toFixed(1)+' KiB'
+const info = (img,blob) => img.width+' × '+img.height+' · '+size(blob.size)
+function draw(){
+  if(!original) return
+  const d=devicePixelRatio
+  if(fitting) scale=Math.min(panes[0].clientWidth*d/original.width,panes[0].clientHeight*d/original.height)
+  $('zoom').value=(scale*100).toFixed(1)+'%'
+  panes.forEach((c,i)=>{
+    c.width=Math.round(c.clientWidth*d)
+    c.height=Math.round(c.clientHeight*d)
+    const img=i?compressed:original
+    if(!img)return
+    const ctx=c.getContext('2d')
+    ctx.imageSmoothingEnabled=scale<2
+    ctx.imageSmoothingQuality='high'
+    ctx.drawImage(img,Math.round(c.width/2-cx*scale),Math.round(c.height/2-cy*scale),
+      Math.round(original.width*scale),Math.round(original.height*scale))
+  })
+}
+function fit(){
+  fitting=true
+  cx=original.width/2
+  cy=original.height/2
+  draw()
+}
+function zoom(z,x=0,y=0){
+  fitting=false
+  z=Math.max(.01,Math.min(32,z))
+  cx+=x*(1/scale-1/z)
+  cy+=y*(1/scale-1/z)
+  scale=z
+  draw()
+}
+$('fit').onclick=fit
+$('plus').onclick=()=>zoom(scale*1.4)
+$('minus').onclick=()=>zoom(scale/1.4)
+document.querySelectorAll('[data-z]').forEach(b=>b.onclick=()=>zoom(+b.dataset.z))
+window.onresize=draw
+for(const c of panes){
+  c.onwheel=e=>{
+    e.preventDefault()
+    zoom(scale*(e.deltaY>0?1/1.2:1.2),(e.offsetX-c.clientWidth/2)*devicePixelRatio,(e.offsetY-c.clientHeight/2)*devicePixelRatio)
+  }
+  c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);drag=e}
+  c.onlostpointercapture=()=>drag=null
+  c.onpointermove=e=>{
+    if(drag?.pointerId!==e.pointerId)return
+    cx-=(e.clientX-drag.clientX)*devicePixelRatio/scale
+    cy-=(e.clientY-drag.clientY)*devicePixelRatio/scale
+    drag=e
+    fitting=false
+    draw()
+  }
+}
+async function run(file,sample=false){
+  if(!file)return
+  const id=++generation
+  $('status').textContent='Đang đọc ảnh…'
+  try{
+    const src=await createImageBitmap(file)
+    if(id!==generation){src.close();return}
+    original?.close()
+    compressed?.close()
+    original=src
+    compressed=selected=null
+    URL.revokeObjectURL(url)
+    $('save').hidden=$('empty').hidden=true
+    $('lab').hidden=false
+    $('left').textContent=info(src,file)
+    $('right').textContent=$('note').textContent=''
+    $('title').textContent='Đang nén…'
+    $('options').replaceChildren()
+    fit()
+    const canvas=document.createElement('canvas')
+    const cache=new Map()
+    const extra=sample?demo[1].map(([type,q,data,same,preview])=>[
+      (type==='jxl'?'JPEG XL':type.toUpperCase())+(same?' Lossless':type==='avif'?' 4:4:4 Q'+q:' Q'+q),
+      Infinity,[q],same?'Đã kiểm tra trùng từng điểm ảnh RGB với ảnh gốc giải mã.':type==='jxl'?'Hiển thị PNG giải mã từ JPEG XL. Tải xuống là file JXL.':'AVIF giữ đầy đủ độ phân giải màu 4:4:4.',
+      type,data,same,preview
+    ]):[]
+    for(const [name,max,levels,hint,type='webp',data,same,preview] of [...presets,...extra]){
+      $('status').textContent=file.name+' · Đang thử '+name
+      const ratio=Math.min(1,max/Math.max(src.width,src.height))
+      canvas.width=Math.max(1,Math.round(src.width*ratio))
+      canvas.height=Math.max(1,Math.round(src.height*ratio))
+      const ctx=canvas.getContext('2d')
+      if(type==='jpeg'){ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height)}
+      ctx.imageSmoothingQuality='high'
+      ctx.drawImage(src,0,0,canvas.width,canvas.height)
+      let blob,q
+      if(data){
+        blob=await (await fetch(data)).blob()
+        q=levels[0]
+        if(id!==generation)return
+      }else for(q of levels){
+        const key=[canvas.width,canvas.height,type,q].join('-')
+        blob=cache.get(key)||await new Promise(resolve=>canvas.toBlob(resolve,'image/'+type,q/100))
+        if(id!==generation)return
+        if(blob?.type!=='image/'+type)throw Error('Hãy mở bằng Chrome hoặc Edge để nén ảnh.')
+        cache.set(key,blob)
+        if(blob.size<=1048576)break
+      }
+      const b=document.createElement('button')
+      const label=data?(same?'RGB nguyên vẹn':'2K') : type.toUpperCase()+' Q'+q
+      const over=blob.size>1048576
+      b.innerHTML='<b>'+name+'</b><small>'+label+' · '+canvas.width+'px</small><strong>'+size(blob.size)+'</strong>'+(over?' · vượt 1 MiB':'')
+      b.onclick=async()=>{
+        selected=b
+        const img=await createImageBitmap(preview?await (await fetch(preview)).blob():same?src:blob)
+        if(id!==generation||selected!==b){img.close();return}
+        compressed?.close()
+        compressed=img
+        for(const btn of $('options').children)btn.setAttribute('aria-pressed',btn===b)
+        $('title').textContent=name
+        $('right').textContent=info(img,blob)
+        $('note').textContent='Bằng '+(100*blob.size/file.size).toFixed(1)+'% dung lượng gốc. '+hint
+        URL.revokeObjectURL(url)
+        $('save').href=url=URL.createObjectURL(blob)
+        $('save').download='gamevault-'+img.width+'-q'+q+'.'+type
+        $('save').hidden=false
+        draw()
+      }
+      $('options').append(b)
+      if(!selected)await b.onclick()
+      if(id!==generation)return
+    }
+    $('status').textContent=file.name+' · Dùng ← → để đổi bản nén, giữ nguyên vùng zoom. '+(sample?'':'AVIF và JPEG XL chỉ có trên ảnh mẫu.')
+  }catch(e){if(id===generation)$('status').textContent='Không thể xử lý ảnh. '+e.message}
+}
+$('choose').onclick=$('empty').onclick=()=>$('file').click()
+$('file').onchange=e=>{run(e.target.files[0]);e.target.value=''}
+window.ondragover=e=>e.preventDefault()
+window.ondrop=e=>{e.preventDefault();run(e.dataTransfer.files[0])}
+window.onpaste=e=>run(e.clipboardData.files[0])
+window.onkeydown=e=>{
+  if(!selected||!['ArrowLeft','ArrowRight'].includes(e.key))return
+  e.preventDefault()
+  const list=[...$('options').children]
+  list[(list.indexOf(selected)+(e.key==='ArrowLeft'?-1:1)+list.length)%list.length].click()
+}
+$('sample').onclick=async()=>{
+  const blob=await (await fetch(demo[0])).blob()
+  await run(new File([blob],'Ghost of Tsushima · 2560 × 1440.jpg',{type:'image/jpeg'}),true)
+}
+$('sample').click()
+</script>
+</html>

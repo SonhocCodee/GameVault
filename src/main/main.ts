@@ -1,16 +1,19 @@
 import { managePatch, patchDiagnostic } from './poe2-patch.js';
-import { loadPoe2Patch } from './cloud-db.js';
+import { loadPoe2Patch, fetchAccountBanStatus, reportPubgViolation, submitUnbanAppeal } from './cloud-db.js';
+import { PUBG_BAN_WARNING_MESSAGE } from '../shared/banned-games.js';
 import {
   detectPoe2PatchStatus,
   forgetPoe2Dir,
   rememberPoe2Dir,
   resolveTargetManifest,
+  revokePoe2TranslationForBannedAccount,
   runPoe2AutoUpgrade,
 } from './poe2-auto-upgrade.js';
-import { app, BrowserWindow, ipcMain, shell, dialog, Tray, Menu, powerMonitor, nativeImage, screen, Notification } from 'electron';
+import { protocol, app, BrowserWindow, ipcMain, shell, dialog, Tray, Menu, powerMonitor, nativeImage, screen, Notification } from 'electron';
 import { getCurrentSession } from './auth.js';
 import path from 'node:path';
 import fs from 'node:fs';
+import { streamThemeVideo } from './theme-video.ts';
 import { pathToFileURL } from 'node:url';
 import { getRendererEntryUrl, isRendererDocument, trustedRendererIpc, trustedOverlayIpc } from './renderer-security.ts';
 import {
@@ -831,9 +834,6 @@ function resolvePostImagesDefaultDir(gameTitle?: string): string | undefined {
 }
 
 const SHOP_VIDEO_PATH_RE = /^shop\/sets\/([a-z0-9-]+)\/wallpaper\.webm$/;
-const SHOP_REMOTE_ASSET_BASE = 'https://gametracking.id.vn/community/';
-const shopVideoDownloads = new Map<string, Promise<string | null>>();
-
 async function resolveShopThemeVideo(videoPath: string): Promise<string | null> {
   if (typeof videoPath !== 'string') return null;
   const match = SHOP_VIDEO_PATH_RE.exec(videoPath.trim());
@@ -852,32 +852,7 @@ async function resolveShopThemeVideo(videoPath: string): Promise<string | null> 
     // Not cached yet; fall through to download.
   }
 
-  const existing = shopVideoDownloads.get(setId);
-  if (existing) return existing;
-
-  const task = (async (): Promise<string | null> => {
-    const tmpFile = `${targetFile}.${process.pid}.tmp`;
-    try {
-      await fs.promises.mkdir(cacheDir, { recursive: true });
-      const response = await fetch(`${SHOP_REMOTE_ASSET_BASE}shop/sets/${setId}/wallpaper.webm`, {
-        signal: AbortSignal.timeout(45_000),
-      });
-      if (!response.ok) return null;
-      const bytes = Buffer.from(await response.arrayBuffer());
-      if (bytes.byteLength === 0) return null;
-      await fs.promises.writeFile(tmpFile, bytes);
-      await fs.promises.rename(tmpFile, targetFile);
-      return pathToFileURL(targetFile).href;
-    } catch {
-      await fs.promises.rm(tmpFile, { force: true }).catch(() => {});
-      return null;
-    } finally {
-      shopVideoDownloads.delete(setId);
-    }
-  })();
-
-  shopVideoDownloads.set(setId, task);
-  return task;
+  return `theme-video://local/${setId}`;
 }
 
 // Register all IPC handlers
@@ -925,6 +900,96 @@ function requireStorage(kind: StorageKind): Promise<string> {
   pendingFolders.set(kind, selection);
   return selection;
 }
+
+let currentBanStatus: import('../shared/types.js').AccountBanStatus | null = null;
+let pendingPoe2Revoke = false;
+
+const broadcastBanStatus = (status: import('../shared/types.js').AccountBanStatus) => {
+  currentBanStatus = status;
+  lifecycle.safeSend('account:ban-status-changed', status);
+};
+
+const enforcePoe2Revoke = async () => {
+  try {
+    const result = await revokePoe2TranslationForBannedAccount();
+    pendingPoe2Revoke = result.deferred;
+    if (result.removedDirs.length > 0 && currentBanStatus) {
+      broadcastBanStatus({ ...currentBanStatus, poe2Revoked: true });
+    }
+    return result.removedDirs.length > 0;
+  } catch {
+    return false;
+  }
+};
+
+const refreshBanStatusAndEnforce = async (): Promise<import('../shared/types.js').AccountBanStatus> => {
+  if (!getAuthStatus().loggedIn) {
+    return (
+      currentBanStatus || {
+        banned: false,
+        reason: null,
+        detectedExe: null,
+        bannedAt: null,
+        appeal: null,
+      }
+    );
+  }
+  const remote = await fetchAccountBanStatus();
+  if (remote) {
+    const merged: import('../shared/types.js').AccountBanStatus = {
+      ...remote,
+      message: remote.banned ? PUBG_BAN_WARNING_MESSAGE : undefined,
+      poe2Revoked: currentBanStatus?.poe2Revoked,
+    };
+    broadcastBanStatus(merged);
+    if (merged.banned) {
+      void enforcePoe2Revoke();
+    }
+    return merged;
+  }
+  return (
+    currentBanStatus || {
+      banned: false,
+      reason: null,
+      detectedExe: null,
+      bannedAt: null,
+      appeal: null,
+    }
+  );
+};
+
+const handleBannedPubgDetected = async (info: { exeName: string; exePath?: string | null }) => {
+  console.warn(`[security] Banned game detected: ${info.exeName}`);
+  const localStatus: import('../shared/types.js').AccountBanStatus = {
+    banned: true,
+    reason: 'pubg_detected',
+    detectedExe: info.exeName,
+    bannedAt: currentBanStatus?.bannedAt || new Date().toISOString(),
+    message: PUBG_BAN_WARNING_MESSAGE,
+    poe2Revoked: currentBanStatus?.poe2Revoked,
+    appeal: currentBanStatus?.appeal || null,
+  };
+  broadcastBanStatus(localStatus);
+  try {
+    if (Notification.isSupported()) {
+      new Notification({
+        title: 'GameVault - Cảnh báo vi phạm',
+        body: PUBG_BAN_WARNING_MESSAGE,
+      }).show();
+    }
+  } catch {}
+  const revokePromise = enforcePoe2Revoke();
+  if (getAuthStatus().loggedIn) {
+    const serverStatus = await reportPubgViolation({ exeName: info.exeName });
+    if (serverStatus) {
+      broadcastBanStatus({
+        ...serverStatus,
+        message: PUBG_BAN_WARNING_MESSAGE,
+        poe2Revoked: (await revokePromise) || currentBanStatus?.poe2Revoked,
+      });
+    }
+  }
+};
 
 function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   ipcMain.handle('chat:notify', (_event, uid: string, peer: string, name: string) => {
@@ -1557,9 +1622,27 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     return togglePlaytimeWatch(enable);
   });
 
+  ipcMain.handle('account:getBanStatus', async () => {
+    return refreshBanStatusAndEnforce();
+  });
+  ipcMain.handle('account:submitUnbanAppeal', async (_event, message: string) => {
+    const res = await submitUnbanAppeal(String(message || ''));
+    if (res.ok && res.status) {
+      broadcastBanStatus({
+        ...res.status,
+        message: res.status.banned ? PUBG_BAN_WARNING_MESSAGE : undefined,
+        poe2Revoked: currentBanStatus?.poe2Revoked,
+      });
+    }
+    return res;
+  });
+
   let selectedPoe2Dir = '';
   ipcMain.handle('poe2:patch', async (event, action, requestedDir) => {
     try {
+      if ((action === 'install' || action === 'upgrade') && currentBanStatus?.banned) {
+        return { error: 'Tài khoản đang bị cấm do phát hiện chơi PUBG. Không được phép cài Việt hóa Path of Exile 2.' };
+      }
       if (action === 'detect') {
         const detected = await detectPoe2PatchStatus();
         if (!detected) return null;
@@ -2013,6 +2096,7 @@ app.on('child-process-gone', (_event, details) => {
 app.whenReady().then(() => {
   initLogger();
   let cachedDriveDesktopDir: { path: string | null; at: number } = { path: null, at: 0 };
+  protocol.handle('theme-video', request => streamThemeVideo(request, app.getPath('userData')));
   // Register custom game-media:// streaming protocol handler
   registerMediaProtocolHandler(() => {
     const now = Date.now();
@@ -2249,9 +2333,16 @@ app.whenReady().then(() => {
     lifecycle.safeSend('poe2:patch-updated', { dir });
   };
   setTimeout(() => {
-    void runPoe2AutoUpgrade('startup', notifyPoe2Updated).catch(() => {});
-  }, 45_000);
+    void refreshBanStatusAndEnforce().then((st) => {
+      if (st.banned) return;
+      void runPoe2AutoUpgrade('startup', notifyPoe2Updated).catch(() => {});
+    }).catch(() => {});
+  }, 15_000);
   setInterval(() => {
+    if (currentBanStatus?.banned) {
+      if (pendingPoe2Revoke) void enforcePoe2Revoke();
+      return;
+    }
     void runPoe2AutoUpgrade('interval', notifyPoe2Updated).catch(() => {});
   }, 30 * 60 * 1000);
 
@@ -2271,6 +2362,9 @@ app.whenReady().then(() => {
   tracker.autoDetectNewGames = appSettings.autoDetectGames;
   tracker.shouldDeferBackgroundWork = () => quietMode.isActive();
   tracker.onDeferredCoverEnrich = () => quietMode.markDeferred('coverEnrich');
+  tracker.onBannedGameDetected = (info) => {
+    void handleBannedPubgDetected(info);
+  };
   tracker.onConfirmedPlay = (start, end) => {
     if (!changingAccount) recordShopPlay(start, end);
   };

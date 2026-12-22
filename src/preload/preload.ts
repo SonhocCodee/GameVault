@@ -443,6 +443,13 @@ const electronAPI: ElectronAPI = {
     ipcRenderer.on('poe2:patch-updated', listener);
     return () => ipcRenderer.removeListener('poe2:patch-updated', listener);
   },
+  getAccountBanStatus: () => ipcRenderer.invoke('account:getBanStatus'),
+  submitUnbanAppeal: (message: string) => ipcRenderer.invoke('account:submitUnbanAppeal', message),
+  onAccountBanStatusChanged: (cb) => {
+    const listener = (_event: Electron.IpcRendererEvent, status: any) => cb(status);
+    ipcRenderer.on('account:ban-status-changed', listener);
+    return () => ipcRenderer.removeListener('account:ban-status-changed', listener);
+  },
   openExternalUrl: (url: string): Promise<boolean> => {
     return ipcRenderer.invoke('shell:openExternal', url);
   },

@@ -24,13 +24,16 @@ import {
 } from 'lucide-react';
 import { type AuthStatus, type HardwareInfo, isAdminEmail } from '../../shared/types.js';
 import { type PublicProfile } from '../../shared/community.js';
-import { SHOP_ITEMS, type ShopState } from '../../shared/shop.js';
+import { SHOP_ITEMS } from '../../shared/shop.js';
 import { readDevShopLook } from '../community/dev-shop.ts';
 import { Avatar } from '../community/CommunityWidgets.js';
 import { getShopTheme, setShopTheme } from '../shop-theme.js';
 import { useThemeMotionPaused } from '../use-theme-motion.ts';
 
 interface AuthBadgeProps {
+  shopUid?: string;
+  ownedItems?: readonly string[];
+  onRefreshShop?: () => void;
   onOpenSettingsModal?: () => void;
   onChanged?: (status: AuthStatus) => void;
   onOpenAdminModal?: () => void;
@@ -48,6 +51,7 @@ interface AuthBadgeProps {
  * browser via OAuth loopback), avatar + dropdown when logged in.
  */
 export const AuthBadge: React.FC<AuthBadgeProps> = ({
+  shopUid, ownedItems, onRefreshShop,
   onChanged,
   onOpenAdminModal,
   onOpenProfile,
@@ -70,9 +74,8 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({
   const [hwSaved, setHwSaved] = useState<boolean>(false);
   const [activeTheme, setActiveTheme] = useState<string | null>(null);
   const [motionPaused, setMotionPaused] = useThemeMotionPaused();
-  const [ownedThemes, setOwnedThemes] = useState<string[]>(() =>
-    SHOP_ITEMS.filter((item) => item.category === 'theme' && (import.meta.env.DEV || item.price === 0)).map((item) => item.id),
-  );
+  const ownedThemes = !import.meta.env.DEV && shopUid && shopUid === status?.profile?.uid && ownedItems ? ownedItems :
+    SHOP_ITEMS.filter((item) => item.category === 'theme' && (import.meta.env.DEV || item.price === 0)).map((item) => item.id);
   const menuRef = useRef<HTMLDivElement>(null);
 
   const formatVram = (vramMb: number): string => {
@@ -147,16 +150,8 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({
   useEffect(() => {
     const uid = status?.profile?.uid;
     if (import.meta.env.DEV || !menuOpen || !uid) return;
-    let alive = true;
-    void window.electronAPI.communityRequest?.<ShopState>('/api/community/shop/me', 'GET')
-      .then((next) => {
-        if (!alive || !next?.owned) return;
-        const owned = next.owned.filter((id) => id.startsWith('theme-'));
-        setOwnedThemes(owned);
-      })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, [menuOpen, status?.profile?.uid]);
+    if (shopUid === uid) onRefreshShop?.();
+  }, [menuOpen, status?.profile?.uid, shopUid, onRefreshShop]);
 
   useEffect(() => {
     if (!menuOpen) return;

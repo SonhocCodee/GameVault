@@ -36,6 +36,7 @@ export function createMockD1(dbPath = ':memory:') {
             return { results, success: true, meta: { changes: 0 } };
           },
           async run() {
+            if (/^\s*SELECT\b/i.test(query)) return this.all();
             const stmt = sqlite.prepare(query);
             const res = stmt.run(...sanitized);
             return {

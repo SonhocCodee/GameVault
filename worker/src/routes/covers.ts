@@ -15,7 +15,13 @@ import {
 import { authenticate, isAdminUser } from '../auth.ts';
 import { rateLimit, CommunityError } from '../community-common.ts';
 import { getTwitchAccessToken, IGDB_API_URL } from '../igdb.ts';
-import { canonicalNonSteamGameKey, findNonSteamIdentityByTitle } from '../../../src/shared/game-identity.ts';
+import {
+  canonicalGameKey,
+  canonicalNonSteamGameKey,
+  findNonSteamIdentityByTitle,
+  isValidSteamId,
+  normalizeTitleForDedup,
+} from '../../../src/shared/game-identity.ts';
 import { isNonGameEntry } from '../../../src/shared/non-game-filter.ts';
 import { isBlockedGameKey } from '../blocked-games.ts';
 
@@ -351,6 +357,390 @@ function sanitizeGameKey(raw: string): string {
   return String(raw || '').trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '_');
 }
 
+function isCloudImageUrl(url?: string | null): boolean {
+  return typeof url === 'string' && url.startsWith('/api/images/');
+}
+
+function pickPreferredArtwork(primary?: string | null, fallback?: string | null): string | null {
+  if (isCloudImageUrl(primary)) return primary!;
+  if (isCloudImageUrl(fallback)) return fallback!;
+  return primary || fallback || null;
+}
+
+function canonicalCatalogKey(
+  rawKey: string,
+  title?: string | null,
+  steamId?: number | null
+): { gameKey: string; steamId: number | null } {
+  const sanitized = sanitizeGameKey(rawKey);
+  const resolved = canonicalGameKey(sanitized, { title, steamId });
+  return {
+    gameKey: sanitizeGameKey(resolved.gameKey),
+    steamId: resolved.steamId,
+  };
+}
+
+export interface ServerDedupeStats {
+  coversMerged: number;
+  libraryMerged: number;
+  sessionsMerged: number;
+  otherTablesUpdated: number;
+}
+
+async function mergeGameKeyAliases(
+  env: Env,
+  aliasPairs: Array<[string, string]>
+): Promise<Omit<ServerDedupeStats, 'coversMerged'>> {
+  let libraryMerged = 0;
+  let sessionsMerged = 0;
+  let otherTablesUpdated = 0;
+
+  const deduped = new Map<string, string>();
+  for (const [rawAlias, rawCanon] of aliasPairs) {
+    const alias = sanitizeGameKey(rawAlias);
+    const canon = sanitizeGameKey(rawCanon);
+    if (!alias || !canon || alias === canon) continue;
+    deduped.set(alias, canon);
+  }
+  if (deduped.size === 0) {
+    return { libraryMerged, sessionsMerged, otherTablesUpdated };
+  }
+
+  for (const [aliasKey, canonKey] of deduped.entries()) {
+    const canonSteamId = /^\d+$/.test(canonKey) ? isValidSteamId(canonKey) : null;
+
+    // 1. user_library (merge playtime/status/artwork then delete alias)
+    try {
+      const res = await env.DB.batch([
+        env.DB.prepare(`
+          INSERT INTO user_library (
+            uid, game_key, title, steam_id, cover_url, banner_url, status,
+            playtime_minutes, recorded_playtime_minutes, last_played, completed_at,
+            user_score, user_notes, is_deleted, client_updated_at, server_updated_at
+          )
+          SELECT
+            uid, ?, title, COALESCE(steam_id, ?), cover_url, banner_url, status,
+            playtime_minutes, recorded_playtime_minutes, last_played, completed_at,
+            user_score, user_notes, is_deleted, client_updated_at, datetime('now')
+          FROM user_library
+          WHERE LOWER(game_key) = ?
+          ON CONFLICT(uid, game_key) DO UPDATE SET
+            steam_id = COALESCE(user_library.steam_id, excluded.steam_id),
+            cover_url = CASE
+              WHEN user_library.cover_url LIKE '/api/images/%' THEN user_library.cover_url
+              WHEN excluded.cover_url LIKE '/api/images/%' THEN excluded.cover_url
+              ELSE COALESCE(user_library.cover_url, excluded.cover_url)
+            END,
+            banner_url = CASE
+              WHEN user_library.banner_url LIKE '/api/images/%' THEN user_library.banner_url
+              WHEN excluded.banner_url LIKE '/api/images/%' THEN excluded.banner_url
+              ELSE COALESCE(user_library.banner_url, excluded.banner_url)
+            END,
+            status = CASE
+              WHEN excluded.is_deleted = 0 AND (user_library.is_deleted = 1 OR user_library.status = 'completed' OR excluded.status = 'completed')
+                THEN CASE WHEN user_library.status = 'completed' OR excluded.status = 'completed' THEN 'completed' ELSE excluded.status END
+              ELSE user_library.status
+            END,
+            playtime_minutes = MAX(user_library.playtime_minutes, excluded.playtime_minutes),
+            recorded_playtime_minutes = MAX(user_library.recorded_playtime_minutes, excluded.recorded_playtime_minutes),
+            last_played = CASE
+              WHEN excluded.last_played IS NOT NULL AND (user_library.last_played IS NULL OR excluded.last_played > user_library.last_played)
+                THEN excluded.last_played ELSE user_library.last_played
+            END,
+            completed_at = COALESCE(user_library.completed_at, excluded.completed_at),
+            user_score = COALESCE(user_library.user_score, excluded.user_score),
+            user_notes = COALESCE(NULLIF(user_library.user_notes, ''), excluded.user_notes),
+            is_deleted = CASE WHEN user_library.is_deleted = 0 OR excluded.is_deleted = 0 THEN 0 ELSE 1 END,
+            client_updated_at = MAX(user_library.client_updated_at, excluded.client_updated_at),
+            server_updated_at = datetime('now')
+        `).bind(canonKey, canonSteamId, aliasKey),
+        env.DB.prepare('DELETE FROM user_library WHERE LOWER(game_key) = ?').bind(aliasKey),
+      ]);
+      libraryMerged += Number(res[1]?.meta?.changes || 0);
+    } catch {}
+
+    // 2. community_library
+    try {
+      await env.DB.batch([
+        env.DB.prepare(`
+          INSERT INTO community_library (
+            uid, game_key, title, steam_id, cover_url, status, playtime_minutes, recorded_playtime_minutes
+          )
+          SELECT uid, ?, title, COALESCE(steam_id, ?), cover_url, status, playtime_minutes, recorded_playtime_minutes
+          FROM community_library
+          WHERE LOWER(game_key) = ?
+          ON CONFLICT(uid, game_key) DO UPDATE SET
+            steam_id = COALESCE(community_library.steam_id, excluded.steam_id),
+            cover_url = CASE
+              WHEN community_library.cover_url LIKE '/api/images/%' THEN community_library.cover_url
+              WHEN excluded.cover_url LIKE '/api/images/%' THEN excluded.cover_url
+              ELSE COALESCE(community_library.cover_url, excluded.cover_url)
+            END,
+            status = CASE
+              WHEN community_library.status = 'completed' OR excluded.status = 'completed' THEN 'completed'
+              ELSE community_library.status
+            END,
+            playtime_minutes = MAX(community_library.playtime_minutes, excluded.playtime_minutes),
+            recorded_playtime_minutes = MAX(community_library.recorded_playtime_minutes, excluded.recorded_playtime_minutes)
+        `).bind(canonKey, canonSteamId, aliasKey),
+        env.DB.prepare('DELETE FROM community_library WHERE LOWER(game_key) = ?').bind(aliasKey),
+      ]);
+    } catch {}
+
+    // 3. user_sessions
+    try {
+      const res = await env.DB.batch([
+        env.DB.prepare(`
+          INSERT INTO user_sessions (uid, game_key, source, start_time, end_time, duration_minutes)
+          SELECT uid, ?, source, start_time, end_time, duration_minutes
+          FROM user_sessions
+          WHERE LOWER(game_key) = ?
+          ON CONFLICT(uid, game_key, source, start_time) DO UPDATE SET
+            end_time = CASE
+              WHEN excluded.end_time IS NOT NULL AND (user_sessions.end_time IS NULL OR excluded.end_time > user_sessions.end_time)
+                THEN excluded.end_time ELSE user_sessions.end_time
+            END,
+            duration_minutes = MAX(user_sessions.duration_minutes, excluded.duration_minutes)
+        `).bind(canonKey, aliasKey),
+        env.DB.prepare('DELETE FROM user_sessions WHERE LOWER(game_key) = ?').bind(aliasKey),
+      ]);
+      sessionsMerged += Number(res[1]?.meta?.changes || 0);
+    } catch {}
+
+    // 4. ratings + community_rating_history (update in-place to preserve PK id)
+    try {
+      const res = await env.DB.batch([
+        env.DB.prepare(`
+          DELETE FROM ratings
+          WHERE LOWER(game_key) = ?
+            AND EXISTS (
+              SELECT 1 FROM ratings r2
+              WHERE r2.uid = ratings.uid AND r2.game_key = ?
+            )
+        `).bind(aliasKey, canonKey),
+        env.DB.prepare(`
+          UPDATE ratings SET game_key = ?, updated_at = datetime('now') WHERE LOWER(game_key) = ?
+        `).bind(canonKey, aliasKey),
+      ]);
+      otherTablesUpdated += Number(res[0]?.meta?.changes || 0) + Number(res[1]?.meta?.changes || 0);
+    } catch {}
+    try {
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM community_rating_history WHERE LOWER(game_key) = ? AND score IS NULL').bind(aliasKey),
+        env.DB.prepare('UPDATE community_rating_history SET game_key = ? WHERE LOWER(game_key) = ?').bind(canonKey, aliasKey),
+      ]);
+    } catch {}
+
+    // 5. community_posts (preserve unique review index per uid+game_key)
+    try {
+      await env.DB.batch([
+        env.DB.prepare(`
+          DELETE FROM community_posts
+          WHERE LOWER(game_key) = ? AND kind = 'review'
+            AND EXISTS (
+              SELECT 1 FROM community_posts p2
+              WHERE p2.uid = community_posts.uid AND p2.game_key = ? AND p2.kind = 'review'
+            )
+        `).bind(aliasKey, canonKey),
+        env.DB.prepare('UPDATE community_posts SET game_key = ?, steam_id = COALESCE(steam_id, ?) WHERE LOWER(game_key) = ?')
+          .bind(canonKey, canonSteamId, aliasKey),
+      ]);
+    } catch {}
+
+    // 6. community_review_meta
+    try {
+      await env.DB.batch([
+        env.DB.prepare(`
+          INSERT OR IGNORE INTO community_review_meta (uid, game_key, spoiler, hidden)
+          SELECT uid, ?, spoiler, hidden FROM community_review_meta WHERE LOWER(game_key) = ?
+        `).bind(canonKey, aliasKey),
+        env.DB.prepare('DELETE FROM community_review_meta WHERE LOWER(game_key) = ?').bind(aliasKey),
+      ]);
+    } catch {}
+
+    // 7. community_picks, community_votes, game_metadata, community_performance
+    try {
+      await env.DB.prepare('UPDATE community_picks SET game_key = ? WHERE LOWER(game_key) = ?').bind(canonKey, aliasKey).run();
+    } catch {}
+    try {
+      await env.DB.prepare('UPDATE community_votes SET game_key = ? WHERE LOWER(game_key) = ?').bind(canonKey, aliasKey).run();
+    } catch {}
+    try {
+      await env.DB.batch([
+        env.DB.prepare(`
+          INSERT OR IGNORE INTO game_metadata (
+            game_key, title, steam_id, classification, source, confidence, evidence_json, fetched_at, updated_at
+          )
+          SELECT ?, title, COALESCE(steam_id, ?), classification, source, confidence, evidence_json, fetched_at, updated_at
+          FROM game_metadata WHERE LOWER(game_key) = ?
+        `).bind(canonKey, canonSteamId, aliasKey),
+        env.DB.prepare('DELETE FROM game_metadata WHERE LOWER(game_key) = ?').bind(aliasKey),
+      ]);
+    } catch {}
+    try {
+      await env.DB.batch([
+        env.DB.prepare(`
+          DELETE FROM community_performance
+          WHERE LOWER(game_key) = ?
+            AND EXISTS (
+              SELECT 1 FROM community_performance p2
+              WHERE p2.uid = community_performance.uid AND p2.game_key = ?
+            )
+        `).bind(aliasKey, canonKey),
+        env.DB.prepare(`
+          UPDATE community_performance SET game_key = ? WHERE LOWER(game_key) = ?
+        `).bind(canonKey, aliasKey),
+      ]);
+    } catch {}
+  }
+
+  return { libraryMerged, sessionsMerged, otherTablesUpdated };
+}
+
+/**
+ * Merges duplicate `s_<steamId>` and title-equivalent `t_*` entries in `game_covers`
+ * into their single canonical Steam AppID key (preserving `/api/images/...` cloud URLs)
+ * and propagates the merge across every D1 table.
+ */
+export async function dedupeServerGameKeys(env: Env): Promise<ServerDedupeStats> {
+  const allCovers = (await env.DB.prepare(
+    'SELECT game_key, title, steam_id, cover_url, banner_url, updated_at FROM game_covers'
+  ).all<{
+    game_key: string;
+    title: string | null;
+    steam_id: number | null;
+    cover_url: string | null;
+    banner_url: string | null;
+    updated_at: string | null;
+  }>()).results || [];
+
+  const aliasPairs: Array<[string, string]> = [];
+  const byKey = new Map<string, (typeof allCovers)[number]>();
+  for (const row of allCovers) {
+    byKey.set(row.game_key.toLowerCase(), row);
+  }
+
+  let coversMerged = 0;
+
+  const mergeCoverRows = async (aliasRow: (typeof allCovers)[number], canonKey: string, canonSteamId: number | null) => {
+    const target = byKey.get(canonKey.toLowerCase());
+    const nextCover = pickPreferredArtwork(target?.cover_url, aliasRow.cover_url);
+    const nextBanner = pickPreferredArtwork(target?.banner_url, aliasRow.banner_url);
+    const nextTitle = (target?.title && target.title.trim() ? target.title : aliasRow.title || canonKey).trim();
+    const nextSteamId = isValidSteamId(target?.steam_id) ?? canonSteamId ?? isValidSteamId(aliasRow.steam_id);
+
+    await env.DB.batch([
+      env.DB.prepare(`
+        INSERT INTO game_covers (game_key, title, steam_id, cover_url, banner_url, updated_at)
+        VALUES (?, ?, ?, ?, ?, datetime('now'))
+        ON CONFLICT(game_key) DO UPDATE SET
+          title = COALESCE(NULLIF(excluded.title, ''), game_covers.title),
+          steam_id = COALESCE(excluded.steam_id, game_covers.steam_id),
+          cover_url = excluded.cover_url,
+          banner_url = excluded.banner_url,
+          updated_at = datetime('now')
+      `).bind(canonKey, nextTitle, nextSteamId, nextCover, nextBanner),
+      env.DB.prepare('DELETE FROM game_covers WHERE game_key = ?').bind(aliasRow.game_key),
+    ]);
+
+    byKey.delete(aliasRow.game_key.toLowerCase());
+    byKey.set(canonKey.toLowerCase(), {
+      game_key: canonKey,
+      title: nextTitle,
+      steam_id: nextSteamId,
+      cover_url: nextCover,
+      banner_url: nextBanner,
+      updated_at: new Date().toISOString(),
+    });
+    aliasPairs.push([aliasRow.game_key, canonKey]);
+    coversMerged++;
+  };
+
+  // Step A: canonicalize s_<digits> rows in game_covers -> <digits>
+  for (const row of allCovers) {
+    const m = /^s_(\d+)$/i.exec(row.game_key);
+    if (!m) continue;
+    const sid = isValidSteamId(m[1]);
+    if (!sid) continue;
+    await mergeCoverRows(row, String(sid), sid);
+  }
+
+  // Build Steam index by normalized title (excluding known non-Steam identities)
+  const steamByNormTitle = new Map<string, { gameKey: string; steamId: number }>();
+  for (const row of byKey.values()) {
+    const sid = isValidSteamId(row.steam_id);
+    if (!sid || !row.title) continue;
+    if (findNonSteamIdentityByTitle(row.title)) continue;
+    const norm = normalizeTitleForDedup(row.title);
+    if (norm.length >= 4 && !steamByNormTitle.has(norm)) {
+      steamByNormTitle.set(norm, { gameKey: String(sid), steamId: sid });
+    }
+  }
+
+  // Step B: merge t_* rows matching a Steam game's normalized title -> <steamId>
+  for (const row of Array.from(byKey.values())) {
+    if (!row.game_key.startsWith('t_')) continue;
+    const canonNonSteam = canonicalNonSteamGameKey(row.game_key);
+    if (row.title && findNonSteamIdentityByTitle(row.title)) {
+      if (canonNonSteam !== row.game_key) {
+        await mergeCoverRows(row, canonNonSteam, null);
+      }
+      continue;
+    }
+    const rowSid = isValidSteamId(row.steam_id);
+    if (rowSid) {
+      await mergeCoverRows(row, String(rowSid), rowSid);
+      continue;
+    }
+    if (row.title) {
+      const matched = steamByNormTitle.get(normalizeTitleForDedup(row.title));
+      if (matched) {
+        await mergeCoverRows(row, matched.gameKey, matched.steamId);
+        continue;
+      }
+    }
+    if (canonNonSteam !== row.game_key) {
+      await mergeCoverRows(row, canonNonSteam, null);
+    }
+  }
+
+  // Step C: also catch any orphan s_<digits> in user_library / user_sessions / ratings
+  try {
+    const orphanKeys = (await env.DB.prepare(`
+      SELECT DISTINCT game_key FROM (
+        SELECT game_key FROM user_library WHERE game_key GLOB 's_[0-9]*'
+        UNION
+        SELECT game_key FROM user_sessions WHERE game_key GLOB 's_[0-9]*'
+        UNION
+        SELECT game_key FROM ratings WHERE game_key GLOB 's_[0-9]*'
+        UNION
+        SELECT game_key FROM community_library WHERE game_key GLOB 's_[0-9]*'
+      )
+      LIMIT 200
+    `).all<{ game_key: string }>()).results || [];
+    for (const r of orphanKeys) {
+      const m = /^s_(\d+)$/i.exec(r.game_key);
+      if (!m) continue;
+      const sid = isValidSteamId(m[1]);
+      if (sid) aliasPairs.push([r.game_key, String(sid)]);
+    }
+  } catch {}
+
+  const propagated = await mergeGameKeyAliases(env, aliasPairs);
+
+  // Step D: invalidate cached ranking snapshots when anything changed
+  if (coversMerged > 0 || propagated.libraryMerged > 0 || propagated.sessionsMerged > 0 || propagated.otherTablesUpdated > 0) {
+    try {
+      await env.DB.prepare('DELETE FROM community_rank_snapshots').run();
+    } catch {}
+  }
+
+  return {
+    coversMerged,
+    ...propagated,
+  };
+}
+
 function normalizeImageKey(url?: string | null): string | null {
   if (!url || typeof url !== 'string') return null;
   const idx = url.indexOf('/api/images/');
@@ -490,6 +880,7 @@ export async function propagateCoverAcrossTables(
   let votesUpdated = 0;
 
   if (coverUrl || bannerUrl) {
+    const steamAliasKey = steamId ? `s_${steamId}` : '';
     const libRes = await env.DB.prepare(`
       UPDATE user_library
       SET cover_url = COALESCE(?, cover_url),
@@ -497,6 +888,7 @@ export async function propagateCoverAcrossTables(
           steam_id = COALESCE(?, steam_id),
           server_updated_at = datetime('now')
       WHERE lower(game_key) = ?
+         OR (? != '' AND lower(game_key) = ?)
          OR (? IS NOT NULL AND steam_id = ?)
          OR (? != '' AND lower(trim(title)) = lower(?))
     `).bind(
@@ -504,6 +896,8 @@ export async function propagateCoverAcrossTables(
       bannerUrl,
       steamId,
       cleanKey,
+      steamAliasKey,
+      steamAliasKey,
       steamId,
       steamId,
       title,
@@ -513,30 +907,45 @@ export async function propagateCoverAcrossTables(
   }
 
   if (coverUrl) {
+    const steamAliasKey = steamId ? `s_${steamId}` : '';
     const ratingsRes = await env.DB.prepare(`
       UPDATE ratings
       SET cover_url = ?,
           updated_at = datetime('now')
       WHERE lower(game_key) = ?
+         OR (? != '' AND lower(game_key) = ?)
          OR (? != '' AND lower(trim(game_title)) = lower(?))
-    `).bind(coverUrl, cleanKey, title, title).run();
+    `).bind(coverUrl, cleanKey, steamAliasKey, steamAliasKey, title, title).run();
     ratingsUpdated = Number(ratingsRes.meta?.changes || 0);
+
+    try {
+      await env.DB.prepare(`
+        UPDATE community_library
+        SET cover_url = ?
+        WHERE lower(game_key) = ?
+           OR (? != '' AND lower(game_key) = ?)
+           OR (? IS NOT NULL AND steam_id = ?)
+           OR (? != '' AND lower(trim(title)) = lower(?))
+      `).bind(coverUrl, cleanKey, steamAliasKey, steamAliasKey, steamId, steamId, title, title).run();
+    } catch {}
 
     const picksRes = await env.DB.prepare(`
       UPDATE community_picks
       SET cover_url = ?,
           updated_at = datetime('now')
       WHERE lower(game_key) = ?
+         OR (? != '' AND lower(game_key) = ?)
          OR (? != '' AND lower(trim(game_title)) = lower(?))
-    `).bind(coverUrl, cleanKey, title, title).run();
+    `).bind(coverUrl, cleanKey, steamAliasKey, steamAliasKey, title, title).run();
     picksUpdated = Number(picksRes.meta?.changes || 0);
 
     const votesRes = await env.DB.prepare(`
       UPDATE community_votes
       SET cover_url = ?
       WHERE lower(game_key) = ?
+         OR (? != '' AND lower(game_key) = ?)
          OR (? != '' AND lower(trim(game_title)) = lower(?))
-    `).bind(coverUrl, cleanKey, title, title).run();
+    `).bind(coverUrl, cleanKey, steamAliasKey, steamAliasKey, title, title).run();
     votesUpdated = Number(votesRes.meta?.changes || 0);
   }
 
@@ -708,9 +1117,15 @@ export const handleGetCover: RouteHandler = async (_request, env, ctx) => {
   }
 
   const cleanKey = sanitizeGameKey(gameKey);
-  const row = await env.DB.prepare(
+  const { gameKey: canonKey, steamId } = canonicalCatalogKey(cleanKey);
+  let row = await env.DB.prepare(
     'SELECT game_key, title, steam_id, cover_url, banner_url, created_at, updated_at FROM game_covers WHERE game_key = ?'
-  ).bind(cleanKey).first<any>();
+  ).bind(canonKey).first<any>();
+  if (!row && steamId) {
+    row = await env.DB.prepare(
+      'SELECT game_key, title, steam_id, cover_url, banner_url, created_at, updated_at FROM game_covers WHERE game_key = ?'
+    ).bind(`s_${steamId}`).first<any>();
+  }
 
   if (!row) {
     return jsonResponse({
@@ -766,13 +1181,9 @@ export const handleCacheCover: RouteHandler = async (request, env) => {
   }
 
   const title = (typeof body.title === 'string' ? body.title.trim().slice(0, 200) : '') || 'Unknown Game';
-  const knownNonSteam = findNonSteamIdentityByTitle(title);
-  const gameKey = knownNonSteam ? knownNonSteam.gameKey : sanitizeGameKey(body.gameKey);
-  const steamId = knownNonSteam
-    ? null
-    : body.steamId && Number(body.steamId) > 0
-      ? Number(body.steamId)
-      : null;
+  const resolvedKey = canonicalCatalogKey(body.gameKey, title, body.steamId != null ? Number(body.steamId) : null);
+  const gameKey = resolvedKey.gameKey;
+  const steamId = resolvedKey.steamId;
 
   if (isNonGameEntry({ gameKey, title, steamId }) || await isBlockedGameKey(env, body.gameKey, gameKey)) {
     return jsonResponse({
@@ -944,11 +1355,27 @@ export const handleCacheCover: RouteHandler = async (request, env) => {
       finalBannerUrl
     ).run();
 
-    // Clean up any stale t_* title-keyed duplicate in game_covers when a valid Steam ID exists
+    // Clean up any stale s_<steamId> or t_* duplicate in game_covers when a valid Steam ID exists
     if (steamId && steamId > 0 && steamId < 2147483647 && !gameKey.startsWith('t_')) {
-      await env.DB.prepare(
-        `DELETE FROM game_covers WHERE game_key LIKE 't\\_%' ESCAPE '\\' AND (steam_id = ? OR LOWER(TRIM(title)) = LOWER(TRIM(?)))`
-      ).bind(steamId, title).run();
+      const dups = (await env.DB.prepare(
+        `SELECT game_key, cover_url, banner_url FROM game_covers
+         WHERE game_key != ?
+           AND (game_key = ? OR (game_key LIKE 't\\_%' ESCAPE '\\' AND (steam_id = ? OR LOWER(TRIM(title)) = LOWER(TRIM(?)))))`
+      ).bind(gameKey, `s_${steamId}`, steamId, title).all<{ game_key: string; cover_url: string | null; banner_url: string | null }>()).results || [];
+      if (dups.length > 0) {
+        let mergedCover = finalCoverUrl;
+        let mergedBanner = finalBannerUrl;
+        for (const d of dups) {
+          mergedCover = pickPreferredArtwork(mergedCover, d.cover_url);
+          mergedBanner = pickPreferredArtwork(mergedBanner, d.banner_url);
+        }
+        await env.DB.prepare(
+          `UPDATE game_covers SET cover_url = ?, banner_url = ?, updated_at = datetime('now') WHERE game_key = ?`
+        ).bind(mergedCover, mergedBanner, gameKey).run();
+        await env.DB.batch(dups.map((d) => env.DB.prepare('DELETE FROM game_covers WHERE game_key = ?').bind(d.game_key)));
+        finalCoverUrl = mergedCover;
+        finalBannerUrl = mergedBanner;
+      }
     }
   }
 
@@ -982,12 +1409,14 @@ export const handleUploadCover: RouteHandler = async (request, env) => {
     return errorResponse('gameKey parameter or X-Game-Key header required', 400);
   }
 
-  const gameKey = sanitizeGameKey(gameKeyParam);
+  const type = typeParam === 'banner' ? 'banner' : 'poster';
+  const rawSteamId = steamIdParam && Number(steamIdParam) > 0 ? Number(steamIdParam) : null;
+  const resolvedUpload = canonicalCatalogKey(gameKeyParam, titleParam, rawSteamId);
+  const gameKey = resolvedUpload.gameKey;
   if (!gameKey) {
     return errorResponse('Invalid gameKey', 400);
   }
-  const type = typeParam === 'banner' ? 'banner' : 'poster';
-  const steamId = steamIdParam && Number(steamIdParam) > 0 ? Number(steamIdParam) : null;
+  const steamId = resolvedUpload.steamId;
 
   if (!isAdminUser(user, env)) {
     return uploadUserImage(request, env, user, `cover_${type}`, { gameKey, type });
@@ -1196,7 +1625,7 @@ export const handleAdminUpdateCover: RouteHandler = async (request, env, ctx) =>
   if (!gameKeyParam) {
     return errorResponse('gameKey parameter is required', 400);
   }
-  const cleanKey = sanitizeGameKey(gameKeyParam);
+  const rawCleanKey = sanitizeGameKey(gameKeyParam);
 
   let body: any;
   try {
@@ -1208,13 +1637,22 @@ export const handleAdminUpdateCover: RouteHandler = async (request, env, ctx) =>
 
   const existing = await env.DB.prepare(
     'SELECT game_key, title, steam_id, cover_url, banner_url FROM game_covers WHERE game_key = ?'
-  ).bind(cleanKey).first<any>();
+  ).bind(rawCleanKey).first<any>();
 
-  const title = body.title !== undefined ? String(body.title).trim() : (existing?.title || cleanKey);
-  const steamId = body.steamId !== undefined ? (Number(body.steamId) > 0 ? Number(body.steamId) : null) : (existing?.steam_id || null);
+  const title = body.title !== undefined ? String(body.title).trim() : (existing?.title || rawCleanKey);
+  const steamId = body.steamId !== undefined ? (isValidSteamId(body.steamId)) : isValidSteamId(existing?.steam_id);
+  const shouldCanonicalizeKey = rawCleanKey.startsWith('s_') || rawCleanKey.startsWith('t_');
+  const cleanKey = shouldCanonicalizeKey
+    ? canonicalCatalogKey(rawCleanKey, title, steamId).gameKey
+    : rawCleanKey;
+  const canonicalExisting = cleanKey !== rawCleanKey
+    ? await env.DB.prepare(
+        'SELECT game_key, title, steam_id, cover_url, banner_url FROM game_covers WHERE game_key = ?'
+      ).bind(cleanKey).first<any>()
+    : existing;
 
-  let coverUrl: string | null = existing?.cover_url || null;
-  let bannerUrl: string | null = existing?.banner_url || null;
+  let coverUrl: string | null = pickPreferredArtwork(canonicalExisting?.cover_url, existing?.cover_url);
+  let bannerUrl: string | null = pickPreferredArtwork(canonicalExisting?.banner_url, existing?.banner_url);
 
   // Process poster/cover URL update
   if (body.sourcePosterUrl) {
@@ -1256,6 +1694,11 @@ export const handleAdminUpdateCover: RouteHandler = async (request, env, ctx) =>
       banner_url = excluded.banner_url,
       updated_at = datetime('now')
   `).bind(cleanKey, title, steamId, coverUrl, bannerUrl).run();
+
+  if (cleanKey !== rawCleanKey) {
+    await env.DB.prepare('DELETE FROM game_covers WHERE game_key = ?').bind(rawCleanKey).run();
+    await mergeGameKeyAliases(env, [[rawCleanKey, cleanKey]]);
+  }
 
   try {
     await env.DB.prepare('DELETE FROM blocked_game_keys WHERE game_key = ?').bind(cleanKey).run();
@@ -1369,7 +1812,12 @@ export const handleAdminUploadCover: RouteHandler = async (request, env, ctx) =>
   }, 201);
 };
 
-async function discoverGamesIntoCatalog(env: Env): Promise<{ discovered: number; totalCovers: number }> {
+async function discoverGamesIntoCatalog(
+  env: Env
+): Promise<{ discovered: number; totalCovers: number; merged: ServerDedupeStats }> {
+  // First merge existing s_<id> and title-matching t_* duplicates across all tables
+  const merged = await dedupeServerGameKeys(env);
+
   const discoveredRows = await env.DB.prepare(`
     SELECT lower(game_key) AS game_key,
            MAX(title) AS title,
@@ -1397,31 +1845,38 @@ async function discoverGamesIntoCatalog(env: Env): Promise<{ discovered: number;
     }
   } catch {}
 
-  const existingKeys = new Set(((await env.DB.prepare('SELECT game_key FROM game_covers')
-    .all<{ game_key: string }>()).results || []).map(row => row.game_key));
+  const existingCoverRows = (await env.DB.prepare('SELECT game_key, title, steam_id FROM game_covers')
+    .all<{ game_key: string; title: string | null; steam_id: number | null }>()).results || [];
+  const existingKeys = new Set(existingCoverRows.map((row) => row.game_key.toLowerCase()));
+  const existingSteamNormTitles = new Set<string>();
+  for (const row of existingCoverRows) {
+    if (isValidSteamId(row.steam_id) && row.title && !findNonSteamIdentityByTitle(row.title)) {
+      const norm = normalizeTitleForDedup(row.title);
+      if (norm.length >= 4) existingSteamNormTitles.add(norm);
+    }
+  }
+
   let inserted = 0;
   for (const row of discoveredRows.results || []) {
     const rawKey = sanitizeGameKey(row.game_key);
-    const validSteamId = row.steam_id && Number(row.steam_id) > 0 && Number(row.steam_id) < 2147483647
-      ? Number(row.steam_id)
-      : null;
-    if (!rawKey || rawKey === '2147483647' || isNonGameEntry({ gameKey: rawKey, title: row.title, steamId: validSteamId })) {
+    const rawSteamId = isValidSteamId(row.steam_id);
+    if (!rawKey || rawKey === '2147483647' || isNonGameEntry({ gameKey: rawKey, title: row.title, steamId: rawSteamId })) {
       continue;
     }
-    const cleanKey = canonicalNonSteamGameKey(rawKey);
+    const resolved = canonicalCatalogKey(rawKey, row.title, rawSteamId);
+    const cleanKey = resolved.gameKey;
+    const validSteamId = resolved.steamId;
     if (blockedSet.has(rawKey.toLowerCase()) || blockedSet.has(cleanKey.toLowerCase())) {
       continue;
     }
     const cleanTitle = (row.title || cleanKey).trim();
 
-    if (existingKeys.has(cleanKey)) continue;
+    if (existingKeys.has(cleanKey.toLowerCase())) continue;
 
-    // Skip inserting a t_* row if a valid Steam ID entry already exists for the same title
-    if (cleanKey.startsWith('t_')) {
-      const steamMatch = await env.DB.prepare(
-        `SELECT game_key FROM game_covers WHERE steam_id > 0 AND steam_id < 2147483647 AND LOWER(TRIM(title)) = LOWER(TRIM(?)) LIMIT 1`
-      ).bind(cleanTitle).first();
-      if (steamMatch) continue;
+    // Skip inserting a t_* row if a valid Steam ID entry already exists for the same normalized title
+    if (cleanKey.startsWith('t_') && !findNonSteamIdentityByTitle(cleanTitle)) {
+      const norm = normalizeTitleForDedup(cleanTitle);
+      if (norm.length >= 4 && existingSteamNormTitles.has(norm)) continue;
     }
 
     await env.DB.prepare(`
@@ -1434,43 +1889,19 @@ async function discoverGamesIntoCatalog(env: Env): Promise<{ discovered: number;
       row.cover_url || null,
       row.banner_url || null
     ).run();
-    existingKeys.add(cleanKey);
-    inserted++;
-  }
-
-  // Clean up any stale t_* rows that now have a valid Steam ID counterpart with the same title
-  await env.DB.prepare(`
-    DELETE FROM game_covers
-    WHERE game_key LIKE 't_%'
-      AND EXISTS (
-        SELECT 1 FROM game_covers g2
-        WHERE g2.game_key NOT LIKE 't_%'
-          AND g2.steam_id > 0 AND g2.steam_id < 2147483647
-          AND LOWER(TRIM(g2.title)) = LOWER(TRIM(game_covers.title))
-      )
-  `).run();
-
-  // Clean up any stale non-Steam alias rows whose canonical key differs (e.g. t_fconlinevietnam -> t_fconline)
-  for (const existingKey of Array.from(existingKeys)) {
-    if (!existingKey.startsWith('t_')) continue;
-    const canonical = canonicalNonSteamGameKey(existingKey);
-    if (canonical === existingKey) continue;
-    if (existingKeys.has(canonical)) {
-      await env.DB.prepare('DELETE FROM game_covers WHERE game_key = ?').bind(existingKey).run();
-      existingKeys.delete(existingKey);
-    } else {
-      await env.DB.prepare("UPDATE game_covers SET game_key = ?, updated_at = datetime('now') WHERE game_key = ?")
-        .bind(canonical, existingKey)
-        .run();
-      existingKeys.delete(existingKey);
-      existingKeys.add(canonical);
+    existingKeys.add(cleanKey.toLowerCase());
+    if (validSteamId && !findNonSteamIdentityByTitle(cleanTitle)) {
+      const norm = normalizeTitleForDedup(cleanTitle);
+      if (norm.length >= 4) existingSteamNormTitles.add(norm);
     }
+    inserted++;
   }
 
   const totalRow = await env.DB.prepare('SELECT count(*) as total FROM game_covers').first<any>();
   return {
     discovered: inserted,
     totalCovers: Number(totalRow?.total || 0),
+    merged,
   };
 }
 
@@ -2095,6 +2526,7 @@ export const handleAdminSyncAll: RouteHandler = async (request, env) => {
   }
 
   const singleKey = body?.gameKey ? sanitizeGameKey(String(body.gameKey)) : null;
+  const merged = singleKey ? undefined : await dedupeServerGameKeys(env);
   const rows = singleKey
     ? await env.DB.prepare('SELECT game_key, title, steam_id, cover_url, banner_url FROM game_covers WHERE game_key = ?')
         .bind(singleKey)
@@ -2126,6 +2558,7 @@ export const handleAdminSyncAll: RouteHandler = async (request, env) => {
     success: true,
     gamesSynced: (rows.results || []).length,
     syncStats: totals,
+    merged,
   });
 };
 

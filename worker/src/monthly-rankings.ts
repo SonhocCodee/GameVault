@@ -17,6 +17,8 @@ import {
   canonicalNonSteamGameKey,
   canonicalNonSteamGameKeySql,
   canonicalNonSteamGameTitle,
+  isValidSteamId,
+  normalizeTitleForDedup,
 } from "../../src/shared/game-identity.ts";
 
 type GameData = {
@@ -57,13 +59,21 @@ export function mergedMinutes(intervals: Interval[]): number {
   return Math.round((total + end - start) / 60) / 1000;
 }
 
+const steamTitleMatchSql = (titleExpr: string) =>
+  `(SELECT CAST(g2.steam_id AS TEXT) FROM game_covers g2
+    WHERE g2.steam_id>0 AND g2.steam_id<2147483647
+      AND LOWER(TRIM(g2.title))=LOWER(TRIM(${titleExpr}))
+    ORDER BY g2.steam_id ASC LIMIT 1)`;
+
 const canonical = (
   key: string,
   userLibraryAlias = "ul",
   gameCoverAlias = "alias",
+  titleExpr?: string,
 ) => `CASE WHEN ${userLibraryAlias}.steam_id>0 AND ${userLibraryAlias}.steam_id<2147483647 THEN CAST(${userLibraryAlias}.steam_id AS TEXT)
   WHEN ${gameCoverAlias}.steam_id>0 AND ${gameCoverAlias}.steam_id<2147483647 THEN CAST(${gameCoverAlias}.steam_id AS TEXT)
   WHEN ${key} GLOB 's_[0-9]*' THEN SUBSTR(${key},3)
+  ${titleExpr ? `WHEN ${key} LIKE 't_%' OR ${key}='2147483647' THEN COALESCE(${steamTitleMatchSql(titleExpr)},${canonicalNonSteamGameKeySql(key)})` : ""}
   ELSE ${canonicalNonSteamGameKeySql(key)} END`;
 
 const metadataKey = `CASE WHEN gm.steam_id>0 AND gm.steam_id<2147483647
@@ -91,9 +101,9 @@ const metadataIdentities = `metadata_identities AS (
 // Try the exact canonical key first. Only resolve aliases across a user's
 // library for games that lacked an exact match.
 // Keep the same one-day margin for local times and sessions crossing a boundary.
-const libraryCanonical = canonical("l.game_key", "ul_l", "alias_l");
+const libraryCanonical = canonical("l.game_key", "ul_l", "alias_l", "l.title");
 const monthlyLibrary = `active_sessions AS MATERIALIZED (
-  SELECT s.*, ${canonical("s.game_key", "ul_s", "alias_s")} AS canonicalKey
+  SELECT s.*, ${canonical("s.game_key", "ul_s", "alias_s", "COALESCE(ul_s.title, alias_s.title)")} AS canonicalKey
   FROM user_sessions s
   LEFT JOIN user_library ul_s ON ul_s.uid=s.uid AND ul_s.game_key=s.game_key
   LEFT JOIN game_covers alias_s ON alias_s.game_key=s.game_key
@@ -150,7 +160,7 @@ export async function getMonthlyRankings(env: Env, month: string, limit = 20, no
   // Reviews only affect games that have a qualifying session. Reduce history in
   // SQL before sending it across the D1 binding, preserving the latest vote per user.
   const reviews = !activeKeys.length ? { results: [] } : await env.DB.prepare(`WITH mapped AS (
-      SELECT h.*,${canonical("h.game_key")} AS canonical_key
+      SELECT h.*,${canonical("h.game_key", "ul", "alias", "COALESCE(ul.title, alias.title, h.game_title)")} AS canonical_key
       FROM community_rating_history h
       LEFT JOIN user_library ul ON ul.uid=h.uid AND ul.game_key=h.game_key
       LEFT JOIN game_covers alias ON alias.game_key=h.game_key
@@ -172,13 +182,37 @@ export async function getMonthlyRankings(env: Env, month: string, limit = 20, no
     GROUP BY h.canonical_key`)
       .bind(end, JSON.stringify(activeKeys)).all<ReviewRow>();
 
+  const sessionRows = sessions.results || [];
+  const steamKeyByNormTitle = new Map<string, { gameKey: string; title: string; steamId: number }>();
+  for (const r of sessionRows) {
+    const sid = isValidSteamId(r.steamId);
+    if (!sid || !r.title) continue;
+    const norm = normalizeTitleForDedup(r.title);
+    if (norm.length >= 4 && !steamKeyByNormTitle.has(norm)) {
+      steamKeyByNormTitle.set(norm, { gameKey: String(sid), title: r.title, steamId: sid });
+    }
+  }
+  const resolveMonthlyKey = (rawKey: string, rawTitle: string, rawSteamId?: number | null) => {
+    const baseKey = canonicalNonSteamGameKey(rawKey);
+    if (baseKey.startsWith("t_") && !isValidSteamId(rawSteamId) && rawTitle) {
+      const matched = steamKeyByNormTitle.get(normalizeTitleForDedup(rawTitle));
+      if (matched) return matched;
+    }
+    return {
+      gameKey: baseKey,
+      title: canonicalNonSteamGameTitle(baseKey, rawTitle),
+      steamId: isValidSteamId(rawSteamId),
+    };
+  };
+
   const activity = new Map<string, { game: GameData; intervals: Interval[] }>();
-  for (const sourceRow of sessions.results || []) {
-    const gameKey = canonicalNonSteamGameKey(sourceRow.gameKey);
+  for (const sourceRow of sessionRows) {
+    const resolved = resolveMonthlyKey(sourceRow.gameKey, sourceRow.title, sourceRow.steamId);
     const row = {
       ...sourceRow,
-      gameKey,
-      title: canonicalNonSteamGameTitle(gameKey, sourceRow.title),
+      gameKey: resolved.gameKey,
+      title: resolved.title,
+      steamId: resolved.steamId ?? sourceRow.steamId,
     };
     const interval = recordedInterval(row, now.getTime());
     if (!interval) continue;
@@ -203,6 +237,13 @@ export async function getMonthlyRankings(env: Env, month: string, limit = 20, no
         scoreTotal: 0, participants: new Set(),
       };
       games.set(gameKey, game);
+    } else {
+      if (!game.coverUrl && row.coverUrl) game.coverUrl = publicUrl(row.coverUrl);
+      if (!game.bannerUrl && row.bannerUrl) game.bannerUrl = publicUrl(row.bannerUrl);
+      if (!game.steamId && row.steamId) game.steamId = row.steamId;
+      if (game.classification === "unknown" && row.classification !== "unknown") {
+        game.classification = row.classification;
+      }
     }
     return game;
   };
@@ -332,13 +373,28 @@ export async function getMonthlyPlayerRankings(
     }>;
   };
 
+  const playerSessionRows = sessions.results || [];
+  const playerSteamByNormTitle = new Map<string, { gameKey: string; title: string; steamId: number }>();
+  for (const r of playerSessionRows) {
+    const sid = isValidSteamId(r.steamId);
+    if (!sid || !r.title) continue;
+    const norm = normalizeTitleForDedup(r.title);
+    if (norm.length >= 4 && !playerSteamByNormTitle.has(norm)) {
+      playerSteamByNormTitle.set(norm, { gameKey: String(sid), title: r.title, steamId: sid });
+    }
+  }
   const byPlayer = new Map<string, PlayerBucket>();
-  for (const sourceRow of sessions.results || []) {
-    const gameKey = canonicalNonSteamGameKey(sourceRow.gameKey);
+  for (const sourceRow of playerSessionRows) {
+    const baseKey = canonicalNonSteamGameKey(sourceRow.gameKey);
+    const matched = baseKey.startsWith("t_") && !isValidSteamId(sourceRow.steamId) && sourceRow.title
+      ? playerSteamByNormTitle.get(normalizeTitleForDedup(sourceRow.title))
+      : undefined;
+    const gameKey = matched ? matched.gameKey : baseKey;
     const row = {
       ...sourceRow,
       gameKey,
-      title: canonicalNonSteamGameTitle(gameKey, sourceRow.title),
+      title: matched ? matched.title : canonicalNonSteamGameTitle(gameKey, sourceRow.title),
+      steamId: matched ? matched.steamId : sourceRow.steamId,
     };
     const interval = recordedInterval(row, now.getTime());
     if (!interval) continue;

@@ -91,7 +91,7 @@ export function classifyIgdb(data: any): ClassificationResult {
   const multiplayer = ids.has(2) || ids.has(3) || online;
   const modes: GameModes = {
     single: single || offlineCoop, online, multiplayer,
-    hardOnline: ids.has(6),
+    hardOnline: ids.has(5) || ids.has(6),
   };
   const classification = classifyFromModes(modes);
   return { classification, source: 'igdb',
@@ -122,8 +122,15 @@ export function mergeClassifications(
     const modes = result.evidence.modes as GameModes | undefined;
     return modes?.[key] === true;
   });
+  const steamOnlineOnly = usable.some((result) => {
+    if (result.source !== 'steam' || result.classification !== 'online') return false;
+    const modes = result.evidence.modes as GameModes | undefined;
+    return modes?.single === false && (modes.online === true || modes.multiplayer === true);
+  });
   const modes: GameModes = {
-    single: flagged('single'),
+    // Do not let IGDB's single-player tag (often added for bot/training modes)
+    // downgrade a game that Steam itself lists as online-only with no single-player category.
+    single: steamOnlineOnly ? false : flagged('single'),
     online: flagged('online'),
     multiplayer: flagged('multiplayer'),
     hardOnline: flagged('hardOnline'),

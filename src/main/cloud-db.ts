@@ -1976,3 +1976,63 @@ export async function loadPoe2Patch(
   onProgress?.({ stage: 'verifying', loaded: expectedSize, total: expectedSize, percent: 100 });
   return buf;
 }
+
+export async function fetchAccountBanStatus(): Promise<import('../shared/types.js').AccountBanStatus | null> {
+  const session = getCurrentSession();
+  if (!session) return null;
+  try {
+    const res = await apiFetch('/api/account/ban-status', { method: 'GET' }, true);
+    if (!res.ok) return null;
+    return (await res.json()) as import('../shared/types.js').AccountBanStatus;
+  } catch {
+    return null;
+  }
+}
+
+export async function reportPubgViolation(payload: {
+  exeName: string;
+  title?: string;
+}): Promise<import('../shared/types.js').AccountBanStatus | null> {
+  const session = getCurrentSession();
+  if (!session) return null;
+  try {
+    const res = await apiFetch(
+      '/api/account/ban/pubg',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      true,
+    );
+    if (!res.ok) return null;
+    return (await res.json()) as import('../shared/types.js').AccountBanStatus;
+  } catch {
+    return null;
+  }
+}
+
+export async function submitUnbanAppeal(
+  message: string,
+): Promise<{ ok: boolean; status?: import('../shared/types.js').AccountBanStatus; error?: string }> {
+  const session = getCurrentSession();
+  if (!session) return { ok: false, error: 'Chưa đăng nhập.' };
+  try {
+    const res = await apiFetch(
+      '/api/account/unban-appeal',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message }),
+      },
+      true,
+    );
+    const data = (await res.json().catch(() => ({}))) as any;
+    if (!res.ok) {
+      return { ok: false, error: data?.error || `Lỗi máy chủ (${res.status}).` };
+    }
+    return { ok: true, status: data as import('../shared/types.js').AccountBanStatus };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Lỗi kết nối.' };
+  }
+}
