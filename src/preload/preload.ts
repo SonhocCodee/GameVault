@@ -363,7 +363,7 @@ const electronAPI: ElectronAPI = {
   },
 
   // Media Sync via Google Drive
-  uploadMediaToDrive: (options?: { gameTitle?: string; localMediaBaseDir?: string }): Promise<DriveMediaSyncResult> => {
+  uploadMediaToDrive: (options?: { gameTitle?: string; localMediaBaseDir?: string; forceApi?: boolean }): Promise<DriveMediaSyncResult> => {
     return ipcRenderer.invoke('drive:uploadMedia', options);
   },
   downloadMediaFromDrive: (options?: { gameTitle?: string; gameTitles?: string[]; localMediaBaseDir?: string }): Promise<DriveMediaRestoreResult> => {
@@ -372,8 +372,8 @@ const electronAPI: ElectronAPI = {
   getDriveMediaStats: (): Promise<DriveMediaStats> => {
     return ipcRenderer.invoke('drive:getMediaStats');
   },
-  listDriveMediaGames: (requestAccess?: boolean): Promise<DriveMediaGameEntry[]> => {
-    return ipcRenderer.invoke('drive:listMediaGames', requestAccess);
+  listDriveMediaGames: (): Promise<DriveMediaGameEntry[]> => {
+    return ipcRenderer.invoke('drive:listMediaGames');
   },
   cancelDriveMediaSync: (): Promise<boolean> => {
     return ipcRenderer.invoke('drive:cancelMediaSync');

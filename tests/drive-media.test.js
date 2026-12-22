@@ -835,4 +835,36 @@ describe('Google Drive Media (Screenshots) Cloud Sync Suite', () => {
     const previewAfter = await getDriveGameMedia('Cyberpunk 2077', newTmp('batch-probe-2'));
     assert.equal(previewAfter.items.length, 0);
   });
+
+  test('uploadMediaToDrive({ forceApi: true }) uploads via drive.file API and download reports source/desktopDriveMissing', async () => {
+    const emptyRes = await downloadMediaFromDrive({
+      gameTitle: 'Missing Game',
+      localMediaBaseDir: newTmp('empty-restore'),
+    });
+    assert.equal(emptyRes.gamesRestored, 0);
+    assert.equal(emptyRes.filesDownloaded, 0);
+    assert.equal(emptyRes.source, 'none');
+    assert.equal(emptyRes.desktopDriveMissing, true);
+
+    const pcAMediaDir = newTmp('force-api-a');
+    fs.mkdirSync(path.join(pcAMediaDir, 'The Last of Us Part I'), { recursive: true });
+    fs.writeFileSync(path.join(pcAMediaDir, 'The Last of Us Part I', 'ellie.png'), 'ellie-bytes');
+
+    const upRes = await uploadMediaToDrive({ localMediaBaseDir: pcAMediaDir, forceApi: true });
+    assert.equal(upRes.filesUploaded, 1);
+
+    const pcBMediaDir = newTmp('force-api-b');
+    const dlRes = await downloadMediaFromDrive({
+      gameTitle: 'The Last of Us Part I',
+      localMediaBaseDir: pcBMediaDir,
+    });
+    assert.equal(dlRes.gamesRestored, 1);
+    assert.equal(dlRes.filesDownloaded, 1);
+    assert.equal(dlRes.source, 'api');
+    assert.equal(dlRes.desktopDriveMissing, true);
+    assert.equal(
+      fs.readFileSync(path.join(pcBMediaDir, 'The Last of Us Part I', 'ellie.png'), 'utf-8'),
+      'ellie-bytes'
+    );
+  });
 });

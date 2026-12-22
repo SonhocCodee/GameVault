@@ -371,7 +371,6 @@ export interface HardwareProfile {
 }
 
 export interface AuthStatus {
-  driveReadGranted?: boolean;
   loggedIn: boolean;
   profile: UserProfile | null;
   configPresent: boolean;
@@ -501,6 +500,8 @@ export interface DriveMediaRestoreResult {
   filesDownloaded: number;
   localBaseDir: string;
   cancelled?: boolean;
+  source?: 'desktop' | 'api' | 'none';
+  desktopDriveMissing?: boolean;
 }
 
 export interface DriveMediaStats {
@@ -981,10 +982,10 @@ export interface ElectronAPI {
   getSaveProfileInfo?(gameId: number): Promise<SaveProfileInfo>;
   setSaveProfileInfo?(gameId: number, patch: Partial<SaveProfileInfo>): Promise<SaveProfileInfo>;
   isGameRunning?(gameId: number): Promise<boolean>;
-  uploadMediaToDrive?(options?: { gameTitle?: string; localMediaBaseDir?: string }): Promise<DriveMediaSyncResult>;
+  uploadMediaToDrive?(options?: { gameTitle?: string; localMediaBaseDir?: string; forceApi?: boolean }): Promise<DriveMediaSyncResult>;
   downloadMediaFromDrive?(options?: { gameTitle?: string; gameTitles?: string[]; localMediaBaseDir?: string }): Promise<DriveMediaRestoreResult>;
   getDriveMediaStats?(): Promise<DriveMediaStats>;
-  listDriveMediaGames?(requestAccess?: boolean): Promise<DriveMediaGameEntry[]>;
+  listDriveMediaGames?(): Promise<DriveMediaGameEntry[]>;
   cancelDriveMediaSync?(): Promise<boolean>;
   getDriveGameMedia?(gameTitle: string): Promise<DriveGameMediaPreviewResult>;
   downloadSingleDriveFile?(payload: {

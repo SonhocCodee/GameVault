@@ -126,20 +126,31 @@ export const SyncModal: React.FC<SyncModalProps> = ({
   };
 
   // Fetch per-game list from Google Drive
-  const fetchDriveGames = async (requestAccess = false) => {
+  const fetchDriveGames = async () => {
     if (!window.electronAPI?.listDriveMediaGames) return;
     setDriveGamesLoading(true);
     setDriveGamesError(null);
     try {
-      const list = await window.electronAPI.listDriveMediaGames(requestAccess);
+      const list = await window.electronAPI.listDriveMediaGames();
       setDriveGames(list || []);
-      if (window.electronAPI.getAuthStatus) setAuthStatus(await window.electronAPI.getAuthStatus());
     } catch (err: any) {
       console.warn('Failed to list Drive media games:', err);
       setDriveGamesError(err?.message || 'Không thể tải danh sách game trên Google Drive.');
     } finally {
       setDriveGamesLoading(false);
     }
+  };
+
+  const handleRescanDriveDesktop = async () => {
+    try {
+      if (window.electronAPI?.detectGoogleDriveDesktop) {
+        const st = await window.electronAPI.detectGoogleDriveDesktop();
+        setDriveDesktopStatus(st);
+      }
+    } catch (err) {
+      console.warn('Failed to detect Google Drive Desktop:', err);
+    }
+    void fetchDriveGames();
   };
 
   // Check auth, quota, games and subscribe to progress
@@ -284,8 +295,8 @@ export const SyncModal: React.FC<SyncModalProps> = ({
     }
   };
 
-  // Handler: Upload Media to Google Drive
-  const handleUploadMediaToDrive = async () => {
+  // Handler: Upload Media to Google Drive (auto Drive Desktop or forced drive.file API)
+  const handleUploadMediaToDrive = async (forceApi = false) => {
     setDriveUploading(true);
     setDriveProgress(null);
     setDriveError(null);
@@ -293,21 +304,28 @@ export const SyncModal: React.FC<SyncModalProps> = ({
 
     try {
       if (window.electronAPI?.uploadMediaToDrive) {
-        const res: DriveMediaSyncResult = await window.electronAPI.uploadMediaToDrive();
+        const res: DriveMediaSyncResult = await window.electronAPI.uploadMediaToDrive(
+          forceApi ? { forceApi: true } : undefined
+        );
         const formattedSize = res.bytesUploaded >= 1024 * 1024 * 1024
           ? `${(res.bytesUploaded / (1024 * 1024 * 1024)).toFixed(2)} GB`
           : `${(res.bytesUploaded / (1024 * 1024)).toFixed(1)} MB`;
         let msg = '';
         if (res.filesUploaded > 0) {
-          msg = `Đã sao lưu thành công ${res.filesUploaded} file media (${formattedSize}) từ ${res.gamesProcessed} game lên Google Drive!`;
+          msg = forceApi
+            ? `Đã đẩy ${res.filesUploaded} file media (${formattedSize}) từ ${res.gamesProcessed} game lên Drive API (GameVault/Media)!`
+            : `Đã sao lưu thành công ${res.filesUploaded} file media (${formattedSize}) từ ${res.gamesProcessed} game lên Google Drive!`;
         } else {
-          msg = `Toàn bộ ảnh & video từ ${res.gamesProcessed} game đã đồng bộ trên Google Drive từ trước (Các ảnh F6 vừa chụp đã tự động có trên ổ G:).`;
+          msg = forceApi
+            ? `Toàn bộ ảnh & video từ ${res.gamesProcessed} game đã có trên Drive API (GameVault/Media).`
+            : `Toàn bộ ảnh & video từ ${res.gamesProcessed} game đã đồng bộ trên Google Drive từ trước.`;
         }
         if (res.errors && res.errors.length > 0) {
           msg += ` (Có ${res.errors.length} file gặp lỗi tải)`;
         }
         setDriveResult(msg);
         fetchQuota();
+        void fetchDriveGames();
         onSuccess();
       } else {
         throw new Error('API Google Drive media chưa khả dụng.');
@@ -338,7 +356,11 @@ export const SyncModal: React.FC<SyncModalProps> = ({
             `Đã dừng kéo ảnh từ Drive (đã tải ${res.filesDownloaded} file về "${res.localBaseDir}").`
           );
         } else if (!res.gamesRestored) {
-          setDriveError('Drive chưa trả về ảnh trong GameVault hoặc GameVault/Media.');
+          setDriveError(
+            res.desktopDriveMissing
+              ? 'Chưa tìm thấy ảnh trên Drive API. Hãy tải Google Drive for Desktop để kéo từ ổ Drive, hoặc bấm "Đẩy qua Drive API" trên máy gốc.'
+              : 'Chưa tìm thấy ảnh/video trên Drive API (GameVault/Media) hoặc ổ Google Drive Desktop.'
+          );
         } else {
           setDriveResult(
             `Đã kéo thành công ${res.filesDownloaded} file media về thư mục "${res.localBaseDir}" (từ ${res.gamesRestored} game)!`
@@ -851,6 +873,41 @@ export const SyncModal: React.FC<SyncModalProps> = ({
 
                 return (
                   <>
+                    {!driveDesktopStatus?.mountedDrive && (
+                      <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3.5 text-xs space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="font-bold text-white">Chưa phát hiện Google Drive for Desktop trên máy này</div>
+                            <p className="text-[11px] text-sky-100/80">
+                              Nếu ảnh được đồng bộ qua ổ Drive từ máy khác, hãy cài Google Drive for Desktop rồi đăng nhập cùng Gmail để tự nhận ổ ảo và kéo đúng cấu trúc thư mục game.
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => void window.electronAPI?.openExternalUrl?.('https://www.google.com/drive/download/')}
+                              className="flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-sky-400 transition-colors"
+                            >
+                              <DownloadCloud className="h-3.5 w-3.5" />
+                              <span>Tải Google Drive for Desktop</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleRescanDriveDesktop()}
+                              disabled={driveGamesLoading}
+                              className="flex items-center gap-1 rounded-lg border border-sky-500/40 bg-amd-dark px-2.5 py-1.5 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/20 disabled:opacity-50 transition-colors"
+                            >
+                              <RefreshCw className={`h-3 w-3 ${driveGamesLoading ? 'animate-spin' : ''}`} />
+                              <span>Quét lại ổ Drive</span>
+                            </button>
+                          </div>
+                        </div>
+                        <p className="text-[10px] text-amd-muted">
+                          Hoặc trên máy gốc bấm <strong>«Đẩy lên Drive API»</strong> để máy này kéo trực tiếp không cần cài Drive Desktop.
+                        </p>
+                      </div>
+                    )}
+
                     <div className="rounded-xl border border-amd-border bg-amd-dark p-4 space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
@@ -864,15 +921,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                         </div>
                         <button
                           type="button"
-                          disabled={driveGamesLoading || authStatus?.driveReadGranted}
-                          onClick={() => void fetchDriveGames(true)}
-                          className="shrink-0 rounded-lg border border-sky-500/40 px-2.5 py-1 text-[11px] text-sky-300 hover:bg-sky-500/10 disabled:opacity-50"
-                        >
-                          {authStatus?.driveReadGranted ? 'Đã cấp quyền đọc Drive' : 'Cấp quyền đọc Drive'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void fetchDriveGames()}
+                          onClick={() => void handleRescanDriveDesktop()}
                           disabled={driveGamesLoading}
                           className="flex items-center gap-1 rounded-lg border border-amd-border bg-amd-card px-2.5 py-1 text-[11px] text-amd-muted hover:text-white disabled:opacity-50"
                         >
@@ -930,7 +979,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                       ) : visibleDriveGames.length === 0 ? (
                         <div className="py-4 text-center text-xs text-amd-muted">
                           {driveGames.length === 0
-                            ? 'Drive chưa trả về ảnh trong GameVault hoặc GameVault/Media.'
+                            ? 'Chưa tìm thấy ảnh/video trên Drive API (GameVault/Media) hoặc ổ Google Drive Desktop.'
                             : 'Không có game nào khớp từ khóa tìm kiếm.'}
                         </div>
                       ) : (
@@ -1009,7 +1058,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                     {/* 3 Action Buttons: Upload, Pull Selected, Pull All */}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
                       <button
-                        onClick={handleUploadMediaToDrive}
+                        onClick={() => void handleUploadMediaToDrive(false)}
                         disabled={driveUploading || driveDownloading || !isLoggedIn}
                         className="flex flex-col items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-3.5 text-xs font-bold text-white hover:bg-emerald-500/25 active:scale-95 disabled:opacity-50 transition-all"
                       >
@@ -1070,6 +1119,19 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                         </span>
                       </button>
                     </div>
+
+                    {driveDesktopStatus?.mountedDrive && (
+                      <button
+                        type="button"
+                        onClick={() => void handleUploadMediaToDrive(true)}
+                        disabled={driveUploading || driveDownloading || !isLoggedIn}
+                        className="w-full flex items-center justify-center gap-2 rounded-xl border border-sky-500/35 bg-sky-500/10 px-4 py-2 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/20 disabled:opacity-50 transition-colors"
+                        title="Đẩy trực tiếp vào GameVault/Media qua Google Drive API (drive.file) để máy không cài Google Drive for Desktop cũng kéo được"
+                      >
+                        <UploadCloud className="h-3.5 w-3.5 text-sky-300" />
+                        <span>Đẩy qua Drive API (cho máy không cài Drive Desktop)</span>
+                      </button>
+                    )}
                   </>
                 );
               })()}

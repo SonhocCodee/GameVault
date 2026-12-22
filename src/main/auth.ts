@@ -25,8 +25,7 @@ const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const GOOGLE_REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
 
-// OpenID + Profile for Worker Auth, Drive for Save Vault & Screenshot backup (visible My Drive + appData)
-const DRIVE_READ = 'https://www.googleapis.com/auth/drive.readonly';
+// OpenID + Profile for Worker Auth, Drive for Save Vault & Screenshot backup (non-sensitive scopes only)
 const OAUTH_SCOPE =
   'openid email profile https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata';
 
@@ -251,12 +250,12 @@ export function createPkcePair(): { verifier: string; challenge: string } {
   return { verifier, challenge };
 }
 
-export function buildAuthUrl(config: CloudConfig, redirectUri: string, state: string, challenge: string, driveRead = false): string {
+export function buildAuthUrl(config: CloudConfig, redirectUri: string, state: string, challenge: string): string {
   const params = new URLSearchParams({
     client_id: config.oauthClientId,
     redirect_uri: redirectUri,
     response_type: 'code',
-    scope: driveRead ? OAUTH_SCOPE + ' ' + DRIVE_READ : OAUTH_SCOPE,
+    scope: OAUTH_SCOPE,
     state,
     code_challenge: challenge,
     code_challenge_method: 'S256',
@@ -453,7 +452,6 @@ export function getAuthStatus(): AuthStatus {
   const config = authOptions.config || loadCloudConfig(authOptions);
   return {
     loggedIn: session !== null,
-    driveReadGranted: hasDriveReadAccess(session),
     profile: session ? session.user : null,
     configPresent: config !== null,
   };
@@ -601,16 +599,10 @@ function buildErrorHtml(errorMessage: string): string {
  * Full browser login: loopback HTTP server + system browser (PKCE). Resolves
  * with the signed-in profile once Google redirects back.
  */
-export function hasDriveReadAccess(session = getCurrentSession()): boolean {
-  const scopes = session?.google.scope?.split(/\s+/) || [];
-  return scopes.includes(DRIVE_READ) || scopes.includes('https://www.googleapis.com/auth/drive');
-}
-
-export async function login(options?: { onCallbackReceived?: () => void; driveRead?: boolean }): Promise<UserProfile> {
+export async function login(options?: { onCallbackReceived?: () => void }): Promise<UserProfile> {
   const config = requireConfig();
   const previous = loadSession(authOptions);
-  if (options?.driveRead && !previous) throw new Error('Hãy đăng nhập GameVault trước.');
-  if (previous && !options?.driveRead) {
+  if (previous) {
     const status = getAuthStatus();
     if (status.profile) return status.profile; // already signed in
   }
@@ -709,9 +701,7 @@ export async function login(options?: { onCallbackReceived?: () => void; driveRe
         return;
       }
       const redirectUri = `http://127.0.0.1:${address.port}/callback`;
-      const url = new URL(buildAuthUrl(config, redirectUri, state, verifierPair.challenge, options?.driveRead));
-      if (options?.driveRead && previous?.user.email) url.searchParams.set('login_hint', previous.user.email);
-      const authUrl = url.toString();
+      const authUrl = buildAuthUrl(config, redirectUri, state, verifierPair.challenge);
       if (authOptions.openExternal) {
         authOptions.openExternal(authUrl);
       } else {
@@ -737,16 +727,6 @@ export async function login(options?: { onCallbackReceived?: () => void; driveRe
   );
 
   const workerAuth = await exchangeGoogleIdTokenForSession(config, tokens.idToken, fetchImpl);
-
-  if (options?.driveRead && previous) {
-    assertSameSession(previous);
-    if (workerAuth.user.uid !== previous.user.uid) throw new Error('Hãy chọn đúng tài khoản Google đang đăng nhập GameVault.');
-    // Google may omit a new refresh token on a repeat grant for the same account.
-    tokens.refreshToken ||= previous.google.refreshToken;
-    if (!tokens.scope.split(/\s+/).includes(DRIVE_READ) || !tokens.refreshToken) {
-      throw new Error('Chưa cấp quyền đọc Google Drive. Phiên đăng nhập cũ vẫn được giữ.');
-    }
-  }
 
   const session: AuthSession = {
     sessionToken: workerAuth.token,

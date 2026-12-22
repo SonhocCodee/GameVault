@@ -1163,6 +1163,7 @@ async function syncMediaFromLocalGoogleDrive(
 export async function uploadMediaToDrive(options: {
   gameTitle?: string;
   localMediaBaseDir?: string;
+  forceApi?: boolean;
   onProgress?: (progress: DriveMediaProgress) => void;
 } = {}): Promise<DriveMediaSyncResult> {
   if (activeMediaSync) {
@@ -1176,7 +1177,8 @@ export async function uploadMediaToDrive(options: {
     }
 
     // When Google Drive for Desktop is installed and running, use the fast local virtual drive mirror
-    const desktopMediaDir = !driveFetchOverride ? getGoogleDriveDesktopMediaDir() : null;
+    // unless the caller explicitly requests uploading via the drive.file API.
+    const desktopMediaDir = !driveFetchOverride && !options.forceApi ? getGoogleDriveDesktopMediaDir() : null;
     if (desktopMediaDir && fs.existsSync(desktopMediaDir)) {
       return syncMediaToLocalGoogleDrive(desktopMediaDir, baseDir, options);
     }
@@ -1469,16 +1471,17 @@ export async function downloadMediaFromDrive(options: {
     // When Google Drive for Desktop is installed, restore directly from the local virtual drive first.
     // Fall back to Drive API when the local Drive folder is empty or doesn't contain the requested game.
     const desktopMediaDir = !driveFetchOverride ? getGoogleDriveDesktopMediaDir() : null;
-    if (desktopMediaDir && fs.existsSync(desktopMediaDir)) {
+    const desktopDriveMissing = !desktopMediaDir || !fs.existsSync(desktopMediaDir);
+    if (!desktopDriveMissing && desktopMediaDir) {
       const desktopRes = await syncMediaFromLocalGoogleDrive(desktopMediaDir, baseDir, { ...options, signal });
       if (desktopRes.gamesRestored > 0 || signal.aborted) {
-        return desktopRes;
+        return { ...desktopRes, source: 'desktop', desktopDriveMissing: false };
       }
     }
 
     const rootInfo = await resolveDriveMediaRootApi();
     if (!rootInfo) {
-      return { gamesRestored: 0, filesDownloaded: 0, localBaseDir: baseDir };
+      return { gamesRestored: 0, filesDownloaded: 0, localBaseDir: baseDir, source: 'none', desktopDriveMissing };
     }
 
     const requested = options.gameTitles?.length
@@ -1558,6 +1561,8 @@ export async function downloadMediaFromDrive(options: {
         filesDownloaded: 0,
         localBaseDir: baseDir,
         cancelled: signal.aborted,
+        source: visibleGames.size > 0 ? 'api' : 'none',
+        desktopDriveMissing,
       };
     }
 
@@ -1666,11 +1671,14 @@ export async function downloadMediaFromDrive(options: {
       formattedTotal: formatDualSize(bytesDownloaded, totalBytes).formattedTotal,
     });
 
+    const gamesRestored = signal.aborted ? restoredGamesSet.size : visibleGames.size;
     return {
-      gamesRestored: signal.aborted ? restoredGamesSet.size : visibleGames.size,
+      gamesRestored,
       filesDownloaded,
       localBaseDir: baseDir,
       cancelled: signal.aborted,
+      source: gamesRestored > 0 ? 'api' : 'none',
+      desktopDriveMissing,
     };
   };
 

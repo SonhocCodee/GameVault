@@ -124,7 +124,7 @@ import {
 } from './wishlist.js';
 import { getF6CaptureManager } from './f6-capture.js';
 import { getAMDWatcher } from './amd-watcher.js';
-import { getAuthStatus, hasDriveReadAccess, login, logout, getValidSessionToken, maybeRefreshSessionInBackground, getCloudConfig, getWorkerBaseUrl } from './auth.js';
+import { getAuthStatus, login, logout, getValidSessionToken, maybeRefreshSessionInBackground, getCloudConfig, getWorkerBaseUrl } from './auth.js';
 import { openAccountLibrary, persistDevicePreferences, assertLibraryAccount } from './account-library.ts';
 import {
   detectGoogleDriveDesktop,
@@ -1958,7 +1958,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   });
 
   // Media (Screenshot) sync via Google Drive
-  ipcMain.handle('drive:uploadMedia', async (_event, options?: { gameTitle?: string; localMediaBaseDir?: string }) => {
+  ipcMain.handle('drive:uploadMedia', async (_event, options?: { gameTitle?: string; localMediaBaseDir?: string; forceApi?: boolean }) => {
     try {
       return await uploadMediaToDrive({
         ...options,
@@ -1984,43 +1984,17 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
       });
     }
   });
-  const requestDriveRead = async () => {
-    if (hasDriveReadAccess()) return false;
-    const db = getDb();
-    const { response } = await dialog.showMessageBox({
-      type: 'question',
-      message: 'Cho phép GameVault đọc ảnh được tải lên từ thiết bị khác?',
-      detail: 'Google cấp quyền xem và tải xuống tất cả tệp trên Drive. GameVault sẽ tìm ảnh trong GameVault và GameVault/Media. Chọn đúng tài khoản đang đăng nhập khi trình duyệt mở.',
-      buttons: ['Tiếp tục với Google', 'Hủy'],
-      defaultId: 1,
-      cancelId: 1,
-    });
-    if (response !== 0 || db !== getDb()) return false;
-    await login({ driveRead: true, onCallbackReceived: () => lifecycle.showMainWindow() });
-    return true;
-  };
 
   ipcMain.handle('drive:downloadMedia', async (_event, options?: { gameTitle?: string; gameTitles?: string[]; localMediaBaseDir?: string }) => {
     try {
       const localMediaBaseDir = await requireStorage('mediaBaseDir');
-      const runDownload = () =>
-        downloadMediaFromDrive({
-          ...options,
-          localMediaBaseDir,
-          onProgress: (prog) => {
-            lifecycle.safeSend('drive:mediaProgress', prog);
-          },
-        });
-      let res = await runDownload();
-      // If nothing was found (e.g. folders were created by Google Drive for Desktop on another PC
-      // and drive.file scope can't see them), offer explicit drive.readonly consent and retry once.
-      if (!res.gamesRestored && !res.cancelled && !hasDriveReadAccess()) {
-        const granted = await requestDriveRead();
-        if (granted) {
-          res = await runDownload();
-        }
-      }
-      return res;
+      return await downloadMediaFromDrive({
+        ...options,
+        localMediaBaseDir,
+        onProgress: (prog) => {
+          lifecycle.safeSend('drive:mediaProgress', prog);
+        },
+      });
     } finally {
       lifecycle.safeSend('drive:mediaProgress', {
         type: 'download',
@@ -2041,8 +2015,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   ipcMain.handle('drive:getMediaStats', async () => {
     return getDriveMediaStats();
   });
-  ipcMain.handle('drive:listMediaGames', async (_event, requestAccess?: boolean) => {
-    if (requestAccess === true) await requestDriveRead();
+  ipcMain.handle('drive:listMediaGames', async () => {
     return listDriveMediaGames();
   });
   ipcMain.handle('drive:cancelMediaSync', async () => {

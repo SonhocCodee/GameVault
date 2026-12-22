@@ -121,6 +121,7 @@ export const GameDetail: React.FC<GameDetailProps> = ({
   const [drivePreview, setDrivePreview] = useState<DriveGameMediaPreviewResult | null>(null);
   const [drivePreviewLoading, setDrivePreviewLoading] = useState<boolean>(false);
   const [pullingDriveGame, setPullingDriveGame] = useState<boolean>(false);
+  const [driveDesktopPromptOpen, setDriveDesktopPromptOpen] = useState<boolean>(false);
   const [downloadingFilePath, setDownloadingFilePath] = useState<string | null>(null);
   const [selectMode, setSelectMode] = useState<boolean>(false);
   const [selectedMediaPaths, setSelectedMediaPaths] = useState<Set<string>>(() => new Set());
@@ -271,7 +272,12 @@ export const GameDetail: React.FC<GameDetailProps> = ({
       if (res.cancelled) {
         onShowToast?.('Đã dừng tải ảnh từ Drive.');
       } else if (!res.gamesRestored) {
-        onShowToast?.('Drive chưa trả về ảnh cho game này trong GameVault hoặc GameVault/Media.');
+        if (res.desktopDriveMissing) {
+          onShowToast?.('Chưa tìm thấy ảnh trên Drive API. Hãy cài Google Drive for Desktop (để kéo từ ổ Drive) hoặc bấm "Đẩy qua Drive API" trên máy gốc.');
+          setDriveDesktopPromptOpen(true);
+        } else {
+          onShowToast?.('Chưa tìm thấy ảnh/video của game này trên Drive API (GameVault/Media) hoặc ổ Google Drive Desktop.');
+        }
       } else if (res.filesDownloaded > 0) {
         onShowToast?.(`☁️ Đã kéo ${res.filesDownloaded} ảnh/video của "${game.title}" từ Drive về máy!`);
       } else {
@@ -1941,6 +1947,22 @@ const filteredMedia = useMemo(() => {
         confirmText="Xóa khỏi thư viện"
         onConfirm={confirmDeleteGame}
         onCancel={() => setDeleteConfirmOpen(false)}
+      />
+
+      <ConfirmModal
+        isOpen={driveDesktopPromptOpen}
+        title="Chưa tìm thấy ảnh trên Google Drive"
+        message={
+          'Chưa phát hiện Google Drive for Desktop trên máy này và cũng chưa thấy ảnh trong Drive API (GameVault/Media).\n\n' +
+          '• Cách 1: Cài Google Drive for Desktop và đăng nhập cùng Gmail để app tự nhận ổ Drive và kéo đúng cấu trúc thư mục game.\n' +
+          '• Cách 2: Trên máy gốc, mở Đồng bộ → Ảnh & Video và bấm "Đẩy qua Drive API" để máy này kéo trực tiếp không cần cài Drive Desktop.'
+        }
+        confirmText="Tải Google Drive for Desktop"
+        onConfirm={() => {
+          setDriveDesktopPromptOpen(false);
+          void window.electronAPI?.openExternalUrl?.('https://www.google.com/drive/download/');
+        }}
+        onCancel={() => setDriveDesktopPromptOpen(false)}
       />
 
       {/* Delete Media Confirmation Modal */}

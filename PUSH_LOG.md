@@ -6,6 +6,38 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-22 16:24] — Máy: MacPro — Branch: dev
+
+### Tóm tắt công việc
+- Gỡ hoàn toàn scope restricted `drive.readonly` khỏi OAuth (hết giới hạn 100 user & hết màn hình cảnh báo đỏ chưa xác minh của Google), đồng thời hỗ trợ **cả 2 cách đồng bộ ảnh Google Drive**:
+  - **Cách 1 (Google Drive for Desktop):** Khi máy chưa cài Drive Desktop mà không tìm thấy ảnh trên Drive API, `SyncModal` hiện banner kèm nút **"Tải Google Drive for Desktop"** và **"Quét lại ổ Drive"**; `GameDetail` hiện hộp thoại hướng dẫn và nút mở trang tải Google Drive for Desktop. Cài & đăng nhập xong app tự nhận ổ ảo và kéo đúng cấu trúc thư mục game.
+  - **Cách 2 (Thuần `drive.file` API):** Thêm tùy chọn `forceApi?: boolean` cho `uploadMediaToDrive` và nút **"Đẩy qua Drive API (cho máy không cài Drive Desktop)"** trong `SyncModal` khi máy đã mount Drive Desktop. `downloadMediaFromDrive` tự fallback sang Drive API và trả về `source` (`'desktop' | 'api' | 'none'`) + `desktopDriveMissing`.
+- Gỡ `hasDriveReadAccess`, `requestDriveRead`, `driveReadGranted` và tham số `requestAccess` của `listDriveMediaGames`.
+- Cập nhật unit test trong `tests/auth.test.js` (xác nhận chỉ dùng `drive.file`/`drive.appdata`, không còn `drive.readonly`) và `tests/drive-media.test.js` (test `forceApi: true`, `source`, `desktopDriveMissing`).
+
+### File chính đã thay đổi
+- `src/main/auth.ts`
+- `src/main/drive.ts`
+- `src/main/main.ts`
+- `src/preload/preload.ts`
+- `src/shared/types.ts`
+- `src/renderer/components/SyncModal.tsx`
+- `src/renderer/components/GameDetail.tsx`
+- `tests/auth.test.js`
+- `tests/drive-media.test.js`
+- `PUSH_LOG.md`
+
+### Kiểm tra (Verify)
+- `npx tsc --noEmit`: PASS (exit 0)
+- `tests/auth.test.js` + `tests/drive-media.test.js`: PASS (33/33)
+- `npm run build`: PASS (exit 0, built in 3.32s)
+
+### Bàn giao cho máy kia (Notes / Next)
+- Đã push lên `origin/dev` (chưa tạo tag release mới).
+- Máy kia chỉ cần `git pull` và build lại:
+  - Muốn kéo ảnh đã sync qua ổ ảo Drive: cài **Google Drive for Desktop** (cùng Gmail) rồi bấm **Quét lại ổ Drive** hoặc **Kéo từ Drive**.
+  - Muốn máy không cài Drive Desktop vẫn kéo trực tiếp: trên máy gốc mở *Đồng bộ → Ảnh & Video* và bấm **"Đẩy qua Drive API (cho máy không cài Drive Desktop)"**.
+
 ## [2026-12-22 16:10] — Máy: MacPro — Branch: dev
 
 ### Tóm tắt công việc
