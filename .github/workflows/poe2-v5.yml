@@ -1,0 +1,41 @@
+name: Publish PoE2 v5 Worker
+on:
+  push:
+    branches: [deploy-poe2-27434897-v5]
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a506d7b560b8e324b36d9779f6f2b429182a44f1
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: |
+          npm ci
+          npx tsc --noEmit -p worker/tsconfig.json
+          npm run build:admin
+          npm run build:community
+          git fetch origin main dev
+          git merge-base --is-ancestor origin/main HEAD
+          git merge-base --is-ancestor origin/dev HEAD
+      - env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          npx wrangler whoami | grep -qF '56aee61715618184fb5702ec502aa333'
+          npx wrangler deploy
+      - run: |
+          sleep 8
+          curl -fsS https://api.gametracking.id.vn/api/health
+          test "$(curl -s -o /dev/null -w '%{http_code}' https://api.gametracking.id.vn/api/patches/poe2/version/v5)" = 401
+          curl -fsSL https://gametracking.id.vn/admin/ > /tmp/live.html
+          for file in $(grep -oE 'assets/[^"]+\.(js|css)' worker/admin-assets/index.html); do
+            echo "$file"
+            grep -qF "$file" /tmp/live.html
+            curl -fsSL "https://gametracking.id.vn/admin/$file" | cmp - "worker/admin-assets/$file"
+          done
