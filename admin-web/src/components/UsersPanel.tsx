@@ -10,6 +10,7 @@ import {
   Clock,
   AlertCircle,
   ShieldAlert,
+  ArrowUpDown,
 } from 'lucide-react';
 import {
   type AdminBanItem,
@@ -44,6 +45,24 @@ function formatDateTime(value?: string): string {
   });
 }
 
+function formatOfflineDuration(value?: string): { label: string; tone: 'recent' | 'normal' | 'warn' | 'stale' } {
+  if (!value) return { label: '--', tone: 'normal' };
+  const normalized = value.includes('T') ? value : value.replace(' ', 'T') + 'Z';
+  const ms = new Date(normalized).getTime();
+  if (Number.isNaN(ms)) return { label: '--', tone: 'normal' };
+  const diff = Math.max(0, Date.now() - ms);
+  const minutes = Math.floor(diff / 60000);
+  if (minutes < 60) return { label: `${minutes} phút trước`, tone: 'recent' };
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return { label: `${hours} giờ trước`, tone: 'recent' };
+  const days = Math.floor(hours / 24);
+  if (days < 7) return { label: `${days} ngày trước`, tone: 'normal' };
+  if (days < 30) return { label: `${days} ngày trước`, tone: 'warn' };
+  if (days < 60) return { label: `${days} ngày trước`, tone: 'stale' };
+  const months = Math.floor(days / 30);
+  return { label: `${months} tháng trước`, tone: 'stale' };
+}
+
 export type AdminUsersCache = { expires: number; request: ReturnType<typeof fetchAdminUsers> };
 
 export const UsersPanel: React.FC<{
@@ -74,6 +93,8 @@ export const UsersPanel: React.FC<{
   const [onlineCount, setOnlineCount] = useState<number>(0);
   const [onlineOnly, setOnlineOnly] = useState<boolean>(false);
   const [playingOnly, setPlayingOnly] = useState<boolean>(false);
+  const [inactiveDays, setInactiveDays] = useState<number>(0);
+  const [sortMode, setSortMode] = useState<'recent' | 'inactive'>('recent');
   const [query, setQuery] = useState<string>('');
   const [bans, setBans] = useState<AdminBanItem[]>([]);
   const [banBusyUid, setBanBusyUid] = useState<string>('');
@@ -95,7 +116,15 @@ export const UsersPanel: React.FC<{
   const liveIds = playingOnly ? JSON.stringify(Array.from(nowPlayingByUid?.keys() ?? []).sort()) : '';
   const livePlayersCount = nowPlayingByUid?.size ?? 0;
 
-  const loadUsers = useCallback(async (qText: string, onlyOnline: boolean, refresh = false, start = 0) => {
+  const loadUsers = useCallback(async (
+    qText: string,
+    onlyOnline: boolean,
+    refresh = false,
+    start = 0,
+    days = 0,
+    sort: 'recent' | 'inactive' = 'recent',
+    live = liveIds,
+  ) => {
     ++detailTicket.current;
     setExpanded('');
     setDetails(new Map());
@@ -104,13 +133,15 @@ export const UsersPanel: React.FC<{
     setLoading(true);
     setError(null);
     try {
-      const initial = !qText.trim() && !onlyOnline && !liveIds && start === 0;
+      const initial = !qText.trim() && !onlyOnline && !live && start === 0 && !(days > 0) && sort === 'recent';
       const cached = initial && !refresh && cache.current && cache.current.expires > Date.now()
         ? cache.current.request : null;
       const request = cached ?? fetchAdminUsers({
         query: qText.trim(),
         onlineOnly: onlyOnline,
-        playingUids: liveIds ? JSON.parse(liveIds) : undefined,
+        playingUids: live ? JSON.parse(live) : undefined,
+        sort,
+        inactiveDays: days > 0 ? days : undefined,
         limit: 20,
         offset: start,
       });
@@ -135,7 +166,7 @@ export const UsersPanel: React.FC<{
   }, [cache, liveIds]);
 
   useEffect(() => {
-    void loadUsers(query, onlineOnly);
+    void loadUsers(query, onlineOnly, false, 0, inactiveDays, sortMode);
     // Search and online changes already have dedicated event handlers.
     return () => {
       ++sequence.current;
@@ -147,14 +178,38 @@ export const UsersPanel: React.FC<{
     setQuery(val);
     if (searchTimer.current) clearTimeout(searchTimer.current);
     searchTimer.current = setTimeout(() => {
-      void loadUsers(val, onlineOnly);
+      void loadUsers(val, onlineOnly, false, 0, inactiveDays, sortMode);
     }, 300);
   };
 
   const handleCheckOnline = () => {
     const next = !onlineOnly;
     setOnlineOnly(next);
-    void loadUsers(query, next, true);
+    if (next) {
+      setInactiveDays(0);
+      setSortMode('recent');
+      void loadUsers(query, next, true, 0, 0, 'recent');
+      return;
+    }
+    void loadUsers(query, next, true, 0, inactiveDays, sortMode);
+  };
+
+  const handleInactiveDaysChange = (value: number) => {
+    setInactiveDays(value);
+    if (value > 0) {
+      setSortMode('inactive');
+      setOnlineOnly(false);
+      setPlayingOnly(false);
+      void loadUsers(query, false, true, 0, value, 'inactive', '');
+      return;
+    }
+    void loadUsers(query, onlineOnly, true, 0, 0, sortMode);
+  };
+
+  const handleToggleInactiveSort = () => {
+    const next: 'recent' | 'inactive' = sortMode === 'inactive' ? 'recent' : 'inactive';
+    setSortMode(next);
+    void loadUsers(query, onlineOnly, true, 0, inactiveDays, next);
   };
 
   return (
@@ -210,6 +265,36 @@ export const UsersPanel: React.FC<{
             <span className={`h-2 w-2 rounded-full ${onlineOnly ? 'bg-emerald-400 animate-pulse' : 'bg-emerald-400/70'}`} />
             <span>{onlineOnly ? 'Đang lọc: Online' : 'Kiểm tra Online'}</span>
           </button>
+          <select
+            value={inactiveDays}
+            onChange={(e) => handleInactiveDaysChange(Number(e.target.value))}
+            aria-label="Lọc theo thời gian không hoạt động"
+            title="Lọc người dùng không hoạt động theo số ngày"
+            className={`rounded-xl border px-2.5 py-2 text-xs font-semibold transition-colors focus:outline-none ${
+              inactiveDays > 0
+                ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+                : 'border-[#262b3d] bg-[#161a26] text-[#c6cde0] hover:border-amber-500/40'
+            }`}
+          >
+            <option value={0}>Tất cả người dùng</option>
+            <option value={7}>Không hoạt động ≥ 7 ngày</option>
+            <option value={14}>Không hoạt động ≥ 14 ngày</option>
+            <option value={30}>Không hoạt động ≥ 30 ngày</option>
+          </select>
+          <button
+            type="button"
+            aria-pressed={sortMode === 'inactive'}
+            onClick={handleToggleInactiveSort}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+              sortMode === 'inactive'
+                ? 'border-amber-500/50 bg-amber-500/20 text-amber-300'
+                : 'border-[#262b3d] bg-[#161a26] text-[#c6cde0] hover:border-amber-500/40 hover:text-amber-300'
+            }`}
+            title="Sắp xếp người dùng lâu không hoạt động lên đầu"
+          >
+            <ArrowUpDown className="h-3.5 w-3.5" />
+            <span>Lâu không hoạt động</span>
+          </button>
           <div className="relative flex-1 sm:w-64">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#8e95a5]" />
             <input
@@ -221,7 +306,7 @@ export const UsersPanel: React.FC<{
             />
           </div>
           <button
-            onClick={() => void loadUsers(query, onlineOnly, true, offset)}
+            onClick={() => void loadUsers(query, onlineOnly, true, offset, inactiveDays, sortMode)}
             disabled={loading}
             className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#262b3d] bg-[#161a26] text-[#8e95a5] hover:text-white disabled:opacity-50"
             title="Kiểm tra lại / Làm mới"
@@ -351,6 +436,8 @@ export const UsersPanel: React.FC<{
           <div className="py-14 text-center text-xs text-[#8e95a5]">
             {playingOnly
               ? 'Hiện không có người dùng nào trong danh sách đang chơi game.'
+              : inactiveDays > 0
+              ? `Không tìm thấy người dùng nào không hoạt động từ ${inactiveDays} ngày trở lên.`
               : 'Không tìm thấy người dùng nào.'}
           </div>
         ) : (
@@ -427,7 +514,33 @@ export const UsersPanel: React.FC<{
                       </td>
 
                       <td className="py-3 px-3 text-[#b4bdd4]">
-                        {u.lastActiveAt ? formatDateTime(u.lastActiveAt) : '—'}
+                        <div>{formatDateTime(u.lastActiveAt || u.updatedAt || u.createdAt)}</div>
+                        {effectiveOnline ? (
+                          <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-px text-[10px] font-semibold text-emerald-300">
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                            Đang online
+                          </span>
+                        ) : (() => {
+                          const offline = formatOfflineDuration(u.lastActiveAt || u.updatedAt || u.createdAt);
+                          if (offline.tone === 'warn' || offline.tone === 'stale') {
+                            return (
+                              <span
+                                className={`mt-1 inline-flex rounded-md px-1.5 py-px text-[10px] font-semibold ${
+                                  offline.tone === 'warn'
+                                    ? 'bg-amber-500/15 border border-amber-500/30 text-amber-300'
+                                    : 'bg-rose-500/15 border border-rose-500/30 text-rose-300'
+                                }`}
+                              >
+                                {offline.label}
+                              </span>
+                            );
+                          }
+                          return (
+                            <span className={`mt-0.5 block text-[11px] ${offline.tone === 'recent' ? 'text-emerald-300/90' : 'text-[#8e95a5]'}`}>
+                              {offline.label}
+                            </span>
+                          );
+                        })()}
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div>{formatDateTime(u.updatedAt)}</div>
@@ -522,9 +635,9 @@ export const UsersPanel: React.FC<{
           <div className="flex items-center justify-end gap-4 border-t border-[#262b3d] p-3 text-xs">
             <span>{offset + 1}–{offset + users.length} / {total}</span>
             <button disabled={loading || !offset} className="text-sky-300 disabled:opacity-40"
-              onClick={() => void loadUsers(query, onlineOnly, false, offset - 20)}>Trang trước</button>
+              onClick={() => void loadUsers(query, onlineOnly, false, offset - 20, inactiveDays, sortMode)}>Trang trước</button>
             <button disabled={loading || offset + users.length >= total} className="text-sky-300 disabled:opacity-40"
-              onClick={() => void loadUsers(query, onlineOnly, false, offset + 20)}>Trang sau</button>
+              onClick={() => void loadUsers(query, onlineOnly, false, offset + 20, inactiveDays, sortMode)}>Trang sau</button>
           </div>
         )}
       </div>

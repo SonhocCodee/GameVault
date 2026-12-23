@@ -1497,15 +1497,20 @@ export const handleAdminMe: RouteHandler = async (request, env) => {
   const auth = await requireAdmin(request, env);
   if (auth.error) return auth.error;
 
-  if (new URL(request.url).searchParams.get('summary') === '1') {
-    const [users, growth] = await Promise.all([
+  const summary = new URL(request.url).searchParams.get('summary');
+  if (summary === 'auth') return jsonResponse({ user: auth.user, isAdmin: true });
+  if (summary === '1') {
+    const [users, growth, dailyActive] = await Promise.all([
       adminUserCount(env),
       env.DB.prepare('SELECT day, added, removed FROM admin_user_growth ORDER BY day')
         .all().catch(() => null),
+      env.DB.prepare('SELECT day, active_users AS active FROM admin_daily_active_stats ORDER BY day DESC LIMIT 400')
+        .all<{ day: string; active: number }>().catch(() => null),
     ]);
     return jsonResponse({
       user: auth.user, isAdmin: true, usersCount: users?.total ?? 0,
-      growth: growth?.results, today: new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10),
+      growth: growth?.results, dailyActive: dailyActive?.results ? [...dailyActive.results].reverse() : undefined,
+      today: new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10),
     });
   }
   const stats = await collectAdminStats(env);

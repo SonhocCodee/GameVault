@@ -88,6 +88,7 @@ export interface CloudflareMetricsResult {
     cpuTimeP50Ms: number;
     cpuTimeP99Ms: number;
   } | null;
+  recent?: { requests: number; errors: number; p50: number; p99: number } | null;
   workerError: string | null;
   daily7d: CloudflareDailyPoint[];
   analyticsError: string | null;
@@ -185,7 +186,7 @@ export async function fetchCloudflareMetrics(
   );
 
   const gqlQuery = {
-    query: `query($accountTag: string!, $since24h: Time!, $since7d: Time!, $sinceToday: Time!, $until: Time!, $startDate: Date!, $endDate: Date!, $scriptName: string!, $d1Id: string!) {
+    query: `query($accountTag: string!, $recent: Time!, $since24h: Time!, $since7d: Time!, $sinceToday: Time!, $until: Time!, $startDate: Date!, $endDate: Date!, $scriptName: string!, $d1Id: string!) {
       viewer {
         accounts(filter: { accountTag: $accountTag }) {
           d124h: d1AnalyticsAdaptiveGroups(
@@ -205,6 +206,12 @@ export async function fetchCloudflareMetrics(
             filter: { datetime_geq: $sinceToday, datetime_leq: $until }
           ) {
             sum { requests }
+          }
+          recent: workersInvocationsAdaptive(
+            limit: 1, filter: { datetime_geq: $recent, datetime_leq: $until, scriptName: $scriptName }
+          ) {
+            sum { requests errors }
+            quantiles { cpuTimeP50 cpuTimeP99 }
           }
           worker24h: workersInvocationsAdaptive(
             limit: 100,
@@ -233,6 +240,7 @@ export async function fetchCloudflareMetrics(
     }`,
     variables: {
       accountTag: accountId,
+      recent: new Date(now.getTime() - 900_000).toISOString(),
       since24h,
       since7d: since7dIso,
       sinceToday,
@@ -382,6 +390,12 @@ export async function fetchCloudflareMetrics(
         }
       : null,
     d1Error,
+    recent: accountNode?.recent?.[0]?.sum?.requests && accountNode.recent[0].quantiles?.cpuTimeP99 != null ? {
+      requests: Number(accountNode.recent[0].sum.requests),
+      errors: Number(accountNode.recent[0].sum.errors || 0),
+      p50: Math.round(accountNode.recent[0].quantiles.cpuTimeP50 / 10) / 100,
+      p99: Math.round(accountNode.recent[0].quantiles.cpuTimeP99 / 10) / 100,
+    } : null,
     worker: workerMetrics,
     workerError,
     daily7d: accountNode ? Array.from(dailyMap.values()) : [],
@@ -416,6 +430,20 @@ async function getAccountStorage(token: string, accountId: string, primaryId: st
   return { count: rows.length, bytes: rows.reduce((sum, db) => sum + db.file_size, 0) };
 }
 
+// Only store aggregate data in a named cache. Authorization runs before every lookup.
+async function statusSnapshot<T>(request: Request, key: string, seconds: number, read: () => Promise<T>) {
+  const cache = typeof caches !== 'undefined' && caches.open
+    ? await caches.open('admin-status-v1').catch(() => null) : null;
+  const url = new URL('/__internal/status/' + key, request.url).href;
+  const hit = await cache?.match(url).catch(() => undefined);
+  if (hit) return { value: await hit.json() as T, cached: true };
+  const value = await read();
+  if (cache && value != null) {
+    await cache.put(url, Response.json(value, { headers: { 'Cache-Control': 'max-age=' + seconds } })).catch(() => {});
+  }
+  return { value, cached: false };
+}
+
 export const handleAdminServerStatus: RouteHandler = async (request, env) => {
   const user = await authenticate(request, env);
   if (!user) {
@@ -432,12 +460,66 @@ export const handleAdminServerStatus: RouteHandler = async (request, env) => {
   const d1Id = (env.CF_D1_ID || DEFAULT_CF_D1_ID).trim();
   const workerName = (env.CF_WORKER_NAME || DEFAULT_CF_WORKER_NAME).trim();
 
+  const scope = new URL(request.url).searchParams.get('scope');
+  const key = [accountId, d1Id, workerName, tokenSource].map(encodeURIComponent).join('/');
+  if (scope === 'details' || scope === 'storage') {
+    const snapshot = await statusSnapshot(request, key + '/section/' + scope, scope === 'storage' ? 3600 : 1800,
+      async () => {
+        const result = await collectStatus(env, '', accountId, d1Id, workerName, scope);
+        const tables = result.tables.filter(table =>
+          ['image_store', 'community_images'].includes(table.name) === (scope === 'storage'));
+        return {
+          checkedAt: result.checkedAt, health: result.health, tables,
+          ...(scope === 'storage' ? { databases: result.databases } : { activity24h: result.activity24h }),
+        };
+      });
+    const result = snapshot.value;
+    return jsonResponse({ ...result, cached: snapshot.cached,
+      health: { ...result.health, queryRowsRead: snapshot.cached ? 0 : result.health.queryRowsRead } });
+  }
+  if (scope === 'overview' || scope === 'ping') {
+    const start = Date.now();
+    const ping = await queryRowSafe(env.DB, 'SELECT 1 AS ok');
+    const health = {
+      ok: Boolean(ping.row?.ok), pingMs: Date.now() - start,
+      sqlDurationMs: ping.meta?.duration ?? null, servedByRegion: ping.meta?.served_by_region || '',
+      servedByColo: ping.meta?.served_by_colo || '', queryRowsRead: ping.rowsRead,
+    };
+    const checkedAt = new Date().toISOString();
+    if (scope === 'ping') return jsonResponse({ checkedAt, health });
+    const [metrics, storage, online] = await Promise.all([
+      statusSnapshot(request, key + '/metrics/' + checkedAt.slice(0, 10), 60, async () => ({
+        at: checkedAt, cf: await fetchCloudflareMetrics(cfToken, tokenSource, accountId, d1Id, workerName),
+      })),
+      statusSnapshot(request, key + '/storage', 3600, () => getAccountStorage(cfToken, accountId, d1Id)),
+      statusSnapshot(request, key + '/online', 60, () => queryRowSafe(env.DB,
+        "SELECT COUNT(*) AS n FROM users WHERE is_online=1 AND last_active_at >= datetime('now','-12 hours')")),
+    ]);
+    return jsonResponse({
+      checkedAt, metricsAt: metrics.value.at, online: online.value.row?.n ?? null,
+      workerName, environment: env.ENVIRONMENT || 'production', limits: FREE_TIER_LIMITS,
+      health: { ...health, queryRowsRead: health.queryRowsRead + (online.cached ? 0 : online.value.rowsRead),
+        databaseSizeBytes: Number(ping.meta?.size_after || metrics.value.cf.d1?.databaseSizeBytes || 0),
+        accountStorage: storage.value, imageShardCount: getImageShards(env).length, r2Enabled: Boolean(env.IMAGES_BUCKET) },
+      cloudflare: metrics.value.cf,
+    });
+  }
+  return jsonResponse(await collectStatus(env, cfToken, accountId, d1Id, workerName));
+};
+
+async function collectStatus(env: Env, cfToken: string, accountId: string, d1Id: string, workerName: string,
+  section: 'details' | 'storage' | 'all' = 'all') {
+  // Legacy clients request the combined response. Each new section runs only its own SQL.
+  const skipped: typeof queryRowSafe = async () => ({ row: null, rowsRead: 0 });
+  const tableQuery = section === 'storage' ? skipped : queryRowSafe;
+  const imageQuery = section === 'details' ? skipped : queryRowSafe;
+  const tokenSource = cfToken ? 'secret' : 'none';
   const pingStart = Date.now();
   const pingRes = await queryRowSafe(env.DB, 'SELECT 1 AS ok');
   const pingMs = Date.now() - pingStart;
 
   const cfPromise = fetchCloudflareMetrics(cfToken, tokenSource, accountId, d1Id, workerName);
-  const shards = getImageShards(env);
+  const shards = section === 'details' ? [] : getImageShards(env);
   const shardStatsPromise = Promise.all(shards.map((shard) => getShardStats(shard)));
 
   const [
@@ -459,59 +541,59 @@ export const handleAdminServerStatus: RouteHandler = async (request, env) => {
     account,
     chats,
   ] = await Promise.all([
-    queryRowSafe(
+    tableQuery(
       env.DB,
       `SELECT COUNT(*) AS total,
               SUM(CASE WHEN is_online = 1 AND last_active_at >= datetime('now', '-12 hours') THEN 1 ELSE 0 END) AS onlineNow,
               SUM(CASE WHEN last_active_at >= datetime('now', '-24 hours') THEN 1 ELSE 0 END) AS active24h
        FROM users`
     ),
-    queryRowSafe(
+    tableQuery(
       env.DB,
       `SELECT COUNT(*) AS total,
               SUM(CASE WHEN is_deleted = 0 THEN 1 ELSE 0 END) AS active,
               SUM(CASE WHEN is_deleted = 0 AND server_updated_at >= datetime('now', '-24 hours') THEN 1 ELSE 0 END) AS updated24h
        FROM user_library`
     ),
-    queryRowSafe(
+    tableQuery(
       env.DB,
       `SELECT COUNT(*) AS total,
               SUM(CASE WHEN start_time >= datetime('now', '-24 hours') THEN 1 ELSE 0 END) AS last24h
        FROM user_sessions`
     ),
-    queryRowSafe(
+    tableQuery(
       env.DB,
       `SELECT COUNT(*) AS total,
               SUM(CASE WHEN cover_url LIKE '/api/images/%' AND banner_url LIKE '/api/images/%' THEN 1 ELSE 0 END) AS cloudCovers,
               SUM(CASE WHEN cover_url IS NULL OR cover_url = '' OR banner_url IS NULL OR banner_url = '' THEN 1 ELSE 0 END) AS missingCovers
        FROM game_covers`
     ),
-    queryRowSafe(env.DB, 'SELECT COUNT(*) AS total FROM ratings'),
-    queryRowSafe(
+    tableQuery(env.DB, 'SELECT COUNT(*) AS total FROM ratings'),
+    tableQuery(
       env.DB,
       `SELECT COUNT(*) AS total,
               SUM(CASE WHEN created_at >= datetime('now', '-24 hours') THEN 1 ELSE 0 END) AS last24h
        FROM community_posts
        WHERE hidden = 0`
     ),
-    queryRowSafe(env.DB, 'SELECT COUNT(*) AS total FROM community_comments WHERE hidden = 0'),
-    queryRowSafe(env.DB, 'SELECT COUNT(*) AS total, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM image_store'),
-    queryRowSafe(
+    tableQuery(env.DB, 'SELECT COUNT(*) AS total FROM community_comments WHERE hidden = 0'),
+    imageQuery(env.DB, 'SELECT COUNT(*) AS total, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM image_store'),
+    imageQuery(
       env.DB,
       `SELECT COUNT(*) AS total,
               COALESCE(SUM(LENGTH(data)), 0) AS bytes,
               SUM(CASE WHEN data IS NULL THEN 1 ELSE 0 END) AS externalCount
        FROM community_images`
     ),
-    queryRowSafe(env.DB, 'SELECT COUNT(*) AS total FROM community_steam_cache'),
-    queryRowSafe(env.DB, 'SELECT COUNT(*) AS total FROM community_rate_limits'),
-    queryRowSafe(
+    tableQuery(env.DB, 'SELECT COUNT(*) AS total FROM community_steam_cache'),
+    tableQuery(env.DB, 'SELECT COUNT(*) AS total FROM community_rate_limits'),
+    tableQuery(
       env.DB,
       `SELECT COUNT(*) AS total,
               SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS openCount
        FROM bug_reports`
     ),
-    queryRowSafe(env.DB, 'SELECT COUNT(*) AS total FROM client_logs'),
+    tableQuery(env.DB, 'SELECT COUNT(*) AS total FROM client_logs'),
     shardStatsPromise,
     cfPromise,
     getAccountStorage(cfToken, accountId, d1Id),
@@ -519,6 +601,7 @@ export const handleAdminServerStatus: RouteHandler = async (request, env) => {
       { binding: 'CHAT_DB', name: 'game-vault-chat' },
       { binding: 'CHAT_IMAGE_DB', name: 'game-vault-chat-2' },
     ] as const).flatMap(({ binding, name }) => {
+      if (section === 'details') return [];
       const db = env[binding];
       if (!db) return [];
       const start = Date.now();
@@ -618,7 +701,7 @@ export const handleAdminServerStatus: RouteHandler = async (request, env) => {
       ? 'd1_sharded'
       : 'd1_single';
 
-  return jsonResponse({
+  return {
     checkedAt: new Date().toISOString(),
     environment: env.ENVIRONMENT || 'production',
     workerName,
@@ -678,5 +761,5 @@ export const handleAdminServerStatus: RouteHandler = async (request, env) => {
       { name: 'users', label: 'Tài khoản người dùng', rows: Number(usersQ.row?.total || 0) },
     ],
     cloudflare: cf,
-  });
-};
+  };
+}

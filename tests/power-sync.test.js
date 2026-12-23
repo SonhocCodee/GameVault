@@ -60,6 +60,35 @@ describe('Daily Power Cloud Sync — Worker API', () => {
     assert.equal(badDate.status, 400);
   });
 
+  it('sends a single statement for 90 days and skips identical updates', async () => {
+    const { env, d1 } = await createTestWorkerEnv();
+    const token = await createTestSessionToken({ uid: 'u1', email: 'u1@example.com' }, env.SESSION_SECRET);
+    const days = Array.from({ length: 90 }, (_, i) => ({
+      localDate: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10),
+      durationSeconds: 60 + i, totalWh: 2.5 + i,
+    }));
+    const send = async batch => {
+      const res = await worker.fetch(new Request('https://api.example.com/api/power/daily', {
+        method: 'POST', headers: authHeader(token),
+        body: JSON.stringify({ machineKey: 'abc', days: batch }),
+      }), env);
+      assert.equal(res.status, 200);
+    };
+    const prepare = d1.prepare.bind(d1);
+    let inserts = 0;
+    d1.prepare = sql => {
+      if (sql.includes('INSERT INTO user_power_daily')) inserts++;
+      return prepare(sql);
+    };
+    await send(days);
+    assert.equal(inserts, 1);
+    assert.equal(d1.sqlite.prepare('SELECT COUNT(*) AS n FROM user_power_daily').get().n, 90);
+    await send(days);
+    assert.equal(d1.sqlite.prepare('SELECT changes() AS n').get().n, 0);
+    await send([{ ...days[0], durationSeconds: 77 }]);
+    assert.equal(d1.sqlite.prepare('SELECT duration_seconds AS n FROM user_power_daily ORDER BY local_date LIMIT 1').get().n, 77);
+  });
+
   it('upserts daily summaries and returns them sorted desc', async () => {
     const { env } = await createTestWorkerEnv();
     const token = await createTestSessionToken({ uid: 'u1', email: 'u1@example.com' }, env.SESSION_SECRET);

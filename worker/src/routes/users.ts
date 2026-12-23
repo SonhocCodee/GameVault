@@ -207,7 +207,13 @@ export const handleUserHeartbeat: RouteHandler = async (request, env) => {
        is_online = excluded.is_online,
        last_active_at = datetime('now'),
        active_game = excluded.active_game,
-       active_machine = CASE WHEN excluded.is_online = 1 AND excluded.active_machine != '' THEN excluded.active_machine ELSE CASE WHEN excluded.is_online = 0 THEN '' ELSE users.active_machine END END`
+       active_machine = CASE WHEN excluded.is_online = 1 AND excluded.active_machine != '' THEN excluded.active_machine ELSE CASE WHEN excluded.is_online = 0 THEN '' ELSE users.active_machine END END
+     WHERE users.is_online IS NOT excluded.is_online
+        OR users.active_game IS NOT excluded.active_game
+        OR (excluded.active_machine != '' AND users.active_machine IS NOT excluded.active_machine)
+        OR users.last_active_at IS NULL
+        OR users.last_active_at < datetime('now','-1 minute')
+        OR date(users.last_active_at,'+7 hours') != date('now','+7 hours')`
   )
     .bind(user.uid, user.email, user.displayName || user.email, isOnline, activeGame, activeMachine)
     .run();
@@ -237,6 +243,9 @@ export const handleAdminGetUsers: RouteHandler = async (request, env, ctx) => {
   const onlineOnly = ctx.url.searchParams.get('onlineOnly') === '1' || ctx.url.searchParams.get('onlineOnly') === 'true';
   const limit = detail ? 1 : Math.min(summary ? 20 : 200, Math.max(1, Math.floor(Number(ctx.url.searchParams.get('limit')) || 100)));
   const offset = detail ? 0 : Math.max(0, Math.floor(Number(ctx.url.searchParams.get('offset')) || 0));
+  const sort = ctx.url.searchParams.get('sort') === 'inactive' ? 'inactive' : 'recent';
+  const rawInactiveDays = Number(ctx.url.searchParams.get('inactiveDays') || 0);
+  const inactiveDays = Number.isFinite(rawInactiveDays) && rawInactiveDays > 0 ? Math.min(3650, Math.floor(rawInactiveDays)) : 0;
 
   const conditions: string[] = [];
   const filterParams: any[] = [];
@@ -256,6 +265,10 @@ export const handleAdminGetUsers: RouteHandler = async (request, env, ctx) => {
   if (onlineOnly) {
     conditions.push("u.is_online = 1 AND u.last_active_at >= datetime('now', '-12 hours')");
   }
+  if (inactiveDays > 0) {
+    conditions.push("((u.is_online = 1 AND u.last_active_at >= datetime('now', '-12 hours')) IS NOT TRUE) AND COALESCE(u.last_active_at, u.updated_at, u.created_at) < datetime('now', ?)");
+    filterParams.push(`-${inactiveDays} days`);
+  }
   const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
   const listParams = [...filterParams, limit, offset];
 
@@ -266,7 +279,11 @@ export const handleAdminGetUsers: RouteHandler = async (request, env, ctx) => {
        ${summary ? '' : ', u.gpu, u.cpu, u.ram_gb AS ramGb'}
     FROM users u`;
   const online = "u.is_online=1 AND u.last_active_at >= datetime('now','-12 hours')";
-  const ordinaryPage = summary && !whereSql;
+  const ordinaryPage = summary && !whereSql && sort === 'recent';
+  const direction = sort === 'inactive' ? 'ASC' : 'DESC';
+  // A filtered page has a constant online flag, so order directly by the indexed timestamp.
+  const priority = inactiveDays || onlineOnly ? '' : `isOnlineNow ${direction}, `;
+  const activityTime = onlineOnly ? 'u.last_active_at' : 'COALESCE(u.last_active_at, u.updated_at, u.created_at)';
   // Each branch can stop at the page boundary using its own index.
   const base = ordinaryPage ? `
     SELECT * FROM (${fields} WHERE ${online} ORDER BY u.last_active_at DESC, u.uid)
@@ -274,22 +291,27 @@ export const handleAdminGetUsers: RouteHandler = async (request, env, ctx) => {
     SELECT * FROM (${fields} WHERE (${online}) IS NOT TRUE
       ORDER BY COALESCE(u.last_active_at, u.updated_at, u.created_at) DESC, u.uid)
     LIMIT ? OFFSET ?` : `${fields} ${whereSql}
-    ORDER BY isOnlineNow DESC, COALESCE(u.last_active_at, u.updated_at, u.created_at) DESC, u.uid
+    ORDER BY ${priority}${activityTime} ${direction}, u.uid
     LIMIT ? OFFSET ?`;
+  const onlineCount = detail ? null : env.DB.prepare(`SELECT COUNT(*) AS total FROM users u WHERE ${online}`).first<any>();
+  const countUsers = () => {
+    if (detail) return null;
+    if (onlineOnly && conditions.length === 1) return onlineCount;
+    if (ordinaryPage) return adminUserCount(env);
+    return env.DB.prepare(`SELECT COUNT(*) AS total FROM users u ${whereSql}`).bind(...filterParams).first<any>();
+  };
   const [countRow, onlineCountRow, listResult] = await Promise.all([
-    detail ? null : ordinaryPage ? adminUserCount(env) : env.DB.prepare(`SELECT COUNT(*) AS total FROM users u ${whereSql}`)
-      .bind(...filterParams)
-      .first<any>(),
-    detail ? null : env.DB.prepare("SELECT COUNT(*) AS total FROM users WHERE is_online = 1 AND last_active_at >= datetime('now', '-12 hours')")
-      .first<any>()
-      .catch(() => ({ total: 0 })),
+    countUsers(),
+    onlineCount,
     env.DB.prepare(summary ? base : `WITH selected AS (${base})
      SELECT s.*,
             (SELECT json_array(COUNT(*), COALESCE(SUM(l.playtime_minutes), 0))
              FROM user_library l WHERE l.uid=s.uid AND l.is_deleted=0) AS libraryStats,
             (SELECT COUNT(*) FROM ratings r WHERE r.uid = s.uid) AS reviewsCount
      FROM selected s
-     ORDER BY s.isOnlineNow DESC, COALESCE(s.lastActiveAt, s.updatedAt, s.createdAt) DESC, s.uid`
+     ORDER BY ${sort === 'inactive'
+       ? 's.isOnlineNow ASC, COALESCE(s.lastActiveAt, s.updatedAt, s.createdAt) ASC, s.uid'
+       : 's.isOnlineNow DESC, COALESCE(s.lastActiveAt, s.updatedAt, s.createdAt) DESC, s.uid'}`
     )
       .bind(...listParams)
       .all<any>(),

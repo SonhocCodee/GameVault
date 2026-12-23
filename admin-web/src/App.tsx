@@ -51,12 +51,14 @@ import { CoverEditorPanel } from './components/CoverEditorPanel.tsx';
 import { BugReportsPanel } from './components/BugReportsPanel.tsx';
 import { UsersPanel, type AdminUsersCache } from './components/UsersPanel.tsx';
 import { NowPlayingPanel } from './components/NowPlayingPanel.tsx';
-import { ServerStatusPanel } from './components/ServerStatusPanel.tsx';
 import { CommentStickerPacksPanel } from './components/CommentStickerPacksPanel.tsx';
 import { ModerationPanel } from './components/ModerationPanel.tsx';
 import { PowerPricingPanel } from './components/PowerPricingPanel.tsx';
 
 const ReleaseCalendarPanel = React.lazy(() => import('./components/ReleaseCalendarPanel.tsx'));
+const ServerStatusPanel = React.lazy(async () => ({
+  default: (await import('./components/ServerStatusPanel.tsx')).ServerStatusPanel,
+}));
 
 const ADMIN_TABS = [
   { id: 'covers', label: 'Ảnh bìa', Icon: Layers, active: 'bg-amber-500 text-black' },
@@ -100,6 +102,12 @@ export default function App() {
 
   const [bannerMsg, setBannerMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [adminTab, setAdminTab] = useState<AdminTab>(() => readInitialAdminTab());
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('tab') === adminTab || (!url.searchParams.has('tab') && adminTab === 'covers' && !url.hash)) return;
+    url.searchParams.set('tab', adminTab);
+    window.history.replaceState(window.history.state, '', url);
+  }, [adminTab]);
   const [nowPlaying, setNowPlaying] = useState<CommunityNowPlayingSnapshot>({
     type: 'now-playing',
     players: [],
@@ -175,9 +183,14 @@ export default function App() {
   );
 
   const usersCache = useRef<AdminUsersCache | null>(null);
+  const initialCovers = useRef(false);
+  const needGrowth = adminTab === 'covers' || adminTab === 'users';
+  const needPlayers = adminTab === 'users' || adminTab === 'now-playing';
   const verifying = useRef<number>(0);
   const verifySession = useCallback(async () => {
     const ticket = ++verifying.current;
+    initialCovers.current = false;
+    setUsersCount(undefined);
     setCatalogOpened(false);
     setTotal(0);
     setCoverOffset(0);
@@ -197,13 +210,13 @@ export default function App() {
     setAuthChecking(true);
     setAuthError(null);
     try {
-      const me = await getAdminMe();
+      const me = await getAdminMe(true);
       if (verifying.current !== ticket) return;
       setUser(me.user);
       setUsersCount(me.usersCount);
       setSummary(me);
       setAuthChecking(false);
-      void loadCovers('', 'missing');
+      setNowPlaying({ type: 'now-playing', players: [], totalPlayers: 0, totalGames: 0 });
     } catch (err: any) {
       if (verifying.current !== ticket) return;
       const status = Number(err?.status || 0);
@@ -217,7 +230,24 @@ export default function App() {
       setUser(null);
       setAuthChecking(false);
     }
-  }, [loadCovers]);
+  }, []);
+
+  useEffect(() => {
+    if (!user || adminTab !== 'covers' || initialCovers.current) return;
+    initialCovers.current = true;
+    void loadCovers('', 'missing');
+  }, [user, adminTab, loadCovers]);
+
+  useEffect(() => {
+    if (!user || !needGrowth || summary?.today) return;
+    let current = true;
+    void getAdminMe().then(me => {
+      if (!current || me.user.uid !== user.uid) return;
+      setSummary(me);
+      setUsersCount(me.usersCount);
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [user, needGrowth, summary?.today]);
 
   const handleSignOut = useCallback(async () => {
     ++verifying.current;
@@ -269,13 +299,13 @@ export default function App() {
   }, [verifySession]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || !needPlayers) return;
     void refreshNowPlaying();
     return subscribeAdminNowPlaying(
       (snap) => setNowPlaying(snap),
       (status) => setNowPlayingWsStatus(status),
     );
-  }, [user, refreshNowPlaying]);
+  }, [user, refreshNowPlaying, needPlayers]);
 
   const handleFilterChange = (next: CoverFilter) => {
     setSelectedKey(null);
@@ -567,7 +597,7 @@ export default function App() {
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   {label}{id === 'users' && usersCount != null ? ` (${usersCount})` : ''}
-                  {id === 'now-playing' && nowPlaying.totalPlayers > 0 && (
+                  {id === 'now-playing' && needPlayers && nowPlaying.totalPlayers > 0 && (
                     <span className={`rounded-full px-1.5 tabular-nums ${adminTab === id ? 'bg-black/15' : 'bg-emerald-500/15 text-emerald-300'}`}>
                       {nowPlaying.totalPlayers}
                     </span>
@@ -580,7 +610,7 @@ export default function App() {
       </header>
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 space-y-5">
-        {(adminTab === 'covers' || adminTab === 'users') && summary && <UserGrowth summary={summary} />}
+        {(adminTab === 'covers' || adminTab === 'users') && summary?.today && <UserGrowth summary={summary} />}
         {adminTab === 'bugs' ? (
           <BugReportsPanel />
         ) : adminTab === 'releases' ? (
@@ -603,7 +633,9 @@ export default function App() {
         ) : adminTab === 'power' ? (
           <PowerPricingPanel />
         ) : adminTab === 'status' ? (
-          <ServerStatusPanel />
+          <React.Suspense fallback={<p role="status" className="text-sm text-[#a5adc2]">Đang mở trạng thái server…</p>}>
+            <ServerStatusPanel />
+          </React.Suspense>
         ) : (
         <>
         {/* Overview Stats */}

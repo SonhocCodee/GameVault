@@ -854,7 +854,11 @@ test("comments, notifications and blocking work together", async () => {
   ).json();
   assert.equal(notes.items.length, 1);
   assert.equal(notes.items[0].kind, "comment");
+  const desktop = await (await f.call("/notifications?view=desktop", "GET", undefined, "alice")).json();
+  const { avatarUrl, shopLook, ...expected } = notes.items[0];
+  assert.deepEqual(desktop.items, [expected]);
   await f.call("/blocks/bob", "PUT", undefined, "alice");
+  assert.equal((await (await f.call("/notifications?view=desktop", "GET", undefined, "alice")).json()).items.length, 0);
   assert.equal(
     (await (await f.call("/notifications", "GET", undefined, "alice")).json())
       .items.length,

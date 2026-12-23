@@ -17,7 +17,9 @@ import {
 } from 'lucide-react';
 import {
   type ServerStatusDailyPoint,
-  type ServerStatusResponse,
+  type ServerOverview,
+  type ServerDetails,
+  type ServerStorage,
   fetchAdminServerStatus,
 } from '../api.ts';
 
@@ -84,28 +86,85 @@ function formatDayLabel(dateStr: string): string {
 type ChartMetric = 'rowsRead' | 'rowsWritten' | 'requests';
 
 export const ServerStatusPanel: React.FC = () => {
-  const [data, setData] = useState<ServerStatusResponse | null>(null);
+  const [data, setData] = useState<ServerOverview | null>(null);
+  const [details, setDetails] = useState<ServerDetails | null>(null);
+  const [storage, setStorage] = useState<ServerStorage | null>(null);
+  const [detailLoading, setDetailLoading] = useState<'details' | 'storage' | null>(null);
+  const requests = React.useRef<{ live?: AbortController; details?: AbortController }>({});
+  const lastOverview = React.useRef(0);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [chartMetric, setChartMetric] = useState<ChartMetric>('rowsRead');
 
-  const loadStatus = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const loadStatus = useCallback(async (automatic = false) => {
+    if (document.hidden || requests.current.live) return;
+    const startedAt = Date.now();
+    const controller = new AbortController();
+    requests.current.live = controller;
+    if (!automatic || !lastOverview.current) setLoading(true);
     try {
-      const res = await fetchAdminServerStatus();
-      setData(res);
-      return res;
+      if (automatic && startedAt - lastOverview.current < 60_000) {
+        const ping = await fetchAdminServerStatus('ping', controller.signal);
+        if (!controller.signal.aborted) setData(prev => prev && ({
+          ...prev, checkedAt: ping.checkedAt, health: { ...prev.health, ...ping.health },
+        }));
+      } else {
+        const res = await fetchAdminServerStatus('overview', controller.signal);
+        if (controller.signal.aborted) return;
+        lastOverview.current = startedAt;
+        setData(res);
+      }
+      if (!controller.signal.aborted) setError(null);
     } catch (err: any) {
-      setError(err?.message || 'Không tải được trạng thái server');
-      return null;
+      if (!controller.signal.aborted) setError(err?.message || 'Không tải được trạng thái server');
     } finally {
-      setLoading(false);
+      if (requests.current.live === controller) {
+        delete requests.current.live;
+        setLoading(false);
+      }
     }
   }, []);
 
+  const loadDetails = async (section: 'storage' | 'details') => {
+    if (requests.current.details) return;
+    const controller = new AbortController();
+    requests.current.details = controller;
+    setDetailLoading(section);
+    try {
+      if (section === 'storage') {
+        const res = await fetchAdminServerStatus('storage', controller.signal);
+        if (!controller.signal.aborted) setStorage(res);
+      } else {
+        const res = await fetchAdminServerStatus('details', controller.signal);
+        if (!controller.signal.aborted) setDetails(res);
+      }
+    } catch {
+      if (!controller.signal.aborted) setError('Không tải được thống kê chi tiết D1.');
+    } finally {
+      delete requests.current.details;
+      setDetailLoading(null);
+    }
+  };
+
   useEffect(() => {
-    void loadStatus();
+    const refresh = () => {
+      if (document.hidden) {
+        requests.current.live?.abort();
+        requests.current.details?.abort();
+        return;
+      }
+      void loadStatus(true);
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 30_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      requests.current.live?.abort();
+      requests.current.details?.abort();
+      requests.current = {};
+    };
   }, [loadStatus]);
 
   const quotaAnalysis = useMemo(() => {
@@ -113,16 +172,16 @@ export const ServerStatusPanel: React.FC = () => {
     const { limits, health, cloudflare } = data;
     const d1 = cloudflare.quotaToday?.d1;
     const requests = cloudflare.quotaToday?.workerRequests;
-    const w = cloudflare.worker;
-    const totalDbBytes = health.accountStorage?.bytes ?? health.totalDatabaseSizeBytes ?? health.databaseSizeBytes;
-    const maxDbBytes = health.maxDatabaseSizeBytes ?? health.databaseSizeBytes;
+
+    const totalDbBytes = health.accountStorage?.bytes ?? storage?.health.totalDatabaseSizeBytes ?? health.databaseSizeBytes;
+    const maxDbBytes = storage?.health.maxDatabaseSizeBytes ?? health.databaseSizeBytes;
 
     const readPct = d1 ? (d1.rowsRead / limits.d1RowsReadDaily) * 100 : null;
     const writePct = d1 ? (d1.rowsWritten / limits.d1RowsWrittenDaily) * 100 : null;
     const dbSizePct = (maxDbBytes / limits.d1StoragePerDbBytes) * 100;
     const accountStoragePct = (totalDbBytes / limits.d1StorageAccountBytes) * 100;
     const reqPct = requests != null ? (requests / limits.workerRequestsDaily) * 100 : null;
-    const cpuPct = w ? (w.cpuTimeP99Ms / limits.workerCpuMs) * 100 : null;
+
 
     const pcts = [readPct, writePct, dbSizePct, accountStoragePct, reqPct].filter(
       (v): v is number => v !== null && Number.isFinite(v)
@@ -137,11 +196,11 @@ export const ServerStatusPanel: React.FC = () => {
       totalDbBytes,
       maxDbBytes,
       reqPct,
-      cpuPct,
+
       maxPct,
       overallTone: getTone(maxPct),
     };
-  }, [data]);
+  }, [data, storage]);
 
   const chartConfig = useMemo(() => {
     if (!data) return null;
@@ -170,11 +229,7 @@ export const ServerStatusPanel: React.FC = () => {
     };
   }, [data, chartMetric]);
 
-  const totalBlobBytes = useMemo(() => {
-    if (!data) return 0;
-    if (data.health.totalBlobBytes != null) return data.health.totalBlobBytes;
-    return data.tables.reduce((sum, t) => sum + Number(t.bytes || 0), 0);
-  }, [data]);
+  const totalBlobBytes = storage?.health.totalBlobBytes;
 
   if (loading && !data) {
     return (
@@ -205,8 +260,12 @@ export const ServerStatusPanel: React.FC = () => {
 
   if (!data || !quotaAnalysis) return null;
 
-  const { health, cloudflare, limits, activity24h, tables } = data;
-  const databases = data.databases ?? [];
+  const { health, cloudflare, limits } = data;
+  const activity24h = details?.activity24h;
+  const databases = storage?.databases ?? [];
+  const tables = [...(details?.tables ?? []), ...(storage?.tables ?? [])];
+  const recent = cloudflare.recent;
+  const cpu = cloudflare.worker;
   const maxFreeDbs = limits.d1MaxDatabasesFree ?? 10;
   const account = health.accountStorage;
   const shardCount = health.imageShardCount ?? databases.filter(db => db.role === 'image_shard').length;
@@ -291,9 +350,10 @@ export const ServerStatusPanel: React.FC = () => {
               <span className="text-[#c6cde0]">
                 {new Date(data.checkedAt).toLocaleString('vi-VN')}
               </span>
-              {' • '}Lần kiểm tra này chỉ đọc{' '}
+              {data.online != null && <> · {data.online} online</>}
+              {' • '}Truy vấn trạng thái đọc{' '}
               <span className="text-[#c6cde0] font-semibold">{fmtNum(health.queryRowsRead)}</span> dòng D1
-              {health.sqlDurationMs != null ? ` (${health.sqlDurationMs.toFixed(2)}ms SQL)` : ''}
+              {health.sqlDurationMs != null ? ` (${health.sqlDurationMs.toFixed(2)}ms ping SQL)` : ''}
             </p>
           </div>
         </div>
@@ -457,7 +517,7 @@ export const ServerStatusPanel: React.FC = () => {
         {(() => {
           const pct = Math.max(quotaAnalysis.dbSizePct, quotaAnalysis.accountStoragePct);
           const tone = getTone(pct);
-          const dbCountLabel = account ? `${account.count}/${maxFreeDbs} DB` : `${databases.length} DB GameVault`;
+          const dbCountLabel = account ? `${account.count}/${maxFreeDbs} DB` : (storage ? databases.length + ' DB GameVault' : 'DB chính');
           return (
             <div className="rounded-2xl border border-[#262b3d] bg-[#121520] p-4 flex flex-col justify-between">
               <div>
@@ -491,7 +551,7 @@ export const ServerStatusPanel: React.FC = () => {
                   />
                 </div>
                 <div className="mt-2 text-[11px] text-[#8e95a5]">
-                  DB lớn nhất: <span className="text-[#c6cde0] font-semibold">{fmtBytes(quotaAnalysis.maxDbBytes)}</span> / 500 MB · BLOB: <span className="text-[#c6cde0] font-semibold">{fmtBytes(totalBlobBytes)}</span>
+                  {storage ? 'DB lớn nhất' : 'DB chính'}: <span className="text-[#c6cde0] font-semibold">{fmtBytes(quotaAnalysis.maxDbBytes)}</span> / 500 MB · BLOB: <span className="text-[#c6cde0] font-semibold">{totalBlobBytes == null ? 'Xem chi tiết' : fmtBytes(totalBlobBytes)}</span>
                 </div>
               </div>
             </div>
@@ -543,59 +603,25 @@ export const ServerStatusPanel: React.FC = () => {
           );
         })()}
 
-        {/* 5. Worker CPU Time */}
-        {(() => {
-          const w = cloudflare.worker;
-          const pct = quotaAnalysis.cpuPct ?? 0;
-          const tone = getTone(pct);
-          return (
-            <div className="rounded-2xl border border-[#262b3d] bg-[#121520] p-4 flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between gap-2 text-[11px] text-[#8e95a5]">
-                  <span className="flex items-center gap-1.5 font-semibold">
-                    <Cpu className="h-3.5 w-3.5 text-purple-400" />
-                    {w ? 'Worker CPU Time' : 'Ping D1'}
-                  </span>
-                  {w && (
-                    <span
-                      className={`rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${tone.badgeCls}`}
-                      title={`P99 (${w.cpuTimeP99Ms} ms) so với ngân sách CPU ${limits.workerCpuMs} ms/req — không phải hạn mức đã dùng`}
-                    >
-                      {pct.toFixed(1)}%
-                    </span>
-                  )}
-                </div>
-                <div className="mt-2 flex items-baseline gap-1.5">
-                  <span className="text-2xl font-extrabold text-white tracking-tight">
-                    {w ? `${w.cpuTimeP99Ms} ms` : `${health.pingMs} ms`}
-                  </span>
-                  {w && <span className="text-[11px] font-semibold text-[#8e95a5]">P99</span>}
-                </div>
-                <div className="text-[11px] text-[#6f778c]">
-                  {w ? `Ngân sách CPU: ${limits.workerCpuMs} ms / req` : 'Độ trễ Ping D1 trực tiếp'}
-                </div>
-              </div>
-              <div className="mt-3">
-                <div className="h-2 w-full overflow-hidden rounded-full bg-[#090b10] border border-[#222738]">
-                  <div
-                    className={`h-full transition-all ${w ? tone.barCls : 'bg-[#262b3d]'}`}
-                    style={{
-                      width: `${w ? Math.min(100, Math.max(pct > 0 ? 4 : 0, pct)) : 0}%`,
-                    }}
-                  />
-                </div>
-                <div className="mt-2 text-[11px] text-[#8e95a5]">
-                  {w ? `P50 (trung vị): ${w.cpuTimeP50Ms}ms` : 'Cần CF Token để xem CPU P50/P99'}
-                </div>
-                {w && (
-                  <div className="mt-1 text-[10px] leading-relaxed text-[#6f778c]">
-                    Tỷ lệ % so sánh P99 với ngân sách CPU mỗi request, không phải hạn mức đã dùng.
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        })()}
+        <div className="rounded-2xl border border-[#262b3d] bg-[#121520] p-4 flex flex-col justify-between">
+          <div className="flex items-center justify-between text-[11px] text-[#adb4c6]">
+            <span className="flex items-center gap-1.5"><Cpu className="h-3.5 w-3.5 text-purple-400" />CPU Worker</span>
+            <span>{recent ? '15 phút' : '24 giờ'}</span>
+          </div>
+          <div className="mt-2 text-2xl font-extrabold text-white">
+            {recent || cpu ? (recent?.p50 ?? cpu?.cpuTimeP50Ms) + ' ms' : '—'}
+            <span className="ml-2 text-xs text-[#adb4c6]">P50</span>
+          </div>
+          <div className="text-xs text-[#c6cde0]">
+            P99 <strong className={(recent?.p99 ?? cpu?.cpuTimeP99Ms ?? 0) > limits.workerCpuMs ? 'text-amber-300' : 'text-white'}>
+              {recent || cpu ? (recent?.p99 ?? cpu?.cpuTimeP99Ms) + ' ms' : '—'}
+            </strong> · Mốc {limits.workerCpuMs} ms/request
+          </div>
+          <div className="mt-3 text-[11px] text-[#adb4c6]">
+            {cpu && <>24 giờ · P99 {cpu.cpuTimeP99Ms} ms · <span className={cpu.errors24h ? 'text-red-300' : 'text-emerald-300'}>{fmtNum(cpu.errors24h)} lỗi Worker</span></>}
+            {recent && <div>15 phút · {fmtNum(recent.requests)} request · {recent.errors} lỗi</div>}
+          </div>
+        </div>
       </div>
 
       <p className="text-[11px] leading-relaxed text-[#8e95a5]">
@@ -603,6 +629,23 @@ export const ServerStatusPanel: React.FC = () => {
         Hạn mức đặt lại lúc 00:00 UTC (07:00 Việt Nam). Số còn lại dựa trên thống kê Cloudflare và có thể cập nhật trễ.
       </p>
 
+      <div className="flex flex-wrap items-center gap-3 text-xs text-[#adb4c6]">
+        <button type="button" disabled={!!detailLoading}
+          onClick={() => storage ? setStorage(null) : void loadDetails('storage')}
+          className="rounded-xl border border-[#39435d] bg-[#161a26] px-3 py-2 text-white hover:bg-[#222738]">
+          {detailLoading === 'storage' ? 'Đang tải…' : storage ? 'Ẩn dung lượng từng DB' : 'Dung lượng từng DB và ảnh · Lưu 1 giờ'}
+        </button>
+        {storage && <span>{new Date(storage.checkedAt).toLocaleTimeString('vi-VN')} · {fmtNum(storage.health.queryRowsRead)} dòng đọc</span>}
+        <button type="button" disabled={!!detailLoading}
+          onClick={() => details ? setDetails(null) : void loadDetails('details')}
+          className="rounded-xl border border-[#39435d] bg-[#161a26] px-3 py-2 text-white hover:bg-[#222738]">
+          {detailLoading === 'details' ? 'Đang tải…' : details ? 'Ẩn thống kê bảng' : 'Hoạt động 24 giờ và thống kê bảng'}
+        </button>
+        {details
+          ? <span>{new Date(details.checkedAt).toLocaleString('vi-VN')} · {details.cached ? 'Bản lưu' : 'Truy vấn mới'} · {fmtNum(details.health.queryRowsRead)} dòng đọc</span>
+          : <span>Chỉ truy vấn khi mở · Lưu 30 phút</span>}
+        <span>Ping 30 giây · Analytics 1 phút{data.metricsAt && ' · Lấy lúc ' + new Date(data.metricsAt).toLocaleTimeString('vi-VN')}</span>
+      </div>
       {/* Per-D1 Database Breakdown */}
       {databases.length > 0 && (
         <div className="rounded-2xl border border-[#262b3d] bg-[#121520] p-4 sm:p-5 space-y-3.5">
@@ -621,7 +664,7 @@ export const ServerStatusPanel: React.FC = () => {
               </p>
             </div>
             <div className="text-xs text-[#c6cde0] shrink-0">
-              GameVault dùng <strong className="text-white">{fmtBytes(health.totalDatabaseSizeBytes ?? health.databaseSizeBytes)}</strong>
+              GameVault dùng <strong className="text-white">{fmtBytes(storage?.health.totalDatabaseSizeBytes ?? health.databaseSizeBytes)}</strong>
             </div>
           </div>
 
@@ -802,7 +845,7 @@ export const ServerStatusPanel: React.FC = () => {
       )}
 
       {/* App 24h Activity + D1 Table Breakdown (Always works without CF token!) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {activity24h && <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left: 24h Activity & Tips */}
         <div className="lg:col-span-5 space-y-4">
           <div className="rounded-2xl border border-[#262b3d] bg-[#121520] p-4 space-y-3">
@@ -815,7 +858,7 @@ export const ServerStatusPanel: React.FC = () => {
               <div className="rounded-xl border border-[#262b3d] bg-[#161a26] p-3">
                 <div className="text-[11px] text-[#8e95a5]">Người dùng Online</div>
                 <div className="mt-1 text-xl font-bold text-emerald-400">
-                  {fmtNum(activity24h.usersOnlineNow)}
+                  {fmtNum(data.online ?? activity24h.usersOnlineNow)}
                   <span className="text-xs font-normal text-[#8e95a5]"> / {fmtNum(activity24h.usersTotal)}</span>
                 </div>
                 <div className="text-[10px] text-[#6f778c] mt-0.5">
@@ -913,7 +956,7 @@ export const ServerStatusPanel: React.FC = () => {
             ))}
           </div>
         </div>
-      </div>
+      </div>}
     </div>
   );
 };

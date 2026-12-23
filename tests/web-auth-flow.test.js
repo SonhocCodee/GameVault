@@ -161,12 +161,13 @@ test('source assertions: cookie-only auth, no bearer tokens, no CF token headers
     assert.ok(!/Cloudflare API Token.*localStorage/i.test(src), `${label}: no CF token in localStorage`);
   }
 
-  // Server status panel has no CF token input/form and calls fetchAdminServerStatus() without args.
+  // Server status accepts a fixed scope and abort signal, never a credential.
   assert.ok(!panelSrc.includes('cfTokenInput'), 'ServerStatusPanel has no CF token input state');
   assert.ok(!panelSrc.includes('<form'), 'ServerStatusPanel has no CF token form');
   assert.ok(!panelSrc.includes('getStoredCfToken'), 'ServerStatusPanel does not read stored CF token');
   assert.ok(!panelSrc.includes('setStoredCfToken'), 'ServerStatusPanel does not store CF token');
-  assert.ok(panelSrc.includes('fetchAdminServerStatus()'), 'ServerStatusPanel calls fetchAdminServerStatus() with no args');
+  assert.deepEqual([...panelSrc.matchAll(/fetchAdminServerStatus\(([^)]*)\)/g)].map(m => m[1]).sort(),
+    ["'details', controller.signal", "'overview', controller.signal", "'ping', controller.signal", "'storage', controller.signal"]);
   assert.ok(panelSrc.includes('CF_API_TOKEN'), 'ServerStatusPanel points admins to CF_API_TOKEN Worker secret');
 
   // Legacy keys may only be referenced in cleanup lists that call removeItem.

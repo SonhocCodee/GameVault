@@ -3787,18 +3787,19 @@ async function handleNowPlayingActivityAction(
   add("GET", "/notifications", async (request, env, ctx) => {
     const user = await requireUser(request, env, true);
     const { limit, offset } = paging(ctx.url);
+    const desktop = ctx.url.searchParams.get("view") === "desktop";
+    const avatarColumn = desktop ? "" : `, COALESCE(
+      '/community/profile-presets/avatars/'||cp.avatar_preset||'.svg', u.photo_url
+    ) AS avatar_url`;
     const rows =
       (
         await env.DB.prepare(
-          `SELECT n.*,cp.nickname,
-      COALESCE(
-        '/community/profile-presets/avatars/'||cp.avatar_preset||'.svg',
-        u.photo_url
-      ) AS avatar_url
+          `SELECT n.id,n.post_id,n.kind,n.actor_uid,n.game_key,n.game_title,n.payload_json,
+        n.is_read,n.created_at,cp.nickname${avatarColumn}
       FROM community_notifications n
       LEFT JOIN community_posts p ON p.id=n.post_id
       LEFT JOIN community_profiles cp ON cp.uid=n.actor_uid
-      LEFT JOIN users u ON u.uid=n.actor_uid
+      ${desktop ? "" : "LEFT JOIN users u ON u.uid=n.actor_uid"}
       WHERE n.uid=?
         AND (n.kind IN ('game_invite','stream_request','game_release') OR (p.id IS NOT NULL AND p.hidden=0))
         AND COALESCE(cp.suspended,0)=0
@@ -3808,15 +3809,18 @@ async function handleNowPlayingActivityAction(
           .bind(user.uid, user.uid, user.uid, limit + 1, offset)
           .all<any>()
       ).results || [];
-    const looks = await shopLooks(
-      env,
-      rows.map((n) => n.actor_uid),
-      true,
-    );
+    const items = rows.slice(0, limit);
+    const looks = desktop ? null : await shopLooks(env, items.map(n => n.actor_uid), true);
+    const avatars = new Map<string, string | null>();
     return jsonResponse(
-      page(
-        rows.map((n) => {
-          const avatar = communityAvatar(request, n.avatar_url, env);
+      {
+        hasMore: rows.length > limit,
+        nextOffset: offset + items.length,
+        items: items.map((n) => {
+          if (!desktop && !avatars.has(n.actor_uid)) {
+            avatars.set(n.actor_uid, communityAvatar(request, n.avatar_url, env));
+          }
+          const avatar = avatars.get(n.actor_uid);
           const isActivity =
             n.kind === "game_invite" || n.kind === "stream_request" || n.kind === "game_release";
           let parsedPayload: { steamId?: unknown; note?: unknown } = {};
@@ -3843,7 +3847,7 @@ async function handleNowPlayingActivityAction(
             uid: n.actor_uid,
             nickname: safeName(n.nickname),
             ...(avatar ? { avatarUrl: avatar } : {}),
-            ...(looks.has(n.actor_uid)
+            ...(looks?.has(n.actor_uid)
               ? { shopLook: looks.get(n.actor_uid) }
               : {}),
             gameKey: n.game_key ?? null,
@@ -3854,9 +3858,7 @@ async function handleNowPlayingActivityAction(
             createdAt: n.created_at,
           };
         }),
-        limit,
-        offset,
-      ),
+      },
     );
   });
   add("PUT", "/notifications/read", async (request, env) => {

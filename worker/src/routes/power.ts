@@ -949,33 +949,7 @@ export const handleUpsertPowerDaily: RouteHandler = async (request, env) => {
     });
   }
 
-  const upsertSql = `
-    INSERT INTO user_power_daily (
-      uid, machine_key, local_date, machine_name,
-      duration_seconds, gaming_seconds, idle_seconds,
-      vga_wh, cpu_wh, monitor_wh, system_base_wh, fan_led_wh, psu_loss_wh,
-      total_wh, gaming_wh, idle_wh, cost_vnd, rate_vnd_per_kwh, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
-    ON CONFLICT(uid, machine_key, local_date) DO UPDATE SET
-      machine_name = CASE WHEN excluded.machine_name != '' THEN excluded.machine_name ELSE user_power_daily.machine_name END,
-      duration_seconds = excluded.duration_seconds,
-      gaming_seconds = excluded.gaming_seconds,
-      idle_seconds = excluded.idle_seconds,
-      vga_wh = excluded.vga_wh,
-      cpu_wh = excluded.cpu_wh,
-      monitor_wh = excluded.monitor_wh,
-      system_base_wh = excluded.system_base_wh,
-      fan_led_wh = excluded.fan_led_wh,
-      psu_loss_wh = excluded.psu_loss_wh,
-      total_wh = excluded.total_wh,
-      gaming_wh = excluded.gaming_wh,
-      idle_wh = excluded.idle_wh,
-      cost_vnd = excluded.cost_vnd,
-      rate_vnd_per_kwh = excluded.rate_vnd_per_kwh,
-      updated_at = datetime('now')
-  `;
-
-  const stmts: any[] = [];
+  const dailyRows: (string | number)[][] = [];
   for (let i = 0; i < body.days.length; i++) {
     const item = body.days[i];
     if (!item || typeof item !== 'object' || Array.isArray(item)) {
@@ -1025,32 +999,56 @@ export const handleUpsertPowerDaily: RouteHandler = async (request, env) => {
         ? Math.round(rawRate)
         : DEFAULT_SERVER_RATE_VND_PER_KWH;
 
-    stmts.push(
-      env.DB.prepare(upsertSql).bind(
-        user.uid,
-        machineKey,
-        localDate,
-        machineName,
-        durationSeconds,
-        gamingSeconds,
-        idleSeconds,
-        vgaWh,
-        cpuWh,
-        monitorWh,
-        systemBaseWh,
-        fanLedWh,
-        psuLossWh,
-        totalWh,
-        gamingWh,
-        idleWh,
-        costVnd,
-        rateVndPerKwh
-      )
-    );
+    dailyRows.push([
+      localDate, durationSeconds, gamingSeconds, idleSeconds, vgaWh, cpuWh, monitorWh,
+      systemBaseWh, fanLedWh, psuLossWh, totalWh, gamingWh, idleWh, costVnd, rateVndPerKwh,
+    ]);
   }
 
-  await env.DB.batch(stmts);
-  return jsonResponse({ success: true, upserted: stmts.length }, 200, { 'Cache-Control': 'private, no-store' });
+  // Send one statement for the entire validated batch. Avoid encoding SQL and
+  // machine identity up to 90 times, and leave unchanged days untouched.
+  const single = dailyRows.length === 1;
+  const source = single
+    ? "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))"
+    : `SELECT ?, ?, ?, value->>0, value->>1, value->>2, value->>3, value->>4,
+              value->>5, value->>6, value->>7, value->>8, value->>9, value->>10,
+              value->>11, value->>12, value->>13, value->>14, datetime('now')
+       FROM json_each(?) WHERE true`;
+  const sql = `
+    INSERT INTO user_power_daily (
+      uid, machine_key, machine_name, local_date,
+      duration_seconds, gaming_seconds, idle_seconds,
+      vga_wh, cpu_wh, monitor_wh, system_base_wh, fan_led_wh, psu_loss_wh,
+      total_wh, gaming_wh, idle_wh, cost_vnd, rate_vnd_per_kwh, updated_at
+    ) ${source}
+    ON CONFLICT(uid, machine_key, local_date) DO UPDATE SET
+      machine_name = CASE WHEN excluded.machine_name != '' THEN excluded.machine_name ELSE user_power_daily.machine_name END,
+      duration_seconds = excluded.duration_seconds,
+      gaming_seconds = excluded.gaming_seconds,
+      idle_seconds = excluded.idle_seconds,
+      vga_wh = excluded.vga_wh,
+      cpu_wh = excluded.cpu_wh,
+      monitor_wh = excluded.monitor_wh,
+      system_base_wh = excluded.system_base_wh,
+      fan_led_wh = excluded.fan_led_wh,
+      psu_loss_wh = excluded.psu_loss_wh,
+      total_wh = excluded.total_wh,
+      gaming_wh = excluded.gaming_wh,
+      idle_wh = excluded.idle_wh,
+      cost_vnd = excluded.cost_vnd,
+      rate_vnd_per_kwh = excluded.rate_vnd_per_kwh,
+      updated_at = datetime('now')
+    WHERE (excluded.machine_name != '' AND excluded.machine_name IS NOT user_power_daily.machine_name)
+       OR (duration_seconds, gaming_seconds, idle_seconds, vga_wh, cpu_wh, monitor_wh,
+           system_base_wh, fan_led_wh, psu_loss_wh, total_wh, gaming_wh, idle_wh, cost_vnd, rate_vnd_per_kwh)
+          IS NOT (excluded.duration_seconds, excluded.gaming_seconds, excluded.idle_seconds,
+           excluded.vga_wh, excluded.cpu_wh, excluded.monitor_wh, excluded.system_base_wh,
+           excluded.fan_led_wh, excluded.psu_loss_wh, excluded.total_wh, excluded.gaming_wh,
+           excluded.idle_wh, excluded.cost_vnd, excluded.rate_vnd_per_kwh)
+  `;
+  const payload = single ? dailyRows[0] : [JSON.stringify(dailyRows)];
+  await env.DB.prepare(sql).bind(user.uid, machineKey, machineName, ...payload).run();
+  return jsonResponse({ success: true, upserted: dailyRows.length }, 200, { 'Cache-Control': 'private, no-store' });
 };
 
 export const handleGetPowerDaily: RouteHandler = async (request, env) => {

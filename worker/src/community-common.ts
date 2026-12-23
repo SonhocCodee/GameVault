@@ -282,12 +282,13 @@ export async function requireUser(
 ): Promise<AuthUser> {
   const user = await authenticate(request, env);
   if (!user) throw new CommunityError("Sign in to continue", 401);
+  if (allowSuspended) return user;
   const profile = await env.DB.prepare(
     "SELECT suspended FROM community_profiles WHERE uid=?",
   )
     .bind(user.uid)
     .first<any>();
-  if (profile?.suspended && !allowSuspended)
+  if (profile?.suspended)
     throw new CommunityError("This account is restricted", 403);
   return user;
 }

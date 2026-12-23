@@ -247,11 +247,12 @@ export interface AdminSummary {
   isAdmin: boolean;
   usersCount?: number;
   growth?: { day: string; added: number; removed: number }[];
+  dailyActive?: { day: string; active: number }[];
   today?: string;
 }
 
-export async function getAdminMe(): Promise<AdminSummary> {
-  return apiRequest('/api/admin/me?summary=1', { method: 'GET' }, true);
+export async function getAdminMe(authOnly = false): Promise<AdminSummary> {
+  return apiRequest(authOnly ? '/api/admin/me?summary=auth' : '/api/admin/me?summary=1', { method: 'GET' }, true);
 }
 
 export async function fetchAdminCovers(params: {
@@ -603,6 +604,8 @@ export async function fetchAdminUsers(params: {
   playingUids?: string[];
   query?: string;
   onlineOnly?: boolean;
+  sort?: 'recent' | 'inactive';
+  inactiveDays?: number;
   limit?: number;
   offset?: number;
 } = {}): Promise<{
@@ -620,6 +623,8 @@ export async function fetchAdminUsers(params: {
     for (const uid of params.playingUids) q.append('live', uid);
   }
   if (params.onlineOnly) q.set('onlineOnly', '1');
+  if (params.sort === 'inactive') q.set('sort', 'inactive');
+  if (params.inactiveDays && params.inactiveDays > 0) q.set('inactiveDays', String(params.inactiveDays));
   if (params.limit !== undefined) q.set('limit', String(params.limit));
   if (params.offset !== undefined) q.set('offset', String(params.offset));
   return apiRequest(`/api/admin/users?${q.toString()}`, { method: 'GET' }, true);
@@ -665,6 +670,8 @@ export interface ServerStatusDatabaseInfo {
 }
 
 export interface ServerStatusResponse {
+  metricsAt: string;
+  online: number | null;
   checkedAt: string;
   environment: string;
   workerName: string;
@@ -707,6 +714,7 @@ export interface ServerStatusResponse {
   };
   tables: ServerStatusTableInfo[];
   cloudflare: {
+    recent?: { requests: number; errors: number; p50: number; p99: number } | null;
     configured: boolean;
     tokenSource: 'secret' | 'header' | 'none';
     quotaToday: {
@@ -747,8 +755,20 @@ export interface ServerStatusResponse {
   };
 }
 
-export async function fetchAdminServerStatus(): Promise<ServerStatusResponse> {
-  return apiRequest('/api/admin/server-status', { method: 'GET', signal: AbortSignal.timeout(20_000) }, true);
+export type ServerOverview = Omit<ServerStatusResponse, 'tables' | 'activity24h' | 'databases'>;
+type StatusSection = Pick<ServerStatusResponse, 'tables' | 'checkedAt' | 'health'> & { cached: boolean };
+export type ServerDetails = StatusSection & Pick<ServerStatusResponse, 'activity24h'>;
+export type ServerStorage = StatusSection & Pick<ServerStatusResponse, 'databases'>;
+type StatusScopes = {
+  overview: ServerOverview;
+  details: ServerDetails;
+  storage: ServerStorage;
+  ping: { checkedAt: string; health: Pick<ServerOverview['health'], 'ok' | 'pingMs' | 'queryRowsRead' | 'servedByColo' | 'servedByRegion' | 'sqlDurationMs'> };
+};
+export function fetchAdminServerStatus<K extends keyof StatusScopes>(scope: K, signal: AbortSignal): Promise<StatusScopes[K]> {
+  return apiRequest('/api/admin/server-status?scope=' + scope, {
+    method: 'GET', signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
+  }, true);
 }
 
 export async function fetchNowPlaying(): Promise<CommunityNowPlayingSnapshot> {

@@ -89,6 +89,59 @@ describe('Worker Admin Server Status Test Suite', () => {
     assert.equal(data.cloudflare.quotaToday, null);
   });
 
+  test('live status avoids scans and protected snapshots avoid repeated reads', async t => {
+    const cache = new Map();
+    const previous = globalThis.caches;
+    globalThis.caches = { open: async () => ({
+      match: async k => cache.get(k)?.clone(),
+      put: async (k, v) => cache.set(k, v),
+    }) };
+    t.after(() => { if (previous) globalThis.caches = previous; else delete globalThis.caches; });
+    const token = await createTestSessionToken({ uid: 'a', email: 'admin@gamevault.test' }, env.SESSION_SECRET);
+    const url = 'https://example.com/api/admin/server-status?scope=';
+    const call = async scope => {
+      const res = await worker.fetch(new Request(url + scope, { headers: authHeader(token) }), env);
+      assert.equal(res.status, 200);
+      return res.json();
+    };
+    const sql = [];
+    const prepare = env.DB.prepare.bind(env.DB);
+    env.DB.prepare = q => { sql.push(q); return prepare(q); };
+    const session = await worker.fetch(new Request('https://example.com/api/admin/me?summary=auth', {
+      headers: authHeader(token),
+    }), env);
+    assert.equal(session.status, 200);
+    assert.equal((await session.json()).isAdmin, true);
+    assert.ok(!sql.some(q => /admin_daily_active_stats|admin_user_growth|game_covers/.test(q)));
+    const overview = await call('overview');
+    assert.equal(overview.tables, undefined);
+    assert.equal(overview.online, 0);
+    assert.equal(sql.filter(q => /is_online/.test(q)).length, 1);
+    assert.ok(!sql.some(q => /user_sessions|user_library|game_covers|image_store/.test(q)));
+    sql.length = 0;
+    await call('ping');
+    await call('overview');
+    assert.equal(sql.filter(q => /is_online/.test(q)).length, 0);
+    const details = await call('details');
+    assert.equal(details.cached, false);
+    assert.ok(details.tables.length > 0);
+    assert.ok(sql.some(q => /user_sessions/.test(q)));
+    assert.ok(!sql.some(q => /image_store|community_images/.test(q)));
+    sql.length = 0;
+    const cached = await call('details');
+    assert.equal(cached.cached, true);
+    assert.equal(cached.health.queryRowsRead, 0);
+    assert.ok(!sql.some(q => /user_sessions/.test(q)));
+    const storage = await call('storage');
+    assert.equal(storage.cached, false);
+    assert.ok(storage.databases.length > 0);
+    assert.equal(storage.activity24h, undefined);
+    assert.ok(sql.some(q => /image_store/.test(q)));
+    assert.ok(!sql.some(q => /user_sessions|user_library|game_covers/.test(q)));
+    assert.equal((await call('storage')).cached, true);
+    assert.equal((await worker.fetch(new Request(url + 'details'), env)).status, 401);
+  });
+
   test('Redirects /status to /admin/?tab=status', async () => {
     env.ASSETS = {
       fetch: async () => new Response('ok'),
@@ -194,6 +247,7 @@ describe('Worker Admin Server Status Test Suite', () => {
                     { sum: { readQueries: 1000, writeQueries: 100, rowsRead: 100_000, rowsWritten: 500 } },
                   ],
                   workerToday: [{ sum: { requests: 2000 } }],
+                  recent: [{ sum: { requests: 50, errors: 1 }, quantiles: { cpuTimeP50: 2050, cpuTimeP99: 12340 } }],
                   worker24h: [
                     { sum: { requests: 1200, errors: 3, subrequests: 40 }, quantiles: { cpuTimeP50: 1500, cpuTimeP99: 4200 } },
                   ],
@@ -248,6 +302,7 @@ describe('Worker Admin Server Status Test Suite', () => {
     assert.equal(metrics.worker?.errors24h, 3);
     assert.equal(metrics.worker?.cpuTimeP50Ms, 1.5);
     assert.equal(metrics.worker?.cpuTimeP99Ms, 4.2);
+    assert.deepEqual(metrics.recent, { requests: 50, errors: 1, p50: 2.05, p99: 12.34 });
     assert.equal(metrics.daily7d.length, 7);
     assert.equal(metrics.daily7d[5].date, '2026-11-29');
     assert.equal(metrics.daily7d[5].rowsRead, 420_000);

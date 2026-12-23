@@ -1,5 +1,7 @@
 # Cloudflare deployment targets
 
+- Ask the user before deploying D1-related changes or applying production migrations. An explicit request to deploy counts as approval for that scope. Once approved, read the appropriate token from the ignored root `.env.cloudflare` as described below.
+
 - Before a production API Worker deploy, fetch origin and verify the deployment commit includes the latest origin/dev and origin/main. Build both admin and community assets from that commit. Push deployment changes before publishing so the next tag-based release includes them. Verify the deployed asset hashes on gametracking.id.vn/admin/ after publishing.
 
 - For Wrangler, first load the appropriate token from the ignored root file `.env.cloudflare` into the process-local `CLOUDFLARE_API_TOKEN`. Use `CLOUDFLARE_API_TOKEN_DB` for the production API Worker and D1. Use `CLOUDFLARE_API_TOKEN_WEB` for the landing Worker and zone. Verify the account with that token before remote work. Never print or commit token values.
