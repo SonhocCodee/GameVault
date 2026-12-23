@@ -1,0 +1,32 @@
+name = 'game-vault-telegram'
+main = 'worker/src/telegram-monitor.ts'
+workers_dev = true
+preview_urls = false
+account_id = "56aee61715618184fb5702ec502aa333"
+compatibility_date = "2024-11-01"
+compatibility_flags = ["nodejs_compat"]
+[vars]
+TELEGRAM_ORIGIN = "https://game-vault-telegram.gamevault-son.workers.dev"
+[triggers]
+crons = ['* * * * *']
+[[d1_databases]]
+binding = "DB"
+database_name = "game-vault-d1"
+migrations_dir = "worker/migrations"
+database_id = "2f252069-15b0-4957-a6d2-c31be05f7344"
+
+# Keep shard bindings aligned with wrangler.toml.
+[[d1_databases]]
+binding = "IMAGE_DB_1"
+database_name = "game-vault-images-1"
+database_id = "da3a9093-fcc3-4cc2-9963-998e4963a80a"
+
+[[d1_databases]]
+binding = "IMAGE_DB_2"
+database_name = "game-vault-images-2"
+database_id = "62ca7504-926f-410d-b509-7b34400f1ef5"
+
+[[d1_databases]]
+binding = "IMAGE_DB_3"
+database_name = "game-vault-images-3"
+database_id = "68a9e524-2741-4dc3-95b5-47ca642cdaa1"

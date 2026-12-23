@@ -200,7 +200,7 @@ export function patchDiagnostic(error: unknown): string | undefined {
 
 export async function managePatch(
   dir: string,
-  action: PatchAction,
+  action: PatchAction | 'uninstall',
   load: (ver: Poe2PatchVersion) => Promise<Buffer>,
   closed = ensureClosed,
   onProgress?: (progress: Poe2PatchProgress) => void,
@@ -232,7 +232,7 @@ export async function managePatch(
     const platform = epic || candidates.some(name => /Epic|EGS/i.test(name)) ? 'Epic'
       : candidates.some(name => /Steam/i.test(name)) ? 'Steam' : hasClient ? 'GGG (dự đoán)' : 'Không rõ';
     details.push(`Nền tảng: ${platform}`);
-    if (platform === 'GGG (dự đoán)' && action !== 'remove') {
+    if (platform === 'GGG (dự đoán)' && action !== 'remove' && action !== 'uninstall') {
       throw Error('GGG Launcher không được hỗ trợ. Khi khởi động, launcher tự xác minh tệp game và xóa bản Việt hóa. Vui lòng dùng bản Steam hoặc Epic Games.');
     }
     const hasRoot = (await stat(root))?.isDirectory();
@@ -300,6 +300,12 @@ export async function managePatch(
     const publicState: Poe2PatchState = internalState === 'recoverable' ? 'clean' : internalState;
 
     if (action === 'inspect' || action === 'detect') return publicState;
+    // Uninstall is idempotent. Use the same verification as manual removal
+    // without reading the large index and bundle twice for a separate inspect.
+    if (action === 'uninstall') {
+      if (publicState === 'clean') return 'clean';
+      action = 'remove';
+    }
     if (!isActionAllowed(publicState, action)) {
       throw Error('Trạng thái đã thay đổi. Hãy chọn lại thư mục.');
     }

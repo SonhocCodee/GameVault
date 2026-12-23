@@ -1,0 +1,16 @@
+CREATE TABLE IF NOT EXISTS telegram_monitor (
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  bugs INTEGER DEFAULT 0, images INTEGER DEFAULT 0, api INTEGER DEFAULT 0,
+  daily INTEGER DEFAULT 0, hour INTEGER DEFAULT 8,
+  test INTEGER DEFAULT 0, test_at INTEGER DEFAULT 0, result TEXT DEFAULT '',
+  heartbeat INTEGER DEFAULT 0, lease INTEGER DEFAULT 0,
+  state TEXT DEFAULT '{}', last_error TEXT DEFAULT ''
+);
+INSERT OR IGNORE INTO telegram_monitor(id) VALUES(1);
+CREATE TABLE IF NOT EXISTS telegram_images (
+  game_key TEXT PRIMARY KEY REFERENCES game_covers(game_key) ON DELETE CASCADE,
+  issue TEXT NOT NULL,
+  missing INTEGER NOT NULL,
+  broken INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS telegram_errors (minute INTEGER PRIMARY KEY);

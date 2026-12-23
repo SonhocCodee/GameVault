@@ -497,7 +497,7 @@ export async function pollOnce(options?: { urgent?: boolean }): Promise<void> {
       ? await overrides.fetchNotifications()
       : await communityRequest<{
           items: CommunityNotificationItem[];
-        }>('/api/community/notifications?limit=20');
+        }>('/api/community/notifications?limit=20&view=desktop');
     const items = Array.isArray(page?.items) ? page.items : [];
     const uid = session.user.uid;
     if (resolveSession()?.user?.uid !== uid) return;

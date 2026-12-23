@@ -9,6 +9,7 @@ import {
   getTranslationManifest,
 } from './translation.ts';
 import { Router } from './router.ts';
+import { telegramSettings, recordServerError } from './routes/telegram.ts';
 import { checkApiRateLimit } from './request-limits.ts';
 import { servePublicCommunityCache } from './public-cache.ts';
 import { refreshCatalogMetadata } from './game-metadata.ts';
@@ -98,6 +99,8 @@ router.get('/api/patches/poe2/27404403/manifest', getTranslationManifest);
 
 // Health checks
 router.get('/health', handleHealth);
+router.get('/api/admin/telegram', telegramSettings);
+router.post('/api/admin/telegram', telegramSettings);
 router.get('/api/health', handleHealth);
 router.post('/api/internal/release-notify', handleInternalReleaseNotify);
 
@@ -361,6 +364,7 @@ export default {
         request, url, executionCtx, async (source) => match.handler(source, env, ctx), env,
       );
       if (response.status === 101) return response;
+      if (response.status >= 500) recordServerError(env, executionCtx);
 
       return finalizeApiResponse(response, request, env, url, cors);
     } catch (err: any) {
@@ -371,6 +375,7 @@ export default {
         return finalizeApiResponse(errorResponse(err.message, 507), request, env, url, cors);
       }
       console.error('[Worker Error]', err);
+      recordServerError(env, executionCtx);
       return finalizeApiResponse(errorResponse('Internal Server Error', 500), request, env, url, cors);
     }
   },

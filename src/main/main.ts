@@ -5,6 +5,7 @@ import {
   detectPoe2PatchStatus,
   forgetPoe2Dir,
   rememberPoe2Dir,
+  removeSavedPoe2Translations,
   resolveTargetManifest,
   revokePoe2TranslationForBannedAccount,
   runPoe2AutoUpgrade,
@@ -92,6 +93,7 @@ import {
   findGameFolder,
   sanitizeTitleForFolder,
   usableStorageFolder,
+  ensureUsableStorageFolder,
   resolveMediaRoot,
   setMediaBaseDir,
   normalizeForMatch,
@@ -559,8 +561,11 @@ if (process.platform === 'win32' && app.isPackaged) {
 // Single instance: a second launch (double-clicking the exe while the app
 // sits in the tray) must focus the running window, never spawn a duplicate
 // tracker/watcher pair
+const uninstallCleanup = app.isPackaged && process.platform === 'win32'
+  && process.argv[1] === '--gamevault-uninstall-poe2';
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
+  if (uninstallCleanup) app.exit(1);
   if (!app.isPackaged) {
     console.log('[dev] GameVault [DEV] đã chạy. Chọn Thoát hoàn toàn ở biểu tượng [DEV] dưới khay hệ thống rồi chạy lại npm run dev để nạp mã mới.');
   }
@@ -1484,12 +1489,17 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   });
 
   ipcMain.handle('settings:save', async (_event, patch: AppSettingsPatch) => {
-    if (!patch.mediaBaseDir?.trim()) delete patch.mediaBaseDir;
-    if (!patch.vaultRoot?.trim()) delete patch.vaultRoot;
+    const trimmedMedia = patch.mediaBaseDir?.trim();
+    if (trimmedMedia) patch.mediaBaseDir = trimmedMedia;
+    else delete patch.mediaBaseDir;
+    const trimmedVault = patch.vaultRoot?.trim();
+    if (trimmedVault) patch.vaultRoot = trimmedVault;
+    else delete patch.vaultRoot;
     if (patch.mediaBaseDir && patch.mediaBaseDir !== getSetting('media_base_dir')) {
-      if (!path.isAbsolute(patch.mediaBaseDir)) throw new Error('Hãy chọn đường dẫn đầy đủ cho thư mục ảnh.');
-      fs.mkdirSync(patch.mediaBaseDir, { recursive: true });
-      if (!usableStorageFolder(patch.mediaBaseDir)) throw new Error('Không thể ghi vào thư mục ảnh đã chọn.');
+      patch.mediaBaseDir = ensureUsableStorageFolder(patch.mediaBaseDir, 'thư mục ảnh');
+    }
+    if (patch.vaultRoot && patch.vaultRoot !== getSetting('save_vault_root')) {
+      patch.vaultRoot = ensureUsableStorageFolder(patch.vaultRoot, 'thư mục Save Vault');
     }
     const updated = saveAppSettings(patch);
     persistDevicePreferences(app.getPath('userData'));
@@ -2078,6 +2088,10 @@ app.on('child-process-gone', (_event, details) => {
 });
 
 app.whenReady().then(() => {
+  if (uninstallCleanup) {
+    void removeSavedPoe2Translations().then(ok => app.exit(ok ? 0 : 1), () => app.exit(1));
+    return;
+  }
   initLogger();
   let cachedDriveDesktopDir: { path: string | null; at: number } = { path: null, at: 0 };
   protocol.handle('theme-video', request => streamThemeVideo(request, app.getPath('userData')));

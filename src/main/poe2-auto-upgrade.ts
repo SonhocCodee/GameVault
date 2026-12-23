@@ -232,6 +232,23 @@ export function isPoe2AutoUpgradePending(): boolean {
   return upgradePending;
 }
 
+export async function removeSavedPoe2Translations(): Promise<boolean> {
+  let complete = true;
+  for (const dir of dedupeDirs((await readSavedDirs()).filter(d => path.isAbsolute(d)))) {
+    try {
+      await managePatch(
+        dir, 'uninstall', async () => { throw Error('Offline removal only'); },
+        undefined, undefined, CURRENT_POE2_VERSION, EXTRA_KNOWN_POE2_HASHES,
+      );
+      await forgetPoe2Dir(dir);
+    } catch {
+      // Keep failed entries for retry. Never substitute a recursive delete.
+      complete = false;
+    }
+  }
+  return complete;
+}
+
 export async function revokePoe2TranslationForBannedAccount(): Promise<{
   removedDirs: string[];
   deferred: boolean;

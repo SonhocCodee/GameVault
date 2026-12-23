@@ -234,7 +234,7 @@ export function UserGrowth({ summary }: { summary: AdminSummary }) {
         <div>
           <p>Tăng trưởng</p>
           <strong className={'text-3xl sm:text-4xl ' + (!comparable || diff === 0 ? 'text-white' : diff > 0 ? 'text-emerald-300' : 'text-rose-300')}>
-            {comparable ? (diff > 0 ? '↗ ' : diff < 0 ? '↘ ' : '') + percent : '—'}
+            {comparable ? percent : '—'}
           </strong>
           <p className="mt-1 text-xs text-slate-300">{comparable
             ? fmt(base) + ' → ' + fmt(points[lastIndex].total) + (baseline ? ' · so với đầu kỳ' : ' · từ cuối ' + label(first!.day))

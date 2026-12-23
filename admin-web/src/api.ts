@@ -171,6 +171,13 @@ export function qualifyAdminStickerUrl(
   return base ? `${base}${path}` : path;
 }
 
+export type TelegramOptions = { bugs: boolean; images: boolean; api: boolean; daily: boolean; hour: number };
+export function telegramRequest(body?: TelegramOptions | {test: true}) {
+  return apiRequest<{ [K in keyof TelegramOptions]: number } & {
+    heartbeat: number; completed: number | null; last_error: string; test: number; result: string;
+  }>('/api/admin/telegram', body ? { method: 'POST', body: JSON.stringify(body) } : {});
+}
+
 async function apiRequest<T>(path: string, init: RequestInit = {}, _auth = true): Promise<T> {
   const base = getApiBase();
   const headers = new Headers(init.headers || {});

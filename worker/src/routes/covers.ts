@@ -741,7 +741,7 @@ export async function dedupeServerGameKeys(env: Env): Promise<ServerDedupeStats>
   };
 }
 
-function normalizeImageKey(url?: string | null): string | null {
+export function normalizeImageKey(url?: string | null): string | null {
   if (!url || typeof url !== 'string') return null;
   const idx = url.indexOf('/api/images/');
   if (idx === -1) return null;
@@ -2161,9 +2161,10 @@ export const handleNonSteamCatalogSearch: RouteHandler = async (request, env, ct
   return response;
 };
 
-async function checkSingleImageUrl(
+export async function checkSingleImageUrl(
   url: string | null | undefined,
-  env: Env
+  env: Env,
+  metadata?: ReadonlyMap<string, { mime: string; size: number }>
 ): Promise<{ status: 'ok' | 'broken' | 'missing' | 'external_ok'; httpStatus?: number; reason?: string }> {
   if (!url || !url.trim()) {
     return { status: 'missing', reason: 'Chưa có ảnh' };
@@ -2172,7 +2173,7 @@ async function checkSingleImageUrl(
   const trimmed = url.trim();
   const internalKey = normalizeImageKey(trimmed);
   if (internalKey) {
-    const meta = await headImageInCloud(internalKey, env);
+    const meta = metadata ? metadata.get(internalKey) : await headImageInCloud(internalKey, env);
     if (!meta || meta.size <= 0) {
       return { status: 'broken', httpStatus: 404, reason: 'Không tìm thấy trong D1 image_store' };
     }

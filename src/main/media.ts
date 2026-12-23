@@ -45,6 +45,69 @@ export function usableStorageFolder(dir?: string | null): dir is string {
   }
 }
 
+/**
+ * Returns true if `dir` points directly to the Windows system drive root (e.g. `C:\`, `c:/`, `C:`).
+ */
+export function isWindowsSystemDriveRoot(
+  dir: string,
+  systemDrive = process.env.SystemDrive || 'C:'
+): boolean {
+  const trimmed = (dir || '').trim();
+  if (!/^[A-Za-z]:[\\/]*$/.test(trimmed)) return false;
+  const dirLetter = trimmed.slice(0, 2).toUpperCase();
+  const sysLetter = (systemDrive || 'C:').trim().slice(0, 2).toUpperCase();
+  return dirLetter === sysLetter;
+}
+
+/**
+ * Validates and ensures a user-selected storage directory exists and is genuinely writable.
+ * Rejects relative paths and the Windows system drive root (`C:\`) with clear Vietnamese errors,
+ * only invokes `mkdirSync` when the folder does not yet exist, and performs a write probe to
+ * catch NTFS ACL restrictions that `fs.accessSync(..., W_OK)` misses on Windows.
+ */
+export function ensureUsableStorageFolder(
+  dir: string,
+  label = 'thư mục lưu trữ',
+  options?: { systemDrive?: string }
+): string {
+  const trimmed = (dir || '').trim();
+  if (!trimmed || !path.isAbsolute(trimmed)) {
+    throw new Error(`Hãy chọn đường dẫn đầy đủ cho ${label}.`);
+  }
+  if (isWindowsSystemDriveRoot(trimmed, options?.systemDrive)) {
+    throw new Error(
+      `Không thể dùng trực tiếp thư mục gốc ổ hệ thống (${trimmed}). Hãy tạo hoặc chọn một thư mục con (ví dụ: D:\\GameVault hoặc C:\\Users\\<tên>\\Pictures\\GameVault).`
+    );
+  }
+  if (!fs.existsSync(trimmed)) {
+    try {
+      fs.mkdirSync(trimmed, { recursive: true });
+    } catch {
+      throw new Error(
+        `Không thể tạo ${label} tại "${trimmed}". Hãy chọn một thư mục khác có quyền ghi (tránh thư mục gốc ổ C:\\ hoặc thư mục hệ thống).`
+      );
+    }
+  }
+  if (!usableStorageFolder(trimmed)) {
+    throw new Error(`Không thể ghi vào ${label} đã chọn ("${trimmed}").`);
+  }
+  const probePath = path.join(trimmed, `.gamevault-write-probe-${process.pid}-${Date.now()}`);
+  try {
+    fs.writeFileSync(probePath, '');
+  } catch {
+    throw new Error(
+      `Không có quyền ghi vào ${label} ("${trimmed}"). Hãy chọn thư mục khác có quyền ghi (tránh thư mục gốc ổ C:\\ hoặc thư mục hệ thống).`
+    );
+  } finally {
+    try {
+      fs.unlinkSync(probePath);
+    } catch {
+      // Ignore cleanup errors if the probe file was never created
+    }
+  }
+  return trimmed;
+}
+
 // Common aliases mapping shorthand or folder names to canonical titles and vice versa
 export const FOLDER_ALIASES: Record<string, string> = {
   // Alias -> Canonical

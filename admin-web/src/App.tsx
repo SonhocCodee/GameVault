@@ -51,6 +51,8 @@ import { CoverEditorPanel } from './components/CoverEditorPanel.tsx';
 import { BugReportsPanel } from './components/BugReportsPanel.tsx';
 import { UsersPanel, type AdminUsersCache } from './components/UsersPanel.tsx';
 import { NowPlayingPanel } from './components/NowPlayingPanel.tsx';
+import { TelegramPanel } from './components/TelegramPanel.tsx';
+import { Bell } from 'lucide-react';
 import { CommentStickerPacksPanel } from './components/CommentStickerPacksPanel.tsx';
 import { ModerationPanel } from './components/ModerationPanel.tsx';
 import { PowerPricingPanel } from './components/PowerPricingPanel.tsx';
@@ -70,6 +72,7 @@ const ADMIN_TABS = [
   { id: 'stickers', label: 'Icon bình luận', Icon: Smile, active: 'bg-violet-400 text-black' },
   { id: 'power', label: 'Giá điện & Màn hình', Icon: Zap, active: 'bg-amber-400 text-black' },
   { id: 'status', label: 'Trạng thái Server', Icon: Server, active: 'bg-emerald-500 text-black' },
+  { id: 'telegram', label: 'Telegram', Icon: Bell, active: 'bg-sky-400 text-black' },
 ] as const;
 
 type AdminTab = typeof ADMIN_TABS[number]['id'];
@@ -611,7 +614,9 @@ export default function App() {
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 space-y-5">
         {(adminTab === 'covers' || adminTab === 'users') && summary?.today && <UserGrowth summary={summary} />}
-        {adminTab === 'bugs' ? (
+        {adminTab === 'telegram' ? (
+          <TelegramPanel />
+        ) : adminTab === 'bugs' ? (
           <BugReportsPanel />
         ) : adminTab === 'releases' ? (
           <React.Suspense fallback={<p role="status" className="text-sm text-[#a5adc2]">Đang mở lịch phát hành…</p>}>

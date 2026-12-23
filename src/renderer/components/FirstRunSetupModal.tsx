@@ -123,7 +123,11 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
     try {
       await onComplete();
     } catch (err: any) {
-      setError(`Lỗi lưu cài đặt: ${err?.message || 'Không xác định'}`);
+      const rawMsg = String(err?.message || 'Không xác định').replace(
+        /^Error invoking remote method '[^']+':\s*(Error:\s*)?/i,
+        ''
+      );
+      setError(`Lỗi lưu cài đặt: ${rawMsg}`);
       setSaving(false);
     }
   };

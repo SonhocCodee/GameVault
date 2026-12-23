@@ -15,6 +15,19 @@
 !macroend
 
 !macro customUnInstall
+  ${IfNot} ${isUpdated}
+    ${If} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+      DetailPrint "Restoring Path of Exile 2 files patched by GameVault..."
+      retryPoe2Cleanup:
+      ClearErrors
+      StrCpy $0 1
+      ExecWait '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --gamevault-uninstall-poe2' $0
+      ${If} ${Errors}
+      ${OrIf} $0 != 0
+        MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "GameVault chưa thể gỡ hết Việt hóa Path of Exile 2. Hãy đóng game và GameVault rồi chọn Retry. Chọn Cancel để tiếp tục gỡ GameVault và giữ các tệp chưa khôi phục được." /SD IDCANCEL IDRETRY retryPoe2Cleanup
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
   ReadRegStr $0 SHCTX "Software\Classes\gamevault\shell\open\command" ""
   StrCmp $0 '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" -- "%1"' 0 +2
     DeleteRegKey SHCTX "Software\Classes\gamevault"

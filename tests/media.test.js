@@ -16,6 +16,8 @@ import {
   ensureGameFolder,
   scanMediaFiles,
   getGameMedia,
+  ensureUsableStorageFolder,
+  isWindowsSystemDriveRoot,
 } from '../src/main/media.ts';
 import {
   calculateHttp206Range,
@@ -870,6 +872,59 @@ describe('Media Management & HTTP 206 Streaming Suite (R5 & R6)', () => {
       // Test scanning real folder
       const pbzScan = scanMediaFiles(path.join(REAL_MEDIA_PATH, 'PBZ'));
       assert.ok(pbzScan.images.length > 0, `E:\\Game\\PBZ must contain images (found ${pbzScan.images.length})`);
+    });
+  });
+
+  describe('Storage Folder Validation (ensureUsableStorageFolder)', () => {
+    it('detects Windows system drive roots accurately', () => {
+      assert.equal(isWindowsSystemDriveRoot('C:\\', 'C:'), true);
+      assert.equal(isWindowsSystemDriveRoot('c:/', 'C:'), true);
+      assert.equal(isWindowsSystemDriveRoot('C:', 'C:'), true);
+      assert.equal(isWindowsSystemDriveRoot('C:\\Games', 'C:'), false);
+      assert.equal(isWindowsSystemDriveRoot('D:\\', 'C:'), false);
+    });
+
+    it('rejects C:\\ with a clear Vietnamese error and no raw EPERM', () => {
+      assert.throws(
+        () => ensureUsableStorageFolder('C:\\', 'thư mục ảnh', { systemDrive: 'C:' }),
+        (err) => {
+          assert.match(err.message, /thư mục gốc ổ hệ thống/i);
+          assert.doesNotMatch(err.message, /EPERM/);
+          return true;
+        }
+      );
+    });
+
+    it('rejects relative paths', () => {
+      assert.throws(
+        () => ensureUsableStorageFolder('relative/folder', 'thư mục ảnh'),
+        /đường dẫn đầy đủ/i
+      );
+    });
+
+    it('creates a non-existent writable subdirectory and cleans up write probe', () => {
+      const target = path.join(tempDir, 'new-media-dir', 'nested');
+      const result = ensureUsableStorageFolder(target, 'thư mục ảnh');
+      assert.equal(result, target);
+      assert.ok(fs.existsSync(target));
+      const leftover = fs.readdirSync(target).filter((f) => f.startsWith('.gamevault-write-probe-'));
+      assert.deepEqual(leftover, []);
+    });
+
+    it('succeeds on an existing writable directory without calling mkdirSync', (t) => {
+      const existing = path.join(tempDir, 'existing-writable');
+      fs.mkdirSync(existing, { recursive: true });
+      const origMkdirSync = fs.mkdirSync;
+      let mkdirCalls = 0;
+      t.mock.method(fs, 'mkdirSync', (...args) => {
+        mkdirCalls += 1;
+        return origMkdirSync.apply(fs, args);
+      });
+      const result = ensureUsableStorageFolder(existing, 'thư mục Save Vault');
+      assert.equal(result, existing);
+      assert.equal(mkdirCalls, 0);
+      const leftover = fs.readdirSync(existing).filter((f) => f.startsWith('.gamevault-write-probe-'));
+      assert.deepEqual(leftover, []);
     });
   });
 });

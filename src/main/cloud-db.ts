@@ -920,16 +920,15 @@ export async function sendPresenceHeartbeat(options?: {
   const status = getAuthStatus();
   if (!status.loggedIn || !status.profile?.uid) return;
   try {
-    const { machineName } = getMachineIdentity();
+    // Presence and daily activity share a single lifecycle request.
+    const signal = options?.offline
+      ? { offline: true }
+      : { machineName: getMachineIdentity().machineName, activeGame: options?.activeGame?.slice(0, 120) || undefined };
     await apiFetch(
       '/api/users/me/heartbeat',
       {
         method: 'POST',
-        body: JSON.stringify({
-          offline: Boolean(options?.offline),
-          activeGame: options?.activeGame ? String(options.activeGame).slice(0, 120) : '',
-          machineName,
-        }),
+        body: JSON.stringify(signal),
       },
       true
     );
