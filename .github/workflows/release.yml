@@ -18,6 +18,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -42,6 +44,17 @@ jobs:
       - name: Typecheck Worker
         run: npx tsc --noEmit -p worker/tsconfig.json
 
+      - name: Verify production account and release ancestry
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          git fetch origin +refs/heads/main:refs/remotes/origin/main +refs/heads/dev:refs/remotes/origin/dev
+          for branch in dev main; do
+            git merge-base --is-ancestor "origin/$branch" HEAD
+          done
+          npx wrangler whoami | tee "$RUNNER_TEMP/wrangler-identity"
+          grep -q '56aee61715618184fb5702ec502aa333' "$RUNNER_TEMP/wrangler-identity"
+
       - name: Apply remote D1 migrations
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -50,7 +63,9 @@ jobs:
       - name: Deploy Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: npm run deploy:worker
+        run: |
+          npm run deploy:worker
+          sha256sum worker/admin-assets/index.html worker/admin-assets/community/index.html
 
       - name: Verify production Worker API
         run: |

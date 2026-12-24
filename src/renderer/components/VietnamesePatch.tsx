@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Download, Languages, FolderOpen, RefreshCw, Trash2 } from 'lucide-react';
 import type { Poe2PatchProgress } from '../../shared/types';
 
-const DEFAULT_PAYLOAD_SIZE = 43954166;
+const DEFAULT_PAYLOAD_SIZE = 46276559;
 
 export function hasVietnamesePatch(title: string, steamId?: number | string | null) {
   if (steamId && Number(steamId) > 0) return String(steamId) === '2694490';
@@ -26,6 +26,7 @@ function formatProgressText(progress: Poe2PatchProgress, fallbackSize: number): 
 
 export function VietnamesePatch() {
   const [dir, setDir] = useState('');
+  const [versionId, setVersionId] = useState('');
   const [installed, setInstalled] = useState(false);
   const [outdated, setOutdated] = useState(false);
   const [payloadSize, setPayloadSize] = useState(DEFAULT_PAYLOAD_SIZE);
@@ -47,6 +48,7 @@ export function VietnamesePatch() {
     return window.electronAPI.onPoe2PatchUpdated((payload) => {
       if (!dir || !payload?.dir) return;
       if (dir.trim().toLowerCase() === payload.dir.trim().toLowerCase()) {
+        setVersionId('');
         setInstalled(true);
         setOutdated(false);
         setDiagnostic('');
@@ -70,6 +72,7 @@ export function VietnamesePatch() {
           return;
         }
         const nextOutdated = Boolean(response.outdated);
+        setVersionId(response.versionId ?? '');
         setDir(response.dir);
         setInstalled(response.installed);
         setOutdated(nextOutdated);
@@ -109,6 +112,7 @@ export function VietnamesePatch() {
         return;
       }
       if ('error' in response) {
+        setVersionId('');
         if (action === 'inspect') {
           setDir('');
           setInstalled(false);
@@ -123,6 +127,7 @@ export function VietnamesePatch() {
         return;
       }
       const nextOutdated = Boolean(response.outdated);
+      setVersionId(response.versionId ?? '');
       setDir(response.dir);
       setInstalled(response.installed);
       setOutdated(nextOutdated);
@@ -159,6 +164,19 @@ export function VietnamesePatch() {
       <h3 className="flex items-center gap-2 text-lg font-bold"><Languages size={21}/> Path of Exile 2 · Tiếng Việt</h3>
       <p className="mt-1 text-sm text-amd-muted">Windows · Steam / Epic Games · Tự chọn gói theo dữ liệu game · {formatMiB(payloadSize)} MiB</p>
       <p className="mt-4 text-sm leading-6">Gồm kỹ năng, trang bị, nhiệm vụ và hội thoại. Nội dung mới hoặc đã thay đổi có thể còn tiếng Anh.</p>
+      <aside aria-label="Cách bật tiếng Việt" className="mt-4 space-y-1 rounded-xl border border-sky-400/30 bg-sky-400/10 p-4 text-sm leading-6">
+        <h4 className="font-semibold text-sky-200">Cách bật tiếng Việt{versionId && ` · ${versionId}`}</h4>
+        {versionId && /^v[1-6]$/.test(versionId) ? (
+          <p>Bản này dùng ô <strong>English</strong>. Sau khi cài, mở <strong>Options → Language</strong>, chọn <strong>English</strong> rồi khởi động lại game.</p>
+        ) : (
+          <>
+            <p>Sau khi cài hoặc cập nhật lên v7, mở <strong>Options → Language</strong> ở màn hình đăng nhập. Chọn <strong>Deutsch (German)</strong>, lưu và khởi động lại game.</p>
+            <p>Muốn chơi tiếng Anh, chọn lại <strong>English</strong> rồi khởi động lại game. Không cần gỡ Việt hóa.</p>
+            {!versionId && <p>Với bản v6 trở về trước, chọn <strong>English</strong> để bật tiếng Việt.</p>}
+          </>
+        )}
+        <p className="text-sky-100">Đổi ngôn ngữ game, giữ nguyên mục Chat Language.</p>
+      </aside>
       <div className="mt-3 space-y-1 text-sm text-amber-300">
         <p><strong>GGG Launcher không được hỗ trợ.</strong> Khi khởi động, launcher tự xác minh tệp game và xóa bản Việt hóa.</p>
       </div>

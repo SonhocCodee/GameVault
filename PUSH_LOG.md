@@ -6,6 +6,13 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-24 15:00] — DESKTOP-BU4IIOC — dev → main (tag `v1.0.71`)
+
+- Gộp thông báo quản trị từ dev và VH PoE2 v7 cho build 27643583. Chọn Deutsch để bật tiếng Việt, English giữ bản gốc.
+- Cập nhật VietnamesePatch.tsx, worker/src/translation.ts, kiểm thử catalog, phiên bản app và xác minh tài khoản trước deploy.
+- Đã build app, 23/23 test PoE2 và thông báo đạt, thử nâng cấp v6, gỡ và cài v7 trên bản sao. Đã kiểm tra 1.006 tệp trong gói.
+- Cần kiểm tra hiển thị trong game. Gói riêng SonhocCodee/VietHoa, 85/235 mục mới giữ nguyên tiếng Anh.
+
 ## [2026-12-22 17:09] — Máy: MacPro — Branch: dev → main (tag `v1.0.69`)
 
 ### Tóm tắt công việc

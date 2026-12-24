@@ -105,6 +105,20 @@ const POE2_SPECS: Record<string, TranslationAssetSpec> = {
     deltaSize: 25861620,
     endpoint: '/api/patches/poe2/version/v6',
   },
+  v7: {
+    version: 'v7',
+    tag: 'poe2-27643583-v7',
+    assetName: 'poe2-27643583-v7.bin',
+    expectedSize: 46276559,
+    build: '27643583',
+    original: '54E351E41AF084D7A425DD2566285ECE5FF8F0CEED04C5207E1C4E489E69E59F',
+    patched: 'CDB45B74714CE7F3A1D94D4ACD66BA81F45715AFBE6FAFCF6C81908A46CA8C91',
+    patchedSize: 143582975,
+    bundle: 'C493C0E25B30EA2ADE0D66BBAC99F35123E1718C1D710449EAF3A66C30CB9BFF',
+    delta: '7AF5D4CCBA0F6CEE41BA5C03635B8E3D27D959E7DEBA50E4A9304BFB53E65EC1',
+    deltaSize: 25861474,
+    endpoint: '/api/patches/poe2/version/v7',
+  },
 };
 const ASSET_CACHE_TTL_MS = 5 * 60 * 1000;
 const REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
