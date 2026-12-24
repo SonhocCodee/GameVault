@@ -27,6 +27,7 @@ import {
   type DiscordPromptReason,
   type PostUpdateDiscordPrompt,
 } from './community/discord-prompt.js';
+import { NoticeContext, NoticeDialog, useAdminNotice } from './components/AdminNotice.tsx';
 import { Navbar } from './components/Navbar.js';
 import { ChatDock } from './chat/ChatDock.tsx';
 import { GameCard, formatDisplayUrl, getFailedCoverUrls } from './components/GameCard.js';
@@ -1732,7 +1733,10 @@ export default function App() {
     }
   };
 
+  const adminNotice = useAdminNotice(communityModalRequest);
+  const noticeAccount = authStatus?.profile?.uid || 'local';
   return (
+    <NoticeContext.Provider value={adminNotice}>
     <div
       onClickCapture={replayPaperSelection} className="gv-app-shell min-h-screen bg-amd-dark text-amd-text"
       data-view={view}
@@ -2803,6 +2807,10 @@ export default function App() {
           </button>
         </div>
       )}
+      {onboardingChecked && !loading && !firstRunOpen && !electricityIntroPending && !themeIntroPending && !isGamingActive && (
+        <NoticeDialog key={noticeAccount} account={noticeAccount} notice={adminNotice}/>
+      )}
     </div>
+    </NoticeContext.Provider>
   );
 }

@@ -1,0 +1,38 @@
+.gv-notice {
+  background: #141b29;
+  border: 1px solid #806332;
+  border-radius: 18px;
+  color: #f8fafc;
+  padding: 24px;
+  overflow-wrap: anywhere;
+  text-align: left;
+  -webkit-app-region: no-drag;
+}
+dialog.gv-notice {
+  width: min(510px, 92vw);
+  max-height: 85vh;
+  margin: auto;
+  box-sizing: border-box;
+  box-shadow: 0 24px 80px #0008;
+}
+dialog.gv-notice::backdrop { background: #030712bf; backdrop-filter: blur(5px); }
+.gv-notice-label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: #fbbf24;
+  font: 700 13px/1.5 system-ui;
+}
+.gv-notice h2 { margin: 12px 0; font-size: 22px; line-height: 1.3; font-weight: 700; }
+.gv-notice p { margin: 0; white-space: pre-wrap; color: #d6deeb; font-size: 15px; line-height: 1.65; user-select: text; }
+dialog.gv-notice button {
+  display: block;
+  margin: 22px 0 0 auto;
+  padding: 10px 26px;
+  border-radius: 10px;
+  background: #fbbf24;
+  color: #171308;
+  font-weight: 700;
+  cursor: pointer;
+}
+dialog.gv-notice button:hover { background: #fcd34d; }

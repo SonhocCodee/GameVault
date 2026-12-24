@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { CheckCircle2, Download, Monitor, Sparkles, X } from "lucide-react";
 import type { CommunityAdapter } from "../../src/shared/community.ts";
 import { retryTransientRead } from "../../src/shared/http-retry.ts";
+import { NoticeDialog, useAdminNotice } from "../../src/renderer/components/AdminNotice.tsx";
 import { CommunityHub } from "../../src/renderer/community/CommunityHub.tsx";
 import { CommunityHeader } from "./CommunityHeader.tsx";
 import { translations, type Lang } from "./i18n.ts";
@@ -40,6 +41,7 @@ function App() {
     return saved === "en" ? "en" : "vi";
   });
   const [appModalOpen, setAppModalOpen] = useState(false);
+  const notice = useAdminNotice(publicRequest);
   const homeBase = getHomeBaseUrl();
   const t = translations[lang];
 
@@ -81,6 +83,7 @@ function App() {
 
   return (
     <div className="gv-web-shell">
+      <NoticeDialog account="web" notice={notice} english={lang === "en"} />
       <CommunityHeader lang={lang} onChangeLang={handleChangeLang} />
 
       <main className="gv-social-main">

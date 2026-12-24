@@ -751,6 +751,7 @@ function renderDiscordOAuthHtml(
   });
 }
 
+import { parseNoticeDraft, type AdminNotice } from "../../../src/shared/admin-notice.ts";
 import { registerChatRoutes, sendActivityMessages } from "./chat.ts";
 
 export function registerCommunityRoutes(router: Router) {
@@ -766,6 +767,37 @@ export function registerCommunityRoutes(router: Router) {
     });
   registerFollowRoutes(add);
   registerChatRoutes(add);
+
+  add("GET", "/notice", async (_request, env) => {
+    const row = await env.DB.prepare("SELECT value_json FROM app_config WHERE key = 'admin_notice'").first<{value_json: string}>();
+    const notice: AdminNotice | null = row ? JSON.parse(row.value_json) : null;
+    return jsonResponse({
+      notice: notice?.expiresAt && notice.expiresAt <= Date.now() ? null : notice,
+    }, 200, { "Cache-Control": "no-store" });
+  });
+
+  add("PUT", "/admin/notice", async (request, env) => {
+    const user = await requireAdmin(request, env);
+    const draft = parseNoticeDraft(await jsonBody(request, 24576));
+    if (!draft) throw new CommunityError("Kiểm tra tiêu đề, nội dung và thời hạn thông báo.");
+    const publishedAt = Date.now();
+    const notice: AdminNotice = {
+      id: crypto.randomUUID(), title: draft.title, body: draft.body, publishedAt,
+      expiresAt: draft.days ? publishedAt + draft.days * 86400000 : null,
+    };
+    await env.DB.prepare(
+      `INSERT INTO app_config (key, value_json, updated_by) VALUES ('admin_notice', ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_by=excluded.updated_by, updated_at=datetime('now')`
+    ).bind(JSON.stringify(notice), user.uid).run();
+    return jsonResponse({ notice });
+  });
+
+  add("DELETE", "/admin/notice/:id", async (request, env, ctx) => {
+    await requireAdmin(request, env);
+    await env.DB.prepare("DELETE FROM app_config WHERE key='admin_notice' AND json_extract(value_json, '$.id')=?")
+      .bind(ctx.params.id).run();
+    return jsonResponse({ success: true });
+  });
   add("GET", "/config", async (_request, env) =>
     jsonResponse({
       googleClientId: env.WEB_GOOGLE_CLIENT_ID?.split(",")[0]?.trim() || null,

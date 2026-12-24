@@ -1,3 +1,4 @@
+import type { NoticeResponse } from '../../src/shared/admin-notice.ts';
 import type { CommentStickerPack } from '../../src/shared/comment-stickers.ts';
 import type { AdminReleaseCalendarResponse, ReleaseCalendarPeriod, ReleaseVisibility } from '../../src/shared/release-calendar.ts';
 import {
@@ -172,6 +173,16 @@ export function qualifyAdminStickerUrl(
 }
 
 export type TelegramOptions = { bugs: boolean; images: boolean; api: boolean; daily: boolean; hour: number };
+export function fetchNotice() {
+  return apiRequest<NoticeResponse>('/api/community/notice');
+}
+export function publishNotice(draft: {title: string; body: string; days: number}) {
+  return apiRequest<NoticeResponse>('/api/community/admin/notice', { method: 'PUT', body: JSON.stringify(draft) });
+}
+export function withdrawNotice(id: string) {
+  return apiRequest('/api/community/admin/notice/' + encodeURIComponent(id), { method: 'DELETE' });
+}
+
 export function telegramRequest(body?: TelegramOptions | {test: true}) {
   return apiRequest<{ [K in keyof TelegramOptions]: number } & {
     heartbeat: number; completed: number | null; last_error: string; test: number; result: string;

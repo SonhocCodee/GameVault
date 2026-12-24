@@ -1,3 +1,4 @@
+import { NoticeCard } from "../components/AdminNotice.tsx";
 import { DISCORD_ENABLED } from "../../shared/discord.ts";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -4528,6 +4529,7 @@ export function CommunityHub({
               </div>
             </div>
 
+            <NoticeCard />
             {notifications.items.length ? (
               <div className="gv-rank-list">
                 {notifications.items.map((n) => (
