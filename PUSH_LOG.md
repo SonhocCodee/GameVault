@@ -6,6 +6,14 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-24 19:27] — DESKTOP-BU4IIOC — dev → main (tag `v1.0.73`)
+
+- Sửa #19 trong poe2-patch.ts. Khi index gốc, không có backup của build và không có mod khác, cài thủ công sẽ giữ bundle lạ ở Bundles2/0.bundle.GameVault-<uuid>.bak. Không đổi gói v7.
+- Cập nhật changelog, kiểm thử Epic và thông số v7 trong release-script.test.js.
+- 26/26 test PoE2 và release đạt, tsc app + Worker và build đạt. Thử cài/gỡ trên thư mục Epic mô phỏng với index 27643583 và payload v7 thật. Chưa chạy client Epic.
+- Bộ test tổng còn lỗi cloud-covers, community, status-worker và file chưa track worker-discovery-igdb. Theo dõi workflow phát hành.
+
+
 ## [2026-12-24 15:20] — DESKTOP-BU4IIOC — dev → main (tag `v1.0.72`)
 
 - Worker báo thay đổi bài admin qua WebSocket. Desktop nhận popup trong app hoặc thông báo Windows khi chạy nền, tôn trọng cài đặt và chế độ chơi game.

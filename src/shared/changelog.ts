@@ -14,6 +14,14 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.73',
+    date: '2026-12-24',
+    summary: 'Sửa lỗi cài Việt hóa Path of Exile 2 trên Epic khi còn sót tệp 0.bundle.bin.',
+    fixes: [
+      'Nếu index game còn nguyên và chỉ còn một tệp 0.bundle.bin không xác định, bấm Cài Việt hóa để thử lại. GameVault giữ tệp cũ trong Bundles2 dưới tên 0.bundle.GameVault-….bak.',
+    ],
+  },
+  {
     version: '1.0.72',
     date: '2026-12-24',
     summary: 'GameVault tự hiện thông báo mới từ admin ngay trong ứng dụng hoặc qua Windows khi chạy nền.',

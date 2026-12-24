@@ -79,3 +79,41 @@ test('GGG Launcher installs are explicitly rejected as unsupported', async t => 
     },
   );
 });
+
+test('Epic #19 preserves an orphan bundle only on manual install over a stock index', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'poe2-epic-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const root = path.join(dir, 'Bundles2');
+  const mods = path.join(root, 'LibGGPK3');
+  const index = path.join(root, '_.index.bin');
+  const vi = path.join(mods, '0.bundle.bin');
+  await fs.mkdir(mods, { recursive: true });
+  await fs.mkdir(path.join(dir, '.egstore'));
+  await fs.writeFile(path.join(dir, 'PathOfExileEGS.exe'), '');
+  await fs.writeFile(index, 'stock');
+  await fs.writeFile(vi, 'unknown');
+  const hash = b => createHash('sha256').update(b).digest('hex').toUpperCase();
+  const delta = Buffer.concat([Buffer.alloc(8), Buffer.from('patched')]);
+  delta.writeInt32LE(-1);
+  delta.writeInt32LE(7, 4);
+  const payload = Buffer.concat([delta, Buffer.from('bundle')]);
+  const ver = { id: 'v7', build: '27643583', original: hash('stock'), patched: hash('patched'),
+    bundle: hash('bundle'), delta: hash(delta), deltaSize: delta.length,
+    patchedSize: 7, payloadSize: payload.length };
+  const run = (action, data = payload) => managePatch(dir, action, async () => data,
+    async () => {}, undefined, ver, { versions: [ver] });
+  assert.equal(await run('inspect'), 'clean');
+  assert.equal(await run('uninstall'), 'clean');
+  await assert.rejects(run('install', Buffer.alloc(payload.length)), /không đầy đủ/);
+  assert.equal(await fs.readFile(vi, 'utf8'), 'unknown');
+  assert.equal(await run('install'), 'current');
+  const backups = (await fs.readdir(root)).filter(name => name.startsWith('0.bundle.GameVault-'));
+  assert.equal(backups.length, 1);
+  assert.equal(await fs.readFile(vi, 'utf8'), 'bundle');
+  await fs.writeFile(vi, 'foreign');
+  await assert.rejects(run('remove'), /Không ghi đè/);
+  await fs.writeFile(vi, 'bundle');
+  assert.equal(await run('remove'), 'clean');
+  assert.equal(await fs.readFile(index, 'utf8'), 'stock');
+  assert.equal(await fs.readFile(path.join(root, backups[0]), 'utf8'), 'unknown');
+});
