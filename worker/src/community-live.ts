@@ -142,6 +142,7 @@ function normalizeBroadcastComment(raw: unknown, expectedPostId: string): Commun
 export function normalizeBroadcastEvent(raw: unknown): CommunityBroadcastEvent | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const incoming = raw as Record<string, unknown>;
+  if (incoming.type === "admin-notice-changed") return { type: "admin-notice-changed" };
   if (
     incoming.type === "post-deleted" &&
     typeof incoming.postId === "string" &&

@@ -776,7 +776,13 @@ export function registerCommunityRoutes(router: Router) {
     }, 200, { "Cache-Control": "no-store" });
   });
 
-  add("PUT", "/admin/notice", async (request, env) => {
+  const notifyChange = async (env: Parameters<RouteHandler>[1], ctx: Parameters<RouteHandler>[2]) => {
+    const task = broadcastCommunityLiveEvents(env, [{ type: "admin-notice-changed" }], "admin notice");
+    if (ctx.executionCtx?.waitUntil) ctx.executionCtx.waitUntil(task);
+    else await task;
+  };
+
+  add("PUT", "/admin/notice", async (request, env, ctx) => {
     const user = await requireAdmin(request, env);
     const draft = parseNoticeDraft(await jsonBody(request, 24576));
     if (!draft) throw new CommunityError("Kiểm tra tiêu đề, nội dung và thời hạn thông báo.");
@@ -789,6 +795,7 @@ export function registerCommunityRoutes(router: Router) {
       `INSERT INTO app_config (key, value_json, updated_by) VALUES ('admin_notice', ?, ?)
        ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_by=excluded.updated_by, updated_at=datetime('now')`
     ).bind(JSON.stringify(notice), user.uid).run();
+    await notifyChange(env, ctx);
     return jsonResponse({ notice });
   });
 
@@ -796,6 +803,7 @@ export function registerCommunityRoutes(router: Router) {
     await requireAdmin(request, env);
     await env.DB.prepare("DELETE FROM app_config WHERE key='admin_notice' AND json_extract(value_json, '$.id')=?")
       .bind(ctx.params.id).run();
+    await notifyChange(env, ctx);
     return jsonResponse({ success: true });
   });
   add("GET", "/config", async (_request, env) =>

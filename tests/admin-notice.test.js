@@ -7,6 +7,14 @@ test('admin notices are public, protected against unauthorized changes, replacea
   const email = 'admin@example.com';
   const { env, d1 } = await createTestWorkerEnv({ env: { ADMIN_EMAILS: email } });
   t.after(() => d1.sqlite.close());
+  const events = [];
+  env.COMMUNITY_LIVE = {
+    idFromName: name => name,
+    get: () => ({ fetch: async request => {
+      events.push(await request.json());
+      return new Response(null, { status: 204 });
+    } }),
+  };
   const admin = await createTestSessionToken({ uid: 'admin', email, scope: 'admin' });
   const user = await createTestSessionToken({ uid: 'user', email: 'user@example.com' });
   const call = (method, path, body, token) => worker.fetch(new Request('https://example.com/api/community/' + path, {
@@ -27,7 +35,9 @@ test('admin notices are public, protected against unauthorized changes, replacea
   for (const change of [{ title: ' ' }, { body: 'a'.repeat(3001) }, { days: -1 }]) {
     assert.equal((await publish({ ...draft, ...change })).status, 400);
   }
+  assert.deepEqual(events, []);
   const first = (await (await publish(draft)).json()).notice;
+  assert.deepEqual(events, [{ type: 'admin-notice-changed' }]);
   assert.equal(first.title, 'Tin mới');
   assert.equal(first.expiresAt - first.publishedAt, 86400000);
   assert.deepEqual(await read(), first);
@@ -40,5 +50,6 @@ test('admin notices are public, protected against unauthorized changes, replacea
   await remove(first.id, admin);
   assert.deepEqual(await read(), second);
   await remove(second.id, admin);
+  assert.equal(events.length, 4);
   assert.equal(await read(), null);
 });

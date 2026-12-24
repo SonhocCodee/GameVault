@@ -48,6 +48,7 @@ export type CommunityLivePostEvent =
   | CommunityCommentDeleted;
 
 export type CommunityBroadcastEvent =
+  | { type: "admin-notice-changed" }
   | CommunityPostDeleted
   | CommunityNotifyPing
   | CommunityPostLikeUpdated

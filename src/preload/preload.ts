@@ -536,6 +536,11 @@ const electronAPI: ElectronAPI = {
   consumeCommunityNotifyContext: (): Promise<PendingCommunityNotifyContext | null> => {
     return ipcRenderer.invoke('community:consumeNotifyContext');
   },
+  onAdminNotice: (callback) => {
+    const handler = (_event: unknown, notice: import('../shared/admin-notice.ts').AdminNotice | null) => callback(notice);
+    ipcRenderer.on('admin:notice', handler);
+    return () => ipcRenderer.removeListener('admin:notice', handler);
+  },
   onCommunityLiveNotify: (callback: (event: CommunityLiveNotifyEvent) => void) => {
     const handler = (_event: any, payload: CommunityLiveNotifyEvent) => callback(payload);
     ipcRenderer.on('community:live-notify', handler);

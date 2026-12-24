@@ -6,6 +6,13 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-24 15:20] — DESKTOP-BU4IIOC — dev → main (tag `v1.0.72`)
+
+- Worker báo thay đổi bài admin qua WebSocket. Desktop nhận popup trong app hoặc thông báo Windows khi chạy nền, tôn trọng cài đặt và chế độ chơi game.
+- Thay đổi admin-notice-monitor, community-notifications, main, preload, AdminNotice, community-live, routes/community, changelog và kiểm thử.
+- Build app và kiểm tra TypeScript app/Worker đạt. 50/50 kiểm thử liên quan đạt. Chưa thử thông báo Windows thực tế trên bản cài.
+- Theo dõi workflow phát hành và kiểm tra popup bằng bài tiếp theo. Không cần thay gói VH v7.
+
 ## [2026-12-24 15:00] — DESKTOP-BU4IIOC — dev → main (tag `v1.0.71`)
 
 - Gộp thông báo quản trị từ dev và VH PoE2 v7 cho build 27643583. Chọn Deutsch để bật tiếng Việt, English giữ bản gốc.

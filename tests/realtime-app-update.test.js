@@ -318,6 +318,11 @@ describe('Real-time App Update Push', () => {
       assert.equal(createdSockets.length, 1);
       assert.equal(createdSockets[0].closed, false);
 
+      let signals = 0;
+      configureCommunityNotifications({ onAdminNoticeChange: () => signals++ });
+      createdSockets[0].onmessage({ data: JSON.stringify({ type: 'admin-notice-changed' }) });
+      assert.equal(signals, 1);
+
       // Incoming app-update dispatches onAppUpdate
       createdSockets[0].onmessage({
         data: JSON.stringify({

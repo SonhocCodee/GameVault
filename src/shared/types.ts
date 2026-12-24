@@ -1041,6 +1041,7 @@ export interface ElectronAPI {
   onCommunityNotifyOpen?(callback: () => void): () => void;
   consumeCommunityNotifyOpen?: () => Promise<boolean>;
   consumeCommunityNotifyContext?: () => Promise<PendingCommunityNotifyContext | null>;
+  onAdminNotice?(callback: (notice: import('./admin-notice.ts').AdminNotice | null) => void): () => void;
   onCommunityLiveNotify?(callback: (event: CommunityLiveNotifyEvent) => void): () => void;
   onHighlightPrompt?(callback: (payload: HighlightPromptPayload) => void): () => void;
   consumeHighlightPrompt?(): Promise<HighlightPromptPayload | null>;
