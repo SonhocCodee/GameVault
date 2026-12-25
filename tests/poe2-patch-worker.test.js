@@ -362,7 +362,7 @@ test('authenticated catalog isolates game builds and selects compatible packages
   assert.equal((await worker.fetch(new Request(url), env)).status, 401);
   const res = await worker.fetch(new Request(url, { headers: { Authorization: 'Bearer ' + token } }), env);
   const versions = parsePoe2Catalog((await res.json()).versions);
-  const [first, second, third, fourth, fifth, sixth, seventh] = versions;
+  const [first, second, third, fourth, fifth, sixth, seventh, eighth] = versions;
   assert.equal(selectPoe2Version(versions, first.patched).target.id, second.id);
   assert.equal(selectPoe2Version(versions, third.original).target.id, 'v5');
   assert.equal(selectPoe2Version(versions, third.patched).target.id, 'v5');
@@ -371,10 +371,13 @@ test('authenticated catalog isolates game builds and selects compatible packages
   assert.notEqual(fifth.patched, fourth.patched);
   assert.equal(selectPoe2Version(versions, fourth.patched).target.id, 'v5');
   assert.equal(sixth.build, '27643583');
-  assert.equal(selectPoe2Version(versions, sixth.original).target.id, 'v7');
-  assert.equal(selectPoe2Version(versions, sixth.patched).target.id, 'v7');
+  assert.equal(selectPoe2Version(versions, sixth.original).target.id, 'v8');
+  assert.equal(selectPoe2Version(versions, sixth.patched).target.id, 'v8');
   assert.equal(seventh.original, sixth.original);
-  assert.equal(selectPoe2Version(versions, seventh.patched).target.id, 'v7');
+  assert.equal(selectPoe2Version(versions, seventh.patched).target.id, 'v8');
+  assert.equal(eighth.original, seventh.original);
+  assert.notEqual(eighth.patched, seventh.patched);
+  assert.equal(selectPoe2Version(versions, eighth.patched).target.id, 'v8');
   assert.equal(selectPoe2Version(versions, 'unknown'), null);
   assert.equal(parsePoe2Catalog([{ ...third, endpoint: 'https://example.com' }]), null);
   assert.equal(parsePoe2Catalog([{ ...third, build: '../invalid' }]), null);

@@ -166,13 +166,12 @@ export function VietnamesePatch() {
       <p className="mt-4 text-sm leading-6">Gồm kỹ năng, trang bị, nhiệm vụ và hội thoại. Nội dung mới hoặc đã thay đổi có thể còn tiếng Anh.</p>
       <aside aria-label="Cách bật tiếng Việt" className="mt-4 space-y-1 rounded-xl border border-sky-400/30 bg-sky-400/10 p-4 text-sm leading-6">
         <h4 className="font-semibold text-sky-200">Cách bật tiếng Việt{versionId && ` · ${versionId}`}</h4>
-        {versionId && /^v[1-6]$/.test(versionId) ? (
-          <p>Bản này dùng ô <strong>English</strong>. Sau khi cài, mở <strong>Options → Language</strong>, chọn <strong>English</strong> rồi khởi động lại game.</p>
+        {versionId === 'v7' ? (
+          <p>Riêng v7 dùng <strong>Deutsch</strong>. Hãy cập nhật lên v8 để dùng cửa hàng tiếng Anh.</p>
         ) : (
           <>
-            <p>Sau khi cài hoặc cập nhật lên v7, mở <strong>Options → Language</strong> ở màn hình đăng nhập. Chọn <strong>Deutsch (German)</strong>, lưu và khởi động lại game.</p>
-            <p>Muốn chơi tiếng Anh, chọn lại <strong>English</strong> rồi khởi động lại game. Không cần gỡ Việt hóa.</p>
-            {!versionId && <p>Với bản v6 trở về trước, chọn <strong>English</strong> để bật tiếng Việt.</p>}
+            <p>Sau khi cài, ở màn hình đăng nhập mở <strong>Options → Language</strong>, chọn <strong>English</strong>, lưu và khởi động lại game.</p>
+            <p>Nếu vừa cập nhật từ v7, đổi <strong>Deutsch</strong> sang <strong>English</strong> để chơi bằng tiếng Việt và xem cửa hàng online bằng tiếng Anh.</p>
           </>
         )}
         <p className="text-sky-100">Đổi ngôn ngữ game, giữ nguyên mục Chat Language.</p>

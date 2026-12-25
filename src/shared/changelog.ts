@@ -14,6 +14,14 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.74',
+    date: '2026-12-25',
+    summary: 'Việt hóa Path of Exile 2 v8 dùng ô English để cửa hàng online hiển thị tiếng Anh.',
+    fixes: [
+      'Sau khi cài v8, đổi Deutsch sang English trong Options → Language ở màn hình đăng nhập, lưu và khởi động lại game. Giữ nguyên Chat Language.',
+    ],
+  },
+  {
     version: '1.0.73',
     date: '2026-12-24',
     summary: 'Sửa lỗi cài Việt hóa Path of Exile 2 trên Epic khi còn sót tệp 0.bundle.bin.',

@@ -6,6 +6,12 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-25 20:31] —  — dev → main (tag v1.0.74)
+
+- PoE2 v8 cho build 27643583 chuyển Việt hóa từ Deutsch sang English để cửa hàng online dùng tiếng Anh. Giữ 150 mục dịch mới của v7. Đã tải gói lên kho riêng VietHoa và đối chiếu SHA-256.
+- Cập nhật catalog Worker, hướng dẫn VietnamesePatch, changelog, phiên bản và kiểm thử.
+- Đạt 26/26 test, TypeScript app và Worker, build app, đọc lại 872/872 tệp. Đã thử nâng cấp, gỡ và cài mới trên bản sao. Máy này đã nâng lên v8 và chọn English. Chưa kiểm tra shop trong game.
+
 ## [2026-12-24 19:27] — DESKTOP-BU4IIOC — dev → main (tag `v1.0.73`)
 
 - Sửa #19 trong poe2-patch.ts. Khi index gốc, không có backup của build và không có mod khác, cài thủ công sẽ giữ bundle lạ ở Bundles2/0.bundle.GameVault-<uuid>.bak. Không đổi gói v7.

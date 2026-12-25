@@ -34,14 +34,14 @@ test('parseArgs parses flags and values', () => {
   assert.throws(() => parseArgs(['--patch']), /Thieu duong dan/);
 });
 
-test('parseLatestPoe2Spec selects the v7 Worker release over the embedded fallback', () => {
+test('parseLatestPoe2Spec selects the v8 Worker release over the embedded fallback', () => {
   const spec = parseLatestPoe2Spec(REPO_ROOT);
-  assert.equal(spec.version, 'v7');
-  assert.equal(spec.tag, 'poe2-27643583-v7');
-  assert.equal(spec.assetName, 'poe2-27643583-v7.bin');
-  assert.equal(spec.expectedSize, 46276559);
-  assert.equal(spec.payloadSize, 46276559);
-  assert.equal(spec.deltaSize, 25861474);
+  assert.equal(spec.version, 'v8');
+  assert.equal(spec.tag, 'poe2-27643583-v8');
+  assert.equal(spec.assetName, 'poe2-27643583-v8.bin');
+  assert.equal(spec.expectedSize, 44027011);
+  assert.equal(spec.payloadSize, 44027011);
+  assert.equal(spec.deltaSize, 25861657);
 });
 
 test('verifyPatchPayload rejects wrong length and wrong hash', () => {
