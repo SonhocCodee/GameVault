@@ -172,7 +172,7 @@ export function classifyPoe2State(
   throw Error(MISMATCH_ERROR);
 }
 
-export type PatchAction = 'detect' | 'inspect' | 'install' | 'remove' | 'upgrade';
+export type PatchAction = 'restore' | 'detect' | 'inspect' | 'install' | 'remove' | 'upgrade';
 
 let busy = false;
 
@@ -273,6 +273,45 @@ export async function managePatch(
 
     const knownPatched = new Set<string>([targetVer.patched, ...(extraKnown?.patched || [])]);
     if (indexHash !== original && !knownPatched.has(indexHash)) {
+      if (platform === 'Epic') {
+        details.push('Kích thước index: ' + src.length);
+        if (hasVi?.isFile()) details.push('SHA256 bundle VH: ' + sha(await fs.readFile(vi)));
+        // Only offer an explicit restore from a catalog-verified local copy.
+        // Never use the unrecognized index as delta input or as a clean backup.
+        if (!hasBackup && hasVi?.isFile() && targetVer.original && targetVer.build) {
+          const candidates = [index + '.bak', index + '.backup', index + '.original'];
+          for (const candidate of candidates) {
+            const info = await stat(candidate);
+            if (!info?.isFile() || info.size > 512 * 1024 * 1024) continue;
+            const clean = await fs.readFile(candidate);
+            if (sha(clean) !== original) continue;
+            if (action !== 'restore') {
+              const message = 'Tìm thấy ' + path.basename(candidate) + ' khớp SHA gốc của build ' + targetVer.build +
+                '. Chỉ khôi phục nếu game đang dùng build này. GameVault sẽ lưu riêng index hiện tại trong Bundles2. ' +
+                'Nếu không chắc, hãy dùng Verify trong Epic rồi bấm Kiểm tra lại.';
+              throw Object.assign(Error(message), { canRestore: true });
+            }
+            await closed();
+            await ensureFreeSpace(root);
+            const id = randomUUID();
+            const saved = path.join(root, '_.index.before-restore-' + id + '.bak');
+            const temp = path.join(root, TEMP_PREFIX + id + '.tmp');
+            try {
+              await fs.writeFile(temp, clean, { flag: 'wx' });
+              await check(temp, original);
+              await fs.writeFile(saved, src, { flag: 'wx' });
+              await check(saved, indexHash);
+              await closed();
+              await check(index, indexHash);
+              await fs.rename(temp, index);
+              return 'clean';
+            } finally {
+              await fs.rm(temp, { force: true }).catch(() => {});
+            }
+          }
+        }
+        throw Error('Index Epic chưa khớp. Thoát game, mở Epic Games Launcher → Library → Path of Exile 2 → … → Manage → Verify. Khi hoàn tất, bấm Kiểm tra lại. Nếu vẫn lỗi, hãy gửi báo lỗi để kiểm tra bản game. Không ghi đè.');
+      }
       throw Error('Index game không khớp bản hỗ trợ. Game có thể vừa cập nhật hoặc đã bị chỉnh sửa. Không ghi đè.');
     }
 
@@ -300,7 +339,7 @@ export async function managePatch(
     );
     const publicState: Poe2PatchState = internalState === 'recoverable' || internalState === 'orphaned' ? 'clean' : internalState;
 
-    if (action === 'inspect' || action === 'detect') return publicState;
+    if (action === 'inspect' || action === 'detect' || action === 'restore') return publicState;
     // Uninstall is idempotent. Use the same verification as manual removal
     // without reading the large index and bundle twice for a separate inspect.
     if (action === 'uninstall') {

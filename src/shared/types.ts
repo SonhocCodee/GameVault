@@ -939,11 +939,11 @@ export interface ElectronAPI {
   saveSettings?(settings: AppSettingsPatch): Promise<AppSettings>;
   testStorageConnection?(settings?: Partial<AppSettings>): Promise<{ ok: boolean; error?: string }>;
   poe2Patch(
-    action: 'detect' | 'inspect' | 'install' | 'remove' | 'upgrade',
+    action: 'restore' | 'recheck' | 'detect' | 'inspect' | 'install' | 'remove' | 'upgrade',
     dir: string,
   ): Promise<
     | null
-    | { error: string; dir?: string; diagnostic?: string }
+    | { error: string; dir?: string; diagnostic?: string; canRestore?: boolean }
     | { dir: string; installed: boolean; outdated?: boolean; versionId?: string; payloadSize?: number }
   >;
   onPoe2PatchProgress?(cb: (progress: Poe2PatchProgress) => void): () => void;

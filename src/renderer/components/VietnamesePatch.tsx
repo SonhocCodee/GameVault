@@ -27,6 +27,7 @@ function formatProgressText(progress: Poe2PatchProgress, fallbackSize: number): 
 export function VietnamesePatch() {
   const [dir, setDir] = useState('');
   const [versionId, setVersionId] = useState('');
+  const [recovery, setRecovery] = useState<'restore' | 'recheck' | null>(null);
   const [installed, setInstalled] = useState(false);
   const [outdated, setOutdated] = useState(false);
   const [payloadSize, setPayloadSize] = useState(DEFAULT_PAYLOAD_SIZE);
@@ -49,6 +50,7 @@ export function VietnamesePatch() {
       if (!dir || !payload?.dir) return;
       if (dir.trim().toLowerCase() === payload.dir.trim().toLowerCase()) {
         setVersionId('');
+        setRecovery(null);
         setInstalled(true);
         setOutdated(false);
         setDiagnostic('');
@@ -65,6 +67,7 @@ export function VietnamesePatch() {
         if (cancelled || !response) return;
         if ('error' in response) {
           if (response.dir) setDir(response.dir);
+          setRecovery(response.canRestore ? 'restore' : 'recheck');
           setInstalled(false);
           setOutdated(false);
           setDiagnostic(response.diagnostic || '');
@@ -98,7 +101,7 @@ export function VietnamesePatch() {
     };
   }, []);
 
-  async function run(action: 'detect' | 'inspect' | 'install' | 'remove' | 'upgrade') {
+  async function run(action: 'restore' | 'recheck' | 'detect' | 'inspect' | 'install' | 'remove' | 'upgrade') {
     setDiagnostic('');
     setBusy(true);
     setMessage('');
@@ -113,15 +116,10 @@ export function VietnamesePatch() {
       }
       if ('error' in response) {
         setVersionId('');
-        if (action === 'inspect') {
-          setDir('');
-          setInstalled(false);
-          setOutdated(false);
-        } else if (action === 'detect' && response.dir) {
-          setDir(response.dir);
-          setInstalled(false);
-          setOutdated(false);
-        }
+        setDir(response.dir || '');
+        setInstalled(false);
+        setOutdated(false);
+        setRecovery(response.canRestore ? 'restore' : 'recheck');
         setDiagnostic(response.diagnostic || '');
         setMessage(response.error);
         return;
@@ -129,12 +127,13 @@ export function VietnamesePatch() {
       const nextOutdated = Boolean(response.outdated);
       setVersionId(response.versionId ?? '');
       setDir(response.dir);
+      setRecovery(null);
       setInstalled(response.installed);
       setOutdated(nextOutdated);
       if (typeof response.payloadSize === 'number' && response.payloadSize > 0) {
         setPayloadSize(response.payloadSize);
       }
-      if (action === 'inspect' || action === 'detect') {
+      if (['inspect', 'detect', 'restore', 'recheck'].includes(action)) {
         setMessage(
           nextOutdated
             ? 'Có bản Việt hóa mới! Bấm "Cập nhật Việt hóa" để nâng cấp.'
@@ -189,7 +188,20 @@ export function VietnamesePatch() {
         >
           <FolderOpen size={17}/>{dir ? 'Đổi thư mục' : 'Chọn thư mục game'}
         </button>
-        {outdated ? (
+        {recovery && dir ? (
+          <>
+            <button type="button" disabled={busy || detecting} onClick={() => run('recheck')}
+              className="flex items-center gap-2 rounded-xl border border-amd-border px-4 py-3 text-sm font-semibold disabled:opacity-50">
+              <RefreshCw size={17}/>Kiểm tra lại
+            </button>
+            {recovery === 'restore' && (
+              <button type="button" disabled={busy || detecting} onClick={() => run('restore')}
+                className="rounded-xl bg-amd-red px-5 py-3 text-sm font-bold disabled:opacity-40">
+                Khôi phục index gốc
+              </button>
+            )}
+          </>
+        ) : outdated ? (
           <>
             <button
               disabled={!dir || busy || detecting}

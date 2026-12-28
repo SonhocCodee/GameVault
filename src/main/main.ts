@@ -1678,7 +1678,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
         });
         if (result.canceled || !result.filePaths[0]) return null;
         selectedPoe2Dir = result.filePaths[0];
-      } else if (!selectedPoe2Dir || requestedDir !== selectedPoe2Dir || !['install','remove','upgrade'].includes(action)) {
+      } else if (!selectedPoe2Dir || requestedDir !== selectedPoe2Dir || !['install','remove','upgrade','restore','recheck'].includes(action)) {
         return {error: 'Vui lòng chọn lại thư mục game.'};
       }
       const dir = selectedPoe2Dir;
@@ -1691,7 +1691,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
       let selected = targetVer;
       const state = await managePatch(
         dir,
-        action,
+        action === 'recheck' ? 'inspect' : action,
         (ver) => loadPoe2Patch(ver, emitProgress),
         undefined,
         emitProgress,
@@ -1712,7 +1712,12 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
         payloadSize: selected.payloadSize,
       };
     } catch(e) {
-      return { diagnostic: patchDiagnostic(e), error: e instanceof Error ? e.message : 'Không xử lý được gói Việt hóa.' };
+      return {
+        dir: selectedPoe2Dir || undefined,
+        canRestore: e instanceof Error && 'canRestore' in e && e.canRestore === true,
+        diagnostic: patchDiagnostic(e),
+        error: e instanceof Error ? e.message : 'Không xử lý được gói Việt hóa.',
+      };
     }
   });
 

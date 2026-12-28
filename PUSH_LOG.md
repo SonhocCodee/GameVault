@@ -6,6 +6,12 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-28 22:10] —  — dev
+
+- PoE2 Epic #21: thêm Kiểm tra lại sau Verify, ghi kích thước index và SHA bundle vào báo lỗi. Cho phép khôi phục thủ công từ bản sao cục bộ đúng SHA gốc, lưu riêng index cũ. Sửa poe2-patch, IPC, VietnamesePatch và test diagnostics.
+- TypeScript và build đạt, 27/27 test PoE2 và release đạt. Thử khôi phục, cài và gỡ v8 thật trên thư mục Epic mô phỏng. npm test đạt 1172/1179, lỗi ở cloud-covers, community, status-worker và worker-discovery-igdb (file chưa track).
+- Chưa có index thật của #21 để kiểm tra. Không thêm SHA lạ vào catalog. Chưa tạo tag phát hành.
+
 ## [2026-12-25 20:31] —  — dev → main (tag v1.0.74)
 
 - PoE2 v8 cho build 27643583 chuyển Việt hóa từ Deutsch sang English để cửa hàng online dùng tiếng Anh. Giữ 150 mục dịch mới của v7. Đã tải gói lên kho riêng VietHoa và đối chiếu SHA-256.

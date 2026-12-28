@@ -117,3 +117,44 @@ test('Epic #19 preserves an orphan bundle only on manual install over a stock in
   assert.equal(await fs.readFile(index, 'utf8'), 'stock');
   assert.equal(await fs.readFile(path.join(root, backups[0]), 'utf8'), 'unknown');
 });
+
+test('Epic with leftover translation only restores a verified copy on request', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'poe2-epic-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const root = path.join(dir, 'Bundles2');
+  const mods = path.join(root, 'LibGGPK3');
+  await fs.mkdir(mods, { recursive: true });
+  await fs.writeFile(path.join(dir, 'PathOfExileEGS.exe'), '');
+  const index = path.join(root, '_.index.bin');
+  const vi = path.join(mods, '0.bundle.bin');
+  await fs.writeFile(index, 'outside patch');
+  await fs.writeFile(vi, 'old translation');
+  const sha = data => createHash('sha256').update(data).digest('hex').toUpperCase();
+  const ver = { id: 'v8', build: '27643583', original: sha('stock'), patched: sha('patched'), bundle: sha('new') };
+  const run = (action, closed = async () => {}) => managePatch(dir, action,
+    () => assert.fail('no download during recovery'), closed, undefined, ver);
+  await assert.rejects(run('inspect'), error => {
+    assert.match(error.message, /Verify/);
+    assert.ok(patchDiagnostic(error).includes(sha('old translation')));
+    return true;
+  });
+  await fs.writeFile(index + '.bak', 'wrong');
+  await assert.rejects(run('restore'), /Verify/);
+  await fs.writeFile(index + '.bak', 'stock');
+  await assert.rejects(run('inspect'), error => error.canRestore === true);
+  await assert.rejects(run('install'), error => error.canRestore === true);
+  assert.equal(await fs.readFile(index, 'utf8'), 'outside patch');
+  let checks = 0;
+  await assert.rejects(run('restore', async () => {
+    if (++checks === 2) await fs.writeFile(index, 'changed');
+  }), /không khớp/);
+  assert.equal(await fs.readFile(index, 'utf8'), 'changed');
+  assert.equal(await run('restore'), 'clean');
+  assert.equal(await run('inspect'), 'clean');
+  assert.equal(await fs.readFile(index, 'utf8'), 'stock');
+  assert.equal(await fs.readFile(vi, 'utf8'), 'old translation');
+  const files = await fs.readdir(root);
+  const saved = files.filter(name => name.startsWith('_.index.before-restore-'));
+  assert.ok((await Promise.all(saved.map(name => fs.readFile(path.join(root, name), 'utf8')))).includes('changed'));
+  assert.ok(!files.some(name => name.endsWith('.tmp')));
+});
