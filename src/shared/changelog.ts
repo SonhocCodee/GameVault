@@ -14,6 +14,16 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.75',
+    date: '2026-12-29',
+    summary: 'Sửa lỗi GameVault không tự chạy khi đăng nhập Windows.',
+    fixes: [
+      'Bản portable dùng đúng file bạn đã tải về để khởi động cùng Windows.',
+      'Khi bạn bật tự khởi động, GameVault kiểm tra và sửa lối tắt bị thiếu hoặc trỏ sai mỗi lần mở ứng dụng.',
+      'Giữ nguyên lựa chọn của bạn nếu bạn đã tắt tự khởi động.',
+    ],
+  },
+  {
     version: '1.0.74',
     date: '2026-12-25',
     summary: 'Việt hóa Path of Exile 2 v8 dùng ô English để cửa hàng online hiển thị tiếng Anh.',

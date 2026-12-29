@@ -208,15 +208,12 @@ import {
   maskSettingsSecrets,
   MASK_SECRET,
   testStorageConnection,
-  toggleAppStartup,
-  applyDefaultAppStartup,
   applyDefaultFpsPublicSharing,
   applyDefaultPsuSilver,
   repairWindowsAppShortcuts,
   getPlaytimeWatchStatus,
   togglePlaytimeWatch,
   ensurePlaytimeWatch,
-  type AppStartupLaunchInfo,
 } from './settings.js';
 import {
   initAutoUpdater,
@@ -625,23 +622,19 @@ function resolveAppIcon(): Electron.NativeImage | undefined {
   return undefined;
 }
 
-function repairPackagedWindowsShortcuts(appStartupEnabled?: boolean): void {
+function repairPackagedWindowsShortcuts(appStartupEnabled: boolean): void {
   if (process.platform !== 'win32' || !app.isPackaged) return;
-  const appDataDir = process.env.APPDATA || '';
-  if (!appDataDir) return;
-  try {
-    repairWindowsAppShortcuts({
-      appDataDir,
-      exePath: app.getPath('exe'),
-      appUserModelId: WINDOWS_APP_USER_MODEL_ID,
-      appStartupEnabled,
-      readShortcutLink: (shortcutPath) => shell.readShortcutLink(shortcutPath),
-      writeShortcutLink: (shortcutPath, operation, options) =>
-        shell.writeShortcutLink(shortcutPath, operation, options),
-    });
-  } catch (err) {
-    console.warn('[main] Failed to repair Windows shortcuts:', err);
-  }
+  // electron-builder extracts portable apps to a temporary directory.
+  const exePath = process.env.PORTABLE_EXECUTABLE_FILE || app.getPath('exe');
+  repairWindowsAppShortcuts({
+    appDataDir: app.getPath('appData'),
+    exePath,
+    appUserModelId: WINDOWS_APP_USER_MODEL_ID,
+    appStartupEnabled,
+    readShortcutLink: (shortcutPath) => shell.readShortcutLink(shortcutPath),
+    writeShortcutLink: (shortcutPath, operation, options) =>
+      shell.writeShortcutLink(shortcutPath, operation, options),
+  });
 }
 
 function createTray(): void {
@@ -668,29 +661,6 @@ function createTray(): void {
   refreshTrayMenu();
   tray.on('click', () => lifecycle.showMainWindow());
   lifecycle.setHasTray(true);
-}
-
-/** Launch details for the Windows Startup shortcut (dev vs packaged differ). */
-function getAppStartupLaunchInfo(): AppStartupLaunchInfo {
-  const iconPath = path.join(__dirname, '../assets/icon.ico');
-  if (app.isPackaged) {
-    const exePath = app.getPath('exe');
-    return {
-      targetPath: exePath,
-      args: '--hidden',
-      workingDir: path.dirname(exePath),
-      iconPath: exePath,
-    };
-  }
-  // Dev: mirror the user's desktop shortcut (electron.exe <appDir> --hidden).
-  // No quotes around the path — the lnk builder wraps the whole script in a
-  // double-quoted powershell -Command, raw quotes would terminate it early
-  return {
-    targetPath: process.execPath,
-    args: `${app.getAppPath()} --hidden`,
-    workingDir: app.getAppPath(),
-    iconPath: fs.existsSync(iconPath) ? iconPath : undefined,
-  };
 }
 
 function createWindow(startHidden: boolean = false): BrowserWindow {
@@ -1504,6 +1474,10 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     if (patch.vaultRoot && patch.vaultRoot !== getSetting('save_vault_root')) {
       patch.vaultRoot = ensureUsableStorageFolder(patch.vaultRoot, 'thư mục Save Vault');
     }
+    if (patch.appStartupEnabled !== undefined &&
+        patch.appStartupEnabled !== loadAppSettings().appStartupEnabled) {
+      repairPackagedWindowsShortcuts(patch.appStartupEnabled);
+    }
     const updated = saveAppSettings(patch);
     persistDevicePreferences(app.getPath('userData'));
     const f6 = getF6CaptureManager();
@@ -1540,9 +1514,6 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     }
     if (patch.highlightCaptureEnabled !== undefined) {
       updateHighlightCaptureConfig(updated);
-    }
-    if (patch.appStartupEnabled !== undefined && app.isPackaged) {
-      toggleAppStartup(updated.appStartupEnabled, getAppStartupLaunchInfo()).catch(() => {});
     }
     if (patch.playtimeWatchEnabled !== undefined && app.isPackaged) {
       togglePlaytimeWatch(updated.playtimeWatchEnabled).catch(() => {});
@@ -1622,8 +1593,16 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   });
 
   ipcMain.handle('settings:toggleAppStartup', async (_event, enable: boolean) => {
-    if (!app.isPackaged) return false;
-    return toggleAppStartup(enable, getAppStartupLaunchInfo());
+    if (!app.isPackaged || process.platform !== 'win32') return false;
+    try {
+      repairPackagedWindowsShortcuts(enable);
+      saveAppSettings({ appStartupEnabled: enable });
+      persistDevicePreferences(app.getPath('userData'));
+      return true;
+    } catch (err) {
+      console.warn('[main] Startup setting failed:', err);
+      return false;
+    }
   });
 
   ipcMain.handle('ptwatch:getStatus', async () => {
@@ -2175,9 +2154,6 @@ app.whenReady().then(() => {
   // Settings must be known before the window exists: auto-start launches
   // with --hidden and the window then opens straight into the tray
   const appSettings = loadAppSettings();
-  if (app.isPackaged && applyDefaultAppStartup(getAppStartupLaunchInfo())) {
-    appSettings.appStartupEnabled = true;
-  }
   if (applyDefaultFpsPublicSharing()) {
     appSettings.fpsAutoCaptureEnabled = true;
     appSettings.fpsAutoShareEnabled = true;
@@ -2197,7 +2173,11 @@ app.whenReady().then(() => {
 
   // Repair Windows Start Menu / Startup shortcuts before creating the window
   // so taskbar icon resolution never falls back to a stale Electron.lnk
-  repairPackagedWindowsShortcuts(appSettings.appStartupEnabled);
+  try {
+    repairPackagedWindowsShortcuts(appSettings.appStartupEnabled);
+  } catch (err) {
+    console.warn('[main] Failed to repair Windows shortcuts:', err);
+  }
 
   createTray();
   lifecycle.initStartup(startHidden);
@@ -2295,17 +2275,6 @@ app.whenReady().then(() => {
       }),
     }
   );
-
-  // Re-ensure the Startup shortcut exists (e.g. after a folder cleanup) — packaged only,
-  // so dev runs never hijack Windows Startup with electron.exe
-  if (app.isPackaged && appSettings.appStartupEnabled) {
-    toggleAppStartup(true, getAppStartupLaunchInfo())
-      .then((ok) => {
-        console.log(`[main] Startup shortcut ensured: ${ok}`);
-        if (ok) repairPackagedWindowsShortcuts(appSettings.appStartupEnabled);
-      })
-      .catch((err) => console.warn('[main] Startup ensure failed:', err));
-  }
 
   // Playtime watchdog: keep the Startup shortcut fresh and the background
   // counter running (its mutex dedupes instances) — it counts playtime
