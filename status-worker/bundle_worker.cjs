@@ -160,21 +160,20 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       <section id="tab-profile">
         <div class="p-6 sm:p-8 rounded-2xl gv-card">
           <div id="auth-guest">
-            <div class="max-w-lg mx-auto my-4 p-6 sm:p-8 rounded-2xl bg-gradient-to-b from-[#ff2a44]/[0.09] to-[#13161f]/60 border border-[#ff2a44]/30 text-center">
-              <div class="w-12 h-12 rounded-2xl bg-[#ff2a44]/15 border border-[#ff2a44]/35 text-[#ff6b7d] inline-grid place-items-center mb-4">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
-              </div>
-              <h1 class="text-xl sm:text-2xl font-extrabold text-white mb-2" data-i18n="loginTitle">Đăng nhập tài khoản GameVault</h1>
-              <p class="text-slate-400 text-xs sm:text-sm leading-relaxed mb-5" data-i18n="loginDesc">
-                Đăng nhập bằng tài khoản Google đã liên kết với ứng dụng GameVault để xem thư viện game, tổng giờ chơi, cấu hình PC hoặc xóa vĩnh viễn tài khoản của bạn.
-              </p>
-
-              <div id="google-btn-wrap" class="flex justify-center my-4 min-h-[44px]">
-                <button type="button" id="google-custom-btn" class="inline-flex items-center justify-center gap-2.5 bg-white text-[#1f1f1f] border border-[#747775] rounded-full px-6 py-2.5 text-sm font-semibold cursor-pointer shadow hover:bg-slate-100 transition-all">
-                  <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/></svg>
-                  <span data-i18n="googleBtnLabel">Đăng nhập bằng Google</span>
-                </button>
-              </div>
+            <style>
+              #tab-profile > .gv-card:has(> #auth-guest:not(.hidden)) { background:none; border:0; padding:0; box-shadow:none }
+              #auth-guest { max-width:432px; margin:clamp(24px,7vh,80px) auto; text-align:center; padding:32px clamp(16px,5vw,36px); border:1px solid #34303f; border-radius:24px; background:radial-gradient(ellipse at top,#ff2a4421,transparent 60%),#131620; box-shadow:0 24px 56px #0004 }
+              #auth-guest h1 { font-size:24px; font-weight:750; letter-spacing:-.025em; margin:16px 0 8px }
+              #google-btn-wrap { display:flex; justify-content:center; color-scheme:light; min-height:40px; margin:24px auto; align-items:center }
+              #google-note { border-top:1px solid #ffffff19; padding-top:18px; line-height:1.7 }
+              #google-note a { color:#fda4af }
+              #auth-error:empty { display:none }
+            </style>
+            <div>
+              <svg aria-hidden="true" style="margin:auto;background:#ff2a441a;border:1px solid #ff627744;border-radius:16px;padding:13px" width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#ff6b7d" stroke-width="1.8" stroke-linecap="round"><path d="M7 5h10q4 0 5 12c0 3-3 3-5 0l-1-1H8l-1 1c-2 3-5 3-5 0Q3 5 7 5Z M6 10h4m-2-2v4m7-1h.1M18 9h.1"/></svg>
+              <h1 data-i18n="loginTitle">Đăng nhập GameVault</h1>
+              <p class="text-slate-400" style="font-size:14px;line-height:1.6" data-i18n="loginDesc">Dùng tài khoản Google đã liên kết để xem thư viện game, giờ chơi và hồ sơ của bạn.</p>
+              <div id="google-btn-wrap"><button type="button" id="google-custom-btn" class="text-slate-400" data-i18n="retryBtn" hidden>Thử lại</button></div>
               <p id="google-note" class="text-xs text-slate-400" data-i18n-html="loginLegalNote">
                 Xem <a href="/privacy" class="text-[#ff6b7d] underline">Chính sách bảo mật</a> &amp; <a href="/terms" class="text-[#ff6b7d] underline">Điều khoản dịch vụ</a> trước khi đăng nhập.
               </p>
@@ -320,7 +319,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     let activeUserName = '';
     let activeUserAvatar = '';
     let activeUserEmail = '';
-    let gsiReady = false;
+
     let currentLang = localStorage.getItem('gamevault.web.lang') === 'en' ? 'en' : 'vi';
 
     const enDict = {
@@ -336,8 +335,8 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       retryBtn: 'Retry',
       tabProfile: 'Sign in / Profile',
       tabIntro: 'Overview & Rankings',
-      loginTitle: 'Sign in to your GameVault Account',
-      loginDesc: 'Sign in with the Google account linked to GameVault to inspect your game library, playtime stats, PC hardware profiles, or permanently delete your account.',
+      loginTitle: 'Sign in to GameVault',
+      loginDesc: 'Use your linked Google account to view your library, playtime and profile.',
       googleBtnLabel: 'Sign in with Google',
       loginLegalNote: 'Review our <a href="/privacy" class="text-[#ff6b7d] underline">Privacy Policy</a> &amp; <a href="/terms" class="text-[#ff6b7d] underline">Terms of Service</a> before signing in.',
       statTotalGames: 'Total Games',
@@ -781,16 +780,19 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
                 }
               },
             });
-            $('google-btn-wrap').innerHTML = '';
-            window.google.accounts.id.renderButton($('google-btn-wrap'), {
-              theme: 'filled_black',
-              size: 'large',
-              width: 300,
-              text: 'signin_with',
-              shape: 'pill',
-              logo_alignment: 'left',
-            });
-            gsiReady = true;
+            const host = $('google-btn-wrap');
+            let lastWidth = 0;
+            const draw = () => {
+              const width = Math.min(360, host.clientWidth);
+              if (!width || width === lastWidth) return;
+              host.replaceChildren();
+              window.google.accounts.id.renderButton(host, {
+                theme: 'outline', size: 'large', width, text: 'signin_with', shape: 'pill',
+              });
+              lastWidth = width;
+            };
+            draw();
+            new ResizeObserver(draw).observe(host);
             return true;
           } catch (e) {
             return false;
@@ -799,24 +801,20 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
 
         if (!render()) {
           const t = setInterval(() => { if (render()) clearInterval(t); }, 200);
-          setTimeout(() => clearInterval(t), 8000);
+          setTimeout(() => {
+            clearInterval(t);
+            if (!window.google?.accounts?.id) {
+              $('auth-error').textContent = msg('googleLoadFailed', 'Không tải được nút Google.', 'Google sign-in could not load.');
+              $('google-custom-btn').hidden = false;
+            }
+          }, 8000);
         }
       } catch {}
     }
 
-    function triggerGoogleLogin() {
-      if (window.google?.accounts?.id && gsiReady) {
-        try { window.google.accounts.id.prompt(); } catch {}
-      } else {
-        $('auth-error').textContent = currentLang === 'vi'
-          ? 'Đang tải nút đăng nhập Google, vui lòng đợi giây lát hoặc tải lại trang.'
-          : 'Google Sign-In is still loading. Please wait a moment or reload the page.';
-      }
-    }
-
     $('btn-lang-vi').addEventListener('click', () => setLang('vi'));
     $('btn-lang-en').addEventListener('click', () => setLang('en'));
-    $('google-custom-btn').addEventListener('click', triggerGoogleLogin);
+    $('google-custom-btn').addEventListener('click', () => location.reload());
     $('profile-retry-btn').addEventListener('click', () => loadUserProfile());
     $('open-delete-modal-btn').addEventListener('click', openDeleteModal);
     $('cancel-delete-btn').addEventListener('click', closeDeleteModal);

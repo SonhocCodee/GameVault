@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ShieldCheck, KeyRound, Loader2, AlertCircle, Globe, Info } from 'lucide-react';
+import { ShieldCheck, Settings2, Loader2, AlertCircle, Globe, Info } from 'lucide-react';
 import {
   exchangeGoogleIdToken,
   getAdminConfig,
@@ -24,8 +24,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ initialError, onLoggedIn }
   const [loadingConfig, setLoadingConfig] = useState<boolean>(true);
   const [busy, setBusy] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(initialError || null);
-  const [showTokenBox, setShowTokenBox] = useState<boolean>(false);
-  const [manualToken, setManualToken] = useState<string>('');
+  const [showOptions, setShowOptions] = useState<boolean>(false);
   const [apiBaseInput, setApiBaseInput] = useState<string>(getApiBase());
   const googleBtnRef = useRef<HTMLDivElement>(null);
 
@@ -40,7 +39,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ initialError, onLoggedIn }
       setClientId(cfg.webGoogleClientId || '');
       setHasSeparateWebClientId(cfg.hasSeparateWebClientId);
       if (!cfg.hasSeparateWebClientId) {
-        setShowTokenBox(true);
+        setShowOptions(true);
       }
     } catch (err: any) {
       setError(err?.message || 'Không kết nối được tới Worker API');
@@ -54,9 +53,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ initialError, onLoggedIn }
   }, []);
 
   useEffect(() => {
-    if (!hasSeparateWebClientId || !clientId || !googleBtnRef.current) return;
+    if (loadingConfig || !hasSeparateWebClientId || !clientId || !googleBtnRef.current) return;
 
     let cancelled = false;
+    let observer: ResizeObserver | undefined;
     const initGsi = () => {
       if (cancelled || !window.google?.accounts?.id || !googleBtnRef.current) return false;
       window.google.accounts.id.initialize({
@@ -78,39 +78,37 @@ export const LoginView: React.FC<LoginViewProps> = ({ initialError, onLoggedIn }
           }
         },
       });
-      googleBtnRef.current.innerHTML = '';
-      window.google.accounts.id.renderButton(googleBtnRef.current, {
-        theme: 'filled_black',
-        size: 'large',
-        width: 320,
-        text: 'signin_with',
-        shape: 'rectangular',
-      });
+      const host = googleBtnRef.current;
+      let previousWidth = 0;
+      const render = () => {
+        const width = Math.min(360, host.clientWidth);
+        if (!width || width === previousWidth) return;
+        previousWidth = width;
+        host.replaceChildren();
+        window.google.accounts.id.renderButton(host, {
+          theme: 'outline', size: 'large', width, text: 'signin_with', shape: 'pill',
+        });
+      };
+      observer = new ResizeObserver(render);
+      observer.observe(host);
+      render();
       return true;
     };
 
-    if (!initGsi()) {
-      const interval = setInterval(() => {
-        if (initGsi()) clearInterval(interval);
-      }, 250);
-      const timeout = setTimeout(() => clearInterval(interval), 8000);
-      return () => {
-        cancelled = true;
-        clearInterval(interval);
-        clearTimeout(timeout);
-      };
-    }
-
+    let timer: ReturnType<typeof setTimeout>;
+    let attempts = 0;
+    const start = () => {
+      if (initGsi()) return;
+      if (++attempts < 32) timer = setTimeout(start, 250);
+      else setError('Không tải được nút Google. Hãy kiểm tra kết nối rồi tải lại trang.');
+    };
+    start();
     return () => {
       cancelled = true;
+      clearTimeout(timer);
+      observer?.disconnect();
     };
-  }, [hasSeparateWebClientId, clientId, onLoggedIn]);
-
-  const handleManualTokenSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!manualToken.trim()) return;
-    setError('Đăng nhập bằng token thủ công đã bị vô hiệu hóa vì lý do bảo mật. Vui lòng dùng Google Sign-In.');
-  };
+  }, [loadingConfig, hasSeparateWebClientId, clientId, onLoggedIn]);
 
   const handleSaveApiBase = () => {
     setApiBase(apiBaseInput);
@@ -119,17 +117,13 @@ export const LoginView: React.FC<LoginViewProps> = ({ initialError, onLoggedIn }
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-[radial-gradient(ellipse_at_top,_rgba(245,158,11,0.08),_transparent_55%)]">
-      <div className="w-full max-w-md rounded-2xl border border-[#262b3d] bg-[#131620] p-6 shadow-2xl space-y-5">
-        <div className="flex items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500/20 to-red-500/20 border border-amber-500/30 text-amber-400">
-            <ShieldCheck className="h-6 w-6" />
+      <div className="w-full min-w-0 max-w-[432px] rounded-3xl border border-[#303344] bg-[#131620] bg-[radial-gradient(ellipse_at_top,rgba(245,158,11,0.13),transparent_60%)] px-5 py-8 sm:px-9 shadow-2xl space-y-6">
+        <div className="text-center">
+          <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl border border-amber-400/30 bg-amber-400/10 text-amber-400">
+            <ShieldCheck size={28} />
           </div>
-          <div>
-            <h1 className="text-lg font-bold text-white">GameVault Web Admin</h1>
-            <p className="text-xs text-[#8e95a5]">
-              Quản trị Master Covers & Đồng bộ ảnh toàn server
-            </p>
-          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-white">GameVault Admin</h1>
+          <p className="mt-2 text-sm leading-6 text-slate-400">Dùng tài khoản Google có quyền quản trị.</p>
         </div>
 
         {error && (
@@ -139,21 +133,17 @@ export const LoginView: React.FC<LoginViewProps> = ({ initialError, onLoggedIn }
           </div>
         )}
 
-        <div className="rounded-xl border border-[#262b3d] bg-[#0d1018] p-4 space-y-3">
-          <div className="text-xs font-semibold text-white">Đăng nhập bằng tài khoản Google Admin</div>
-
+        <div>
           {loadingConfig ? (
             <div className="flex items-center gap-2 py-3 text-xs text-[#8e95a5]">
               <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
               <span>Đang tải cấu hình OAuth...</span>
             </div>
-          ) : busy ? (
-            <div className="flex items-center gap-2 py-3 text-xs text-amber-300">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              <span>Đang xác thực với Cloudflare Worker...</span>
-            </div>
-          ) : hasSeparateWebClientId ? (
-            <div ref={googleBtnRef} className="min-h-[44px] flex items-center justify-center" />
+          ) : hasSeparateWebClientId && clientId ? (
+            <>
+              <div ref={googleBtnRef} className={busy ? 'hidden' : 'flex min-h-[40px] justify-center [color-scheme:light]'} />
+              {busy && <p role="status" className="text-center text-sm text-amber-300">Đang đăng nhập…</p>}
+            </>
           ) : (
             <div className="flex items-start gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-3 text-[11px] text-amber-100/90 leading-relaxed">
               <Info className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
@@ -189,38 +179,20 @@ export const LoginView: React.FC<LoginViewProps> = ({ initialError, onLoggedIn }
         <div className="space-y-2">
           <button
             type="button"
-            onClick={() => setShowTokenBox((v) => !v)}
-            className="flex w-full items-center justify-between rounded-xl border border-[#262b3d] bg-[#161a26] px-3.5 py-2.5 text-xs font-semibold text-[#b8c0d4] hover:text-white transition"
+            aria-expanded={showOptions}
+            onClick={() => setShowOptions((v) => !v)}
+            className="flex w-full items-center justify-between border-b border-white/10 pb-4 text-xs font-semibold text-[#b8c0d4] hover:text-white transition"
           >
             <span className="flex items-center gap-2">
-              <KeyRound className="h-3.5 w-3.5 text-amber-400" />
-              Đăng nhập bằng Session Token / Tùy chọn API
+              <Settings2 className="h-3.5 w-3.5 text-amber-400" />
+              Cài đặt API
             </span>
-            <span>{showTokenBox ? '▲' : '▼'}</span>
+            <span>{showOptions ? '▲' : '▼'}</span>
           </button>
 
-          {showTokenBox && (
+          {showOptions && (
             <div className="rounded-xl border border-[#262b3d] bg-[#0d1018] p-3.5 space-y-3">
-              <form onSubmit={handleManualTokenSubmit} className="space-y-2">
-                <label className="block text-[11px] text-[#8e95a5]">
-                  Dán Bearer Session Token (JWT từ app):
-                </label>
-                <input
-                  type="password"
-                  value={manualToken}
-                  onChange={(e) => setManualToken(e.target.value)}
-                  placeholder="eyJhbGciOiJIUzI1NiIs..."
-                  className="w-full rounded-lg border border-[#262b3d] bg-[#131620] px-3 py-2 text-xs text-white font-mono outline-none focus:border-amber-400"
-                />
-                <button
-                  type="submit"
-                  className="w-full rounded-lg bg-amber-500 hover:bg-amber-400 py-2 text-xs font-bold text-black transition"
-                >
-                  Xác thực Token
-                </button>
-              </form>
-
-              <div className="border-t border-[#262b3d] pt-2.5 space-y-1.5">
+              <div className="space-y-1.5">
                 <label className="flex items-center gap-1.5 text-[11px] text-[#8e95a5]">
                   <Globe className="h-3 w-3" />
                   <span>Worker API URL (để trống nếu dùng cùng domain):</span>
@@ -231,7 +203,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ initialError, onLoggedIn }
                     value={apiBaseInput}
                     onChange={(e) => setApiBaseInput(e.target.value)}
                     placeholder="https://api.gametracking.id.vn"
-                    className="flex-1 rounded-lg border border-[#262b3d] bg-[#131620] px-2.5 py-1.5 text-[11px] text-white font-mono outline-none focus:border-sky-400"
+                    className="min-w-0 flex-1 rounded-lg border border-[#262b3d] bg-[#131620] px-2.5 py-1.5 text-[11px] text-white font-mono outline-none focus:border-sky-400"
                   />
                   <button
                     type="button"
@@ -251,7 +223,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ initialError, onLoggedIn }
             ← Trang chủ
           </a>
           <a href="/dashboard?tab=profile" className="text-sky-400 hover:text-sky-300 transition">
-            Hồ sơ / Đăng nhập web →
+            Hồ sơ người chơi →
           </a>
         </div>
       </div>

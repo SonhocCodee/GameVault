@@ -269,8 +269,20 @@ export interface AdminSummary {
   today?: string;
 }
 
+let pendingRefresh: Promise<void> | undefined;
+
 export async function getAdminMe(authOnly = false): Promise<AdminSummary> {
-  return apiRequest(authOnly ? '/api/admin/me?summary=auth' : '/api/admin/me?summary=1', { method: 'GET' }, true);
+  const path = authOnly ? '/api/admin/me?summary=auth' : '/api/admin/me?summary=1';
+  try {
+    return await apiRequest<AdminSummary>(path);
+  } catch (error) {
+    if (!authOnly || (error as { status?: number })?.status !== 401) throw error;
+    // The shorter admin cookie can expire while the web session is still valid.
+    pendingRefresh ??= apiRequest<void>('/api/auth/refresh', { method: 'POST' }, false)
+      .finally(() => { pendingRefresh = undefined; });
+    await pendingRefresh;
+    return apiRequest<AdminSummary>(path);
+  }
 }
 
 export async function fetchAdminCovers(params: {
