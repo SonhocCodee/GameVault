@@ -14,6 +14,22 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.76',
+    date: '2026-12-31',
+    summary: 'Gửi tên file chạy trong trạng thái Đang chơi, cải thiện nhận diện game Steam và gọn hóa giao diện.',
+    features: [
+      'Gửi tên file chạy (.exe) và phiên bản ứng dụng trong trạng thái Đang chơi, hỗ trợ danh sách chặn tiến trình nhận nhầm từ xa.',
+      'Cho phép xem và tích chọn lại các game đã từng xóa trong cửa sổ Quét game trên máy.',
+    ],
+    fixes: [
+      'Sửa nhận diện và gộp thẻ trùng cho game Steam chạy nền (ví dụ TBH: Task Bar Hero).',
+      'Chuẩn hóa thông báo lỗi tiếng Việt rõ ràng hơn trên các màn hình và hộp thoại.',
+    ],
+    improvements: [
+      'Gọn hóa giao diện màn hình Thư viện và Điện năng, thêm bộ lọc sắp xếp ở mục Tất cả game.',
+    ],
+  },
+  {
     version: '1.0.75',
     date: '2026-12-29',
     summary: 'Sửa lỗi GameVault không tự chạy khi đăng nhập Windows.',
