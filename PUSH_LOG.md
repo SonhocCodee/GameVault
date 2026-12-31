@@ -6,6 +6,33 @@ Quy tắc đi kèm được lưu tại `.agents/rules/push-sync-log.md`.
 > **Quy ước:**
 > - **Mục mới nhất luôn nằm trên cùng**, chèn ngay bên dưới thẻ `<!-- LATEST_FIRST -->
 <!-- LATEST_FIRST -->
+## [2026-12-28 22:10] —  — dev
+
+- PoE2 Epic #21: thêm Kiểm tra lại sau Verify, ghi kích thước index và SHA bundle vào báo lỗi. Cho phép khôi phục thủ công từ bản sao cục bộ đúng SHA gốc, lưu riêng index cũ. Sửa poe2-patch, IPC, VietnamesePatch và test diagnostics.
+- TypeScript và build đạt, 27/27 test PoE2 và release đạt. Thử khôi phục, cài và gỡ v8 thật trên thư mục Epic mô phỏng. npm test đạt 1172/1179, lỗi ở cloud-covers, community, status-worker và worker-discovery-igdb (file chưa track).
+- Chưa có index thật của #21 để kiểm tra. Không thêm SHA lạ vào catalog. Chưa tạo tag phát hành.
+
+## [2026-12-25 20:31] —  — dev → main (tag v1.0.74)
+
+- PoE2 v8 cho build 27643583 chuyển Việt hóa từ Deutsch sang English để cửa hàng online dùng tiếng Anh. Giữ 150 mục dịch mới của v7. Đã tải gói lên kho riêng VietHoa và đối chiếu SHA-256.
+- Cập nhật catalog Worker, hướng dẫn VietnamesePatch, changelog, phiên bản và kiểm thử.
+- Đạt 26/26 test, TypeScript app và Worker, build app, đọc lại 872/872 tệp. Đã thử nâng cấp, gỡ và cài mới trên bản sao. Máy này đã nâng lên v8 và chọn English. Chưa kiểm tra shop trong game.
+
+## [2026-12-24 19:27] — DESKTOP-BU4IIOC — dev → main (tag `v1.0.73`)
+
+- Sửa #19 trong poe2-patch.ts. Khi index gốc, không có backup của build và không có mod khác, cài thủ công sẽ giữ bundle lạ ở Bundles2/0.bundle.GameVault-<uuid>.bak. Không đổi gói v7.
+- Cập nhật changelog, kiểm thử Epic và thông số v7 trong release-script.test.js.
+- 26/26 test PoE2 và release đạt, tsc app + Worker và build đạt. Thử cài/gỡ trên thư mục Epic mô phỏng với index 27643583 và payload v7 thật. Chưa chạy client Epic.
+- Bộ test tổng còn lỗi cloud-covers, community, status-worker và file chưa track worker-discovery-igdb. Theo dõi workflow phát hành.
+
+
+## [2026-12-24 15:20] — DESKTOP-BU4IIOC — dev → main (tag `v1.0.72`)
+
+- Worker báo thay đổi bài admin qua WebSocket. Desktop nhận popup trong app hoặc thông báo Windows khi chạy nền, tôn trọng cài đặt và chế độ chơi game.
+- Thay đổi admin-notice-monitor, community-notifications, main, preload, AdminNotice, community-live, routes/community, changelog và kiểm thử.
+- Build app và kiểm tra TypeScript app/Worker đạt. 50/50 kiểm thử liên quan đạt. Chưa thử thông báo Windows thực tế trên bản cài.
+- Theo dõi workflow phát hành và kiểm tra popup bằng bài tiếp theo. Không cần thay gói VH v7.
+
 ## [2026-12-24 15:00] — DESKTOP-BU4IIOC — dev → main (tag `v1.0.71`)
 
 - Gộp thông báo quản trị từ dev và VH PoE2 v7 cho build 27643583. Chọn Deutsch để bật tiếng Việt, English giữ bản gốc.

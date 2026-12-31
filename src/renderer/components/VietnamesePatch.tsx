@@ -28,6 +28,7 @@ function formatProgressText(progress: Poe2PatchProgress, fallbackSize: number): 
 export function VietnamesePatch() {
   const [dir, setDir] = useState('');
   const [versionId, setVersionId] = useState('');
+  const [recovery, setRecovery] = useState<'restore' | 'recheck' | null>(null);
   const [installed, setInstalled] = useState(false);
   const [outdated, setOutdated] = useState(false);
   const [payloadSize, setPayloadSize] = useState(DEFAULT_PAYLOAD_SIZE);
@@ -50,6 +51,7 @@ export function VietnamesePatch() {
       if (!dir || !payload?.dir) return;
       if (dir.trim().toLowerCase() === payload.dir.trim().toLowerCase()) {
         setVersionId('');
+        setRecovery(null);
         setInstalled(true);
         setOutdated(false);
         setDiagnostic('');
@@ -66,6 +68,7 @@ export function VietnamesePatch() {
         if (cancelled || !response) return;
         if ('error' in response) {
           if (response.dir) setDir(response.dir);
+          setRecovery(response.canRestore ? 'restore' : 'recheck');
           setInstalled(false);
           setOutdated(false);
           setDiagnostic(response.diagnostic || '');
@@ -99,7 +102,8 @@ export function VietnamesePatch() {
     };
   }, []);
 
-  async function run(action: 'detect' | 'inspect' | 'install' | 'remove' | 'upgrade', requestedDir = dir) {
+  async function run(action: 'restore' | 'recheck' | 'detect' | 'inspect' | 'install' | 'remove' | 'upgrade', requestedDir = dir) {
+    setDiagnostic('');
     setBusy(true);
     setProgress(null);
     try {
@@ -112,11 +116,10 @@ export function VietnamesePatch() {
       }
       if ('error' in response) {
         setVersionId('');
-        if (action === 'inspect' || action === 'detect' || response.diagnostic) {
-          setDir(response.dir || '');
-          setInstalled(false);
-          setOutdated(false);
-        }
+        setDir(response.dir || '');
+        setInstalled(false);
+        setOutdated(false);
+        setRecovery(response.canRestore ? 'restore' : 'recheck');
         setDiagnostic(response.diagnostic || '');
         setMessage(formatUserError(response.error, 'Không thể xử lý gói Việt hóa.'));
         return;
@@ -125,12 +128,13 @@ export function VietnamesePatch() {
       const nextOutdated = Boolean(response.outdated);
       setVersionId(response.versionId ?? '');
       setDir(response.dir);
+      setRecovery(null);
       setInstalled(response.installed);
       setOutdated(nextOutdated);
       if (typeof response.payloadSize === 'number' && response.payloadSize > 0) {
         setPayloadSize(response.payloadSize);
       }
-      if (action === 'inspect' || action === 'detect') {
+      if (['inspect', 'detect', 'restore', 'recheck'].includes(action)) {
         setMessage(
           nextOutdated
             ? 'Có bản Việt hóa mới! Bấm "Cập nhật Việt hóa" để nâng cấp.'
@@ -185,15 +189,19 @@ export function VietnamesePatch() {
         >
           <FolderOpen size={17}/>{dir ? 'Đổi thư mục' : 'Chọn thư mục game'}
         </button>
-        {dir && diagnostic ? (
-          <button
-            disabled={busy || detecting}
-            type="button"
-            onClick={() => run('inspect')}
-            className="flex items-center gap-2 rounded-xl bg-amd-red px-5 py-3 text-sm font-bold text-white hover:brightness-110 disabled:opacity-40"
-          >
-            <RefreshCw size={17}/>Kiểm tra lại
-          </button>
+        {recovery && dir ? (
+          <>
+            <button type="button" disabled={busy || detecting} onClick={() => run('recheck')}
+              className="flex items-center gap-2 rounded-xl border border-amd-border px-4 py-3 text-sm font-semibold disabled:opacity-50">
+              <RefreshCw size={17}/>Kiểm tra lại
+            </button>
+            {recovery === 'restore' && (
+              <button type="button" disabled={busy || detecting} onClick={() => run('restore')}
+                className="rounded-xl bg-amd-red px-5 py-3 text-sm font-bold disabled:opacity-40">
+                Khôi phục index gốc
+              </button>
+            )}
+          </>
         ) : outdated ? (
           <>
             <button

@@ -58,6 +58,7 @@ export interface CommunityNotificationOptions {
   fetchNotifications?: () => Promise<{ items: CommunityNotificationItem[] }>;
   onLiveNotify?: (event: CommunityLiveNotifyEvent) => void;
   alwaysConnectForAppUpdates?: boolean;
+  onAdminNoticeChange?: () => void;
   onAppUpdate?: (payload: { version: string; publishedAt?: string }) => void;
   notificationCtor?: typeof ElectronNotification;
   reconnectBaseDelayMs?: number;
@@ -295,6 +296,7 @@ export function syncCommunityNotificationConnection(options?: {
 
   socket.onopen = () => {
     if (liveSocket !== socket) return;
+    overrides.onAdminNoticeChange?.();
     wsRetryDelayMs = getWsRetryBaseMs();
   };
 
@@ -304,6 +306,10 @@ export function syncCommunityNotificationConnection(options?: {
     try {
       payload = JSON.parse(evt.data);
     } catch {
+      return;
+    }
+    if (payload?.type === 'admin-notice-changed') {
+      overrides.onAdminNoticeChange?.();
       return;
     }
     if (payload?.type === 'app-update' && typeof payload.version === 'string') {

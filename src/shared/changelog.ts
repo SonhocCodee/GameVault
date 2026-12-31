@@ -14,6 +14,43 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.75',
+    date: '2026-12-29',
+    summary: 'Sửa lỗi GameVault không tự chạy khi đăng nhập Windows.',
+    fixes: [
+      'Bản portable dùng đúng file bạn đã tải về để khởi động cùng Windows.',
+      'Khi bạn bật tự khởi động, GameVault kiểm tra và sửa lối tắt bị thiếu hoặc trỏ sai mỗi lần mở ứng dụng.',
+      'Giữ nguyên lựa chọn của bạn nếu bạn đã tắt tự khởi động.',
+    ],
+  },
+  {
+    version: '1.0.74',
+    date: '2026-12-25',
+    summary: 'Việt hóa Path of Exile 2 v8 dùng ô English để cửa hàng online hiển thị tiếng Anh.',
+    fixes: [
+      'Sau khi cài v8, đổi Deutsch sang English trong Options → Language ở màn hình đăng nhập, lưu và khởi động lại game. Giữ nguyên Chat Language.',
+    ],
+  },
+  {
+    version: '1.0.73',
+    date: '2026-12-24',
+    summary: 'Sửa lỗi cài Việt hóa Path of Exile 2 trên Epic khi còn sót tệp 0.bundle.bin.',
+    fixes: [
+      'Nếu index game còn nguyên và chỉ còn một tệp 0.bundle.bin không xác định, bấm Cài Việt hóa để thử lại. GameVault giữ tệp cũ trong Bundles2 dưới tên 0.bundle.GameVault-….bak.',
+    ],
+  },
+  {
+    version: '1.0.72',
+    date: '2026-12-24',
+    summary: 'GameVault tự hiện thông báo mới từ admin ngay trong ứng dụng hoặc qua Windows khi chạy nền.',
+    features: [
+      'Khi GameVault chạy nền, bấm vào thông báo Windows để mở ứng dụng và đọc bài. Bạn có thể bật hoặc tắt tính năng này trong mục Thông báo cộng đồng khi chạy ngầm.',
+    ],
+    fixes: [
+      'Khi đang chơi game, GameVault đợi bạn thoát game rồi mới báo. Mỗi bài chỉ gửi thông báo Windows một lần cho mỗi tài khoản trên máy.',
+    ],
+  },
+  {
     version: '1.0.69',
     date: '2026-12-22',
     summary: 'Sửa lỗi treo ứng dụng khi kéo ảnh từ ổ Google Drive Desktop, đẩy tốc độ sao lưu lên Drive tối đa (10 luồng, chunk 32 MB) và báo rõ khi phiên Google hết hạn.',

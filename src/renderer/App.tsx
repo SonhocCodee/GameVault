@@ -1753,7 +1753,7 @@ export default function App() {
     }
   };
 
-  const adminNotice = useAdminNotice(communityModalRequest);
+  const adminNotice = useAdminNotice(communityModalRequest, window.electronAPI?.onAdminNotice);
   const noticeAccount = authStatus?.profile?.uid || 'local';
   return (
     <NoticeContext.Provider value={adminNotice}>

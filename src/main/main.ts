@@ -11,6 +11,8 @@ import {
   runPoe2AutoUpgrade,
 } from './poe2-auto-upgrade.js';
 import { protocol, app, BrowserWindow, ipcMain, shell, dialog, Tray, Menu, powerMonitor, nativeImage, screen, Notification } from 'electron';
+import { createNoticeMonitor } from './admin-notice-monitor.ts';
+import type { NoticeResponse } from '../shared/admin-notice.ts';
 import { getCurrentSession } from './auth.js';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -256,6 +258,7 @@ const rendererEntryUrl = getRendererEntryUrl(
   path.join(__dirname, '../dist/index.html'), app.isPackaged, process.env.VITE_DEV_SERVER_URL
 );
 let changingAccount = false;
+let noticeMonitor: ReturnType<typeof createNoticeMonitor> | undefined;
 
 const quietMode = createGamingQuietModeController({
   priorityAdapter: createDefaultPriorityAdapter({
@@ -1689,7 +1692,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
         });
         if (result.canceled || !result.filePaths[0]) return null;
         selectedPoe2Dir = result.filePaths[0];
-      } else if (!selectedPoe2Dir || requestedDir !== selectedPoe2Dir || !['inspect','install','remove','upgrade'].includes(action)) {
+      } else if (!selectedPoe2Dir || requestedDir !== selectedPoe2Dir || !['inspect','install','remove','upgrade','restore','recheck'].includes(action)) {
         return {error: 'Vui lòng chọn lại thư mục game.'};
       }
       dir = selectedPoe2Dir;
@@ -1702,7 +1705,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
       let selected = targetVer;
       const state = await managePatch(
         dir,
-        action,
+        action === 'recheck' ? 'inspect' : action,
         (ver) => loadPoe2Patch(ver, emitProgress),
         undefined,
         emitProgress,
@@ -1723,7 +1726,12 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
         payloadSize: selected.payloadSize,
       };
     } catch(e) {
-      return { dir, diagnostic: patchDiagnostic(e), error: e instanceof Error ? e.message : 'Không xử lý được gói Việt hóa.' };
+      return {
+        dir: selectedPoe2Dir || undefined,
+        canRestore: e instanceof Error && 'canRestore' in e && e.canRestore === true,
+        diagnostic: patchDiagnostic(e),
+        error: e instanceof Error ? e.message : 'Không xử lý được gói Việt hóa.',
+      };
     }
   });
 
@@ -2235,11 +2243,33 @@ app.whenReady().then(() => {
   };
   screen.on('display-added', onDisplayTopologyChanged);
   screen.on('display-removed', onDisplayTopologyChanged);
+  noticeMonitor = createNoticeMonitor({
+    fetch: () => communityRequest<NoticeResponse>('/api/community/notice'),
+    paused: () => quietMode.isActive() || changingAccount,
+    account: () => getCurrentSession()?.user.uid || 'local',
+    foreground: () => {
+      const win = lifecycle.getWindow() as BrowserWindow | null;
+      return !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused();
+    },
+    enabled: () => loadAppSettings().communityNotifyEnabled && Notification.isSupported(),
+    last: getSetting,
+    remember: setSetting,
+    deliver: notice => lifecycle.safeSend('admin:notice', notice),
+    reveal: () => lifecycle.showMainWindow(),
+    toast: (notice, click) => {
+      const toast = new Notification({ title: notice.title, body: notice.body });
+      toast.once('click', click);
+      toast.show();
+      return () => toast.close();
+    },
+  });
+  void noticeMonitor.refresh();
   startCommunityNotifications(
     () => lifecycle.getWindow() as BrowserWindow | null,
     () => lifecycle.showMainWindow(),
     {
       alwaysConnectForAppUpdates: app.isPackaged,
+      onAdminNoticeChange: () => { void noticeMonitor?.refresh(); },
       onAppUpdate: (payload) => {
         handleRemoteUpdateAnnouncement(payload);
       },
@@ -2414,7 +2444,9 @@ app.whenReady().then(() => {
   };
   tracker.onActiveGamesChanged = (status) => {
     lifecycle.safeSend('tracker:statusChanged', status);
+    const wasPlaying = quietMode.isActive();
     quietMode.syncFromTrackerStatus(status);
+    if (wasPlaying && !quietMode.isActive()) void noticeMonitor?.refresh();
     syncNowPlayingState({
       status,
       immediate: !(status.activeGames && status.activeGames.length > 0),
@@ -2625,6 +2657,7 @@ app.on('before-quit', (event) => {
 });
 
 app.on('will-quit', () => {
+  noticeMonitor?.stop();
   lifecycle.setForceQuit(true);
   quietMode.dispose();
   stopCommunityNotifications();
@@ -2657,6 +2690,7 @@ app.on('window-all-closed', () => {
   getF6CaptureManager().stop();
   getTracker().stop();
   getPlaytimeWatchImporter().stop();
+  noticeMonitor?.stop();
   stopCommunityNotifications();
   stopChatNotifications();
   disposeChatSound();

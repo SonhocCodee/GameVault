@@ -118,62 +118,43 @@ test('Epic #19 preserves an orphan bundle only on manual install over a stock in
   assert.equal(await fs.readFile(path.join(root, backups[0]), 'utf8'), 'unknown');
 });
 
-test('Epic #21 blocks an unknown index until Verify restores supported data, then installs v8 safely', async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'poe2-epic-private-'));
+test('Epic with leftover translation only restores a verified copy on request', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'poe2-epic-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const root = path.join(dir, 'Bundles2');
   const mods = path.join(root, 'LibGGPK3');
+  await fs.mkdir(mods, { recursive: true });
+  await fs.writeFile(path.join(dir, 'PathOfExileEGS.exe'), '');
   const index = path.join(root, '_.index.bin');
   const vi = path.join(mods, '0.bundle.bin');
-  await fs.mkdir(mods, { recursive: true });
-  await fs.mkdir(path.join(dir, '.egstore'));
-  await fs.writeFile(path.join(dir, 'PathOfExileEGS.exe'), '');
-  await fs.writeFile(index, 'unsupported');
-  await fs.writeFile(vi, 'foreign');
-  const sha = b => createHash('sha256').update(b).digest('hex').toUpperCase();
-  const delta = Buffer.concat([Buffer.alloc(8), Buffer.from('translated')]);
-  delta.writeInt32LE(-1);
-  delta.writeInt32LE(10, 4);
-  const payload = Buffer.concat([delta, Buffer.from('bundle')]);
-  const ver = { id: 'v8', build: '27643583', original: sha('stock'), patched: sha('translated'),
-    bundle: sha('bundle'), delta: sha(delta), deltaSize: delta.length,
-    patchedSize: 10, payloadSize: payload.length };
-  let downloads = 0;
-  const run = action => managePatch(dir, action, async selected => {
-    downloads++;
-    assert.equal(selected.id, 'v8');
-    return payload;
-  }, async () => {}, undefined, ver, { versions: [ver] });
-
-  for (const action of ['inspect', 'install', 'upgrade', 'remove', 'uninstall']) {
-    await assert.rejects(run(action), error => {
-      assert.match(error.message, /Epic Games Launcher.*Manage.*Verify/);
-      const report = patchDiagnostic(error);
-      assert.match(report, /Backup: không · Bundle VH: có/);
-      assert.ok(report.includes('SHA256 bundle VH: ' + sha('foreign')));
-      assert.match(report, /Bundle VH khớp: chưa xác định/);
-      assert.doesNotMatch(report, /poe2-epic-private-|foreign/);
-      return true;
-    });
-  }
-  assert.deepEqual((await fs.readdir(root)).sort(), ['LibGGPK3', '_.index.bin']);
-  assert.equal(await fs.readFile(index, 'utf8'), 'unsupported');
-  assert.equal(await fs.readFile(vi, 'utf8'), 'foreign');
-  await fs.writeFile(vi, 'bundle');
-  await assert.rejects(run('inspect'), e => patchDiagnostic(e).includes('Bundle VH khớp: v8'));
-  await assert.rejects(managePatch(dir, 'inspect', () => assert.fail()), /kiểm tra đăng nhập/);
-  assert.equal(downloads, 0);
-
-  // Simulate the launcher repairing only its own index, leaving another translation behind.
-  await fs.writeFile(vi, 'foreign');
-  await fs.writeFile(index, 'stock');
+  await fs.writeFile(index, 'outside patch');
+  await fs.writeFile(vi, 'old translation');
+  const sha = data => createHash('sha256').update(data).digest('hex').toUpperCase();
+  const ver = { id: 'v8', build: '27643583', original: sha('stock'), patched: sha('patched'), bundle: sha('new') };
+  const run = (action, closed = async () => {}) => managePatch(dir, action,
+    () => assert.fail('no download during recovery'), closed, undefined, ver);
+  await assert.rejects(run('inspect'), error => {
+    assert.match(error.message, /Verify/);
+    assert.ok(patchDiagnostic(error).includes(sha('old translation')));
+    return true;
+  });
+  await fs.writeFile(index + '.bak', 'wrong');
+  await assert.rejects(run('restore'), /Verify/);
+  await fs.writeFile(index + '.bak', 'stock');
+  await assert.rejects(run('inspect'), error => error.canRestore === true);
+  await assert.rejects(run('install'), error => error.canRestore === true);
+  assert.equal(await fs.readFile(index, 'utf8'), 'outside patch');
+  let checks = 0;
+  await assert.rejects(run('restore', async () => {
+    if (++checks === 2) await fs.writeFile(index, 'changed');
+  }), /không khớp/);
+  assert.equal(await fs.readFile(index, 'utf8'), 'changed');
+  assert.equal(await run('restore'), 'clean');
   assert.equal(await run('inspect'), 'clean');
-  assert.equal(await fs.readFile(vi, 'utf8'), 'foreign');
-  assert.equal(await run('install'), 'current');
-  assert.equal(downloads, 1);
-  assert.equal(await fs.readFile(index, 'utf8'), 'translated');
-  assert.equal(await run('remove'), 'clean');
   assert.equal(await fs.readFile(index, 'utf8'), 'stock');
-  const saved = (await fs.readdir(root)).find(name => name.startsWith('0.bundle.GameVault-'));
-  assert.equal(await fs.readFile(path.join(root, saved), 'utf8'), 'foreign');
+  assert.equal(await fs.readFile(vi, 'utf8'), 'old translation');
+  const files = await fs.readdir(root);
+  const saved = files.filter(name => name.startsWith('_.index.before-restore-'));
+  assert.ok((await Promise.all(saved.map(name => fs.readFile(path.join(root, name), 'utf8')))).includes('changed'));
+  assert.ok(!files.some(name => name.endsWith('.tmp')));
 });

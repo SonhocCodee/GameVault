@@ -182,7 +182,7 @@ export async function resolveTargetManifest(): Promise<ResolvedPoe2Manifest> {
 
 export type DetectPoe2Result =
   | { dir: string; state: Poe2PatchState; targetVer: Poe2PatchVersion }
-  | { dir: string; error: string; diagnostic?: string }
+  | { dir: string; error: string; diagnostic?: string; canRestore?: boolean }
   | null;
 
 export async function detectPoe2PatchStatus(): Promise<DetectPoe2Result> {
@@ -191,7 +191,7 @@ export async function detectPoe2PatchStatus(): Promise<DetectPoe2Result> {
   const { dirs, savedSet } = await collectCandidatePoe2Dirs();
 
   let firstClean: { dir: string; state: Poe2PatchState; targetVer: Poe2PatchVersion } | null = null;
-  let firstError: { dir: string; error: string; diagnostic?: string } | null = null;
+  let firstError: Extract<DetectPoe2Result, { error: string }> | null = null;
 
   for (const dir of dirs) {
     try {
@@ -220,7 +220,10 @@ export async function detectPoe2PatchStatus(): Promise<DetectPoe2Result> {
         /path of exile 2/i.test(path.basename(dir)) ||
         msg.includes('thiếu bản sao gốc');
       if (isLikelyPoe2Dir && msg && !firstError) {
-        firstError = { dir, error: msg, diagnostic: patchDiagnostic(err) };
+        firstError = {
+          dir, error: msg, diagnostic: patchDiagnostic(err),
+          canRestore: err instanceof Error && 'canRestore' in err && err.canRestore === true,
+        };
       }
     }
   }

@@ -6,30 +6,39 @@ import './AdminNotice.css';
 
 export const NoticeContext = createContext<AdminNotice | null>(null);
 
-export function useAdminNotice(request: CommunityRequest) {
+export function useAdminNotice(request: CommunityRequest,
+  subscribe?: (cb: (notice: AdminNotice | null) => void) => () => void,
+) {
   const [notice, setNotice] = useState<AdminNotice | null>(null);
   useEffect(() => {
     let stopped = false;
     let pending = false;
+    let revision = 0;
+    const unsubscribe = subscribe?.(next => {
+      revision++;
+      setNotice(next);
+    });
     async function refresh() {
       if (pending || document.hidden) return;
       pending = true;
+      const started = revision;
       try {
         const result = await request<NoticeResponse>('/notice');
-        if (!stopped) setNotice(result.notice ?? null);
+        if (!stopped && started === revision) setNotice(result.notice ?? null);
       } catch {
         // Offline or connected to an older Worker. Retry when visible.
       } finally { pending = false; }
     }
     void refresh();
-    const timer = window.setInterval(refresh, 300000);
+    const timer = subscribe ? undefined : window.setInterval(refresh, 300000);
     document.addEventListener('visibilitychange', refresh);
     return () => {
       stopped = true;
+      unsubscribe?.();
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [request]);
+  }, [request, subscribe]);
 
   useEffect(() => {
     if (!notice?.expiresAt) return;

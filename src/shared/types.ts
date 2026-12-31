@@ -940,11 +940,11 @@ export interface ElectronAPI {
   saveSettings?(settings: AppSettingsPatch): Promise<AppSettings>;
   testStorageConnection?(settings?: Partial<AppSettings>): Promise<{ ok: boolean; error?: string }>;
   poe2Patch(
-    action: 'detect' | 'inspect' | 'install' | 'remove' | 'upgrade',
+    action: 'restore' | 'recheck' | 'detect' | 'inspect' | 'install' | 'remove' | 'upgrade',
     dir: string,
   ): Promise<
     | null
-    | { error: string; dir?: string; diagnostic?: string }
+    | { error: string; dir?: string; diagnostic?: string; canRestore?: boolean }
     | { dir: string; installed: boolean; outdated?: boolean; versionId?: string; payloadSize?: number }
   >;
   onPoe2PatchProgress?(cb: (progress: Poe2PatchProgress) => void): () => void;
@@ -1042,6 +1042,7 @@ export interface ElectronAPI {
   onCommunityNotifyOpen?(callback: () => void): () => void;
   consumeCommunityNotifyOpen?: () => Promise<boolean>;
   consumeCommunityNotifyContext?: () => Promise<PendingCommunityNotifyContext | null>;
+  onAdminNotice?(callback: (notice: import('./admin-notice.ts').AdminNotice | null) => void): () => void;
   onCommunityLiveNotify?(callback: (event: CommunityLiveNotifyEvent) => void): () => void;
   onHighlightPrompt?(callback: (payload: HighlightPromptPayload) => void): () => void;
   consumeHighlightPrompt?(): Promise<HighlightPromptPayload | null>;
