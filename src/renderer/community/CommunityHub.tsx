@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import {
   AlertTriangle,
   ArrowLeft,
-  Bookmark,
   CalendarClock,
   CalendarDays,
   CheckCircle2,
@@ -25,7 +24,6 @@ import {
   Settings,
   ShoppingBag,
   Shield,
-  Sparkles,
   Star,
   Trash2,
   Trophy,
@@ -70,6 +68,7 @@ import {
   qualifyCommunityUrl,
 } from "./client.ts";
 import { DiscordLinkModal } from "./DiscordLinkModal.tsx";
+import { formatUserError, stripIpcErrorPrefix } from "../utils/error-messages.ts";
 import {
   isActionableCommunityInviteKind,
   isDiscordLinkRequiredError,
@@ -284,6 +283,15 @@ function fitFeedSidebar(sidebar: HTMLElement | null) {
 
 const STREAM_REQUESTS_ENABLED = false;
 
+type NowPlayingActionOutcome = "sent" | "gated" | "failed";
+
+type NowPlayingInviteCandidate = {
+  uid: string;
+  nickname: string;
+  avatarUrl?: string | null;
+  shopLook?: PublicProfile["shopLook"];
+};
+
 export function CommunityHub({
   searchRequest,
   onBackToLibrary,
@@ -367,6 +375,13 @@ export function CommunityHub({
     open: boolean;
     initialGame: InviteGameOption | null;
   }>({ open: false, initialGame: null });
+  const [inviteChooser, setInviteChooser] = useState<{
+    gameKey: string;
+    title: string;
+  } | null>(null);
+  const [inviteChooserUid, setInviteChooserUid] = useState<string | null>(null);
+  const [inviteChooserSending, setInviteChooserSending] = useState(false);
+  const inviteChooserSendingRef = useRef(false);
   const [sendingActivityKey, setSendingActivityKey] = useState<string | null>(null);
 
   const [feed, setFeed] = useState<Page<CommunityPost>>(empty());
@@ -429,6 +444,44 @@ export function CommunityHub({
     () => groupNowPlayingByGame(nowPlaying.players),
     [nowPlaying.players],
   );
+  const inviteChooserGroup = useMemo(
+    () =>
+      inviteChooser
+        ? nowPlayingGroups.find(
+            (g) =>
+              g.gameKey.toLowerCase() === inviteChooser.gameKey.toLowerCase(),
+          ) ?? null
+        : null,
+    [inviteChooser, nowPlayingGroups],
+  );
+  const inviteChooserPlayers = useMemo<NowPlayingInviteCandidate[]>(() => {
+    if (!inviteChooserGroup) return [];
+    const selfUid = me?.uid;
+    const result: NowPlayingInviteCandidate[] = [];
+    for (const p of inviteChooserGroup.players) {
+      const uid = typeof p.uid === "string" ? p.uid.trim() : "";
+      if (
+        !uid ||
+        (selfUid && (uid === selfUid || playerIdentityKey(p) === selfUid))
+      ) {
+        continue;
+      }
+      result.push({
+        uid,
+        nickname: p.nickname,
+        avatarUrl: p.avatarUrl,
+        shopLook: p.shopLook,
+      });
+    }
+    return result;
+  }, [inviteChooserGroup, me?.uid]);
+  const inviteChooserSelected = inviteChooserUid
+    ? inviteChooserPlayers.find((p) => p.uid === inviteChooserUid) ?? null
+    : null;
+  const inviteChooserSelectedStale =
+    Boolean(inviteChooserUid) && !inviteChooserSelected;
+  const inviteChooserTitle =
+    inviteChooserGroup?.title || inviteChooser?.title || "";
   const recentPlayingGroups = useMemo(
     () =>
       groupRecentPlayingByGame(
@@ -751,7 +804,8 @@ export function CommunityHub({
   }, []);
 
   const executeNowPlayingAction = useCallback(
-    async (action: PendingDiscordAction) => {
+    async (action: PendingDiscordAction): Promise<NowPlayingActionOutcome> => {
+      if (action.type === "invite" && action.targetUids.length !== 1) return "failed";
       const actionKey = `${action.type}:${action.gameKey}:${action.targetUids.join(",")}`;
       setSendingActivityKey(actionKey);
       setError("");
@@ -803,6 +857,7 @@ export function CommunityHub({
             `Đã gửi yêu cầu stream ${action.title} lên kênh Discord!`,
           );
         }
+        return "sent";
       } catch (err) {
         if (DISCORD_ENABLED && isDiscordLinkRequiredError(err)) {
           setMe((prev) => (prev ? { ...prev, discordLinked: false } : prev));
@@ -812,11 +867,11 @@ export function CommunityHub({
             reason: resolveDiscordModalReasonForAction(action.type),
           });
           void loadMe();
-          return;
+          return "gated";
         }
-        const rawMsg = String((err as Error)?.message || err || "")
-          .replace(/^Error invoking remote method '[^']*':\s*(?:Error:\s*)?/i, "")
-          .trim();
+        const rawMsg = stripIpcErrorPrefix(
+          String((err as Error)?.message || err || ""),
+        );
         if (
           /không còn trong trận|thoát game|mời chơi chỉ áp dụng|yêu cầu stream chỉ áp dụng|Không thể gửi thông báo|liên kết Discord|thao tác hơi nhanh/i.test(
             rawMsg,
@@ -826,6 +881,7 @@ export function CommunityHub({
         } else {
           showToast(communityError(err), "warning");
         }
+        return "failed";
       } finally {
         setSendingActivityKey((curr) => (curr === actionKey ? null : curr));
       }
@@ -844,8 +900,41 @@ export function CommunityHub({
     [webReadOnly],
   );
 
+  const openNowPlayingInviteChooser = (gameKey: string, title: string) => {
+    if (webReadOnly || !meRef.current) {
+      void signIn();
+      return;
+    }
+    if (inviteChooserSendingRef.current) return;
+    setInviteChooserUid(null);
+    setInviteChooser({ gameKey, title });
+  };
+
+  const closeNowPlayingInviteChooser = useCallback(() => {
+    if (inviteChooserSendingRef.current) return;
+    setInviteChooser(null);
+    setInviteChooserUid(null);
+  }, []);
+
+  useEffect(() => {
+    if (!inviteChooser) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !inviteChooserSendingRef.current && !discordModal.open) {
+        e.preventDefault();
+        e.stopPropagation();
+        setInviteChooser(null);
+        setInviteChooserUid(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [inviteChooser, discordModal.open]);
+
   const handleNowPlayingActionClick = useCallback(
-    (action: PendingDiscordAction) => {
+    (action: PendingDiscordAction): Promise<NowPlayingActionOutcome> => {
+      if (action.type === "invite" && action.targetUids.length !== 1) {
+        return Promise.resolve("failed");
+      }
       const gate = shouldGateCommunityDiscordAction({
         signedIn: Boolean(meRef.current),
         webReadOnly,
@@ -853,7 +942,7 @@ export function CommunityHub({
       });
       if (gate === "sign_in") {
         void signIn();
-        return;
+        return Promise.resolve("failed");
       }
       if (DISCORD_ENABLED && gate === "link_discord") {
         setPendingDiscordAction(action);
@@ -861,11 +950,36 @@ export function CommunityHub({
           open: true,
           reason: resolveDiscordModalReasonForAction(action.type),
         });
-        return;
+        return Promise.resolve("gated");
       }
-      void executeNowPlayingAction(action);
+      return executeNowPlayingAction(action);
     },
     [executeNowPlayingAction, webReadOnly],
+  );
+
+  const sendNowPlayingInvite = useCallback(
+    async (target: NowPlayingInviteCandidate) => {
+      if (inviteChooserSendingRef.current || !inviteChooser) return;
+      inviteChooserSendingRef.current = true;
+      setInviteChooserSending(true);
+      let outcome: NowPlayingActionOutcome | undefined;
+      try {
+        outcome = await handleNowPlayingActionClick({
+          type: "invite",
+          gameKey: inviteChooser.gameKey,
+          title: inviteChooser.title,
+          targetUids: [target.uid],
+        });
+      } finally {
+        inviteChooserSendingRef.current = false;
+        setInviteChooserSending(false);
+      }
+      if (outcome !== "failed") {
+        setInviteChooser(null);
+        setInviteChooserUid(null);
+      }
+    },
+    [handleNowPlayingActionClick, inviteChooser],
   );
 
   const loadSteamTop = useCallback(
@@ -2722,109 +2836,81 @@ export function CommunityHub({
           {postQuery && <div className="gv-top"><h2>Bài viết về {postQuery}</h2>
             <button type="button" onClick={() => setPostQuery("")}><X size={14} /> Xóa tìm kiếm</button></div>}
           <div className="gv-fb-composer-bar">
-                <div className="gv-actions" style={{ gap: 12 }}>
-                  <Avatar
-                    name={me?.nickname || "P"}
-                    url={me?.avatarUrl}
-                    look={me?.shopLook}
-                    size={40}
-                  />
-                  <button
-                    type="button"
-                    className="gv-fb-prompt"
-                    onClick={() => {
-                      if (!me) return void signIn();
-                      setComposerKind("thought");
-                      setComposer(true);
-                    }}
-                  >
-                    {me
-                      ? `${me.nickname} ơi, bạn đang chơi game gì? Chia sẻ khoảnh khắc hoặc cảm nhận...`
-                      : webReadOnly
-                        ? "Muốn đăng bài, khoe ảnh game hay thảo luận? Mở ứng dụng GameVault trên Windows để đăng bài..."
-                        : "Đăng nhập để chia sẻ bài viết, ảnh chụp và thảo luận cùng cộng đồng..."}
-                  </button>
-                </div>
-                <div className="gv-top" style={{ paddingTop: 8, borderTop: "1px solid rgba(42, 46, 61, 0.55)" }}>
-                  <div className="gv-chip-row">
-                    {(
-                      [
-                        ["photo", "Ảnh game"],
-                        ["thought", "Cảm nhận"],
-                        ["question", "Hỏi đáp"],
-                        ["completed", "Vừa phá đảo"],
-                      ] as const
-                    ).map(([k, label]) => (
-                      <button
-                        type="button"
-                        key={k}
-                        className="gv-chip"
-                        onClick={() => {
-                          if (!me) return void signIn();
-                          setComposerKind(k);
-                          setComposer(true);
-                        }}
-                      >
-                        + {label}
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void loadFeed(false, true)}
-                    disabled={loading}
-                  >
-                    <RefreshCw size={14} />
-                    Làm mới
-                  </button>
-                </div>
-              </div>
+            <div className="gv-actions">
+              <Avatar
+                name={me?.nickname || "P"}
+                url={me?.avatarUrl}
+                look={me?.shopLook}
+                size={40}
+              />
+              <button
+                type="button"
+                className="gv-fb-prompt"
+                onClick={() => {
+                  if (!me) return void signIn();
+                  setComposerKind("thought");
+                  setComposer(true);
+                }}
+              >
+                {me
+                  ? `${me.nickname} ơi, bạn đang chơi game gì? Chia sẻ khoảnh khắc hoặc cảm nhận...`
+                  : webReadOnly
+                    ? "Muốn đăng bài, khoe ảnh game hay thảo luận? Mở ứng dụng GameVault trên Windows để đăng bài..."
+                    : "Đăng nhập để chia sẻ bài viết, ảnh chụp và thảo luận cùng cộng đồng..."}
+              </button>
+            </div>
+          </div>
 
-              <div className="gv-top">
-                <div className="gv-chip-row">
-                  <button
-                    type="button"
-                    className={`gv-chip ${!saved && !following ? "active" : ""}`}
-                    onClick={() => { setSaved(false); setFollowing(false); }}
-                  >
-                    <Sparkles size={12} /> Mới nhất
-                  </button>
-                  {!webReadOnly && (
-                    <>
-                      <button
-                        type="button"
-                        className={`gv-chip ${saved ? "active" : ""}`}
-                        onClick={() => { if (!me) return void signIn(); setSaved(true); setFollowing(false); }}
-                      >
-                        <Bookmark size={12} /> Đã lưu
-                      </button>
-                      <button type="button" className={`gv-chip ${following ? "active" : ""}`}
-                        onClick={() => { if (!me) return void signIn(); setFollowing(true); setSaved(false); }}>
-                        <Users size={12} /> Đang theo dõi
-                      </button>
-                    </>
-                  )}
-                </div>
-
-                <div className="gv-chip-row">
-                  {[
-                    ["", "Tất cả bài đăng"],
-                    ["photo", "Ảnh game"],
-                    ["thought", "Cảm nhận"],
-                    ["question", "Hỏi đáp"],
-                    ["completed", "Phá đảo"],
-                  ].map(([id, label]) => (
-                    <button
-                      type="button"
-                      key={id || "all"}
-                      className={`gv-chip ${kind === id ? "active" : ""}`}
-                      onClick={() => setKind(id)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+          <div className="gv-feed-controls" role="group" aria-label="Bộ lọc bài viết">
+            {!webReadOnly && (
+              <select
+                className="gv-feed-select"
+                aria-label="Phạm vi bài viết"
+                value={saved ? "saved" : following ? "following" : "latest"}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  if (next === "saved" || next === "following") {
+                    if (!me) return void signIn();
+                    setSaved(next === "saved");
+                    setFollowing(next === "following");
+                    return;
+                  }
+                  setSaved(false);
+                  setFollowing(false);
+                }}
+              >
+                <option value="latest">Mới nhất</option>
+                <option value="saved">Đã lưu</option>
+                <option value="following">Đang theo dõi</option>
+              </select>
+            )}
+            <select
+              className="gv-feed-select"
+              aria-label="Loại bài viết"
+              value={kind}
+              onChange={(e) => setKind(e.target.value)}
+            >
+              <option value="">Tất cả bài đăng</option>
+              <option value="photo">Ảnh game</option>
+              <option value="thought">Cảm nhận</option>
+              <option value="question">Hỏi đáp</option>
+              <option value="completed">Phá đảo</option>
+            </select>
+            <button
+              type="button"
+              className="gv-feed-refresh"
+              onClick={() => void loadFeed(false, true)}
+              disabled={loading}
+              aria-label="Làm mới bảng tin"
+              title="Làm mới bảng tin"
+            >
+              <RefreshCw
+                size={15}
+                className={loading ? "gv-spin" : undefined}
+                aria-hidden="true"
+              />
+            </button>
+          </div>
 
               {composer && me && (
                 <PostComposer
@@ -2980,16 +3066,6 @@ export function CommunityHub({
                             </p>
                           </div>
                           <div className="gv-now-playing-header-actions">
-                            {!webReadOnly && (
-                              <button
-                                type="button"
-                                className="gv-now-playing-all is-invite-trigger"
-                                onClick={() => openProactiveInviteModal(null)}
-                                title="Mời bạn bè hoặc cả nhóm chơi game"
-                              >
-                                + Mời chơi
-                              </button>
-                            )}
                             <button
                               type="button"
                               className="gv-now-playing-all"
@@ -3030,6 +3106,11 @@ export function CommunityHub({
                               const sidebarBusy =
                                 Boolean(sidebarActionKey) &&
                                 sendingActivityKey === sidebarActionKey;
+                              const sidebarInviteSending =
+                                inviteChooserSending &&
+                                Boolean(liveGroup) &&
+                                inviteChooser?.gameKey.toLowerCase() ===
+                                  liveGroup?.gameKey.toLowerCase();
                               return (
                                 <div className="gv-now-playing-game" key={`${mode}-${group.gameKey}`}>
                                   <button
@@ -3152,17 +3233,21 @@ export function CommunityHub({
                                       {otherPlayers.length > 0 ? (
                                         <button
                                           type="button"
-                                          disabled={sidebarBusy}
+                                          disabled={playMode === "online" ? sidebarInviteSending : sidebarBusy}
+                            aria-busy={playMode === "online" ? sidebarInviteSending : sidebarBusy}
+                            aria-haspopup={playMode === "online" ? "dialog" : undefined}
                                           className={`gv-now-playing-action-btn is-compact ${
                                             playMode === "online" ? "is-invite" : "is-stream"
                                           }`}
                                           onClick={() =>
-                                            handleNowPlayingActionClick({
-                                              type: sidebarActionType,
-                                              gameKey: liveGroup.gameKey,
-                                              title: liveGroup.title,
-                                              targetUids: otherPlayers.map((p) => p.uid).filter(Boolean),
-                                            })
+                                            playMode === "online"
+                                              ? openNowPlayingInviteChooser(liveGroup.gameKey, liveGroup.title)
+                                              : handleNowPlayingActionClick({
+                                                  type: sidebarActionType,
+                                                  gameKey: liveGroup.gameKey,
+                                                  title: liveGroup.title,
+                                                  targetUids: otherPlayers.map((p) => p.uid).filter(Boolean),
+                                                })
                                           }
                                         >
                                           {playMode === "online" ? (
@@ -3171,10 +3256,12 @@ export function CommunityHub({
                                             <Tv size={12} />
                                           )}
                                           <span>
-                                            {sidebarBusy
-                                              ? "Đang gửi..."
-                                              : playMode === "online"
-                                                ? "Mời chơi"
+                                            {playMode === "online"
+                                              ? sidebarInviteSending
+                                                ? "Đang gửi..."
+                                                : "Mời chơi"
+                                              : sidebarBusy
+                                                ? "Đang gửi..."
                                                 : "Yêu cầu stream"}
                                           </span>
                                         </button>
@@ -3607,6 +3694,11 @@ export function CommunityHub({
                 : "";
               const cardBusy =
                 Boolean(cardActionKey) && sendingActivityKey === cardActionKey;
+              const cardInviteSending =
+                inviteChooserSending &&
+                Boolean(liveGroup) &&
+                inviteChooser?.gameKey.toLowerCase() ===
+                  liveGroup?.gameKey.toLowerCase();
               return (
                 <article
                   className="gv-now-playing-group-card"
@@ -3707,17 +3799,21 @@ export function CommunityHub({
                         {otherPlayers.length > 0 ? (
                           <button
                             type="button"
-                            disabled={cardBusy}
+                            disabled={playMode === "online" ? cardInviteSending : cardBusy}
+                            aria-busy={playMode === "online" ? cardInviteSending : cardBusy}
+                            aria-haspopup={playMode === "online" ? "dialog" : undefined}
                             className={`gv-now-playing-action-btn ${
                               playMode === "online" ? "is-invite" : "is-stream"
                             }`}
                             onClick={() =>
-                              handleNowPlayingActionClick({
-                                type: cardActionType,
-                                gameKey: liveGroup.gameKey,
-                                title: liveGroup.title,
-                                targetUids: otherPlayers.map((p) => p.uid).filter(Boolean),
-                              })
+                              playMode === "online"
+                                ? openNowPlayingInviteChooser(liveGroup.gameKey, liveGroup.title)
+                                : handleNowPlayingActionClick({
+                                    type: cardActionType,
+                                    gameKey: liveGroup.gameKey,
+                                    title: liveGroup.title,
+                                    targetUids: otherPlayers.map((p) => p.uid).filter(Boolean),
+                                  })
                             }
                           >
                             {playMode === "online" ? (
@@ -3726,12 +3822,12 @@ export function CommunityHub({
                               <Tv size={14} />
                             )}
                             <span>
-                              {cardBusy
-                                ? "Đang gửi..."
-                                : playMode === "online"
-                                  ? otherPlayers.length > 1
-                                    ? `Mời chơi (${otherPlayers.length})`
-                                    : "Mời chơi"
+                              {playMode === "online"
+                                ? cardInviteSending
+                                  ? "Đang gửi..."
+                                  : "Mời chơi"
+                                : cardBusy
+                                  ? "Đang gửi..."
                                   : otherPlayers.length > 1
                                     ? `Yêu cầu stream (${otherPlayers.length})`
                                     : "Yêu cầu stream"}
@@ -4821,6 +4917,141 @@ export function CommunityHub({
             setPendingDiscordAction(null);
           }}
         />
+      )}
+
+      {inviteChooser && (
+        <div
+          className="gv-invite-chooser"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="gv-invite-chooser-title"
+          onMouseDown={(e) => {
+            if (
+              e.target === e.currentTarget &&
+              !inviteChooserSending
+            ) {
+              closeNowPlayingInviteChooser();
+            }
+          }}
+        >
+          <div className="gv-invite-chooser-panel">
+            <div className="gv-invite-chooser-head">
+              <div className="gv-invite-chooser-heading">
+                <span className="gv-invite-chooser-icon" aria-hidden="true">
+                  <Send size={16} />
+                </span>
+                <div>
+                  <h3 id="gv-invite-chooser-title">
+                    Mời chơi {inviteChooserTitle || "game này"}
+                  </h3>
+                  <p className="gv-muted">
+                    Chọn một người chơi đang chơi game này để gửi lời mời.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="gv-icon-btn"
+                disabled={inviteChooserSending}
+                aria-label="Đóng"
+                onClick={closeNowPlayingInviteChooser}
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div className="gv-invite-chooser-body">
+              {!inviteChooserGroup ? (
+                <p className="gv-invite-chooser-alert" role="alert">
+                  Game này hiện không còn ai đang chơi. Danh sách người nhận đã thay đổi, vui lòng đóng và thử lại.
+                </p>
+              ) : inviteChooserPlayers.length === 0 ? (
+                <p className="gv-invite-chooser-alert" role="alert">
+                  Hiện không còn người chơi nào khác đang chơi game này để mời.
+                </p>
+              ) : (
+                <div
+                  className="gv-invite-chooser-list"
+                  role="radiogroup"
+                  aria-label={`Người chơi đang chơi ${inviteChooserTitle}`}
+                >
+                  {inviteChooserPlayers.map((p) => {
+                    const selected = inviteChooserUid === p.uid;
+                    return (
+                      <button
+                        key={p.uid}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        disabled={inviteChooserSending}
+                        className={`gv-invite-chooser-player ${selected ? "is-selected" : ""}`}
+                        onClick={() => {
+                          if (!inviteChooserSending) setInviteChooserUid(p.uid);
+                        }}
+                      >
+                        <Avatar
+                          name={p.nickname}
+                          url={p.avatarUrl}
+                          look={p.shopLook}
+                          size={30}
+                        />
+                        <span className="gv-invite-chooser-player-name">
+                          <ShopName itemId={p.shopLook?.name}>{p.nickname}</ShopName>
+                        </span>
+                        <span className="gv-invite-chooser-check" aria-hidden="true">
+                          {selected ? <CheckCircle2 size={16} /> : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {inviteChooserSelectedStale && inviteChooserPlayers.length > 0 && (
+                <p className="gv-invite-chooser-alert" role="alert">
+                  Người chơi đã chọn không còn đang chơi game này. Vui lòng chọn người khác.
+                </p>
+              )}
+            </div>
+
+            <div className="gv-invite-chooser-footer">
+              <button
+                type="button"
+                disabled={inviteChooserSending}
+                onClick={closeNowPlayingInviteChooser}
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="gv-primary"
+                disabled={
+                  inviteChooserSending ||
+                  !inviteChooserGroup ||
+                  !inviteChooserSelected
+                }
+                aria-busy={inviteChooserSending}
+                onClick={() => {
+                  if (inviteChooserSelected) {
+                    void sendNowPlayingInvite(inviteChooserSelected);
+                  }
+                }}
+              >
+                {inviteChooserSending ? (
+                  <>
+                    <RefreshCw size={14} className="gv-spin" />
+                    <span>Đang gửi...</span>
+                  </>
+                ) : (
+                  <>
+                    <Send size={14} />
+                    <span>Gửi lời mời</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {!webReadOnly && (

@@ -91,6 +91,7 @@ test('CommunityLive DO tracks now-playing state, avoids redundant refresh broadc
   const res1 = await putEntry({
     uid: 'u1',
     nickname: 'Alice',
+    diagnostics: { exeName: 'private.exe', appVersion: '1.0.71' },
     avatarUrl: null,
     gameKey: '1091500',
     title: 'Cyberpunk 2077',
@@ -102,6 +103,7 @@ test('CommunityLive DO tracks now-playing state, avoids redundant refresh broadc
   assert.equal(res1.status, 204);
   assert.equal(sentFrames.length, 1);
   assert.equal(sentFrames[0].type, 'now-playing');
+  assert.equal(JSON.stringify(sentFrames[0]).includes('diagnostics'), false);
   assert.equal(sentFrames[0].totalPlayers, 1);
   assert.equal(sentFrames[0].totalGames, 1);
   assert.equal(sentFrames[0].players[0].startedAt, '2026-12-08T03:00:00.000Z');
@@ -258,6 +260,8 @@ test('Worker /api/community/now-playing requires auth, filters non-games, respec
       body: JSON.stringify({
         playing: true,
         gameKey: 's_1091500',
+        exeName: 'TestGame.EXE',
+        appVersion: '1.0.71',
         title: 'Cyberpunk 2077',
         steamId: 1091500,
       }),
@@ -276,6 +280,26 @@ test('Worker /api/community/now-playing requires auth, filters non-games, respec
   assert.equal(anonData.players[0].coverUrl, '/api/images/cp77-cover.webp');
   assert.equal(anonData.players[0].bannerUrl, '/api/images/cp77-banner.webp');
   assert.equal(Object.hasOwn(anonData.players[0], 'email'), false);
+  assert.doesNotMatch(JSON.stringify(anonData), /TestGame|1\.0\.71|diagnostics/);
+  env.ADMIN_EMAILS = 'bob@example.com';
+  const trackerRequest = (token, rule, path = '/api/admin/tracker') =>
+    worker.fetch(new Request(origin + path, {
+      method: rule ? 'PUT' : 'GET',
+      headers: { 'Content-Type': 'application/json', ...authHeader(token) },
+      body: JSON.stringify(rule),
+    }), env);
+  assert.equal((await trackerRequest(aliceToken)).status, 403);
+  const rule = { exeName: 'TestGame.EXE', blocked: true };
+  assert.equal((await trackerRequest(aliceToken, rule)).status, 403);
+  const details = await (await trackerRequest(bobToken)).json();
+  assert.equal(details.players[0].exeName, rule.exeName);
+  assert.equal(details.players[0].appVersion, '1.0.71');
+  assert.equal((await trackerRequest(bobToken, { ...rule, exeName: 'C:\\TestGame.exe' })).status, 400);
+  assert.equal((await trackerRequest(bobToken, rule)).status, 200);
+  const rules = await trackerRequest(aliceToken, undefined, '/api/tracker/blocked-exes');
+  assert.deepEqual(await rules.json(), { blocked: ['testgame.exe'] });
+  const removed = await trackerRequest(bobToken, { ...rule, blocked: false });
+  assert.deepEqual((await removed.json()).blocked, []);
 
   // Bob blocked Alice -> Bob's GET filters Alice out
   const bobGet = await worker.fetch(

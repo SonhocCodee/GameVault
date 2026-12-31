@@ -161,6 +161,7 @@ import {
   setMyHardwareProfile,
   syncCurrentMachineHardwareProfile,
   sendPresenceHeartbeat,
+  fetchBlockedExecutables,
   getCurrentPick,
   votePick,
   unvotePick,
@@ -206,15 +207,12 @@ import {
   maskSettingsSecrets,
   MASK_SECRET,
   testStorageConnection,
-  toggleAppStartup,
-  applyDefaultAppStartup,
   applyDefaultFpsPublicSharing,
   applyDefaultPsuSilver,
   repairWindowsAppShortcuts,
   getPlaytimeWatchStatus,
   togglePlaytimeWatch,
   ensurePlaytimeWatch,
-  type AppStartupLaunchInfo,
 } from './settings.js';
 import {
   initAutoUpdater,
@@ -445,7 +443,11 @@ function syncNowPlayingState(options?: {
   try {
     const status = options?.status ?? getTracker().getStatus();
     const picked = pickPrimaryNowPlayingGame(status, getGameById);
-    getNowPlayingPublisher().syncActiveGame(picked?.game ?? null, picked?.startedAt, options);
+    getNowPlayingPublisher().syncActiveGame(picked?.game ?? null, picked?.startedAt, {
+      immediate: options?.immediate,
+      processName: status.activeGames?.[0]?.processName,
+      appVersion: app.getVersion(),
+    });
   } catch {}
 }
 
@@ -476,12 +478,38 @@ function stopAccountServices(): void {
   getPowerService().pauseAndFlush();
 }
 
+const BLOCKED_EXES_SETTING = 'tracker_blocked_exes';
+async function refreshBlockedExecutables(): Promise<void> {
+  const uid = getAuthStatus().profile?.uid;
+  if (changingAccount || !uid) return;
+  const names = await fetchBlockedExecutables();
+  if (!names || changingAccount || getAuthStatus().profile?.uid !== uid) return;
+  getTracker().setBlockedExecutables(names);
+  try {
+    const value = JSON.stringify(names);
+    if (getSetting(BLOCKED_EXES_SETTING) !== value) setSetting(BLOCKED_EXES_SETTING, value);
+  } catch { /* In-memory rules still apply. */ }
+}
+
+function initializeTrackerRules(): void {
+  const tracker = getTracker();
+  try {
+    const names = JSON.parse(getSetting(BLOCKED_EXES_SETTING) || '[]');
+    tracker.setBlockedExecutables(Array.isArray(names) ? names : []);
+  } catch {
+    tracker.setBlockedExecutables([]);
+  }
+  getPlaytimeWatchImporter().ignoreProcess = name => tracker.isSystemProcess(name);
+  void refreshBlockedExecutables();
+}
+
 function startAccountServices(): void {
   const uid = getAuthStatus().profile?.uid;
   if (!uid) return;
   try { assertLibraryAccount(uid); } catch { return; }
   const settings = loadAppSettings();
   const tracker = getTracker();
+  initializeTrackerRules();
   tracker.autoDetectNewGames = settings.autoDetectGames;
   tracker.start((settings.pollIntervalSeconds || 5) * 1000);
   const ptWatch = getPlaytimeWatchImporter();
@@ -622,23 +650,19 @@ function resolveAppIcon(): Electron.NativeImage | undefined {
   return undefined;
 }
 
-function repairPackagedWindowsShortcuts(appStartupEnabled?: boolean): void {
+function repairPackagedWindowsShortcuts(appStartupEnabled: boolean): void {
   if (process.platform !== 'win32' || !app.isPackaged) return;
-  const appDataDir = process.env.APPDATA || '';
-  if (!appDataDir) return;
-  try {
-    repairWindowsAppShortcuts({
-      appDataDir,
-      exePath: app.getPath('exe'),
-      appUserModelId: WINDOWS_APP_USER_MODEL_ID,
-      appStartupEnabled,
-      readShortcutLink: (shortcutPath) => shell.readShortcutLink(shortcutPath),
-      writeShortcutLink: (shortcutPath, operation, options) =>
-        shell.writeShortcutLink(shortcutPath, operation, options),
-    });
-  } catch (err) {
-    console.warn('[main] Failed to repair Windows shortcuts:', err);
-  }
+  // electron-builder extracts portable apps to a temporary directory.
+  const exePath = process.env.PORTABLE_EXECUTABLE_FILE || app.getPath('exe');
+  repairWindowsAppShortcuts({
+    appDataDir: app.getPath('appData'),
+    exePath,
+    appUserModelId: WINDOWS_APP_USER_MODEL_ID,
+    appStartupEnabled,
+    readShortcutLink: (shortcutPath) => shell.readShortcutLink(shortcutPath),
+    writeShortcutLink: (shortcutPath, operation, options) =>
+      shell.writeShortcutLink(shortcutPath, operation, options),
+  });
 }
 
 function createTray(): void {
@@ -665,29 +689,6 @@ function createTray(): void {
   refreshTrayMenu();
   tray.on('click', () => lifecycle.showMainWindow());
   lifecycle.setHasTray(true);
-}
-
-/** Launch details for the Windows Startup shortcut (dev vs packaged differ). */
-function getAppStartupLaunchInfo(): AppStartupLaunchInfo {
-  const iconPath = path.join(__dirname, '../assets/icon.ico');
-  if (app.isPackaged) {
-    const exePath = app.getPath('exe');
-    return {
-      targetPath: exePath,
-      args: '--hidden',
-      workingDir: path.dirname(exePath),
-      iconPath: exePath,
-    };
-  }
-  // Dev: mirror the user's desktop shortcut (electron.exe <appDir> --hidden).
-  // No quotes around the path — the lnk builder wraps the whole script in a
-  // double-quoted powershell -Command, raw quotes would terminate it early
-  return {
-    targetPath: process.execPath,
-    args: `${app.getAppPath()} --hidden`,
-    workingDir: app.getAppPath(),
-    iconPath: fs.existsSync(iconPath) ? iconPath : undefined,
-  };
 }
 
 function createWindow(startHidden: boolean = false): BrowserWindow {
@@ -1307,11 +1308,13 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     dismissed?: any[];
     scannedSources?: any[];
     detectedCount?: number;
+    allowPreviouslyDeleted?: boolean;
   }) => {
     const summary = await importScannedCandidates(payload?.selected || [], {
       dismissed: payload?.dismissed || [],
       scannedSources: payload?.scannedSources || [],
       detectedCount: payload?.detectedCount,
+      allowPreviouslyDeleted: Boolean(payload?.allowPreviouslyDeleted),
       enrichCovers: false,
     });
     if (summary.importedGames > 0 || summary.updatedGames > 0) {
@@ -1501,6 +1504,10 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     if (patch.vaultRoot && patch.vaultRoot !== getSetting('save_vault_root')) {
       patch.vaultRoot = ensureUsableStorageFolder(patch.vaultRoot, 'thư mục Save Vault');
     }
+    if (patch.appStartupEnabled !== undefined &&
+        patch.appStartupEnabled !== loadAppSettings().appStartupEnabled) {
+      repairPackagedWindowsShortcuts(patch.appStartupEnabled);
+    }
     const updated = saveAppSettings(patch);
     persistDevicePreferences(app.getPath('userData'));
     const f6 = getF6CaptureManager();
@@ -1537,9 +1544,6 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
     }
     if (patch.highlightCaptureEnabled !== undefined) {
       updateHighlightCaptureConfig(updated);
-    }
-    if (patch.appStartupEnabled !== undefined && app.isPackaged) {
-      toggleAppStartup(updated.appStartupEnabled, getAppStartupLaunchInfo()).catch(() => {});
     }
     if (patch.playtimeWatchEnabled !== undefined && app.isPackaged) {
       togglePlaytimeWatch(updated.playtimeWatchEnabled).catch(() => {});
@@ -1619,8 +1623,16 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
   });
 
   ipcMain.handle('settings:toggleAppStartup', async (_event, enable: boolean) => {
-    if (!app.isPackaged) return false;
-    return toggleAppStartup(enable, getAppStartupLaunchInfo());
+    if (!app.isPackaged || process.platform !== 'win32') return false;
+    try {
+      repairPackagedWindowsShortcuts(enable);
+      saveAppSettings({ appStartupEnabled: enable });
+      persistDevicePreferences(app.getPath('userData'));
+      return true;
+    } catch (err) {
+      console.warn('[main] Startup setting failed:', err);
+      return false;
+    }
   });
 
   ipcMain.handle('ptwatch:getStatus', async () => {
@@ -1649,6 +1661,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
 
   let selectedPoe2Dir = '';
   ipcMain.handle('poe2:patch', async (event, action, requestedDir) => {
+    let dir = '';
     try {
       if ((action === 'install' || action === 'upgrade') && currentBanStatus?.banned) {
         return { error: 'Tài khoản đang bị cấm do phát hiện chơi PUBG. Không được phép cài Việt hóa Path of Exile 2.' };
@@ -1668,17 +1681,18 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
           payloadSize: detected.targetVer.payloadSize,
         };
       }
-      if (action === 'inspect') {
+      // Empty path opens the picker. A retry may only inspect the previously selected directory.
+      if (action === 'inspect' && !requestedDir) {
         const result = await showOpenDialogWithOptionalParent({
           title: 'Chọn thư mục Path of Exile 2 (Steam hoặc Epic Games)',
           properties: ['openDirectory'],
         });
         if (result.canceled || !result.filePaths[0]) return null;
         selectedPoe2Dir = result.filePaths[0];
-      } else if (!selectedPoe2Dir || requestedDir !== selectedPoe2Dir || !['install','remove','upgrade'].includes(action)) {
+      } else if (!selectedPoe2Dir || requestedDir !== selectedPoe2Dir || !['inspect','install','remove','upgrade'].includes(action)) {
         return {error: 'Vui lòng chọn lại thư mục game.'};
       }
-      const dir = selectedPoe2Dir;
+      dir = selectedPoe2Dir;
       const emitProgress = (progress: import('../shared/types.js').Poe2PatchProgress) => {
         if (!event.sender.isDestroyed()) {
           event.sender.send('poe2:patch-progress', progress);
@@ -1709,7 +1723,7 @@ function registerIpcHandlers(ipcMain: Pick<Electron.IpcMain, 'handle'>): void {
         payloadSize: selected.payloadSize,
       };
     } catch(e) {
-      return { diagnostic: patchDiagnostic(e), error: e instanceof Error ? e.message : 'Không xử lý được gói Việt hóa.' };
+      return { dir, diagnostic: patchDiagnostic(e), error: e instanceof Error ? e.message : 'Không xử lý được gói Việt hóa.' };
     }
   });
 
@@ -2167,9 +2181,6 @@ app.whenReady().then(() => {
   // Settings must be known before the window exists: auto-start launches
   // with --hidden and the window then opens straight into the tray
   const appSettings = loadAppSettings();
-  if (app.isPackaged && applyDefaultAppStartup(getAppStartupLaunchInfo())) {
-    appSettings.appStartupEnabled = true;
-  }
   if (applyDefaultFpsPublicSharing()) {
     appSettings.fpsAutoCaptureEnabled = true;
     appSettings.fpsAutoShareEnabled = true;
@@ -2189,7 +2200,11 @@ app.whenReady().then(() => {
 
   // Repair Windows Start Menu / Startup shortcuts before creating the window
   // so taskbar icon resolution never falls back to a stale Electron.lnk
-  repairPackagedWindowsShortcuts(appSettings.appStartupEnabled);
+  try {
+    repairPackagedWindowsShortcuts(appSettings.appStartupEnabled);
+  } catch (err) {
+    console.warn('[main] Failed to repair Windows shortcuts:', err);
+  }
 
   createTray();
   lifecycle.initStartup(startHidden);
@@ -2266,17 +2281,6 @@ app.whenReady().then(() => {
     }
   );
 
-  // Re-ensure the Startup shortcut exists (e.g. after a folder cleanup) — packaged only,
-  // so dev runs never hijack Windows Startup with electron.exe
-  if (app.isPackaged && appSettings.appStartupEnabled) {
-    toggleAppStartup(true, getAppStartupLaunchInfo())
-      .then((ok) => {
-        console.log(`[main] Startup shortcut ensured: ${ok}`);
-        if (ok) repairPackagedWindowsShortcuts(appSettings.appStartupEnabled);
-      })
-      .catch((err) => console.warn('[main] Startup ensure failed:', err));
-  }
-
   // Playtime watchdog: keep the Startup shortcut fresh and the background
   // counter running (its mutex dedupes instances) — it counts playtime
   // even while GameVault is closed and this importer syncs the log on launch
@@ -2284,6 +2288,8 @@ app.whenReady().then(() => {
     ensurePlaytimeWatch();
   }
   const ptWatch = getPlaytimeWatchImporter();
+  initializeTrackerRules();
+  setInterval(refreshBlockedExecutables, 60_000).unref();
   ptWatch.autoRegisterGames = appSettings.autoDetectGames;
   if (getAuthStatus().loggedIn) ptWatch.start(5000);
 

@@ -131,7 +131,7 @@ export interface Poe2StateInputs {
   hasForeignMods: boolean;
 }
 
-export type InternalPoe2State = Poe2PatchState | 'recoverable';
+export type InternalPoe2State = Poe2PatchState | 'recoverable' | 'orphaned';
 
 export function classifyPoe2State(
   input: Poe2StateInputs,
@@ -146,18 +146,22 @@ export function classifyPoe2State(
   if (hasForeignMods) {
     throw Error(MISMATCH_ERROR);
   }
+  if (viHash !== null && !knownBundles.has(viHash)) {
+    // A stock index cannot reference the leftover mod. Preserve unknown bytes on manual install.
+    if (indexHash === original && backupHash === null) return 'orphaned';
+    throw Error('Tệp Việt hóa 0.bundle.bin không khớp bản hỗ trợ. Không ghi đè.');
+  }
   if (indexHash === original) {
     if (backupHash === null && viHash === null) return 'clean';
     const backupValid = backupHash === null || backupHash === original;
-    const viValid = viHash === null || knownBundles.has(viHash);
-    if (backupValid && viValid) return 'recoverable';
+    if (backupValid) return 'recoverable';
     throw Error(MISMATCH_ERROR);
   }
   if (knownPatched.has(indexHash)) {
     if (backupHash === null) {
       throw Error('Đã có bản Việt hóa cài ngoài GameVault. Không ghi đè vì thiếu bản sao gốc.');
     }
-    if (backupHash !== original || viHash === null || !knownBundles.has(viHash)) {
+    if (backupHash !== original || viHash === null) {
       throw Error(MISMATCH_ERROR);
     }
     if (indexHash === targetVer.patched && viHash === targetVer.bundle) {
@@ -262,13 +266,31 @@ export async function managePatch(
     const hasForeignMods = modEntries.some((entry) => entry !== '0.bundle.bin');
     details.push(`Backup: ${hasBackup ? 'có' : 'không'} · Bundle VH: ${hasVi ? 'có' : 'không'}`);
     details.push('SHA256 index: ' + indexHash, 'SHA256 gốc hỗ trợ: ' + original,
-      'Index: ' + (indexHash === original ? 'gốc' : [targetVer, ...POE2_VERSIONS].find(v => v.patched === indexHash)?.id || 'chưa xác định'));
+      'Index: ' + (indexHash === original ? 'gốc' : [targetVer, ...versions].find(v => v.patched === indexHash)?.id || 'chưa xác định'));
     if (hasForeignMods) {
       throw Error('Phát hiện tệp mod khác trong LibGGPK3. Không ghi đè.');
     }
 
     const knownPatched = new Set<string>([targetVer.patched, ...(extraKnown?.patched || [])]);
     if (indexHash !== original && !knownPatched.has(indexHash)) {
+      if (platform === 'Epic') {
+        details.push('Kích thước index: ' + src.length, 'Build đối chiếu: ' + targetVer.build);
+        // An unknown index is never a patch source. Identify leftover translations for support only.
+        if (hasVi?.isFile()) {
+          details.push('Kích thước bundle VH: ' + hasVi.size);
+          if (hasVi.size <= 64 * 1024 * 1024) {
+            const digest = await fs.readFile(vi).then(sha).catch(() => null);
+            if (digest) {
+              const ids = versions.filter(v => v.bundle === digest).map(v => v.id);
+              details.push('SHA256 bundle VH: ' + digest, 'Bundle VH khớp: ' + (ids.join(', ') || 'chưa xác định'));
+            }
+          }
+        }
+        if (!extraKnown?.versions && targetVer === CURRENT_POE2_VERSION) {
+          throw Error('Chưa tải được danh sách Việt hóa cho Epic. Hãy kiểm tra đăng nhập và kết nối mạng, rồi kiểm tra lại. GameVault chưa ghi đè tệp nào.');
+        }
+        throw Error('Index game Epic không khớp bản hỗ trợ. GameVault chưa ghi đè tệp nào. Thoát game, mở Epic Games Launcher → Library → Path of Exile 2 → … → Manage → Verify. Chờ xác minh xong rồi kiểm tra lại. Nếu vẫn lỗi, hãy gửi báo lỗi mới.');
+      }
       throw Error('Index game không khớp bản hỗ trợ. Game có thể vừa cập nhật hoặc đã bị chỉnh sửa. Không ghi đè.');
     }
 
@@ -280,9 +302,6 @@ export async function managePatch(
 
     if (backupHash && backupHash !== original) {
       throw Error('Bản sao lưu không khớp dữ liệu gốc. Không ghi đè.');
-    }
-    if (viHash && !KNOWN_BUNDLES.has(viHash) && viHash !== targetVer.bundle && !extraKnown?.bundles?.includes(viHash)) {
-      throw Error('Tệp Việt hóa 0.bundle.bin không khớp bản hỗ trợ. Không ghi đè.');
     }
     if (indexHash !== original && backupHash && !viHash) {
       throw Error('Thiếu tệp Việt hóa 0.bundle.bin trong LibGGPK3. Không ghi đè.');
@@ -297,7 +316,7 @@ export async function managePatch(
       targetVer,
       extraKnown,
     );
-    const publicState: Poe2PatchState = internalState === 'recoverable' ? 'clean' : internalState;
+    const publicState: Poe2PatchState = internalState === 'recoverable' || internalState === 'orphaned' ? 'clean' : internalState;
 
     if (action === 'inspect' || action === 'detect') return publicState;
     // Uninstall is idempotent. Use the same verification as manual removal
@@ -382,6 +401,7 @@ export async function managePatch(
       if (backupHash) { await check(backup, original); await fs.unlink(backup); }
     }
     const temp = path.join(root, `${TEMP_PREFIX}${randomUUID()}.tmp`);
+    let savedBundle: string | undefined;
     let madeBackup = false;
     let madeVi = false;
     try {
@@ -391,6 +411,16 @@ export async function managePatch(
       await fs.copyFile(index, backup, fs.constants.COPYFILE_EXCL);
       madeBackup = true;
       await check(backup, original);
+      if (internalState === 'orphaned' && viHash) {
+        await check(index, original);
+        if ((await fs.readdir(mods)).some(name => name !== '0.bundle.bin')) throw Error(MISMATCH_ERROR);
+        await stat(vi);
+        await check(vi, viHash);
+        const saved = path.join(root, '0.bundle.GameVault-' + randomUUID() + '.bak');
+        await fs.rename(vi, saved);
+        savedBundle = saved;
+        await check(saved, viHash);
+      }
       const file = await fs.open(vi, 'wx');
       madeVi = true;
       try {
@@ -404,6 +434,10 @@ export async function managePatch(
       return 'current';
     } catch (e) {
       if (madeVi) await fs.unlink(vi).catch(() => {});
+      if (savedBundle) {
+        // Never overwrite a file that appeared during rollback.
+        await fs.copyFile(savedBundle, vi, fs.constants.COPYFILE_EXCL).catch(() => {});
+      }
       if (madeBackup) await fs.unlink(backup).catch(() => {});
       throw e;
     } finally {

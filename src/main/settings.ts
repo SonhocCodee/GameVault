@@ -511,58 +511,6 @@ export function saveAppSettings(patch: AppSettingsPatch, customDb?: DatabaseSync
   return loadAppSettings(customDb);
 }
 
-export interface AppStartupLaunchInfo {
-  targetPath: string;
-  args: string;
-  workingDir: string;
-  iconPath?: string;
-}
-
-/**
- * Toggles Windows startup for GameVault itself by creating/removing
- * a GameVault.lnk in the user's Startup folder. Launch details are passed
- * in by main.ts (they differ between dev electron and a packaged build).
- */
-export async function toggleAppStartup(enable: boolean, launch?: AppStartupLaunchInfo): Promise<boolean> {
-  if (process.platform !== 'win32') return false;
-
-  const appData = process.env.APPDATA || '';
-  if (!appData) return false;
-  const linkPath = path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'GameVault.lnk');
-
-  try {
-    if (enable) {
-      const target = launch?.targetPath || process.execPath;
-      const args = launch?.args || '';
-      const workDir = launch?.workingDir || path.dirname(target);
-      const esc = (s: string) => s.replace(/'/g, "''");
-      const iconLine = launch?.iconPath
-        ? `\n        $link.IconLocation = '${esc(launch.iconPath)}, 0'`
-        : '';
-      const psCmd = `
-        $ws = New-Object -ComObject WScript.Shell
-        $link = $ws.CreateShortcut('${esc(linkPath)}')
-        $link.TargetPath = '${esc(target)}'
-        $link.Arguments = '${esc(args)}'
-        $link.WorkingDirectory = '${esc(workDir)}'${iconLine}
-        $link.Description = 'GameVault - Kho Game & Theo Doi Playtime'
-        $link.WindowStyle = 7
-        $link.Save()
-      `;
-      await runPowerShellScript(psCmd);
-      return fs.existsSync(linkPath);
-    } else {
-      if (fs.existsSync(linkPath)) {
-        fs.unlinkSync(linkPath);
-      }
-      return true;
-    }
-  } catch (err) {
-    console.error('[settings] Failed to toggle app startup shortcut:', err);
-    return false;
-  }
-}
-
 export interface WindowsShortcutDetails {
   target?: string;
   cwd?: string;
@@ -577,7 +525,7 @@ export interface RepairWindowsShortcutsOptions {
   appDataDir: string;
   exePath: string;
   appUserModelId: string;
-  appStartupEnabled?: boolean;
+  appStartupEnabled: boolean;
   readShortcutLink: (shortcutPath: string) => WindowsShortcutDetails;
   writeShortcutLink: (
     shortcutPath: string,
@@ -671,76 +619,55 @@ export function repairWindowsAppShortcuts(
     console.warn('[settings] Failed to repair Start Menu GameVault.lnk:', err);
   }
 
-  const startupLnk = path.join(programsDir, 'Startup', 'GameVault.lnk');
-  try {
-    if (exists(startupLnk)) {
-      const info = options.readShortcutLink(startupLnk);
-      const isDevElectronTarget = /[\\/]electron\.exe$/i.test(info.target || '');
-      if (isDevElectronTarget) {
-        if (options.appStartupEnabled === false) {
-          unlink(startupLnk);
-          result.removedStaleStartupLnk = true;
-        } else {
-          options.writeShortcutLink(startupLnk, 'replace', {
-            target: options.exePath,
-            cwd: path.dirname(options.exePath),
-            args: '--hidden',
-            icon: options.exePath,
-            iconIndex: 0,
-            appUserModelId: options.appUserModelId,
-          });
-          result.updatedStartupLnk = true;
-        }
-      } else {
-        const targetMatches = normalizeWinPath(info.target || '') === normalizedExe;
-        const badIcon = !info.icon || /\.asar[\\/]/i.test(info.icon);
-        if (
-          targetMatches &&
-          (badIcon || info.appUserModelId !== options.appUserModelId)
-        ) {
-          options.writeShortcutLink(startupLnk, 'update', {
-            target: options.exePath,
-            cwd: path.dirname(options.exePath),
-            args: info.args || '--hidden',
-            icon: options.exePath,
-            iconIndex: 0,
-            appUserModelId: options.appUserModelId,
-          });
-          result.updatedStartupLnk = true;
-        }
-      }
+  const startupDir = path.join(programsDir, 'Startup');
+  const startupLnk = path.join(startupDir, 'GameVault.lnk');
+  const present = exists(startupLnk);
+  if (options.appStartupEnabled === false) {
+    if (present) {
+      unlink(startupLnk);
+      result.removedStaleStartupLnk = true;
     }
-  } catch (err) {
-    console.warn('[settings] Failed to repair Startup GameVault.lnk:', err);
+    return result;
   }
 
+  const desired = {
+    target: options.exePath,
+    cwd: path.dirname(options.exePath),
+    args: '--hidden',
+    icon: options.exePath,
+    iconIndex: 0,
+    appUserModelId: options.appUserModelId,
+  };
+  const matches = (link: WindowsShortcutDetails) =>
+    normalizeWinPath(link.target || '') === normalizedExe &&
+    normalizeWinPath(link.cwd || '') === normalizeWinPath(desired.cwd) &&
+    link.args === desired.args &&
+    normalizeWinPath(link.icon || '') === normalizedExe &&
+    link.appUserModelId === desired.appUserModelId;
+
+  let previous: WindowsShortcutDetails | undefined;
+  if (present) {
+    try {
+      previous = options.readShortcutLink(startupLnk);
+    } catch {
+      // A damaged shortcut can be recreated without reading its contents.
+    }
+    if (previous && matches(previous)) return result;
+  } else {
+    fs.mkdirSync(startupDir, { recursive: true });
+  }
+  const sameTarget = previous && normalizeWinPath(previous.target || '') === normalizedExe;
+  const operation = sameTarget ? 'update' : previous ? 'replace' : 'create';
+  if (!options.writeShortcutLink(startupLnk, operation, desired) ||
+      !matches(options.readShortcutLink(startupLnk))) {
+    throw new Error('Could not verify GameVault Windows startup shortcut');
+  }
+  result.updatedStartupLnk = true;
   return result;
 }
 
-export const APP_STARTUP_DEFAULT_KEY = 'app_startup_default_v1';
 export const FPS_PUBLIC_DEFAULT_KEY = 'fps_public_default_v1';
 export const PSU_SILVER_DEFAULT_KEY = 'power_psu_silver_default_v1';
-
-/**
- * One-time upgrade step: auto-start stays on for every install, including
- * users who had turned it off in an older build. Users can still switch it
- * off afterwards; the marker prevents the app from forcing it back on.
- */
-export function applyDefaultAppStartup(launch?: AppStartupLaunchInfo): boolean {
-  if (process.platform !== 'win32') return false;
-  if (getSetting(APP_STARTUP_DEFAULT_KEY) === 'done') return false;
-  setSetting('app_startup_enabled', 'true');
-  toggleAppStartup(true, launch)
-    .then((ok) => {
-      if (!ok) {
-        console.warn('[settings] Startup shortcut was not created');
-        return;
-      }
-      setSetting(APP_STARTUP_DEFAULT_KEY, 'done');
-    })
-    .catch((err) => console.warn('[settings] Startup shortcut failed:', err));
-  return true;
-}
 
 /**
  * One-time upgrade step: enables automatic FPS capture and public community

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { formatUserError } from '../utils/error-messages.ts';
 import {
   FolderOpen,
   Camera,
@@ -99,7 +100,7 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
     try {
       await onGoogleLogin();
     } catch (err: any) {
-      setError(err?.message || 'Đăng nhập Google thất bại hoặc đã bị hủy. Vui lòng thử lại.');
+      setError(formatUserError(err, 'Đăng nhập Google thất bại hoặc đã bị hủy. Vui lòng thử lại.'));
     } finally {
       setLoggingIn(false);
     }
@@ -123,11 +124,7 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
     try {
       await onComplete();
     } catch (err: any) {
-      const rawMsg = String(err?.message || 'Không xác định').replace(
-        /^Error invoking remote method '[^']+':\s*(Error:\s*)?/i,
-        ''
-      );
-      setError(`Lỗi lưu cài đặt: ${rawMsg}`);
+      setError(`Lỗi lưu cài đặt: ${formatUserError(err, 'Không xác định.')}`);
       setSaving(false);
     }
   };

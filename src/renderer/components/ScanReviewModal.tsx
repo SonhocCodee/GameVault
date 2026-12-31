@@ -50,12 +50,18 @@ export const ScanReviewModal: React.FC<ScanReviewModalProps> = ({
   const [rememberDismissed, setRememberDismissed] = useState<boolean>(true);
   const [statusOverrides, setStatusOverrides] = useState<Record<number, 'playing' | 'paused' | 'completed'>>({});
 
+  const newCandidates = preview?.candidates || [];
+  const deletedCandidates = preview?.deletedCandidates || [];
+  const allCandidates = [...newCandidates, ...deletedCandidates];
+
   useEffect(() => {
     if (isOpen && preview) {
-      setSelectedIndexes(new Set(preview.candidates.map((_, i) => i)));
+      // Only check brand-new candidates by default; previously deleted games stay
+      // unchecked so users can opt in to re-adding them without surprises.
+      setSelectedIndexes(new Set(newCandidates.map((_, i) => i)));
       setRememberDismissed(true);
       const initialStatuses: Record<number, 'playing' | 'paused' | 'completed'> = {};
-      preview.candidates.forEach((c, i) => {
+      allCandidates.forEach((c, i) => {
         initialStatuses[i] = c.suggestedStatus || 'playing';
       });
       setStatusOverrides(initialStatuses);
@@ -64,7 +70,7 @@ export const ScanReviewModal: React.FC<ScanReviewModalProps> = ({
 
   if (!isOpen || !preview) return null;
 
-  const candidates = preview.candidates;
+  const candidates = allCandidates;
   const selectedCount = selectedIndexes.size;
 
   const toggleIndex = (idx: number) => {
@@ -80,10 +86,11 @@ export const ScanReviewModal: React.FC<ScanReviewModalProps> = ({
     const selected: ScannedGameCandidate[] = [];
     const dismissed: ScannedGameCandidate[] = [];
     candidates.forEach((c, idx) => {
+      const isPreviouslyDeleted = idx >= newCandidates.length;
       if (selectedIndexes.has(idx)) {
         const chosenStatus = statusOverrides[idx] ?? c.suggestedStatus ?? 'playing';
         selected.push({ ...c, suggestedStatus: chosenStatus });
-      } else if (rememberDismissed) {
+      } else if (rememberDismissed && !isPreviouslyDeleted) {
         dismissed.push(c);
       }
     });
@@ -106,7 +113,9 @@ export const ScanReviewModal: React.FC<ScanReviewModalProps> = ({
             </div>
             <div>
               <h2 id="scan-review-title" className="text-base font-black text-white">
-                Đã quét thấy {candidates.length} game mới trên máy này
+                {newCandidates.length > 0
+                  ? `Đã quét thấy ${newCandidates.length} game mới trên máy này`
+                  : `Có ${deletedCandidates.length} game từng xóa có thể thêm lại`}
               </h2>
               <p className="mt-0.5 text-xs text-amd-muted">
                 Chọn những game bạn muốn thêm vào tài khoản. Bỏ qua các game không phải của bạn hoặc game của máy khác.
@@ -154,9 +163,16 @@ export const ScanReviewModal: React.FC<ScanReviewModalProps> = ({
         <div className="flex-1 overflow-y-auto px-5 py-3 space-y-2">
           {candidates.map((item, idx) => {
             const checked = selectedIndexes.has(idx);
+            const isPreviouslyDeleted = idx >= newCandidates.length;
+            const showDeletedHeader = isPreviouslyDeleted && idx === newCandidates.length;
             return (
+              <React.Fragment key={`${item.title}-${item.exePath || item.steamId || idx}`}>
+                {showDeletedHeader && (
+                  <div className="pt-2 pb-1 text-[11px] font-bold uppercase tracking-wide text-amber-300/90">
+                    Đã từng xóa trước đây (tích chọn nếu muốn thêm lại)
+                  </div>
+                )}
               <div
-                key={`${item.title}-${item.exePath || item.steamId || idx}`}
                 onClick={() => !busy && toggleIndex(idx)}
                 className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition-all ${
                   checked
@@ -196,6 +212,11 @@ export const ScanReviewModal: React.FC<ScanReviewModalProps> = ({
                       {item.completionHint && (
                         <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 border border-emerald-500/30">
                           Gợi ý phá đảo
+                        </span>
+                      )}
+                      {isPreviouslyDeleted && (
+                        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 border border-amber-500/30">
+                          Đã từng xóa
                         </span>
                       )}
                       {item.uninstalled && (
@@ -248,6 +269,7 @@ export const ScanReviewModal: React.FC<ScanReviewModalProps> = ({
                   </button>
                 </div>
               </div>
+              </React.Fragment>
             );
           })}
         </div>

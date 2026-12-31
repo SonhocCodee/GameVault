@@ -88,6 +88,16 @@ describe('Playtime watchdog importer (script chạy ngầm)', () => {
     return imp;
   };
 
+  it('skips blocked processes even when they already have a library row', () => {
+    insertGame('Old Match', 'wrong.exe');
+    writeLog({ sessions: [
+      { exe: 'wrong.exe', start: '2026-01-01 10:00:00', end: '2026-01-01 11:00:00' },
+    ] });
+    const importer = makeImporter();
+    importer.ignoreProcess = name => name === 'wrong.exe';
+    assert.equal(importer.checkAndSync(db, logPath).importedSessions, 0);
+  });
+
   it('imports watchdog sessions for known games (source=ptwatch)', () => {
     const gameId = insertGame('Resident Evil Requiem', 're9.exe');
     writeLog({

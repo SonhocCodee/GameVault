@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ShieldAlert, Send, RefreshCw, LogOut, CheckCircle2, Clock, XCircle } from 'lucide-react';
 import type { AccountBanStatus } from '../../shared/types.js';
 import { PUBG_BAN_WARNING_MESSAGE } from '../../shared/banned-games.js';
+import { formatUserError } from '../utils/error-messages.ts';
 
 interface AccountBannedOverlayProps {
   status: AccountBanStatus;
@@ -43,7 +44,7 @@ export const AccountBannedOverlay: React.FC<AccountBannedOverlayProps> = ({
         setMessage('');
         setSuccess('Đã gửi yêu cầu mở khóa. Vui lòng chờ admin duyệt.');
       } else {
-        setError(res.error || 'Không thể gửi yêu cầu mở khóa.');
+        setError(formatUserError(res.error, 'Không thể gửi yêu cầu mở khóa.'));
       }
     } finally {
       setSubmitting(false);

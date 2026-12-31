@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import type { CloudReview, CommunityPick, Game, LeaderboardEntry } from '../../shared/types.js';
 import { formatScore } from '../community/CommunityWidgets.tsx';
+import { formatUserError } from '../utils/error-messages.ts';
 
 /** Mirrors cloud-db.ts computeGameKey — joins cloud reviews with local games. */
 function computeGameKeyClient(game: Game): string {
@@ -73,7 +74,7 @@ export const LegacyCommunityView: React.FC<CommunityViewProps> = ({ onBack }) =>
   const [myDropReason, setMyDropReason] = useState<string>('');
 
   const authErrorMessage = (err: any) => {
-    let msg = String(err?.message || err).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
+    const msg = formatUserError(err, 'Đăng nhập thất bại. Vui lòng thử lại.');
     if (msg.includes('access_denied') || msg.includes('Google trả về lỗi: access_denied')) {
       return 'Tài khoản chưa được cấp quyền (nếu app đang ở chế độ Testing trên Google Cloud, cần thêm email vào Test Users, hoặc chuyển app sang Publish/Production).';
     }

@@ -13,13 +13,11 @@ import {
   ChevronDown,
   LayoutGrid,
   GitCommitVertical,
-  RefreshCw,
   Loader2,
-  Bug,
   MessageSquareText,
   Bell,
-  ShoppingBag,
   Coins,
+  HardDrive,
 } from 'lucide-react';
 import type { ShopState } from '../../shared/shop.js';
 import type { ReferralState } from '../../shared/referrals.js';
@@ -95,6 +93,8 @@ export interface NavbarProps {
   onEnrichCovers?: () => void | Promise<void>;
   onScanLocalGames?: () => void | Promise<void>;
   scanningLocalGames?: boolean;
+  onScanAndBackupAllSaves?: () => void | Promise<void>;
+  scanningAllSaves?: boolean;
   libraryLayout?: 'grid' | 'timeline';
   onLibraryLayoutChange?: (layout: 'grid' | 'timeline') => void;
 }
@@ -154,10 +154,14 @@ export const Navbar: React.FC<NavbarProps> = ({
   onEnrichCovers,
   onScanLocalGames,
   scanningLocalGames = false,
+  onScanAndBackupAllSaves,
+  scanningAllSaves = false,
   libraryLayout = 'grid',
   onLibraryLayoutChange,
 }) => {
   const [questsOpen, setQuestsOpen] = useState<boolean>(false);
+  const [addMenuOpen, setAddMenuOpen] = useState<boolean>(false);
+  const addMenuRef = useRef<HTMLDivElement>(null);
   const [shopState, setShopState] = useState<ShopState | null>(null);
   const [shopLoading, setShopLoading] = useState<boolean>(false);
   const [shopError, setShopError] = useState<string>('');
@@ -312,6 +316,24 @@ export const Navbar: React.FC<NavbarProps> = ({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [questsOpen, loggedIn]);
+
+  useEffect(() => {
+    if (!addMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (addMenuRef.current && !addMenuRef.current.contains(e.target as Node)) {
+        setAddMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAddMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [addMenuOpen]);
 
   const hasPendingDailyQuests = Boolean(
     loggedIn &&
@@ -524,12 +546,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <div className="flex-1" />
           )
         ) : isPower ? (
-          <div className="hidden lg:flex min-w-0 flex-1 items-center gap-2 text-xs text-amd-muted">
-            <span className="text-[#4b5563]">/</span>
-            <span className="truncate font-semibold text-emerald-300">
-              Theo dõi công suất &amp; chi phí điện năng 24/7
-            </span>
-          </div>
+          <div className="flex-1" />
         ) : isCommunity ? (
             <div className="min-w-0 flex-1 basis-72">
               <CommunitySearch onSearch={(request) => onCommunitySearch?.(request)} />
@@ -761,86 +778,126 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         )}
 
-        {/* Right Section: Sync, Bug, Add Game, Shop + Coin Quests, Help, Auth */}
+        {/* Right Section: Active Sync Indicator, Split Add Game, Coin/Shop Pill, Notifications, Auth */}
         <div className="flex items-center gap-1.5 lg:gap-2 shrink-0">
             {!isCommunity && !isPower && <>
-          {/* Direct Prominent Sync Button */}
-          <button
-            onClick={() => onOpenSyncModal('library')}
-            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-all shadow-sm active:scale-95 shrink-0 whitespace-nowrap ${
-              isSyncingMedia
-                ? 'border-emerald-500/50 bg-emerald-500/20 text-emerald-300 animate-pulse'
-                : 'border-sky-500/40 bg-sky-500/10 text-sky-400 hover:border-sky-400 hover:bg-sky-500/20 hover:text-white'
-            }`}
-            title="Mở Trung tâm Đồng bộ (Cloud D1 & Google Drive)"
-          >
-            {isSyncingMedia ? (
-              <>
-                <Loader2 className="h-3.5 w-3.5 text-emerald-400 animate-spin" />
-                <span className="hidden min-[1500px]:inline">Đang đồng bộ...</span>
-              </>
-            ) : (
-              <>
-                <RefreshCw className="h-3.5 w-3.5 text-sky-400" />
-                <span className="hidden min-[1500px]:inline">Đồng bộ</span>
-              </>
-            )}
-          </button>
-
-          {/* Bug Report & Changelog Quick Button */}
-          {onOpenBugAndUpdateModal && (
+          {/* Sync indicator — only shown while actively syncing */}
+          {isSyncingMedia && (
             <button
-              onClick={() => onOpenBugAndUpdateModal('bugs')}
-              className="relative flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-2 py-1.5 text-xs font-semibold text-amd-text transition-all hover:border-amd-red hover:bg-amd-card-hover hover:text-amd-red shrink-0 whitespace-nowrap"
-              title="Báo lỗi (Bug) & Xem nhật ký cập nhật"
+              type="button"
+              onClick={() => onOpenSyncModal('library')}
+              className="flex items-center gap-1.5 rounded-lg border border-emerald-500/50 bg-emerald-500/20 px-2.5 py-1.5 text-xs font-bold text-emerald-300 animate-pulse transition-all shadow-sm shrink-0 whitespace-nowrap"
+              title="Đang đồng bộ — nhấn để mở Trung tâm Đồng bộ"
             >
-              <Bug className="h-3.5 w-3.5 text-amd-red" />
-              <span className="hidden min-[1720px]:inline">Báo lỗi</span>
-              {hasUpdateBadge && (
-                <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-amd-dark" />
-              )}
+              <Loader2 className="h-3.5 w-3.5 text-emerald-400 animate-spin" />
+              <span className="hidden min-[1500px]:inline">Đang đồng bộ...</span>
             </button>
           )}
 
-          {/* Primary Action Button: Thêm game */}
-          <button
-            onClick={onOpenAddGameModal}
-            className="flex items-center gap-1 rounded-lg bg-gradient-to-r from-amd-red to-[#e02424] px-2.5 lg:px-3 py-1.5 text-xs font-bold text-white shadow-md shadow-amd-red/25 transition-all hover:brightness-110 active:scale-95 shrink-0 whitespace-nowrap"
-            title="Thêm trò chơi mới thủ công"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span className="hidden min-[1140px]:inline">Thêm game</span>
-          </button>
-
-            </>}
-
-          {/* Shop + Coin Balance & Quests Pill */}
-          <div className="relative shrink-0" ref={questsContainerRef}>
-            <div className="gv-shop-pill flex items-center rounded-lg border border-amber-400/35 bg-amd-card p-0.5 shadow-sm">
+          {/* Split Primary Action Button: + Thêm game | ▾ */}
+          <div className="relative shrink-0" ref={addMenuRef}>
+            <div className="flex items-center rounded-lg bg-gradient-to-r from-amd-red to-[#e02424] shadow-md shadow-amd-red/25">
               <button
                 type="button"
                 onClick={() => {
-                  setQuestsOpen(false);
-                  onOpenShop?.('store');
+                  setAddMenuOpen(false);
+                  onOpenAddGameModal();
                 }}
-                className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-bold text-amd-text transition hover:bg-amd-card-hover hover:text-amber-300 whitespace-nowrap"
-                title="Mở Cửa hàng Theme, Avatar, Khung"
+                className="flex items-center gap-1 rounded-l-lg px-2.5 lg:px-3 py-1.5 text-xs font-bold text-white transition-all hover:brightness-110 active:scale-95 whitespace-nowrap"
+                title="Thêm trò chơi mới thủ công"
               >
-                <ShoppingBag className="h-3.5 w-3.5 text-amber-400" />
-                <span className="hidden min-[1080px]:inline">Cửa hàng</span>
+                <Plus className="h-3.5 w-3.5" />
+                <span className="hidden min-[1140px]:inline">Thêm game</span>
               </button>
-              <span className="mx-0.5 h-4 w-px bg-amd-border/80" aria-hidden="true" />
+              <span className="h-4 w-px bg-white/25" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => setAddMenuOpen((v) => !v)}
+                aria-label="Mở menu thêm và quét game"
+                aria-expanded={addMenuOpen}
+                aria-haspopup="menu"
+                title="Quét game trên máy & Backup Save"
+                className="flex items-center justify-center rounded-r-lg px-1.5 py-1.5 text-white transition-all hover:bg-black/15"
+              >
+                <ChevronDown className={`h-3.5 w-3.5 transition-transform ${addMenuOpen ? 'rotate-180' : ''}`} />
+              </button>
+            </div>
+
+            {addMenuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 top-full z-50 mt-1.5 w-56 rounded-xl border border-amd-border bg-amd-card p-1.5 shadow-2xl"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setAddMenuOpen(false);
+                    onOpenAddGameModal();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-amd-text transition hover:bg-amd-dark hover:text-white"
+                >
+                  <Plus className="h-3.5 w-3.5 shrink-0 text-amd-red" />
+                  <span>Thêm game thủ công</span>
+                </button>
+                {onScanLocalGames && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={scanningLocalGames}
+                    onClick={async () => {
+                      setAddMenuOpen(false);
+                      await onScanLocalGames();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-amd-text transition hover:bg-amd-dark hover:text-emerald-300 disabled:opacity-50"
+                  >
+                    {scanningLocalGames ? (
+                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-emerald-400" />
+                    ) : (
+                      <Search className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                    )}
+                    <span>{scanningLocalGames ? 'Đang quét game...' : 'Quét game trên máy'}</span>
+                  </button>
+                )}
+                {onScanAndBackupAllSaves && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={scanningAllSaves}
+                    onClick={async () => {
+                      setAddMenuOpen(false);
+                      await onScanAndBackupAllSaves();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-amd-text transition hover:bg-amd-dark hover:text-sky-300 disabled:opacity-50"
+                  >
+                    {scanningAllSaves ? (
+                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-400" />
+                    ) : (
+                      <HardDrive className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                    )}
+                    <span>{scanningAllSaves ? 'Đang quét save...' : 'Quét & Backup Save'}</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+            </>}
+
+          {/* Compact Coin & Shop Pill */}
+          <div className="relative shrink-0" ref={questsContainerRef}>
+            <div className="gv-shop-pill flex items-center rounded-lg border border-amber-400/35 bg-amd-card p-0.5 shadow-sm">
               <button
                 type="button"
                 onClick={() => setQuestsOpen((v) => !v)}
                 aria-expanded={questsOpen}
                 aria-haspopup="dialog"
-                className={`relative flex items-center gap-1 rounded-md px-2 py-1 text-xs font-bold transition whitespace-nowrap tabular-nums ${
+                className={`relative flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-bold transition whitespace-nowrap tabular-nums ${
                   questsOpen
                     ? 'bg-amber-500/20 text-amber-200'
                     : 'text-amber-300 hover:bg-amber-500/15 hover:text-amber-200'
                 }`}
-                title="Xem số xu & danh sách nhiệm vụ kiếm xu"
+                title="Xem số xu, nhiệm vụ & mở Cửa hàng"
               >
                 <Coins className="h-3.5 w-3.5 text-amber-400" />
                 <span>
@@ -918,9 +975,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onOpenSyncModal={onOpenSyncModal}
                 onScanLocalGames={onScanLocalGames}
                 scanningLocalGames={scanningLocalGames}
+                onScanAndBackupAllSaves={onScanAndBackupAllSaves}
+                scanningAllSaves={scanningAllSaves}
                 onEnrichCovers={onEnrichCovers}
                 onOpenWishlistModal={onOpenWishlistModal}
                 onOpenBugAndUpdateModal={onOpenBugAndUpdateModal}
+                hasUpdateBadge={hasUpdateBadge}
               />
           </div>
         </div>

@@ -192,6 +192,48 @@ describe('Settings & Customizable Screenshot Hotkey Suite', () => {
     assert.equal(loadAppSettings(db).fpsAutoShareEnabled, false);
   });
 
+  it('defaults startup on and retains an explicit opt-out', () => {
+    assert.equal(loadAppSettings(db).appStartupEnabled, true);
+    saveAppSettings({ appStartupEnabled: false }, db);
+    assert.equal(loadAppSettings(db).appStartupEnabled, false);
+  });
+
+  it('creates, verifies and repairs Startup links and respects opt-out', () => {
+    const exePath = path.resolve('Portable GameVault.exe');
+    let link;
+    const options = {
+      appDataDir: tempDir,
+      exePath,
+      appUserModelId: 'com.gamevault.app',
+      appStartupEnabled: true,
+      existsSync: p => path.basename(path.dirname(p)) === 'Startup' && !!link,
+      readShortcutLink: () => link,
+      writeShortcutLink: (p, op, details) => {
+        assert.ok(fs.existsSync(path.dirname(p)));
+        link = details;
+        return true;
+      },
+      unlinkSync: () => { link = undefined; },
+    };
+    const repair = () => repairWindowsAppShortcuts(options);
+    assert.equal(repair().updatedStartupLnk, true);
+    assert.equal(link.target, exePath);
+    assert.equal(link.args, '--hidden');
+    assert.equal(repair().updatedStartupLnk, false);
+    link.target = path.resolve('Temp', 'GameVault.exe');
+    assert.equal(repair().updatedStartupLnk, true);
+    assert.equal(link.target, exePath);
+    link.args = '';
+    options.writeShortcutLink = () => true;
+    assert.throws(repair, /verify/);
+    options.writeShortcutLink = () => false;
+    assert.throws(repair, /verify/);
+    options.appStartupEnabled = false;
+    assert.equal(repair().removedStaleStartupLnk, true);
+    assert.equal(repair().updatedStartupLnk, false);
+    assert.equal(link, undefined);
+  });
+
   it('repairWindowsAppShortcuts removes stale Electron.lnk with matching AUMID and repairs Start Menu & Startup shortcuts', () => {
     const appDataDir = path.join('C:', 'Users', 'Test', 'AppData', 'Roaming');
     const exePath = path.join('C:', 'Users', 'Test', 'GameVault', 'GameVault.exe');
@@ -231,6 +273,7 @@ describe('Settings & Customizable Screenshot Hotkey Suite', () => {
     const unlinked = [];
 
     const first = repairWindowsAppShortcuts({
+      appStartupEnabled: true,
       appDataDir,
       exePath,
       appUserModelId: 'com.gamevault.app',
@@ -281,6 +324,7 @@ describe('Settings & Customizable Screenshot Hotkey Suite', () => {
 
     // Subsequent run when shortcuts are already valid is a no-op
     const second = repairWindowsAppShortcuts({
+      appStartupEnabled: true,
       appDataDir,
       exePath,
       appUserModelId: 'com.gamevault.app',
@@ -305,6 +349,7 @@ describe('Settings & Customizable Screenshot Hotkey Suite', () => {
       icon: '',
     });
     const third = repairWindowsAppShortcuts({
+      appStartupEnabled: true,
       appDataDir,
       exePath,
       appUserModelId: 'com.gamevault.app',

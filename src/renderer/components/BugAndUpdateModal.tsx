@@ -23,6 +23,7 @@ import type {
   RemoteReleaseNote,
 } from '../../shared/types.js';
 import { CHANGELOG_ENTRIES, type ChangelogEntry } from '../../shared/changelog.js';
+import { formatUserError } from '../utils/error-messages.ts';
 
 export interface BugAndUpdateModalProps {
   isOpen: boolean;
@@ -139,13 +140,13 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
     try {
       const res = await window.electronAPI.getBugReports(scope);
       if (!res.ok) {
-        setBugsError(res.error || 'Không tải được danh sách báo lỗi.');
+        setBugsError(formatUserError(res.error, 'Không tải được danh sách báo lỗi.'));
         setBugs([]);
       } else {
         setBugs(res.bugs || []);
       }
     } catch (err: any) {
-      setBugsError(err?.message || 'Lỗi kết nối máy chủ.');
+      setBugsError(formatUserError(err, 'Lỗi kết nối máy chủ.'));
     } finally {
       setLoadingBugs(false);
     }
@@ -208,7 +209,7 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
         includeLogs,
       });
       if (!res?.ok) {
-        setFormError(res?.error || 'Không gửi được báo lỗi.');
+        setFormError(formatUserError(res?.error, 'Không gửi được báo lỗi.'));
         return;
       }
       setTitle('');
@@ -219,7 +220,7 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
       onToast?.('Đã gửi báo lỗi lên hệ thống!');
       await loadBugs(bugScope);
     } catch (err: any) {
-      setFormError(err?.message || 'Lỗi không xác định khi gửi báo lỗi.');
+      setFormError(formatUserError(err, 'Lỗi không xác định khi gửi báo lỗi.'));
     } finally {
       setSubmitting(false);
     }
@@ -247,7 +248,7 @@ export const BugAndUpdateModal: React.FC<BugAndUpdateModalProps> = ({
       setScreenshots((current) => [...current, ...converted].slice(0, MAX_SCREENSHOTS));
       if (images.length > remaining) setScreenshotError('Chỉ nhận tối đa 3 ảnh cho mỗi báo lỗi.');
     } catch (err) {
-      setScreenshotError(err instanceof Error ? err.message : 'Không thể đọc ảnh trong clipboard.');
+      setScreenshotError(formatUserError(err, 'Không thể đọc ảnh trong clipboard.'));
     } finally {
       setProcessingScreenshots(false);
     }

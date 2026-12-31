@@ -17,6 +17,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { AdminCoverItem, AdminUpdateCoverPayload } from '../../shared/types.js';
+import { formatUserError } from '../utils/error-messages.ts';
 
 interface AdminCoversModalProps {
   isOpen: boolean;
@@ -66,7 +67,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
       setTotal(res.total || 0);
     } catch (err: any) {
       console.error('Error fetching admin covers:', err);
-      setError(err?.message || 'Không thể tải danh sách bìa');
+      setError(formatUserError(err, 'Không thể tải danh sách bìa'));
     } finally {
       setLoading(false);
     }
@@ -124,7 +125,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
         onCoversChanged?.();
       }
     } catch (err: any) {
-      setError(err?.message || 'Lỗi khi lưu ảnh bìa');
+      setError(formatUserError(err, 'Lỗi khi lưu ảnh bìa'));
     } finally {
       setSaving(false);
     }
@@ -142,7 +143,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
       await fetchCovers(searchQuery);
       onCoversChanged?.();
     } catch (err: any) {
-      setError(err?.message || 'Lỗi khi xóa bìa game');
+      setError(formatUserError(err, 'Lỗi khi xóa bìa game'));
     } finally {
       setLoading(false);
     }
@@ -174,7 +175,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
         onCoversChanged?.();
       }
     } catch (err: any) {
-      setError(err?.message || `Lỗi tải file ảnh ${type}`);
+      setError(formatUserError(err, `Lỗi tải file ảnh ${type}`));
     } finally {
       if (isPoster) setUploadingPoster(false);
       else setUploadingBanner(false);
@@ -217,7 +218,7 @@ export const AdminCoversModal: React.FC<AdminCoversModalProps> = ({
       }
       setSuccessMsg(`Đã tạo bản ghi bìa game "${cleanKey}"`);
     } catch (err: any) {
-      setError(err?.message || 'Lỗi khi tạo bìa game mới');
+      setError(formatUserError(err, 'Lỗi khi tạo bìa game mới'));
     } finally {
       setSaving(false);
     }

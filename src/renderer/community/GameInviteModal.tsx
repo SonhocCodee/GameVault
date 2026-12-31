@@ -7,11 +7,9 @@ import {
   Clock,
   Gamepad2,
   Loader2,
-  Megaphone,
   Search,
   Send,
   Sparkles,
-  Users,
   X,
 } from "lucide-react";
 import type {
@@ -29,6 +27,7 @@ import {
   buildInviteGameImageCandidates,
   resolveInviteDisplayUrl,
 } from "./invite-media.ts";
+import { formatUserError } from "../utils/error-messages.ts";
 
 export { buildInviteGameImageCandidates, resolveInviteDisplayUrl };
 
@@ -156,9 +155,6 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
   const [remoteGames, setRemoteGames] = useState<InviteGameOption[]>([]);
   const [loadingGames, setLoadingGames] = useState(false);
 
-  const [inviteMode, setInviteMode] = useState<"targets" | "broadcast">(
-    "targets",
-  );
   const [playerQuery, setPlayerQuery] = useState("");
   const [suggestions, setSuggestions] = useState<InviteSuggestionsResponse>({
     gameKey: null,
@@ -166,7 +162,7 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
     otherPlayers: [],
   });
   const [loadingPlayers, setLoadingPlayers] = useState(false);
-  const [selectedUids, setSelectedUids] = useState<string[]>([]);
+  const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -179,9 +175,8 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
     setPickingGame(!initialGame);
     setGameQuery("");
     setRemoteGames([]);
-    setInviteMode("targets");
     setPlayerQuery("");
-    setSelectedUids([]);
+    setSelectedUid(null);
     setNote("");
     setSending(false);
     setError(null);
@@ -289,46 +284,33 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
 
   if (!open) return null;
 
-  const selectedUidSet = new Set(selectedUids);
+  const suggestedPlayers = [
+    ...suggestions.matchedPlayers,
+    ...suggestions.otherPlayers,
+  ];
+  const selectedSuggested = selectedUid
+    ? suggestedPlayers.find((p) => p.uid === selectedUid) ?? null
+    : null;
+  const selectedStale = Boolean(selectedUid) && !selectedSuggested;
 
-  const togglePlayer = (uid: string) => {
+  const selectPlayer = (uid: string) => {
     setError(null);
-    setSelectedUids((prev) => {
-      if (prev.includes(uid)) return prev.filter((id) => id !== uid);
-      if (prev.length >= 15) {
-        setError("Chỉ có thể chọn tối đa 15 người trong 1 lời mời.");
-        return prev;
-      }
-      return [...prev, uid];
-    });
-  };
-
-  const selectAllMatched = () => {
-    setError(null);
-    const matchedUids = suggestions.matchedPlayers
-      .map((p) => p.uid)
-      .slice(0, 15);
-    setSelectedUids((prev) => {
-      const next = new Set(prev);
-      for (const uid of matchedUids) {
-        if (next.size >= 15) break;
-        next.add(uid);
-      }
-      return Array.from(next);
-    });
+    setSelectedUid(uid);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (sending) return;
+    if (sending || loadingPlayers) return;
     if (!selectedGame) {
       setError("Vui lòng chọn game muốn mời chơi.");
       return;
     }
-    if (inviteMode === "targets" && selectedUids.length === 0) {
-      setError(
-        "Hãy chọn ít nhất 1 người nhận lời mời.",
-      );
+    if (!selectedUid) {
+      setError("Hãy chọn một người nhận lời mời.");
+      return;
+    }
+    if (!selectedSuggested) {
+      setError("Người được chọn không còn trong danh sách. Vui lòng chọn người khác.");
       return;
     }
     setError(null);
@@ -356,20 +338,19 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
           ...(selectedGame.steamId ? { steamId: selectedGame.steamId } : {}),
           ...(publicCoverUrl ? { coverUrl: publicCoverUrl } : {}),
           ...(publicBannerUrl ? { bannerUrl: publicBannerUrl } : {}),
-          broadcastAll: inviteMode === "broadcast",
-          ...(inviteMode === "targets" ? { targetUids: selectedUids } : {}),
+          broadcastAll: false,
+          targetUids: [selectedSuggested.uid],
           ...(trimmedNote ? { note: trimmedNote } : {}),
         },
       );
       onSent?.(res, selectedGame.title);
       onClose();
     } catch (err: unknown) {
-      const msg = String((err as Error)?.message || err || "")
-        .replace(/^Error invoking remote method '[^']*':\s*(?:Error:\s*)?/i, "")
-        .trim();
-      setError(
-        msg || "Không thể gửi lời mời lúc này. Vui lòng thử lại sau.",
+      const msg = formatUserError(
+        err,
+        "Không thể gửi lời mời lúc này. Vui lòng thử lại sau.",
       );
+      setError(msg);
     } finally {
       setSending(false);
     }
@@ -379,14 +360,17 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
     p: InviteSuggestedPlayer,
     highlightMatched = false,
   ) => {
-    const checked = selectedUidSet.has(p.uid);
+    const checked = selectedUid === p.uid;
     const playtime = formatMinutesLabel(p.playtimeMinutes);
     return (
       <button
         key={p.uid}
         type="button"
-        onClick={() => togglePlayer(p.uid)}
-        className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2 text-left transition-colors ${
+        role="radio"
+        aria-checked={checked}
+        disabled={sending}
+        onClick={() => selectPlayer(p.uid)}
+        className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
           checked
             ? "border-sky-500/60 bg-sky-500/15"
             : "border-amd-border bg-amd-dark/70 hover:border-[#384463] hover:bg-amd-dark"
@@ -424,7 +408,7 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
           </div>
         </div>
         <span
-          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
+          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
             checked
               ? "border-sky-400 bg-sky-500 text-white"
               : "border-amd-border bg-amd-card text-transparent"
@@ -468,7 +452,7 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
                 id="gv-game-invite-title"
                 className="mt-1 text-base font-bold text-white"
               >
-                Rủ bạn bè hoặc cả nhóm vào chơi cùng
+                Rủ một người bạn vào chơi cùng
               </h2>
             </div>
           </div>
@@ -493,8 +477,9 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
               {selectedGame && !pickingGame && (
                 <button
                   type="button"
+                  disabled={sending}
                   onClick={() => setPickingGame(true)}
-                  className="text-[11px] font-semibold text-sky-400 hover:text-sky-300"
+                  className="text-[11px] font-semibold text-sky-400 hover:text-sky-300 disabled:opacity-50"
                 >
                   Đổi game
                 </button>
@@ -528,6 +513,8 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
                     maxLength={80}
                     value={gameQuery}
                     onChange={(e) => setGameQuery(e.target.value)}
+                    disabled={sending}
+                    aria-label="Tìm tên game muốn mời"
                     placeholder="Tìm tên game (vd: League of Legends, VALORANT...)"
                     className="w-full rounded-xl border border-amd-border bg-amd-dark py-2 pl-8 pr-3 text-xs text-white placeholder-[#6b7280] outline-none focus:border-sky-500"
                   />
@@ -543,10 +530,11 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
                       <button
                         key={g.gameKey}
                         type="button"
+                        disabled={sending}
                         onClick={() => {
                           setSelectedGame(g);
                           setPickingGame(false);
-                          setSelectedUids([]);
+                          setSelectedUid(null);
                           setError(null);
                         }}
                         className="flex w-full items-center gap-2.5 rounded-lg border border-amd-border/80 bg-amd-dark/70 px-2.5 py-1.5 text-left transition hover:border-sky-500/50 hover:bg-amd-dark"
@@ -567,6 +555,7 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
                   {customQueryTitle && !hasExactGameMatch && (
                     <button
                       type="button"
+                      disabled={sending}
                       onClick={() => {
                         setSelectedGame({
                           gameKey: canonicalNonSteamGameKeyFromTitle(
@@ -575,7 +564,7 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
                           title: customQueryTitle,
                         });
                         setPickingGame(false);
-                        setSelectedUids([]);
+                        setSelectedUid(null);
                         setError(null);
                       }}
                       className="flex w-full items-center gap-2 rounded-lg border border-dashed border-sky-500/40 bg-sky-500/10 px-3 py-2 text-left text-xs font-semibold text-sky-300 hover:bg-sky-500/15"
@@ -589,135 +578,93 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
             )}
           </div>
 
-          {/* Step 2: Mode Switch & Targets / Broadcast */}
+          {/* Step 2: Single Recipient */}
           <div className="rounded-xl border border-amd-border bg-amd-card p-3.5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold text-white">
-                2. Chọn người nhận lời mời
+                2. Chọn một người nhận lời mời
               </span>
-              <div className="inline-flex rounded-lg border border-amd-border bg-amd-dark p-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInviteMode("targets");
-                    setError(null);
-                  }}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
-                    inviteMode === "targets"
-                      ? "bg-sky-500 text-white"
-                      : "text-amd-muted hover:text-white"
-                  }`}
-                >
-                  <Users className="h-3 w-3" />
-                  <span>Chọn người ({selectedUids.length})</span>
-                </button>
-                {DISCORD_ENABLED && (<button
-                  type="button"
-                  onClick={() => {
-                    setInviteMode("broadcast");
-                    setError(null);
-                  }}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
-                    inviteMode === "broadcast"
-                      ? "bg-amber-500 text-black"
-                      : "text-amd-muted hover:text-white"
-                  }`}
-                >
-                  <Megaphone className="h-3 w-3" />
-                  <span>Mời tổng (@everyone)</span>
-                </button>)}
-              </div>
+              <span className="text-[11px] text-amd-muted">
+                Mỗi lời mời chỉ gửi đến 1 người
+              </span>
             </div>
 
-            {inviteMode === "targets" ? (
-              <div className="space-y-2.5">
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-amd-muted" />
-                  <input
-                    type="text"
-                    maxLength={60}
-                    value={playerQuery}
-                    onChange={(e) => setPlayerQuery(e.target.value)}
-                    placeholder="Tìm tên người chơi trong cộng đồng..."
-                    className="w-full rounded-xl border border-amd-border bg-amd-dark py-2 pl-8 pr-3 text-xs text-white placeholder-[#6b7280] outline-none focus:border-sky-500"
-                  />
-                </div>
-
-                {loadingPlayers ? (
-                  <div className="flex items-center gap-2 py-4 text-xs text-amd-muted">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span>Đang tìm gợi ý người chơi...</span>
-                  </div>
-                ) : (
-                  <div className="max-h-56 space-y-3 overflow-y-auto pr-1">
-                    {suggestions.matchedPlayers.length > 0 && (
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-300">
-                            <Sparkles className="h-3 w-3" />
-                            Gợi ý — Cùng chơi{" "}
-                            {selectedGame?.title || "game này"} (
-                            {suggestions.matchedPlayers.length})
-                          </span>
-                          <button
-                            type="button"
-                            onClick={selectAllMatched}
-                            className="text-[11px] font-semibold text-sky-400 hover:text-sky-300"
-                          >
-                            Chọn tất cả gợi ý
-                          </button>
-                        </div>
-                        <div className="space-y-1.5">
-                          {suggestions.matchedPlayers.map((p) =>
-                            renderPlayerRow(p, true),
-                          )}
-                        </div>
-                      </div>
-                    )}
-
-                    {suggestions.otherPlayers.length > 0 && (
-                      <div className="space-y-1.5">
-                        <div className="text-[11px] font-bold text-amd-muted">
-                          Thành viên cộng đồng ({suggestions.otherPlayers.length})
-                        </div>
-                        <div className="space-y-1.5">
-                          {suggestions.otherPlayers.map((p) =>
-                            renderPlayerRow(p, false),
-                          )}
-                        </div>
-                      </div>
-                    )}
-
-                    {suggestions.matchedPlayers.length === 0 &&
-                      suggestions.otherPlayers.length === 0 && (
-                        <p className="py-3 text-center text-xs text-amd-muted">
-                          Không tìm thấy thành viên nào phù hợp. {DISCORD_ENABLED && <>Bạn có thể chuyển sang{" "}
-                          <button
-                            type="button"
-                            onClick={() => setInviteMode("broadcast")}
-                            className="font-bold text-amber-400 underline"
-                          >
-                            Mời tổng (@everyone)
-                          </button>{" "}
-                          trên kênh Discord.</>}
-                        </p>
-                      )}
-                  </div>
-                )}
+            <div className="space-y-2.5">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-amd-muted" />
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={playerQuery}
+                  onChange={(e) => {
+                    setSelectedUid(null);
+                    setPlayerQuery(e.target.value);
+                  }}
+                  placeholder="Tìm tên người chơi trong cộng đồng..."
+                  aria-label="Tìm tên người chơi trong cộng đồng"
+                  disabled={sending}
+                  className="w-full rounded-xl border border-amd-border bg-amd-dark py-2 pl-8 pr-3 text-xs text-white placeholder-[#6b7280] outline-none focus:border-sky-500"
+                />
               </div>
-            ) : (
-              <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-100">
-                <Megaphone className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-                <div className="space-y-1">
-                  <p className="font-bold text-white">
-                    Tag @everyone trên kênh Discord GameVault
-                  </p>
-                  <p className="text-[11px] leading-relaxed text-amber-200/90">
-                    Tin nhắn chỉ gắn thẻ <code>@everyone</code> vào kênh Discord cộng đồng — không gửi thông báo trong app hay Windows làm phiền người khác (chỉ người được chọn đích danh ở tab Chọn người mới nhận thông báo trong app; giới hạn 1 lần / 2 phút).
-                  </p>
+
+              {loadingPlayers ? (
+                <div className="flex items-center gap-2 py-4 text-xs text-amd-muted">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Đang tìm gợi ý người chơi...</span>
                 </div>
-              </div>
-            )}
+              ) : (
+                <div
+                  role="radiogroup"
+                  aria-label="Người nhận lời mời"
+                  className="max-h-56 space-y-3 overflow-y-auto pr-1"
+                >
+                  {suggestions.matchedPlayers.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-300">
+                        <Sparkles className="h-3 w-3" />
+                        Gợi ý — Cùng chơi{" "}
+                        {selectedGame?.title || "game này"} (
+                        {suggestions.matchedPlayers.length})
+                      </div>
+                      <div className="space-y-1.5">
+                        {suggestions.matchedPlayers.map((p) =>
+                          renderPlayerRow(p, true),
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {suggestions.otherPlayers.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-bold text-amd-muted">
+                        Thành viên cộng đồng ({suggestions.otherPlayers.length})
+                      </div>
+                      <div className="space-y-1.5">
+                        {suggestions.otherPlayers.map((p) =>
+                          renderPlayerRow(p, false),
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {suggestions.matchedPlayers.length === 0 &&
+                    suggestions.otherPlayers.length === 0 && (
+                      <p className="py-3 text-center text-xs text-amd-muted">
+                        Không tìm thấy thành viên nào phù hợp.
+                      </p>
+                    )}
+                </div>
+              )}
+
+              {selectedStale && (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200"
+                >
+                  Người được chọn không còn trong danh sách. Vui lòng chọn người khác.
+                </p>
+              )}
+            </div>
           </div>
 
           {/* Step 3: Optional Note */}
@@ -727,6 +674,7 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
                 <button
                   key={preset}
                   type="button"
+                  disabled={sending}
                   onClick={() => setNote(preset)}
                   className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
                     note === preset
@@ -743,6 +691,7 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
               maxLength={200}
               value={note}
               onChange={(e) => setNote(e.target.value)}
+              disabled={sending}
               placeholder="Lời nhắn thêm (tùy chọn, tối đa 200 ký tự)..."
               className="w-full rounded-xl border border-amd-border bg-amd-card px-3.5 py-2 text-xs text-white placeholder-[#6b7280] outline-none focus:border-sky-500"
             />
@@ -771,32 +720,22 @@ export const GameInviteModal: React.FC<GameInviteModalProps> = ({
               type="submit"
               disabled={
                 sending ||
+                loadingPlayers ||
                 !selectedGame ||
-                (inviteMode === "targets" && selectedUids.length === 0)
+                !selectedUid ||
+                !selectedSuggested
               }
-              className={`inline-flex items-center gap-2 rounded-xl px-5 py-2 text-xs font-bold shadow-lg transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                inviteMode === "broadcast"
-                  ? "bg-amber-500 text-black hover:brightness-110"
-                  : "bg-sky-500 text-white hover:brightness-110"
-              }`}
+              className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-5 py-2 text-xs font-bold text-white shadow-lg transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {sending ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   <span>Đang gửi...</span>
                 </>
-              ) : inviteMode === "broadcast" ? (
-                <>
-                  <Megaphone className="h-3.5 w-3.5" />
-                  <span>Gửi mời tổng (@everyone)</span>
-                </>
               ) : (
                 <>
                   <Send className="h-3.5 w-3.5" />
-                  <span>
-                    Gửi lời mời
-                    {selectedUids.length > 0 ? ` (${selectedUids.length})` : ""}
-                  </span>
+                  <span>Gửi lời mời</span>
                 </>
               )}
             </button>

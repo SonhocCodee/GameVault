@@ -1,5 +1,6 @@
 import { DISCORD_ENABLED } from "../shared/discord.ts";
 import { loadCommunity, loadDetail, loadPower, type Page } from './page-data.ts';
+import { formatUserError } from './utils/error-messages.ts';
 import { replayPaperSelection } from './paper-selection';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type {
@@ -77,7 +78,6 @@ import { CatalogThumb } from './components/CatalogThumb.js';
 import {
   Plus,
   Gamepad2,
-  HardDrive,
   Zap,
   X,
   AlertCircle,
@@ -96,9 +96,12 @@ import {
   PlayCircle,
   ArrowLeft,
   Library,
-  SlidersHorizontal,
   Compass,
   Trash2,
+  SlidersHorizontal,
+  ArrowUpDown,
+  ChevronDown,
+  Check,
 } from 'lucide-react';
 
 import {
@@ -116,6 +119,15 @@ const CommunityView = React.lazy(() => import('./components/CommunityView.js').t
 const TimelineView = React.lazy(() => import('./components/TimelineView.js').then(m => ({ default: m.TimelineView })));
 const PowerStatsView = React.lazy(() => import('./components/PowerStatsView.js').then(m => ({ default: m.PowerStatsView })));
 const titleCollator = new Intl.Collator('vi', { sensitivity: 'base' });
+
+type AllGamesSortMode = 'default' | 'title_asc' | 'title_desc' | 'completed_recent';
+
+const ALL_GAMES_SORT_OPTIONS: Array<{ id: AllGamesSortMode; label: string }> = [
+  { id: 'default', label: 'Mặc định' },
+  { id: 'title_asc', label: 'Tên A - Z' },
+  { id: 'title_desc', label: 'Tên Z - A' },
+  { id: 'completed_recent', label: 'Phá đảo gần đây' },
+];
 
 // Normalizes a title for alphanumeric matching (library titles vs Steam results)
 const normTitle = (s: string) => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -369,7 +381,7 @@ export default function App() {
       if (res.noPathsFound > 0) parts.push(`${res.noPathsFound} game chưa nhận ra save (có thể chọn thủ công trong chi tiết game)`);
       showToast(`💾 Quét xong ${res.scannedGames} game offline: ${parts.join(' · ') || 'hoàn tất'}.`);
     } catch (err: any) {
-      showToast(`❌ Lỗi quét & backup save: ${err?.message || 'Không xác định'}`);
+      showToast(`❌ Lỗi quét & backup save: ${formatUserError(err, 'Không xác định.')}`);
     } finally {
       setScanningAllSaves(false);
     }
@@ -387,6 +399,7 @@ export default function App() {
         dismissed,
         scannedSources: scanPreview.scannedSources,
         detectedCount: scanPreview.detectedCount,
+        allowPreviouslyDeleted: true,
       });
       setScanPreview(null);
       await fetchGames();
@@ -399,7 +412,7 @@ export default function App() {
         showToast(`👌 Đã bỏ qua ${dismissed.length} game trên máy này.`);
       }
     } catch (err: any) {
-      showToast(`❌ Lỗi lưu danh sách game: ${err?.message || 'Không xác định'}`);
+      showToast(`❌ Lỗi lưu danh sách game: ${formatUserError(err, 'Không xác định.')}`);
     } finally {
       setScanReviewBusy(false);
     }
@@ -411,7 +424,7 @@ export default function App() {
     try {
       if (window.electronAPI?.previewLocalGames) {
         const preview = await window.electronAPI.previewLocalGames();
-        if (preview.candidates.length > 0) {
+        if (preview.candidates.length > 0 || (preview.deletedCandidates?.length ?? 0) > 0) {
           setScanPreview(preview);
           return;
         }
@@ -439,7 +452,7 @@ export default function App() {
         showToast('🔍 Chưa tìm thấy game cài sẵn mới.');
       }
     } catch (err: any) {
-      showToast(`❌ Lỗi quét game trên máy: ${err?.message || 'Không xác định'}`);
+      showToast(`❌ Lỗi quét game trên máy: ${formatUserError(err, 'Không xác định.')}`);
     } finally {
       setScanningLocalGames(false);
     }
@@ -459,7 +472,7 @@ export default function App() {
       }
     } catch (err: any) {
       console.error('Enrich covers failed:', err);
-      showToast(`❌ Lỗi tìm nạp ảnh bìa: ${err?.message || 'Không xác định'}`);
+      showToast(`❌ Lỗi tìm nạp ảnh bìa: ${formatUserError(err, 'Không xác định.')}`);
     }
   };
 
@@ -468,11 +481,60 @@ export default function App() {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<string>('playtime_desc');
   const [libraryLayout, setLibraryLayout] = useState<'grid' | 'timeline'>('grid');
+  const [allGamesSort, setAllGamesSort] = useState<AllGamesSortMode>('default');
+  const [allGamesSortOpen, setAllGamesSortOpen] = useState<boolean>(false);
+  const allGamesSortRef = useRef<HTMLDivElement | null>(null);
 
-  // Bottom "Tất cả game" section filters (in 'all' tab)
-  const [allSearchQuery, setAllSearchQuery] = useState<string>('');
-  const [allStatusSubFilter, setAllStatusSubFilter] = useState<string>('all');
-  const [allSortBy, setAllSortBy] = useState<string>('title_asc');
+  useEffect(() => {
+    if (!allGamesSortOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (allGamesSortRef.current && !allGamesSortRef.current.contains(event.target as Node)) {
+        setAllGamesSortOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setAllGamesSortOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [allGamesSortOpen]);
+
+  const sortedAllGames = useMemo(() => {
+    if (allGamesSort === 'default') return games;
+    if (allGamesSort === 'title_asc') {
+      return [...games].sort((a, b) =>
+        (a.title || '').localeCompare(b.title || '', 'vi', { sensitivity: 'base' })
+      );
+    }
+    if (allGamesSort === 'title_desc') {
+      return [...games].sort((a, b) =>
+        (b.title || '').localeCompare(a.title || '', 'vi', { sensitivity: 'base' })
+      );
+    }
+    const parseTs = (value?: string | null) => {
+      if (!value) return 0;
+      const ms = Date.parse(value);
+      return Number.isFinite(ms) ? ms : 0;
+    };
+    const isCompleted = (g: Game) => g.status === 'completed' || Boolean(g.completed_at);
+    return [...games].sort((a, b) => {
+      const aDone = isCompleted(a);
+      const bDone = isCompleted(b);
+      if (aDone !== bDone) return aDone ? -1 : 1;
+      if (aDone && bDone) {
+        const diff = parseTs(b.completed_at || b.last_played_at || b.updated_at) - parseTs(a.completed_at || a.last_played_at || a.updated_at);
+        if (diff !== 0) return diff;
+        return (a.title || '').localeCompare(b.title || '', 'vi', { sensitivity: 'base' });
+      }
+      return 0;
+    });
+  }, [games, allGamesSort]);
 
   // External (Steam + on-demand Non-Steam) search — shown under the library grid when searching,
   // lets you add games played on other machines as 'Đã phá đảo' or Wishlist
@@ -1471,48 +1533,6 @@ export default function App() {
       });
   }, [games, activeGameIds, activeGameTitlesLower, focusedActiveGameId, focusedActiveTitleLower]);
 
-  // Filtered & sorted list for the bottom "Tất cả game" section in the 'all' tab
-  const filteredAllGames = useMemo(() => {
-    const q = allSearchQuery.trim().toLowerCase();
-    const recentTimeOf = (g: Game) => {
-      const raw = g.last_played_at || g.updated_at || g.created_at;
-      if (!raw) return 0;
-      const t = new Date(raw).getTime();
-      return isNaN(t) ? 0 : t;
-    };
-
-    const list = games.filter((g) => {
-      if (allStatusSubFilter !== 'all' && g.status !== allStatusSubFilter) return false;
-      if (q) {
-        const titleMatch = (g.title || '').toLowerCase().includes(q);
-        const exeMatch = (g.exe_name || '').toLowerCase().includes(q);
-        if (!titleMatch && !exeMatch) return false;
-      }
-      return true;
-    });
-
-    return list.sort((a, b) => {
-      switch (allSortBy) {
-        case 'title_asc':
-          return titleCollator.compare(a.title || '', b.title || '');
-        case 'title_desc':
-          return titleCollator.compare(b.title || '', a.title || '');
-        case 'recent_played': {
-          const diff = recentTimeOf(b) - recentTimeOf(a);
-          return diff !== 0 ? diff : (b.playtime_minutes || 0) - (a.playtime_minutes || 0);
-        }
-        case 'rating_desc':
-          return (
-            (b.user_rating || 0) - (a.user_rating || 0) ||
-            (b.playtime_minutes || 0) - (a.playtime_minutes || 0)
-          );
-        case 'playtime_desc':
-        default:
-          return (b.playtime_minutes || 0) - (a.playtime_minutes || 0);
-      }
-    });
-  }, [games, allSearchQuery, allStatusSubFilter, allSortBy]);
-
   const getStatusTabInfo = (status: string) => {
     switch (status) {
       case 'playing':
@@ -1671,7 +1691,7 @@ export default function App() {
           window.electronAPI?.syncLibrary?.().catch(() => {});
         }
       } catch (err: any) {
-        showToast(err?.message || 'Không thể cập nhật trạng thái game.');
+        showToast(formatUserError(err, 'Không thể cập nhật trạng thái game.'));
       } finally {
         setCompletionBusyGameId(null);
       }
@@ -1727,7 +1747,7 @@ export default function App() {
       setPendingAdd(null);
       await fetchGames();
     } catch (err: any) {
-      setPendingAddError(err?.message || 'Không thể thêm game vào thư viện');
+      setPendingAddError(formatUserError(err, 'Không thể thêm game vào thư viện'));
     } finally {
       setPendingAddBusy(false);
     }
@@ -1805,6 +1825,8 @@ export default function App() {
         onEnrichCovers={handleEnrichCovers}
         onScanLocalGames={handleScanLocalGames}
         scanningLocalGames={scanningLocalGames}
+        onScanAndBackupAllSaves={handleScanAndBackupAllSaves}
+        scanningAllSaves={scanningAllSaves}
         onOpenCommunity={() => {
           setCommunitySearch(undefined);
           setProfileRequest(0);
@@ -2013,54 +2035,53 @@ export default function App() {
                   /* Home Page ("Tất cả" tab): Top row = Game chơi gần đây, Bottom = All games grid with search & A-Z filter */
                   <div className="gv-library-home">
                     {(() => {
-                      const bulkDeleteActions = games.length > 0 ? (
-                        !bulkSelectMode ? (
+                      const startBulkSelect = () => {
+                        setSelectedGameIds(new Set());
+                        setBulkSelectMode(true);
+                      };
+                      const activeBulkDeleteActions = games.length > 0 && bulkSelectMode ? (
+                        <>
+                          <span className="text-[11px] text-amd-muted">
+                            Đã chọn <strong className="text-white">{selectedGameIds.size}</strong> game
+                          </span>
                           <button
                             type="button"
-                            onClick={() => {
-                              setSelectedGameIds(new Set());
-                              setBulkSelectMode(true);
-                            }}
-                            className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-2.5 py-1 text-[11px] font-medium text-amd-muted transition-colors hover:border-amd-red/60 hover:text-white"
+                            disabled={bulkDeleting || selectedGameIds.size === 0}
+                            onClick={() => void handleBulkDeleteGames()}
+                            className="flex items-center gap-1 rounded-lg bg-amd-red px-2.5 py-1 text-[11px] font-bold text-white transition-colors hover:bg-gv-accent-deep disabled:opacity-50"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
-                            <span>Chọn nhiều để xóa</span>
+                            <span>{bulkDeleting ? 'Đang xóa...' : `Xóa đã chọn (${selectedGameIds.size})`}</span>
                           </button>
-                        ) : (
-                          <>
-                            <span className="text-[11px] text-amd-muted">
-                              Đã chọn <strong className="text-white">{selectedGameIds.size}</strong> game
-                            </span>
-                            <button
-                              type="button"
-                              disabled={bulkDeleting || selectedGameIds.size === 0}
-                              onClick={() => void handleBulkDeleteGames()}
-                              className="flex items-center gap-1 rounded-lg bg-amd-red px-2.5 py-1 text-[11px] font-bold text-white transition-colors hover:bg-gv-accent-deep disabled:opacity-50"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              <span>{bulkDeleting ? 'Đang xóa...' : `Xóa đã chọn (${selectedGameIds.size})`}</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={bulkDeleting}
-                              onClick={() => {
-                                setBulkSelectMode(false);
-                                setSelectedGameIds(new Set());
-                              }}
-                              className="rounded-lg border border-amd-border bg-amd-card px-2.5 py-1 text-[11px] font-medium text-amd-muted hover:text-white"
-                            >
-                              Hủy
-                            </button>
-                          </>
-                        )
+                          <button
+                            type="button"
+                            disabled={bulkDeleting}
+                            onClick={() => {
+                              setBulkSelectMode(false);
+                              setSelectedGameIds(new Set());
+                            }}
+                            className="rounded-lg border border-amd-border bg-amd-card px-2.5 py-1 text-[11px] font-medium text-amd-muted hover:text-white"
+                          >
+                            Hủy
+                          </button>
+                        </>
                       ) : null;
 
                       return (
                         <>
                           {/* Fallback bulk select toolbar when Recent Games row is empty */}
-                          {playingGames.length === 0 && bulkDeleteActions && (
+                          {playingGames.length === 0 && games.length > 0 && (
                             <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
-                              {bulkDeleteActions}
+                              {bulkSelectMode ? activeBulkDeleteActions : (
+                                <button
+                                  type="button"
+                                  onClick={startBulkSelect}
+                                  className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-2.5 py-1 text-[11px] font-medium text-amd-muted transition-colors hover:border-amd-red/60 hover:text-white"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <span>Chọn nhiều để xóa</span>
+                                </button>
+                              )}
                             </div>
                           )}
 
@@ -2082,7 +2103,9 @@ export default function App() {
                               selectionMode={bulkSelectMode}
                               selectedGameIds={selectedGameIds}
                               onToggleSelectGame={toggleSelectGame}
-                              headerActions={bulkDeleteActions}
+                              headerActions={activeBulkDeleteActions}
+                              hideStatusBadge={true}
+                              onStartBulkSelect={games.length > 0 ? startBulkSelect : undefined}
                             />
                           ) : (
                             !searchQuery && games.length > 0 && (
@@ -2106,7 +2129,7 @@ export default function App() {
                       <div className="h-px flex-1 bg-gradient-to-l from-transparent via-amd-border to-amd-border" />
                     </div>
 
-                    {/* Bottom Section: All Games Grid + Search & Sort (A-Z, etc.) */}
+                    {/* Bottom Section: All Games Grid */}
                     <section id="section-all-games">
                       <div className="gv-library-heading mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div className="flex items-center gap-3">
@@ -2117,7 +2140,7 @@ export default function App() {
                             <div className="flex items-center gap-2">
                               <h2 className="text-lg font-bold text-white">Tất cả game</h2>
                               <span className="rounded-full border border-amd-border bg-amd-card px-2.5 py-0.5 text-xs font-bold text-amd-text">
-                                {filteredAllGames.length} game
+                                {games.length} game
                               </span>
                             </div>
                             <p className="text-xs text-amd-muted">
@@ -2125,122 +2148,68 @@ export default function App() {
                             </p>
                           </div>
                         </div>
-
-                        {/* Search & Filter Toolbar */}
-                        <div className="gv-library-tools flex flex-wrap items-center gap-2.5">
-                          <div className="relative flex-1 sm:w-64 sm:flex-initial">
-                            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-amd-muted">
-                              <Search className="h-3.5 w-3.5" />
+                        <div ref={allGamesSortRef} className="relative self-start sm:self-auto">
+                          <button
+                            type="button"
+                            onClick={() => setAllGamesSortOpen((v) => !v)}
+                            className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                              allGamesSort !== 'default'
+                                ? 'border-amd-red/60 bg-amd-card text-white'
+                                : 'border-amd-border bg-amd-card text-amd-text hover:text-white'
+                            }`}
+                          >
+                            <ArrowUpDown className="h-3.5 w-3.5" />
+                            <span>
+                              {allGamesSort === 'default'
+                                ? 'Bộ lọc'
+                                : ALL_GAMES_SORT_OPTIONS.find((opt) => opt.id === allGamesSort)?.label || 'Bộ lọc'}
+                            </span>
+                            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${allGamesSortOpen ? 'rotate-180' : ''}`} />
+                          </button>
+                          {allGamesSortOpen && (
+                            <div className="absolute right-0 z-30 mt-1.5 w-48 rounded-xl border border-amd-border bg-amd-card p-1 shadow-xl">
+                              {ALL_GAMES_SORT_OPTIONS.map((option) => {
+                                const active = allGamesSort === option.id;
+                                return (
+                                  <button
+                                    key={option.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setAllGamesSort(option.id);
+                                      setAllGamesSortOpen(false);
+                                    }}
+                                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors ${
+                                      active ? 'bg-white/10 text-white' : 'text-amd-text hover:bg-white/5 hover:text-white'
+                                    }`}
+                                  >
+                                    <span>{option.label}</span>
+                                    {active && <Check className="h-3.5 w-3.5 text-amd-red" />}
+                                  </button>
+                                );
+                              })}
                             </div>
-                            <input
-                              type="text"
-                              value={allSearchQuery}
-                              onChange={(e) => setAllSearchQuery(e.target.value)}
-                              aria-label="Tìm game trong thư viện"
-                              placeholder="Tìm game trong thư viện..."
-                              className="w-full rounded-lg border border-amd-border bg-amd-card py-2 pl-9 pr-8 text-xs text-amd-text placeholder-amd-muted outline-none transition-all focus:border-amd-red focus:ring-1 focus:ring-amd-red"
-                            />
-                            {allSearchQuery && (
-                              <button
-                                type="button"
-                                onClick={() => setAllSearchQuery('')}
-                                className="absolute inset-y-0 right-0 flex items-center pr-2.5 text-amd-muted hover:text-white"
-                                title="Xóa tìm kiếm"
-                              >
-                                <X className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
-
-                          <select
-                            value={allStatusSubFilter}
-                            onChange={(e) => setAllStatusSubFilter(e.target.value)}
-                            className="cursor-pointer rounded-lg border border-amd-border bg-amd-card px-2.5 py-2 text-xs text-amd-text outline-none transition-colors hover:border-amd-red focus:border-amd-red"
-                            title="Lọc theo trạng thái"
-                          >
-                            <option value="all" className="bg-amd-card text-amd-text">Tất cả trạng thái</option>
-                            <option value="playing" className="bg-amd-card text-amd-text">Gần đây</option>
-                            <option value="completed" className="bg-amd-card text-amd-text">Đã phá đảo</option>
-                            <option value="backlog" className="bg-amd-card text-amd-text">Chờ chơi</option>
-                            <option value="paused" className="bg-amd-card text-amd-text">Tạm dừng</option>
-                            <option value="dropped" className="bg-amd-card text-amd-text">Bỏ dở</option>
-                          </select>
-
-                          <div className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-2.5 py-2">
-                            <SlidersHorizontal className="h-3.5 w-3.5 text-amd-muted shrink-0" />
-                            <select
-                              value={allSortBy}
-                              onChange={(e) => setAllSortBy(e.target.value)}
-                              className="cursor-pointer bg-transparent text-xs text-amd-text outline-none"
-                              title="Sắp xếp danh sách"
-                            >
-                              <option value="title_asc" className="bg-amd-card text-amd-text">Tên (A - Z)</option>
-                              <option value="title_desc" className="bg-amd-card text-amd-text">Tên (Z - A)</option>
-                              <option value="playtime_desc" className="bg-amd-card text-amd-text">Thời gian chơi nhiều nhất</option>
-                              <option value="recent_played" className="bg-amd-card text-amd-text">Mới chơi gần đây</option>
-                              <option value="rating_desc" className="bg-amd-card text-amd-text">Điểm đánh giá cao nhất</option>
-                            </select>
-                          </div>
-
-                          <button
-                            type="button"
-                            disabled={scanningLocalGames}
-                            onClick={handleScanLocalGames}
-                            className="flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-300 transition-all hover:border-emerald-400 hover:bg-emerald-500/20 disabled:opacity-50"
-                            title="Cố gắng quét game từ Steam, Epic, GOG, Riot, Xbox, Windows/GPU. Game ngoài Steam & Epic có thể không quét được sẵn và sẽ tự động phát hiện khi mở game."
-                          >
-                            {scanningLocalGames ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
-                            ) : (
-                              <Search className="h-3.5 w-3.5 text-emerald-400" />
-                            )}
-                            <span>{scanningLocalGames ? 'Đang quét...' : 'Quét game trên máy'}</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={scanningAllSaves}
-                            onClick={handleScanAndBackupAllSaves}
-                            className="flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-300 transition-all hover:border-sky-400 hover:bg-sky-500/20 disabled:opacity-50"
-                            title="Tự quét thư mục save cho toàn bộ game offline trong thư viện, backup những game tìm thấy và đẩy lên Google Drive (game nào không tìm thấy có thể chọn thủ công sau)."
-                          >
-                            {scanningAllSaves ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
-                            ) : (
-                              <HardDrive className="h-3.5 w-3.5 text-sky-400" />
-                            )}
-                            <span>{scanningAllSaves ? 'Đang quét save...' : 'Quét & Backup Save'}</span>
-                          </button>
+                          )}
                         </div>
                       </div>
 
-                      {filteredAllGames.length > 0 ? (
+                      {games.length > 0 ? (
                         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5 sm:gap-4">
-                          {filteredAllGames.map((game) => (
+                          {sortedAllGames.map((game) => (
                             <GameCard
                               key={game.id}
                               game={game}
                               isActive={isGameActive(game)}
                               onSelect={handleSelectGame}
                               onDelete={handleDeleteGameCard}
+                              selectionMode={bulkSelectMode}
+                              isSelected={selectedGameIds.has(game.id)}
+                              onToggleSelect={toggleSelectGame}
                             />
                           ))}
                         </div>
                       ) : (
                         <div className="rounded-2xl border border-dashed border-amd-border bg-amd-card/30 p-8 text-center text-xs text-amd-muted">
                           <p>Không tìm thấy trò chơi nào khớp với bộ lọc hiện tại.</p>
-                          {(allSearchQuery || allStatusSubFilter !== 'all') && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setAllSearchQuery('');
-                                setAllStatusSubFilter('all');
-                              }}
-                              className="mt-3 rounded-lg border border-amd-border bg-amd-card px-3 py-1.5 text-xs font-semibold text-white hover:border-amd-red"
-                            >
-                              Xóa bộ lọc
-                            </button>
-                          )}
                         </div>
                       )}
                     </section>

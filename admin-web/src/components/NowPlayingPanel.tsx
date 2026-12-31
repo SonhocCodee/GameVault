@@ -10,6 +10,8 @@ import { resolveNowPlayingArtwork } from '../../../src/renderer/community/now-pl
 import {
   type CommunityNowPlayingSnapshot,
   type NowPlayingWsStatus,
+  type TrackerAdminData,
+  trackerAdmin,
   qualifyImageUrl,
 } from '../api.ts';
 
@@ -39,6 +41,39 @@ export const NowPlayingPanel: React.FC<NowPlayingPanelProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [tracker, setTracker] = useState<TrackerAdminData>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (saving) return;
+    let current = true;
+    trackerAdmin().then(data => {
+      if (current) {
+        setTracker(data);
+        setError('');
+      }
+    }).catch(() => {
+      if (current) setError('Không tải được thông tin file chạy. Hãy thử làm mới.');
+    });
+    return () => { current = false; };
+  }, [snapshot.players, nowMs, saving]);
+
+  async function changeRule(exeName: string, blocked: boolean) {
+    const message = blocked
+      ? `Ngừng tính giờ cho mọi file tên “${exeName}” trên tất cả máy đã cập nhật? Game khác trùng tên file cũng bị ảnh hưởng. Lịch sử chơi vẫn được giữ.`
+      : `Bỏ chặn “${exeName}” trên tất cả máy?`;
+    if (!window.confirm(message)) return;
+    setSaving(true);
+    try {
+      setTracker(await trackerAdmin({ exeName, blocked }));
+      setError('');
+    } catch {
+      window.alert('Không lưu được thay đổi. Vui lòng thử lại.');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 30_000);
@@ -150,7 +185,7 @@ export const NowPlayingPanel: React.FC<NowPlayingPanelProps> = ({
           </div>
           <button
             type="button"
-            onClick={onRefresh}
+            onClick={() => { setNowMs(Date.now()); onRefresh(); }}
             disabled={loading}
             className="inline-flex items-center gap-1.5 rounded-xl border border-[#262b3d] bg-[#161a26] px-3 py-2 text-xs font-semibold text-[#c6cde0] hover:border-emerald-500/40 hover:text-white disabled:opacity-50"
             title="Đồng bộ lại snapshot từ server"
@@ -165,6 +200,20 @@ export const NowPlayingPanel: React.FC<NowPlayingPanelProps> = ({
         </div>
       </div>
 
+      {error && <p role="alert" className="text-xs text-amber-300">{error}</p>}
+      {!!tracker?.blocked.length && (
+        <details className="rounded-xl border border-[#262b3d] bg-[#121520] p-3 text-xs text-[#c6cde0]">
+          <summary className="cursor-pointer font-semibold">File bị chặn theo dõi ({tracker.blocked.length})</summary>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {tracker.blocked.map(name => (
+              <button key={name} type="button" disabled={saving} onClick={() => changeRule(name, false)}
+                className="break-all rounded-lg bg-[#1e2333] px-2 py-1.5 font-mono hover:bg-[#262b3d]">
+                {name} <span className="font-sans text-emerald-300">Bỏ chặn</span>
+              </button>
+            ))}
+          </div>
+        </details>
+      )}
       {filteredGroups.length === 0 && filteredRecentGroups.length === 0 ? (
         <div className="rounded-2xl border border-[#262b3d] bg-[#121520] px-6 py-14 text-center space-y-2">
           <Gamepad2 className="h-8 w-8 text-emerald-400/70 mx-auto" />
@@ -273,6 +322,11 @@ export const NowPlayingPanel: React.FC<NowPlayingPanelProps> = ({
                   <div className="divide-y divide-[#1e2333] p-2">
                     {group.players.map((p) => {
                       const avatar = qualifyImageUrl(p.avatarUrl);
+                      const info = mode === 'live' ? tracker?.players.find(row =>
+                        row.uid === p.uid && row.gameKey === group.gameKey && row.startedAt === p.startedAt
+                      ) : undefined;
+                      const exe = info?.exeName;
+                      const blocked = exe && tracker?.blocked.includes(exe.toLowerCase());
                       const initials = (p.nickname || '?').trim().slice(0, 2).toUpperCase();
                       const ts =
                         'endedAt' in p && typeof p.endedAt === 'string'
@@ -303,6 +357,20 @@ export const NowPlayingPanel: React.FC<NowPlayingPanelProps> = ({
                               <div className="text-[10px] font-mono text-[#5f677d] truncate">
                                 {p.uid}
                               </div>
+                              {mode === 'live' && tracker && (
+                                <div className="mt-1 text-[11px] text-[#aeb8d0]">
+                                  <div className="truncate font-mono text-sky-300" title={exe || undefined}>
+                                    {exe || 'Chưa rõ file chạy'}
+                                  </div>
+                                  {info?.appVersion && <span>GameVault {info.appVersion}</span>}
+                                  {exe && (
+                                    <button type="button" disabled={saving} onClick={() => changeRule(exe, !blocked)}
+                                      className={`ml-1.5 font-semibold hover:underline ${blocked ? 'text-emerald-300' : 'text-amber-300'}`}>
+                                      {blocked ? 'Bỏ chặn' : 'Chặn file'}
+                                    </button>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           </div>
 

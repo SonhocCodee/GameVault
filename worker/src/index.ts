@@ -25,7 +25,7 @@ import {
 import type { Env, RouteContext } from './types.ts';
 export { CommunityLive } from './community-live.ts';
 export { ChatLive } from './chat-live.ts';
-import { handleInternalReleaseNotify } from './community-live.ts';
+import { handleInternalReleaseNotify, handleTrackerRules, handleTrackerAdmin } from './community-live.ts';
 import { registerCommunityRoutes } from './routes/community.ts';
 import { cleanupShopPlayWindows, registerShopRoutes } from './routes/shop.ts';
 import { registerCommentStickerRoutes } from './routes/comment-stickers.ts';
@@ -168,6 +168,9 @@ router.get('/api/admin/config', handleAdminConfig);
 router.get('/api/admin/me', handleAdminMe);
 router.get('/api/admin/server-status', handleAdminServerStatus);
 router.get('/api/admin/users', handleAdminGetUsers);
+router.get('/api/tracker/blocked-exes', handleTrackerRules);
+router.get('/api/admin/tracker', handleTrackerAdmin);
+router.put('/api/admin/tracker', handleTrackerAdmin);
 router.get('/api/admin/covers', handleAdminGetCovers);
 router.post('/api/admin/covers/discover', handleAdminDiscoverGames);
 router.post('/api/admin/covers/igdb-search', handleAdminIgdbSearch);

@@ -1,6 +1,7 @@
 import { VietnamesePatch, hasVietnamesePatch } from "../components/VietnamesePatch.tsx";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GraphicsConfigBlock } from "./GraphicsConfigBlock.tsx";
+import { formatUserError } from "../utils/error-messages.ts";
 import {
   Languages,
   ArrowLeft,
@@ -407,7 +408,7 @@ export function GameHub({
     try {
       const result = await setupFpsCapture();
       if (!result.ok) {
-        setLocalPreviewError(result.error || "Không thể bật đo FPS.");
+        setLocalPreviewError(formatUserError(result.error, "Không thể bật đo FPS."));
         return;
       }
       await window.electronAPI.saveSettings({ fpsAutoCaptureEnabled: true });

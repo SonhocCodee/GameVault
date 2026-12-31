@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { formatUserError } from '../utils/error-messages.ts';
 import {
   HardDrive,
   HardDriveUpload,
@@ -123,7 +124,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
       setCloudBackups(cloudSlots);
     } catch (err: any) {
       setCloudBackups([]);
-      setCloudError(String(err?.message || err).replace(/^Error invoking remote method '[^']*': Error: /, ''));
+      setCloudError(formatUserError(err, 'Không thể tải bản sao lưu đám mây.'));
     } finally {
       setCloudLoading(false);
     }
@@ -134,7 +135,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
       const result = await window.electronAPI.getSavesList(gameId);
       setList(result);
     } catch (err: any) {
-      setError(String(err?.message || err));
+      setError(formatUserError(err, 'Không thể tải danh sách save.'));
     } finally {
       setLoading(false);
     }
@@ -169,7 +170,7 @@ export const SaveVaultSection: React.FC<SaveVaultSectionProps> = ({ gameId }) =>
     try {
       await fn();
     } catch (err: any) {
-      setError(String(err?.message || err).replace(/^Error invoking remote method '[^']*': Error: /, ''));
+      setError(formatUserError(err, 'Không thể thực hiện thao tác save.'));
     } finally {
       setBusy(null);
     }

@@ -32,6 +32,7 @@ import type {
   CommunityDiscordChangedDetail,
   DiscordPromptReason,
 } from "./discord-prompt.ts";
+import { formatUserError } from "../utils/error-messages.ts";
 
 export interface DiscordLinkModalProps {
   open: boolean;
@@ -293,13 +294,11 @@ export const DiscordLinkModal: React.FC<DiscordLinkModalProps> = ({
       setOauthWaiting(true);
       await openUrl(res.authorizeUrl);
     } catch (err: unknown) {
-      const msg = String((err as Error)?.message || err || "")
-        .replace(/^Error invoking remote method '[^']*':\s*(?:Error:\s*)?/i, "")
-        .trim();
-      setError(
-        msg ||
-          "Không thể mở trang liên kết Discord. Bạn có thể nhập Discord User ID thủ công bên dưới.",
+      const msg = formatUserError(
+        err,
+        "Không thể mở trang liên kết Discord. Bạn có thể nhập Discord User ID thủ công bên dưới.",
       );
+      setError(msg);
       setManualOpen(true);
     } finally {
       setOauthStarting(false);
@@ -354,13 +353,11 @@ export const DiscordLinkModal: React.FC<DiscordLinkModalProps> = ({
         onClose();
       }
     } catch (err: unknown) {
-      const msg = String((err as Error)?.message || err || "")
-        .replace(/^Error invoking remote method '[^']*':\s*(?:Error:\s*)?/i, "")
-        .trim();
-      setError(
-        msg ||
-          "Không thể liên kết Discord lúc này. Vui lòng kiểm tra kết nối và thử lại.",
+      const msg = formatUserError(
+        err,
+        "Không thể liên kết Discord lúc này. Vui lòng kiểm tra kết nối và thử lại.",
       );
+      setError(msg);
     } finally {
       setSubmitting(false);
     }

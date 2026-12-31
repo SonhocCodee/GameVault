@@ -57,6 +57,7 @@ export class PlaytimeWatchImporter {
   private pollMs: number = 5000;
   /** Unknown exes auto-register like the in-app tracker does when enabled. */
   public autoRegisterGames: boolean = true;
+  public ignoreProcess?: (name: string) => boolean;
 
   public checkAndSync(customVaultDb?: DatabaseSync, customLogPath?: string): PtWatchSyncSummary {
     const summary: PtWatchSyncSummary = { importedSessions: 0, updated: false };
@@ -116,7 +117,7 @@ export class PlaytimeWatchImporter {
       const startStamp = String(s.start || '').trim();
       // A running session counts up to its last confirmed poll; closed ones end at `end`
       const endStamp = String(s.end || s.last || '').trim();
-      if (!exeName || !startStamp || !endStamp) continue;
+      if (!exeName || !startStamp || !endStamp || this.ignoreProcess?.(exeName)) continue;
 
       const key = exeName.toLowerCase();
       let gameId = gameIds.get(key);

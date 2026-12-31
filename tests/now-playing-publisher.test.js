@@ -7,6 +7,26 @@ import {
   pickPrimaryNowPlayingGame,
 } from '../src/main/now-playing.ts';
 
+test('publisher shares only a bare process name with version while sharing is enabled', async () => {
+  const sent = [];
+  const publisher = new NowPlayingPublisher({
+    send: async payload => { sent.push(payload); },
+    isLoggedIn: () => true,
+    isSharingEnabled: () => true,
+    debounceMs: 0,
+  });
+  publisher.syncActiveGame({ title: 'Test Game', steam_id: 123 }, undefined, {
+    processName: 'Test.EXE', appVersion: '1.0.71',
+  });
+  assert.equal(sent[0].exeName, 'Test.EXE');
+  assert.equal(sent[0].appVersion, '1.0.71');
+  publisher.syncActiveGame({ title: 'Second Game', steam_id: 321 }, undefined, {
+    processName: 'C:\\Private\\Test.exe',
+  });
+  assert.equal(sent[1].exeName, undefined);
+  await publisher.clearNow();
+});
+
 test('buildNowPlayingPayload filters non-games, normalizes keys, and strips local cover paths', () => {
   assert.equal(buildNowPlayingPayload(null), null);
   assert.equal(buildNowPlayingPayload({ title: 'Easy Anti-Cheat Bootstrapper', steam_id: null, cover_url: null }), null);

@@ -235,15 +235,157 @@ function isKnownClassification(
   return value === "online" || value === "hybrid" || value === "offline";
 }
 
+function normalizeToken(value: string): string {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
+function extractSteamIdFromMediaUrl(url?: string | null): number | null {
+  const raw = String(url || "").trim();
+  if (!raw) return null;
+  const coverMatch = /cover_(\d{2,10})_(?:poster|banner|hero)\b/i.exec(raw);
+  if (coverMatch) {
+    return normalizeSteamId(Number(coverMatch[1]));
+  }
+  const steamMatch = /\/steam\/apps\/(\d{2,10})\//i.exec(raw);
+  if (steamMatch) {
+    return normalizeSteamId(Number(steamMatch[1]));
+  }
+  return null;
+}
+
+function extractShortPrefixSuffixToken(title: string): string | null {
+  const match = /^[A-Za-z0-9]{2,6}\s*:\s*(.{5,})$/.exec(String(title || "").trim());
+  if (!match) return null;
+  const token = normalizeToken(match[1]);
+  return token.length >= 6 ? token : null;
+}
+
+type NowPlayingIdentityLike = {
+  gameKey: string;
+  title: string;
+  steamId?: number | null;
+  coverUrl?: string | null;
+  bannerUrl?: string | null;
+};
+
+/**
+ * Collapses legacy `t_*` non-Steam entries into their canonical Steam entry when
+ * they share an embedded Steam AppID in media URLs, an exact cover URL, or an
+ * unambiguous short-prefix title (e.g. "Task Bar Hero" -> "TBH: Task Bar Hero").
+ */
+export function normalizeNowPlayingSnapshotEntries<
+  T extends NowPlayingIdentityLike,
+  U extends NowPlayingIdentityLike = T,
+>(
+  livePlayers: readonly T[],
+  recentPlayers: readonly U[] = [],
+): { players: T[]; recentPlayers: U[] } {
+  type CanonicalMeta = {
+    gameKey: string;
+    steamId: number;
+    title: string;
+    coverUrl: string | null;
+    bannerUrl: string | null;
+  };
+  const bySteamId = new Map<number, CanonicalMeta>();
+  const coverCandidates = new Map<string, number | null>();
+  const suffixCandidates = new Map<string, number | null>();
+
+  const registerCandidate = (
+    map: Map<string, number | null>,
+    key: string,
+    steamId: number,
+  ) => {
+    if (!key) return;
+    const prev = map.get(key);
+    if (prev === undefined) map.set(key, steamId);
+    else if (prev !== steamId) map.set(key, null);
+  };
+
+  const all: NowPlayingIdentityLike[] = [...livePlayers, ...recentPlayers];
+  for (const item of all) {
+    const steamId = normalizeSteamId(item?.steamId);
+    if (!steamId) continue;
+    const canonicalKey = String(steamId);
+    const existing = bySteamId.get(steamId);
+    const coverUrl = item.coverUrl ? String(item.coverUrl).trim() : null;
+    const bannerUrl = item.bannerUrl ? String(item.bannerUrl).trim() : null;
+    if (!existing) {
+      bySteamId.set(steamId, {
+        gameKey: canonicalKey,
+        steamId,
+        title: String(item.title || "").trim(),
+        coverUrl,
+        bannerUrl,
+      });
+    } else {
+      if (!existing.coverUrl && coverUrl) existing.coverUrl = coverUrl;
+      if (!existing.bannerUrl && bannerUrl) existing.bannerUrl = bannerUrl;
+      if (!existing.title && item.title) existing.title = String(item.title).trim();
+    }
+    if (coverUrl) {
+      registerCandidate(coverCandidates, coverUrl.toLowerCase(), steamId);
+    }
+    const suffixToken = extractShortPrefixSuffixToken(item.title);
+    if (suffixToken) {
+      registerCandidate(suffixCandidates, suffixToken, steamId);
+    }
+  }
+
+  if (bySteamId.size === 0) {
+    return { players: [...livePlayers], recentPlayers: [...recentPlayers] };
+  }
+
+  const rewrite = <E extends NowPlayingIdentityLike>(item: E): E => {
+    const rawKey = String(item?.gameKey || "").trim();
+    const validSteamId = normalizeSteamId(item?.steamId);
+    if (validSteamId) return item;
+    if (!rawKey.toLowerCase().startsWith("t_")) return item;
+
+    let matchedSteamId =
+      extractSteamIdFromMediaUrl(item.coverUrl) ||
+      extractSteamIdFromMediaUrl(item.bannerUrl);
+    if (!matchedSteamId && item.coverUrl) {
+      matchedSteamId = coverCandidates.get(String(item.coverUrl).trim().toLowerCase()) ?? null;
+    }
+    if (!matchedSteamId && item.title) {
+      const token = normalizeToken(item.title);
+      if (token.length >= 6) {
+        matchedSteamId = suffixCandidates.get(token) ?? null;
+      }
+    }
+    if (!matchedSteamId) return item;
+
+    const canonical = bySteamId.get(matchedSteamId);
+    const canonicalKey = String(matchedSteamId);
+    return {
+      ...item,
+      gameKey: canonicalKey,
+      steamId: matchedSteamId,
+      title: canonical?.title || item.title,
+      coverUrl: item.coverUrl || canonical?.coverUrl || null,
+      bannerUrl: item.bannerUrl || canonical?.bannerUrl || null,
+    };
+  };
+
+  return {
+    players: livePlayers.map(rewrite),
+    recentPlayers: recentPlayers.map(rewrite),
+  };
+}
+
 export function groupNowPlayingByGame(
   players: readonly NowPlayingPlayer[],
 ): NowPlayingGameGroup[] {
+  const normalizedPlayers = normalizeNowPlayingSnapshotEntries(players).players;
   const groups = new Map<
     string,
     NowPlayingGameGroup & { latestUpdatedAt: number; explicitPlayMode?: PlayMode }
   >();
 
-  for (const player of players) {
+  for (const player of normalizedPlayers) {
     const rawKey = String(player?.gameKey || "").trim();
     if (!rawKey || !player?.uid || !player?.title) continue;
     const mapKey = rawKey.toLowerCase();
@@ -368,8 +510,9 @@ export function groupRecentPlayingByGame(
   livePlayers: readonly NowPlayingPlayer[] = [],
   nowMs = Date.now(),
 ): RecentPlayingGameGroup[] {
+  const normalized = normalizeNowPlayingSnapshotEntries(livePlayers, recentPlayers);
   const livePairSet = new Set<string>();
-  for (const player of livePlayers) {
+  for (const player of normalized.players) {
     const rawKey = String(player?.gameKey || "").trim();
     if (!rawKey || !player?.uid) continue;
     livePairSet.add(`${player.uid}|${rawKey.toLowerCase()}`);
@@ -377,7 +520,7 @@ export function groupRecentPlayingByGame(
 
   const groups = new Map<string, RecentPlayingGameGroup>();
 
-  for (const player of recentPlayers) {
+  for (const player of normalized.recentPlayers) {
     const rawKey = String(player?.gameKey || "").trim();
     if (!rawKey || !player?.uid || !player?.title) continue;
     if (!Number.isFinite(player.endedAtMs)) continue;

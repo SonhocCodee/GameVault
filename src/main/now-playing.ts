@@ -1,4 +1,5 @@
 import { NOW_PLAYING_REFRESH_MS } from '../shared/community-live.ts';
+import { trackerExe } from '../shared/tracker-exe.ts';
 import { normalizeGameClassification } from '../shared/game-classification.ts';
 import { canonicalNonSteamGameKeyFromTitle } from '../shared/game-identity.ts';
 import { isNonGameEntry } from '../shared/non-game-filter.ts';
@@ -33,6 +34,8 @@ export type NowPlayingPayload =
   | { playing: false }
   | {
       playing: true;
+      exeName?: string;
+      appVersion?: string;
       gameKey: string;
       title: string;
       steamId?: number | null;
@@ -143,7 +146,7 @@ export class NowPlayingPublisher {
   public syncActiveGame(
     game: Pick<Game, 'title' | 'steam_id' | 'cover_url' | 'banner_url' | 'classification'> | null | undefined,
     startedAt?: Date,
-    options?: { immediate?: boolean },
+    options?: { immediate?: boolean; processName?: string | null; appVersion?: string },
   ): void {
     if (!this.deps.isLoggedIn() || !this.deps.isSharingEnabled() || !game) {
       void this.clearNow();
@@ -156,7 +159,10 @@ export class NowPlayingPublisher {
       return;
     }
 
-    if (this.publishedKey === payload.gameKey) {
+    const exe = trackerExe(options?.processName);
+    if (exe) payload.exeName = exe;
+    if (options?.appVersion) payload.appVersion = options.appVersion;
+    if (this.publishedKey === payload.gameKey && this.lastPayload?.exeName === payload.exeName) {
       this.clearDebounce();
       this.lastPayload = payload;
       this.ensureRefreshTimer();

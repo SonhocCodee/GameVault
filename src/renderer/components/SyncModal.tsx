@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { formatUserError } from '../utils/error-messages.ts';
 import { ConfirmModal } from './ConfirmModal.js';
 import {
   X,
@@ -149,7 +150,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
       setDriveGames(list || []);
     } catch (err: any) {
       console.warn('Failed to list Drive media games:', err);
-      setDriveGamesError(err?.message || 'Không thể tải danh sách game trên Google Drive.');
+      setDriveGamesError(formatUserError(err, 'Không thể tải danh sách game trên Google Drive.'));
     } finally {
       setDriveGamesLoading(false);
     }
@@ -274,10 +275,10 @@ export const SyncModal: React.FC<SyncModalProps> = ({
               } else if (saveRes.errors.length === 0) {
                 notes.push('Save game đã đồng bộ');
               } else {
-                notes.push(`Save Drive lỗi: ${saveRes.errors[0]}`);
+                notes.push(`Save Drive lỗi: ${formatUserError(saveRes.errors[0], 'Không rõ nguyên nhân.')}`);
               }
             } catch (e: any) {
-              notes.push(`Save Drive bỏ qua: ${e?.message || 'chưa cấp quyền Drive'}`);
+              notes.push(`Save Drive bỏ qua: ${formatUserError(e, 'chưa cấp quyền Drive')}`);
             }
           }
           if (window.electronAPI?.uploadMediaToDrive) {
@@ -289,7 +290,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                 notes.push('Ảnh/video đã đồng bộ');
               }
             } catch (e: any) {
-              notes.push(`Media Drive bỏ qua: ${e?.message || 'chưa cấp quyền Drive'}`);
+              notes.push(`Media Drive bỏ qua: ${formatUserError(e, 'chưa cấp quyền Drive')}`);
             }
           }
         }
@@ -303,7 +304,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
       }
     } catch (err: any) {
       console.error('Library sync error:', err);
-      setLibraryError(err?.message || 'Không thể đồng bộ thư viện lên Cloudflare.');
+      setLibraryError(formatUserError(err, 'Không thể đồng bộ thư viện lên Cloudflare.'));
     } finally {
       setLibraryLoading(false);
     }
@@ -340,7 +341,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
       }
     } catch (err: any) {
       console.error('Drive upload media error:', err);
-      setDriveError(err?.message || 'Không thể tải media lên Google Drive.');
+      setDriveError(formatUserError(err, 'Không thể tải media lên Google Drive.'));
     } finally {
       setDriveUploading(false);
       setDriveProgress(null);
@@ -382,7 +383,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
       }
     } catch (err: any) {
       console.error('Drive download media error:', err);
-      setDriveError(err?.message || 'Không thể kéo file từ Google Drive về máy.');
+      setDriveError(formatUserError(err, 'Không thể kéo file từ Google Drive về máy.'));
     } finally {
       setDriveDownloading(false);
       setDriveProgress(null);
@@ -424,7 +425,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
       }
     } catch (err: any) {
       console.error('Screenshot sync error:', err);
-      setF6Error(err?.message || 'Không thể quét hoặc đồng bộ ảnh chụp màn hình');
+      setF6Error(formatUserError(err, 'Không thể quét hoặc đồng bộ ảnh chụp màn hình'));
     } finally {
       setF6Loading(false);
     }
@@ -447,7 +448,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
       }
     } catch (err: any) {
       console.error('Failed to assign unmatched screenshots:', err);
-      setF6Error(err?.message || 'Không thể gán ảnh vào game đã chọn');
+      setF6Error(formatUserError(err, 'Không thể gán ảnh vào game đã chọn'));
     } finally {
       setAssigning(false);
     }

@@ -20,7 +20,12 @@ import type { CommunityComment } from "../../src/shared/community.ts";
 import type { ShopLook } from "../../src/shared/shop.ts";
 import { normalizeGameClassification } from "../../src/shared/game-classification.ts";
 import type { Env, RouteHandler } from "./types.ts";
-import { base64UrlEncode } from "./auth.ts";
+import { authenticate, base64UrlEncode, isAdminUser } from "./auth.ts";
+import { trackerExe } from "../../src/shared/tracker-exe.ts";
+
+type StoredPlayer = NowPlayingPlayer & {
+  diagnostics?: { exeName: string | null; appVersion: string | null };
+};
 import { errorResponse, getClientIp, jsonResponse, PayloadTooLargeError, readJsonBody, timingSafeEqualStrings } from "./utils.ts";
 
 declare const WebSocketPair: new () => { 0: WebSocket; 1: WebSocket };
@@ -221,7 +226,7 @@ export function normalizeBroadcastEvent(raw: unknown): CommunityBroadcastEvent |
 export class CommunityLive {
   private readonly state: LiveState;
   private recent: CommunityPostCreated[] = [];
-  private nowPlaying = new Map<string, NowPlayingPlayer>();
+  private nowPlaying = new Map<string, StoredPlayer>();
   private recentPlaying = new Map<string, RecentPlayingPlayer>();
   private latestAppRelease: { version: string; publishedAt: string } | null = null;
 
@@ -346,7 +351,8 @@ export class CommunityLive {
 
   private buildNowPlayingSnapshot(now = Date.now()): CommunityNowPlayingSnapshot {
     this.pruneExpired(now);
-    const players = Array.from(this.nowPlaying.values()).sort((a, b) => {
+    // Both public HTTP and WebSocket snapshots must exclude admin-only fields.
+    const players = Array.from(this.nowPlaying.values(), ({ diagnostics, ...player }) => player).sort((a, b) => {
       if (b.updatedAt !== a.updatedAt) return b.updatedAt - a.updatedAt;
       return a.uid.localeCompare(b.uid);
     });
@@ -390,7 +396,7 @@ export class CommunityLive {
   private async persistAndBroadcastNowPlaying(broadcast: boolean, now = Date.now()): Promise<void> {
     const snapshot = this.buildNowPlayingSnapshot(now);
     await Promise.all([
-      this.state.storage.put("nowPlaying", snapshot.players),
+      this.state.storage.put("nowPlaying", Array.from(this.nowPlaying.values())),
       this.state.storage.put("recentPlaying", Array.from(this.recentPlaying.values())),
     ]);
     await this.syncAlarm(now);
@@ -520,8 +526,28 @@ export class CommunityLive {
       });
     }
 
+    if (url.pathname === "/tracker-admin" || url.pathname === "/tracker-rules") {
+      const admin = url.pathname === "/tracker-admin";
+      return this.state.blockConcurrencyWhile(async () => {
+        const blocked = new Set(await this.state.storage.get<string[]>("blockedExecutables") ?? []);
+        if (admin && request.method === "PUT") {
+          const body = await request.json() as { exeName?: unknown; blocked?: unknown };
+          const name = trackerExe(body?.exeName)?.toLowerCase();
+          if (!name || typeof body.blocked !== "boolean") return errorResponse("Invalid executable", 400);
+          if (body.blocked) blocked.add(name);
+          else blocked.delete(name);
+          if (blocked.size > 256) return errorResponse("Block list full", 409);
+          await this.state.storage.put("blockedExecutables", [...blocked]);
+        }
+        const players = admin ? Array.from(this.nowPlaying.values())
+          .filter(p => p.diagnostics && Date.now() - p.updatedAt <= NOW_PLAYING_TTL_MS)
+          .map(p => ({ uid: p.uid, gameKey: p.gameKey, startedAt: p.startedAt, ...p.diagnostics })) : undefined;
+        return jsonResponse({ blocked: [...blocked].sort(), players }, 200, { "Cache-Control": "no-store" });
+      });
+    }
+
     if (request.method === "PUT" && url.pathname === "/now-playing") {
-      let incoming: NowPlayingPlayer;
+      let incoming: StoredPlayer;
       try {
         incoming = (await request.json()) as NowPlayingPlayer;
       } catch {
@@ -556,7 +582,8 @@ export class CommunityLive {
           typeof incoming.discordLinked === "boolean"
             ? incoming.discordLinked
             : undefined;
-        const entry: NowPlayingPlayer = {
+        const entry: StoredPlayer = {
+          diagnostics: incoming.diagnostics,
           uid,
           nickname: String(incoming.nickname || "Player").slice(0, 60),
           avatarUrl: incoming.avatarUrl ?? null,
@@ -657,7 +684,7 @@ export class CommunityLive {
         const snapshot = this.buildNowPlayingSnapshot(now);
         if (pruned) {
           await Promise.all([
-            this.state.storage.put("nowPlaying", snapshot.players),
+            this.state.storage.put("nowPlaying", Array.from(this.nowPlaying.values())),
             this.state.storage.put("recentPlaying", Array.from(this.recentPlaying.values())),
           ]);
           await this.syncAlarm(now);
@@ -805,14 +832,43 @@ export async function broadcastCommunityNotify(
   );
 }
 
-export async function updateCommunityNowPlaying(env: Env, player: NowPlayingPlayer): Promise<void> {
+export const handleTrackerRules: RouteHandler = async (request, env) => {
+  if (!await authenticate(request, env)) return errorResponse("Unauthorized", 401);
+  const hub = liveHub(env);
+  if (!hub) return errorResponse("Live feed unavailable", 503);
+  return hub.fetch(new Request("https://community-live.internal/tracker-rules"));
+};
+
+export const handleTrackerAdmin: RouteHandler = async (request, env) => {
+  const user = await authenticate(request, env);
+  if (!user) return errorResponse("Unauthorized", 401);
+  if (!isAdminUser(user, env)) return errorResponse("Forbidden", 403);
+  const hub = liveHub(env);
+  if (!hub) return errorResponse("Live feed unavailable", 503);
+  let body: string | undefined;
+  if (request.method === "PUT") {
+    try {
+      body = JSON.stringify(await readJsonBody(request, 1024));
+    } catch {
+      return errorResponse("Invalid tracker rule", 400);
+    }
+  }
+  return hub.fetch(new Request("https://community-live.internal/tracker-admin", { method: request.method, body }));
+};
+
+export async function updateCommunityNowPlaying(
+  env: Env, player: NowPlayingPlayer, info?: { exeName: unknown; appVersion: unknown },
+): Promise<void> {
   const hub = liveHub(env);
   if (!hub) return;
   try {
     const response = await hub.fetch(new Request("https://community-live.internal/now-playing", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(player),
+      body: JSON.stringify({
+        ...player,
+        diagnostics: { exeName: trackerExe(info?.exeName), appVersion: normalizeAppVersion(info?.appVersion) },
+      }),
     }));
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
   } catch (error) {

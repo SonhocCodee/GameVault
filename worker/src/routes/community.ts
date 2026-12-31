@@ -37,6 +37,7 @@ import {
   normalizeGameClassification,
   resolveNowPlayingPlayMode,
 } from "../../../src/shared/game-classification.ts";
+import { normalizeNowPlayingSnapshotEntries } from "../../../src/shared/community-live.ts";
 import {
   isDiscordBotConfigured,
   sendDiscordDirectMessages,
@@ -2178,11 +2179,15 @@ async function handleNowPlayingActivityAction(
       env,
       enrichedBanners.players,
     );
+    const normalizedSnapshot = normalizeNowPlayingSnapshotEntries(
+      enrichedPlayers,
+      enrichedBanners.recentPlayers,
+    );
     const totalGames = new Set(
-      enrichedPlayers.map((player) => player.gameKey.toLowerCase()),
+      normalizedSnapshot.players.map((player) => player.gameKey.toLowerCase()),
     ).size;
-    let responsePlayers: any[] = enrichedPlayers;
-    let responseRecent: any[] = enrichedBanners.recentPlayers;
+    let responsePlayers: any[] = normalizedSnapshot.players;
+    let responseRecent: any[] = normalizedSnapshot.recentPlayers;
     if (!uid) {
       const publicIds = new Map<string, string>();
       const redact = async (player: any) => {
@@ -2192,8 +2197,8 @@ async function handleNowPlayingActivityAction(
         }
         return { ...rest, publicId: publicIds.get(player.uid) };
       };
-      responsePlayers = await Promise.all(enrichedPlayers.map(redact));
-      responseRecent = await Promise.all(enrichedBanners.recentPlayers.map(redact));
+      responsePlayers = await Promise.all(normalizedSnapshot.players.map(redact));
+      responseRecent = await Promise.all(normalizedSnapshot.recentPlayers.map(redact));
     }
     return jsonResponse(
       {
@@ -2357,7 +2362,7 @@ async function handleNowPlayingActivityAction(
       updatedAt: nowMs,
     };
 
-    await updateCommunityNowPlaying(env, player);
+    await updateCommunityNowPlaying(env, player, { exeName: b.exeName, appVersion: b.appVersion });
     return jsonResponse({
       ok: true,
       playing: true,

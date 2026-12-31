@@ -12,6 +12,7 @@ export interface GameCardProps {
   selectionMode?: boolean;
   isSelected?: boolean;
   onToggleSelect?: (gameId: number) => void;
+  hideStatusBadge?: boolean;
 }
 
 export const formatPlaytime = (minutes: number): string => {
@@ -124,6 +125,7 @@ export const GameCard: React.FC<GameCardProps> = React.memo(({
   selectionMode = false,
   isSelected = false,
   onToggleSelect,
+  hideStatusBadge = false,
 }) => {
   const [attempt, setAttempt] = useState(0);
   const statusMeta = getStatusMeta(game.status);
@@ -205,12 +207,14 @@ export const GameCard: React.FC<GameCardProps> = React.memo(({
         <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-1 p-2">
           {/* Status Badge */}
           <div className="flex items-center gap-1">
-            <div
-              className={`gv-game-status flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold shadow-md whitespace-nowrap shrink-0 ${statusMeta.colorClass}`}
-            >
-              {statusMeta.icon}
-              <span className="tracking-wide drop-shadow-sm whitespace-nowrap">{statusMeta.label}</span>
-            </div>
+            {!hideStatusBadge && (
+              <div
+                className={`gv-game-status flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold shadow-md whitespace-nowrap shrink-0 ${statusMeta.colorClass}`}
+              >
+                {statusMeta.icon}
+                <span className="tracking-wide drop-shadow-sm whitespace-nowrap">{statusMeta.label}</span>
+              </div>
+            )}
 
             {isActive && (
               <div className="flex items-center gap-1 rounded-full border border-emerald-400/80 bg-emerald-500/95 px-1.5 py-0.5 text-[9px] font-black text-white shadow-md shadow-emerald-950/70 animate-pulse whitespace-nowrap shrink-0">
@@ -259,39 +263,41 @@ export const GameCard: React.FC<GameCardProps> = React.memo(({
               )}
             </div>
 
-            <div className="flex items-center gap-1 shrink-0 ml-auto">
-              {/* Quick Open Media Folder Button — wishlist games have no folder yet */}
-              {game.status !== 'backlog' && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (window.electronAPI?.openMediaFolder) {
-                      window.electronAPI.openMediaFolder(game.title);
-                    }
-                  }}
-                  className="flex h-[22px] w-[22px] items-center justify-center rounded-md bg-amd-dark/90 text-amd-muted border border-amd-border transition-all hover:border-amd-red hover:bg-amd-red/20 hover:text-white"
-                  title={`Mở thư mục ảnh: E:\\Game\\${game.title}`}
-                >
-                  <FolderOpen className="h-3 w-3" />
-                </button>
-              )}
+            {!selectionMode && (
+              <div className="flex items-center gap-1 shrink-0 ml-auto opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto transition-opacity duration-150">
+                {/* Quick Open Media Folder Button — wishlist games have no folder yet */}
+                {game.status !== 'backlog' && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (window.electronAPI?.openMediaFolder) {
+                        window.electronAPI.openMediaFolder(game.title);
+                      }
+                    }}
+                    className="flex h-[22px] w-[22px] items-center justify-center rounded-md bg-amd-dark/90 text-amd-muted border border-amd-border transition-all hover:border-amd-red hover:bg-amd-red/20 hover:text-white"
+                    title={`Mở thư mục ảnh: E:\\Game\\${game.title}`}
+                  >
+                    <FolderOpen className="h-3 w-3" />
+                  </button>
+                )}
 
-              {/* Quick Delete Button */}
-              {onDelete && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete(game.id, game.title);
-                  }}
-                  className="flex h-[22px] w-[22px] items-center justify-center rounded-md bg-amd-dark/90 text-amd-muted border border-amd-border transition-all hover:border-rose-500 hover:bg-rose-500/20 hover:text-rose-400"
-                  title={`Xóa game: ${game.title}`}
-                >
-                  <Trash2 className="h-3 w-3" />
-                </button>
-              )}
-            </div>
+                {/* Quick Delete Button */}
+                {onDelete && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDelete(game.id, game.title);
+                    }}
+                    className="flex h-[22px] w-[22px] items-center justify-center rounded-md bg-amd-dark/90 text-amd-muted border border-amd-border transition-all hover:border-rose-500 hover:bg-rose-500/20 hover:text-rose-400"
+                    title={`Xóa game: ${game.title}`}
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>

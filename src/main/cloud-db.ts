@@ -937,11 +937,24 @@ export async function sendPresenceHeartbeat(options?: {
   }
 }
 
+export async function fetchBlockedExecutables(): Promise<string[] | null> {
+  try {
+    const response = await apiFetch('/api/tracker/blocked-exes', { method: 'GET' }, true);
+    if (!response.ok) return null;
+    const data = await response.json() as { blocked?: string[] };
+    return Array.isArray(data.blocked) ? data.blocked : null;
+  } catch {
+    return null; // Keep the last successful list when offline.
+  }
+}
+
 export async function sendCommunityNowPlaying(
   payload:
     | { playing: false }
     | {
         playing: true;
+        exeName?: string;
+        appVersion?: string;
         gameKey: string;
         title: string;
         steamId?: number | null;

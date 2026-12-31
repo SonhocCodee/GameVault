@@ -1500,8 +1500,65 @@ export function resolveSteamAppId(gameTitle: string, steamId?: number): number |
   return null;
 }
 
+const STEAM_MANIFEST_CACHE_TTL_MS = 60_000;
+const steamManifestCache = new Map<
+  string,
+  { loadedAt: number; byInstallDir: Map<string, { appId: number; name?: string }> }
+>();
+
 /**
- * Detects Steam AppID from game directory files (steam_appid.txt, Goldberg emulator config).
+ * Detects Steam AppID and title from `steamapps/appmanifest_*.acf` when an
+ * executable lives under `.../steamapps/common/<installdir>/...`.
+ */
+export function detectSteamAppManifestFromExe(
+  exePath?: string | null
+): { appId: number; name?: string } | null {
+  if (!exePath) return null;
+  try {
+    const normalized = path.normalize(exePath);
+    const match = normalized.match(/^(.*[\\/]+steamapps)[\\/]+common[\\/]+([^\\/]+)[\\/]/i);
+    if (!match) return null;
+
+    const steamAppsDir = match[1];
+    const installDir = match[2].toLowerCase();
+    const cacheKey = steamAppsDir.toLowerCase();
+    const now = Date.now();
+
+    let cached = steamManifestCache.get(cacheKey);
+    if (!cached || now - cached.loadedAt >= STEAM_MANIFEST_CACHE_TTL_MS) {
+      const byInstallDir = new Map<string, { appId: number; name?: string }>();
+      try {
+        const files = fs.readdirSync(steamAppsDir);
+        for (const file of files) {
+          if (!/^appmanifest_\d+\.acf$/i.test(file)) continue;
+          try {
+            const content = fs.readFileSync(path.join(steamAppsDir, file), 'utf-8');
+            const appIdMatch = content.match(/"appid"\s+"(\d+)"/i);
+            const installDirMatch = content.match(/"installdir"\s+"([^"]+)"/i);
+            if (!appIdMatch || !installDirMatch) continue;
+            const appId = parseInt(appIdMatch[1], 10);
+            if (!sanitizeSteamId(appId)) continue;
+            const nameMatch = content.match(/"name"\s+"([^"]+)"/i);
+            const name = nameMatch?.[1]?.trim() || undefined;
+            byInstallDir.set(installDirMatch[1].trim().toLowerCase(), { appId, name });
+          } catch {}
+        }
+      } catch {}
+      cached = { loadedAt: now, byInstallDir };
+      if (steamManifestCache.size > 32) {
+        steamManifestCache.clear();
+      }
+      steamManifestCache.set(cacheKey, cached);
+    }
+
+    return cached.byInstallDir.get(installDir) ?? null;
+  } catch {}
+  return null;
+}
+
+/**
+ * Detects Steam AppID from game directory files (steam_appid.txt, Goldberg emulator config,
+ * or parent `steamapps/appmanifest_*.acf`).
  */
 export function detectSteamAppIdFromExe(exePath?: string | null): number | null {
   if (!exePath) return null;
@@ -1543,6 +1600,10 @@ export function detectSteamAppIdFromExe(exePath?: string | null): number | null 
           }
         }
       }
+    }
+    const manifest = detectSteamAppManifestFromExe(exePath);
+    if (manifest && sanitizeSteamId(manifest.appId)) {
+      return manifest.appId;
     }
   } catch {}
   return null;

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Download, Languages, FolderOpen, RefreshCw, Trash2 } from 'lucide-react';
 import type { Poe2PatchProgress } from '../../shared/types';
+import { formatUserError } from '../utils/error-messages.ts';
 
 const DEFAULT_PAYLOAD_SIZE = 46276559;
 
@@ -68,7 +69,7 @@ export function VietnamesePatch() {
           setInstalled(false);
           setOutdated(false);
           setDiagnostic(response.diagnostic || '');
-          setMessage(response.error);
+          setMessage(formatUserError(response.error, 'Không thể xử lý gói Việt hóa.'));
           return;
         }
         const nextOutdated = Boolean(response.outdated);
@@ -98,13 +99,11 @@ export function VietnamesePatch() {
     };
   }, []);
 
-  async function run(action: 'detect' | 'inspect' | 'install' | 'remove' | 'upgrade') {
-    setDiagnostic('');
+  async function run(action: 'detect' | 'inspect' | 'install' | 'remove' | 'upgrade', requestedDir = dir) {
     setBusy(true);
-    setMessage('');
     setProgress(null);
     try {
-      const response = await window.electronAPI.poe2Patch(action, dir);
+      const response = await window.electronAPI.poe2Patch(action, requestedDir);
       if (!response) {
         if (action === 'detect') {
           setMessage('Không tìm thấy thư mục Path of Exile 2 hợp lệ.');
@@ -113,19 +112,16 @@ export function VietnamesePatch() {
       }
       if ('error' in response) {
         setVersionId('');
-        if (action === 'inspect') {
-          setDir('');
-          setInstalled(false);
-          setOutdated(false);
-        } else if (action === 'detect' && response.dir) {
-          setDir(response.dir);
+        if (action === 'inspect' || action === 'detect' || response.diagnostic) {
+          setDir(response.dir || '');
           setInstalled(false);
           setOutdated(false);
         }
         setDiagnostic(response.diagnostic || '');
-        setMessage(response.error);
+        setMessage(formatUserError(response.error, 'Không thể xử lý gói Việt hóa.'));
         return;
       }
+      setDiagnostic('');
       const nextOutdated = Boolean(response.outdated);
       setVersionId(response.versionId ?? '');
       setDir(response.dir);
@@ -166,13 +162,12 @@ export function VietnamesePatch() {
       <p className="mt-4 text-sm leading-6">Gồm kỹ năng, trang bị, nhiệm vụ và hội thoại. Nội dung mới hoặc đã thay đổi có thể còn tiếng Anh.</p>
       <aside aria-label="Cách bật tiếng Việt" className="mt-4 space-y-1 rounded-xl border border-sky-400/30 bg-sky-400/10 p-4 text-sm leading-6">
         <h4 className="font-semibold text-sky-200">Cách bật tiếng Việt{versionId && ` · ${versionId}`}</h4>
-        {versionId && /^v[1-6]$/.test(versionId) ? (
-          <p>Bản này dùng ô <strong>English</strong>. Sau khi cài, mở <strong>Options → Language</strong>, chọn <strong>English</strong> rồi khởi động lại game.</p>
+        {versionId === 'v7' ? (
+          <p>Riêng v7 dùng <strong>Deutsch</strong>. Hãy cập nhật lên v8 để dùng cửa hàng tiếng Anh.</p>
         ) : (
           <>
-            <p>Sau khi cài hoặc cập nhật lên v7, mở <strong>Options → Language</strong> ở màn hình đăng nhập. Chọn <strong>Deutsch (German)</strong>, lưu và khởi động lại game.</p>
-            <p>Muốn chơi tiếng Anh, chọn lại <strong>English</strong> rồi khởi động lại game. Không cần gỡ Việt hóa.</p>
-            {!versionId && <p>Với bản v6 trở về trước, chọn <strong>English</strong> để bật tiếng Việt.</p>}
+            <p>Sau khi cài, ở màn hình đăng nhập mở <strong>Options → Language</strong>, chọn <strong>English</strong>, lưu và khởi động lại game.</p>
+            <p>Nếu vừa cập nhật từ v7, đổi <strong>Deutsch</strong> sang <strong>English</strong> để chơi bằng tiếng Việt và xem cửa hàng online bằng tiếng Anh.</p>
           </>
         )}
         <p className="text-sky-100">Đổi ngôn ngữ game, giữ nguyên mục Chat Language.</p>
@@ -185,12 +180,21 @@ export function VietnamesePatch() {
         <button
           disabled={busy || detecting}
           type="button"
-          onClick={() => run('inspect')}
+          onClick={() => run('inspect', '')}
           className="flex items-center gap-2 rounded-xl border border-amd-border px-4 py-3 text-sm font-semibold hover:bg-white/10 disabled:opacity-50"
         >
           <FolderOpen size={17}/>{dir ? 'Đổi thư mục' : 'Chọn thư mục game'}
         </button>
-        {outdated ? (
+        {dir && diagnostic ? (
+          <button
+            disabled={busy || detecting}
+            type="button"
+            onClick={() => run('inspect')}
+            className="flex items-center gap-2 rounded-xl bg-amd-red px-5 py-3 text-sm font-bold text-white hover:brightness-110 disabled:opacity-40"
+          >
+            <RefreshCw size={17}/>Kiểm tra lại
+          </button>
+        ) : outdated ? (
           <>
             <button
               disabled={!dir || busy || detecting}
@@ -256,7 +260,7 @@ export function VietnamesePatch() {
               : message}
         </p>
       )}
-      {diagnostic && <PatchReport key={diagnostic} text={diagnostic} />}
+      {!busy && diagnostic && <PatchReport key={diagnostic} text={diagnostic} />}
     </section>
   );
 }
@@ -276,7 +280,7 @@ function PatchReport({ text }: { text: string }) {
         category: 'updater', severity: 'medium', description: text, includeLogs: false,
       });
       setSent(Boolean(result?.ok));
-      setStatus(result?.ok ? 'Đã gửi báo lỗi cho admin.' : result?.error || 'Chưa gửi được báo lỗi.');
+      setStatus(result?.ok ? 'Đã gửi báo lỗi cho admin.' : formatUserError(result?.error, 'Chưa gửi được báo lỗi.'));
     } catch {
       setStatus('Không kết nối được máy chủ. Bạn có thể sao chép thông tin lỗi.');
     } finally {

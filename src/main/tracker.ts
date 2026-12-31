@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { getDb, recalculatePlaytime, setManualPlaytime } from './db.ts';
 import { extractTitleFromExe } from './importer.ts';
 import { ensureGameFolder, normalizeForMatch, sanitizeTitleForFolder } from './media.ts';
-import { searchSteamCovers, detectSteamAppIdFromExe, resolveSteamAppId, CURATED_STEAM_APP_IDS, resolveWebCoversForGame } from './covers.ts';
+import { searchSteamCovers, detectSteamAppIdFromExe, detectSteamAppManifestFromExe, resolveSteamAppId, CURATED_STEAM_APP_IDS, resolveWebCoversForGame } from './covers.ts';
 import { matchDiscordDetectableGame } from './discord-detectable.ts';
 import { canonicalNonSteamGameKey, findNonSteamIdentityByTitle } from '../shared/game-identity.ts';
 import { NON_GAME_TITLE_REGEX } from '../shared/non-game-filter.ts';
@@ -476,13 +476,41 @@ export function isLikelyGame(
   }
 
   // 2. Check if user explicitly deleted or dismissed this game before
+  // (ignore stale tombstones if the game is currently present in `games`)
   if (db) {
     try {
-      const deleted = db
-        .prepare('SELECT 1 FROM deleted_games WHERE exe_name = ? COLLATE NOCASE OR title = ? COLLATE NOCASE LIMIT 1')
-        .get(foregroundExe, cleanTitle);
-      if (deleted) {
-        return false;
+      const steamManifest = exePath ? detectSteamAppManifestFromExe(exePath) : null;
+      const detectedId = steamManifest?.appId ?? (exePath ? detectSteamAppIdFromExe(exePath) : null);
+      const manifestName = steamManifest?.name?.trim() || null;
+
+      const existingGame = detectedId && detectedId > 0
+        ? db
+            .prepare(
+              `SELECT 1 FROM games
+               WHERE exe_name = ? COLLATE NOCASE
+                  OR title = ? COLLATE NOCASE
+                  OR (? IS NOT NULL AND title = ? COLLATE NOCASE)
+                  OR steam_id = ?
+               LIMIT 1`
+            )
+            .get(foregroundExe, cleanTitle, manifestName, manifestName, detectedId)
+        : db
+            .prepare(
+              `SELECT 1 FROM games
+               WHERE exe_name = ? COLLATE NOCASE
+                  OR title = ? COLLATE NOCASE
+                  OR (? IS NOT NULL AND title = ? COLLATE NOCASE)
+               LIMIT 1`
+            )
+            .get(foregroundExe, cleanTitle, manifestName, manifestName);
+
+      if (!existingGame) {
+        const deleted = db
+          .prepare('SELECT 1 FROM deleted_games WHERE exe_name = ? COLLATE NOCASE OR title = ? COLLATE NOCASE LIMIT 1')
+          .get(foregroundExe, cleanTitle);
+        if (deleted) {
+          return false;
+        }
       }
     } catch {}
   }
@@ -653,6 +681,20 @@ export class PlaytimeTracker {
 
   private verifiedGamePathCache: Set<string> = new Set<string>();
   private nonGamePathCache: Set<string> = new Set<string>();
+  private pidPathCache: Map<number, { exeName: string; exePath: string | null }> = new Map();
+
+  private resolveCachedProcessPath(pid: number, exeName: string): string | null {
+    const cached = this.pidPathCache.get(pid);
+    if (cached && cached.exeName.toLowerCase() === exeName.toLowerCase()) {
+      return cached.exePath;
+    }
+    const exePath = this.processPathProvider(pid);
+    if (this.pidPathCache.size > 512) {
+      this.pidPathCache.clear();
+    }
+    this.pidPathCache.set(pid, { exeName, exePath: exePath || null });
+    return exePath || null;
+  }
 
   /**
    * Fast memoized check for whether an unknown executable should be candidate for auto-registration.
@@ -667,8 +709,14 @@ export class PlaytimeTracker {
       if (this.verifiedGamePathCache.size > 500) this.verifiedGamePathCache.clear();
       this.verifiedGamePathCache.add(key);
     } else {
-      if (this.nonGamePathCache.size > 500) this.nonGamePathCache.clear();
-      this.nonGamePathCache.add(key);
+      const normalizedPath = exePath ? path.normalize(exePath) : '';
+      const isPlatformOrGameDir =
+        Boolean(normalizedPath) &&
+        (GAME_PLATFORM_DIR_REGEX.test(normalizedPath) || USER_GAME_DIR_REGEX.test(normalizedPath));
+      if (!isPlatformOrGameDir) {
+        if (this.nonGamePathCache.size > 500) this.nonGamePathCache.clear();
+        this.nonGamePathCache.add(key);
+      }
     }
     return likely;
   }
@@ -893,6 +941,13 @@ export class PlaytimeTracker {
     this.lastActiveGamesSignature = '';
     this.verifiedGamePathCache.clear();
     this.nonGamePathCache.clear();
+    this.pidPathCache.clear();
+  }
+
+  private blockedExecutables = new Set<string>();
+
+  public setBlockedExecutables(names: string[]): void {
+    this.blockedExecutables = new Set(names.filter(n => typeof n === 'string').map(n => n.trim().toLowerCase()));
   }
 
   public isSystemProcess(exeName?: string | null): boolean {
@@ -910,7 +965,7 @@ export class PlaytimeTracker {
     }
     if (KNOWN_LAUNCHER_OR_CLIENT_REGEX.test(lower)) return true;
     if (INSTALLER_OR_TOOL_EXE_REGEX.test(lower)) return true;
-    return this.ignoreList.has(lower);
+    return this.ignoreList.has(lower) || this.blockedExecutables.has(lower);
   }
 
   public isPathIgnored(exePath?: string | null): boolean {
@@ -965,9 +1020,14 @@ export class PlaytimeTracker {
    * 4. Asynchronously retrieves cover art from Steam CDN.
    * 5. Emits an event to notify the UI in real-time.
    */
-  public autoRegisterNewGame(foregroundExe: string, exePath?: string | null): Game | null {
+  public autoRegisterNewGame(
+    foregroundExe: string,
+    exePath?: string | null,
+    options?: { linkExistingOnly?: boolean }
+  ): Game | null {
     try {
-      if (!foregroundExe || !foregroundExe.toLowerCase().endsWith('.exe')) {
+      if (!foregroundExe || !foregroundExe.toLowerCase().endsWith('.exe') ||
+          this.blockedExecutables.has(foregroundExe.toLowerCase().trim())) {
         return null;
       }
       if (isBannedPubgProcess(foregroundExe, exePath)) {
@@ -976,14 +1036,17 @@ export class PlaytimeTracker {
       }
       const extractedTitle = extractTitleFromExe(exePath || foregroundExe);
       const discordMatch = matchDiscordDetectableGame(foregroundExe, exePath, extractedTitle);
-      const cleanTitle = discordMatch?.title || extractedTitle;
+      const steamManifest = exePath ? detectSteamAppManifestFromExe(exePath) : null;
+      const cleanTitle = discordMatch?.title || steamManifest?.name || extractedTitle;
       if (!cleanTitle || cleanTitle.toLowerCase() === 'unknown game') {
         return null;
       }
 
-      // Detect steam appid early so both deleted_games and existing-game dedup can match by steam_id
+      // Detect steam appid early so both existing-game dedup and deleted_games can match by steam_id
       let detectedSteamId = -1;
-      if (exePath) {
+      if (steamManifest?.appId) {
+        detectedSteamId = steamManifest.appId;
+      } else if (exePath) {
         try {
           const id = detectSteamAppIdFromExe(exePath);
           if (id) detectedSteamId = id;
@@ -1004,36 +1067,22 @@ export class PlaytimeTracker {
         return null;
       }
 
-      // Check if user previously deleted or dismissed this game (including canonical non-Steam aliases)
       const canonicalIdentity = findNonSteamIdentityByTitle(cleanTitle);
       const curatedOrResolvedSteamId =
         CURATED_STEAM_APP_IDS[cleanTitle.toLowerCase().trim()] ?? resolveSteamAppId(cleanTitle);
 
-      try {
-        const deleted = detectedSteamId > 0
-          ? this.db
-              .prepare('SELECT 1 FROM deleted_games WHERE exe_name = ? COLLATE NOCASE OR title = ? COLLATE NOCASE OR steam_id = ? LIMIT 1')
-              .get(foregroundExe, cleanTitle, detectedSteamId)
-          : this.db
-              .prepare('SELECT 1 FROM deleted_games WHERE exe_name = ? COLLATE NOCASE OR title = ? COLLATE NOCASE LIMIT 1')
-              .get(foregroundExe, cleanTitle);
-        if (deleted) {
-          return null;
-        }
-        if (canonicalIdentity) {
-          const deletedRows = this.db.prepare('SELECT title, game_key FROM deleted_games').all() as Array<{ title?: string; game_key?: string }>;
-          const matchesAlias = deletedRows.some((row) =>
-            (row.game_key && canonicalNonSteamGameKey(row.game_key) === canonicalIdentity.gameKey) ||
-            (row.title && findNonSteamIdentityByTitle(row.title)?.gameKey === canonicalIdentity.gameKey)
-          );
-          if (matchesAlias) return null;
-        }
-      } catch {}
-
-      // Check if game already exists by exact title, steam_id, normalized title, or canonical identity
+      // Check if game already exists FIRST (before deleted_games) so re-added games
+      // can link to their exe_name and resume tracking instead of being blocked by
+      // stale tombstones.
       let existing = this.db
         .prepare('SELECT * FROM games WHERE title = ? COLLATE NOCASE')
         .get(cleanTitle) as unknown as Game | undefined;
+
+      if (!existing && extractedTitle && extractedTitle.toLowerCase() !== cleanTitle.toLowerCase()) {
+        existing = this.db
+          .prepare('SELECT * FROM games WHERE title = ? COLLATE NOCASE')
+          .get(extractedTitle) as unknown as Game | undefined;
+      }
 
       if (!existing && detectedSteamId > 0) {
         existing = this.db
@@ -1050,14 +1099,43 @@ export class PlaytimeTracker {
         );
       }
 
-      // For brand-new games not yet in the user's library, require a verified game identity
-      // (Discord Detectable, known non-Steam alias, or Steam title/AppID match)
-      // so random helper/launcher/obfuscated executables inside game folders are never auto-registered.
-      if (!existing && !discordMatch && !canonicalIdentity && (!curatedOrResolvedSteamId || curatedOrResolvedSteamId <= 0) && detectedSteamId <= 0) {
-        return null;
-      }
-
       if (existing) {
+        // Clear any stale deleted_games tombstone matching this existing library row
+        try {
+          try {
+            if (detectedSteamId > 0) {
+              this.db
+                .prepare(
+                  `DELETE FROM deleted_games
+                   WHERE title = ? COLLATE NOCASE
+                      OR exe_name = ? COLLATE NOCASE
+                      OR steam_id = ?
+                      OR game_key = ?
+                      OR game_key = ?`
+                )
+                .run(
+                  existing.title,
+                  foregroundExe,
+                  detectedSteamId,
+                  String(detectedSteamId),
+                  `s_${detectedSteamId}`
+                );
+            } else {
+              this.db
+                .prepare(
+                  'DELETE FROM deleted_games WHERE title = ? COLLATE NOCASE OR exe_name = ? COLLATE NOCASE'
+                )
+                .run(existing.title, foregroundExe);
+            }
+          } catch {
+            this.db
+              .prepare(
+                'DELETE FROM deleted_games WHERE title = ? COLLATE NOCASE OR exe_name = ? COLLATE NOCASE'
+              )
+              .run(existing.title, foregroundExe);
+          }
+        } catch {}
+
         this.db
           .prepare(`
             UPDATE games
@@ -1103,6 +1181,39 @@ export class PlaytimeTracker {
             ? detectedSteamId
             : existing.steam_id;
         return { ...promoted, exe_name: foregroundExe, steam_id: resolvedSteamId };
+      }
+
+      if (options?.linkExistingOnly) {
+        return null;
+      }
+
+      // Check if user previously deleted or dismissed this game (including canonical non-Steam aliases)
+      try {
+        const deleted = detectedSteamId > 0
+          ? this.db
+              .prepare('SELECT 1 FROM deleted_games WHERE exe_name = ? COLLATE NOCASE OR title = ? COLLATE NOCASE OR steam_id = ? LIMIT 1')
+              .get(foregroundExe, cleanTitle, detectedSteamId)
+          : this.db
+              .prepare('SELECT 1 FROM deleted_games WHERE exe_name = ? COLLATE NOCASE OR title = ? COLLATE NOCASE LIMIT 1')
+              .get(foregroundExe, cleanTitle);
+        if (deleted) {
+          return null;
+        }
+        if (canonicalIdentity) {
+          const deletedRows = this.db.prepare('SELECT title, game_key FROM deleted_games').all() as Array<{ title?: string; game_key?: string }>;
+          const matchesAlias = deletedRows.some((row) =>
+            (row.game_key && canonicalNonSteamGameKey(row.game_key) === canonicalIdentity.gameKey) ||
+            (row.title && findNonSteamIdentityByTitle(row.title)?.gameKey === canonicalIdentity.gameKey)
+          );
+          if (matchesAlias) return null;
+        }
+      } catch {}
+
+      // For brand-new games not yet in the user's library, require a verified game identity
+      // (Discord Detectable, known non-Steam alias, or Steam title/AppID match)
+      // so random helper/launcher/obfuscated executables inside game folders are never auto-registered.
+      if (!discordMatch && !canonicalIdentity && (!curatedOrResolvedSteamId || curatedOrResolvedSteamId <= 0) && detectedSteamId <= 0) {
+        return null;
       }
 
       // Positively verify that this unknown executable is genuinely a game
@@ -1316,7 +1427,7 @@ export class PlaytimeTracker {
   private emitActiveGamesChangedIfNeeded(): void {
     const status = this.getStatus();
     const sig = (status.activeGames || [])
-      .map((g) => `${g.gameId}:${g.title}:${g.state || 'playing'}:${g.trackingPlaytime !== false ? 1 : 0}`)
+      .map((g) => `${g.gameId}:${g.title}:${g.processName}:${g.state || 'playing'}:${g.trackingPlaytime !== false ? 1 : 0}`)
       .join('|');
     if (sig !== this.lastActiveGamesSignature) {
       this.lastActiveGamesSignature = sig;
@@ -1405,10 +1516,11 @@ export class PlaytimeTracker {
     for (const rule of LOBBY_CLIENT_PRESENCE_RULES) {
       let chosen: { exeName: string; pid: number } | null = null;
 
-      if (fgLower && fgPid > 0 && rule.clientExes.includes(fgLower)) {
+      if (fgLower && fgPid > 0 && !this.blockedExecutables.has(fgLower) && rule.clientExes.includes(fgLower)) {
         chosen = { exeName: fgExe!, pid: fgPid };
       } else if (running !== null) {
         for (const clientExe of rule.clientExes) {
+          if (this.blockedExecutables.has(clientExe)) continue;
           const hit = running.find(
             (p) => p.exeName && p.pid > 4 && p.exeName.toLowerCase().trim() === clientExe
           );
@@ -1739,11 +1851,13 @@ export class PlaytimeTracker {
           matchedForegroundGame = null;
         } else {
           matchedForegroundGame = this.matchGameFromMap(exeName, exePath, byExe);
-          if (!matchedForegroundGame && this.autoDetectNewGames) {
-            if (!this.isSystemProcess(exeName) && !this.isPathIgnored(exePath)) {
-              if (this.isLikelyGameCandidate(exeName, exePath)) {
-                matchedForegroundGame = this.autoRegisterNewGame(exeName, exePath);
-              }
+          if (!matchedForegroundGame && !this.isSystemProcess(exeName) && !this.isPathIgnored(exePath)) {
+            if (this.autoDetectNewGames) {
+              matchedForegroundGame = this.autoRegisterNewGame(exeName, exePath);
+            } else if (exePath && detectSteamAppManifestFromExe(exePath)) {
+              matchedForegroundGame = this.autoRegisterNewGame(exeName, exePath, {
+                linkExistingOnly: true,
+              });
             }
           }
         }
@@ -1775,33 +1889,59 @@ export class PlaytimeTracker {
           if (this.isSystemProcess(proc.exeName)) continue;
 
           let game = this.matchGameFromMap(proc.exeName, null, byExe);
-          if (!game && this.autoDetectNewGames) {
+          if (
+            !game &&
+            !INSTALLER_OR_TOOL_EXE_REGEX.test(proc.exeName) &&
+            !KNOWN_LAUNCHER_OR_CLIENT_REGEX.test(proc.exeName)
+          ) {
             const exeKey = proc.exeName.toLowerCase().trim();
-            if (
-              !checkedBackgroundDetectable.has(exeKey) &&
-              !INSTALLER_OR_TOOL_EXE_REGEX.test(proc.exeName) &&
-              !KNOWN_LAUNCHER_OR_CLIENT_REGEX.test(proc.exeName)
-            ) {
+            if (!checkedBackgroundDetectable.has(exeKey)) {
               checkedBackgroundDetectable.add(exeKey);
-              const isNamedUnrealShipping =
-                /-win(?:64|32)-shipping\.exe$/i.test(proc.exeName) &&
-                !/^(?:client|game|app|main|shipping|engine)-win(?:64|32)-shipping\.exe$/i.test(proc.exeName);
-              const extractedBgTitle = isNamedUnrealShipping ? extractTitleFromExe(proc.exeName) : null;
-              const discordMatch = matchDiscordDetectableGame(proc.exeName, null, extractedBgTitle);
-              if (
-                discordMatch &&
-                (discordMatch.confidence === 'exe' ||
-                  (isNamedUnrealShipping && discordMatch.confidence === 'disambiguated'))
-              ) {
-                const procExePath = this.processPathProvider(proc.pid);
-                if (procExePath && this.isPathIgnored(procExePath)) {
-                  continue;
+
+              if (this.autoDetectNewGames) {
+                const isNamedUnrealShipping =
+                  /-win(?:64|32)-shipping\.exe$/i.test(proc.exeName) &&
+                  !/^(?:client|game|app|main|shipping|engine)-win(?:64|32)-shipping\.exe$/i.test(proc.exeName);
+                const extractedBgTitle = isNamedUnrealShipping ? extractTitleFromExe(proc.exeName) : null;
+                const discordMatch = matchDiscordDetectableGame(proc.exeName, null, extractedBgTitle);
+                if (
+                  discordMatch &&
+                  (discordMatch.confidence === 'exe' ||
+                    (isNamedUnrealShipping && discordMatch.confidence === 'disambiguated'))
+                ) {
+                  const procExePath = this.resolveCachedProcessPath(proc.pid, proc.exeName);
+                  if (procExePath && this.isPathIgnored(procExePath)) {
+                    continue;
+                  }
+                  game = this.autoRegisterNewGame(proc.exeName, procExePath);
+                  if (game) {
+                    const list = byExe.get(exeKey);
+                    if (list) list.push(game);
+                    else byExe.set(exeKey, [game]);
+                  }
                 }
-                game = this.autoRegisterNewGame(proc.exeName, procExePath);
-                if (game) {
-                  const list = byExe.get(exeKey);
-                  if (list) list.push(game);
-                  else byExe.set(exeKey, [game]);
+              }
+
+              // Background Steam game link/detection via appmanifest_*.acf (covers overlay/taskbar
+              // games such as Taskbar Hero that are absent from Discord Detectable).
+              if (!game) {
+                const procExePath = this.resolveCachedProcessPath(proc.pid, proc.exeName);
+                if (
+                  procExePath &&
+                  !this.isPathIgnored(procExePath) &&
+                  /\\steamapps\\common\\/i.test(path.normalize(procExePath))
+                ) {
+                  const manifest = detectSteamAppManifestFromExe(procExePath);
+                  if (manifest && manifest.appId > 0) {
+                    game = this.autoRegisterNewGame(proc.exeName, procExePath, {
+                      linkExistingOnly: !this.autoDetectNewGames,
+                    });
+                    if (game) {
+                      const list = byExe.get(exeKey);
+                      if (list) list.push(game);
+                      else byExe.set(exeKey, [game]);
+                    }
+                  }
                 }
               }
             }
@@ -1836,7 +1976,8 @@ export class PlaytimeTracker {
         session.isFocused = gameId === this.focusedGameId;
         if (!detectedByGameId.has(gameId)) {
           session.missedPollCount = (session.missedPollCount ?? 0) + 1;
-          if (session.missedPollCount >= missingThreshold) {
+          if (this.blockedExecutables.has(session.processName?.toLowerCase().trim() ?? '') ||
+              session.missedPollCount >= missingThreshold) {
             this.closeSession(gameId, session.lastPollTime ?? now);
           }
         }

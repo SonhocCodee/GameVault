@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { formatUserError } from '../utils/error-messages.ts';
 import {
   Settings,
   Camera,
@@ -796,14 +797,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       } else {
         setStatusMsg({
           type: 'error',
-          text: result.error || 'Không thể tạo Scheduled Task đo FPS.',
+          text: formatUserError(result.error, 'Không thể tạo Scheduled Task đo FPS.'),
         });
       }
       if (window.electronAPI?.getFpsStatus) {
         setFpsStatus(await window.electronAPI.getFpsStatus());
       }
     } catch (err: any) {
-      setStatusMsg({ type: 'error', text: err?.message || 'Lỗi khi thiết lập đo FPS' });
+      setStatusMsg({ type: 'error', text: formatUserError(err, 'Lỗi khi thiết lập đo FPS') });
     } finally {
       setSettingUpFps(false);
     }
@@ -968,7 +969,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         latestOverlayConfigRef.current = next;
         return next;
       });
-      setStatusMsg({ type: 'error', text: err?.message || 'Không thể bật/tắt Overlay.' });
+      setStatusMsg({ type: 'error', text: formatUserError(err, 'Không thể bật/tắt Overlay.') });
     } finally {
       setTogglingOverlay(false);
     }
@@ -998,7 +999,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           .catch(() => {});
       }
     } catch (err: any) {
-      setStatusMsg({ type: 'error', text: err?.message || 'Không thể quét danh sách màn hình.' });
+      setStatusMsg({ type: 'error', text: formatUserError(err, 'Không thể quét danh sách màn hình.') });
     } finally {
       setLoadingMonitors(false);
     }
@@ -1035,7 +1036,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             : `Đã khôi phục công suất tự động cho màn hình ${monitorKey}.`,
       });
     } catch (err: any) {
-      setStatusMsg({ type: 'error', text: err?.message || 'Không thể cập nhật công suất màn hình.' });
+      setStatusMsg({ type: 'error', text: formatUserError(err, 'Không thể cập nhật công suất màn hình.') });
     } finally {
       setSavingMonitorKey(null);
     }
@@ -1067,7 +1068,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         text: `Đã đồng bộ giá điện server: ${pricing.serverRateVndPerKwh.toLocaleString('vi-VN')} đ/kWh.`,
       });
     } catch (err: any) {
-      setStatusMsg({ type: 'error', text: err?.message || 'Không thể đồng bộ giá điện từ server.' });
+      setStatusMsg({ type: 'error', text: formatUserError(err, 'Không thể đồng bộ giá điện từ server.') });
     } finally {
       setSyncingPricing(false);
     }
@@ -1148,7 +1149,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       }
     } catch (err: any) {
       console.error('Failed to save settings:', err);
-      setStatusMsg({ type: 'error', text: `Lỗi lưu cài đặt: ${err.message || 'Không xác định'}` });
+      setStatusMsg({ type: 'error', text: `Lỗi lưu cài đặt: ${formatUserError(err, 'Không xác định.')}` });
     } finally {
       setSaving(false);
     }
@@ -1166,10 +1167,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         setStorageTestResult({ ok: true, text: 'Kết nối Google Drive thành công!' });
         loadDriveQuota();
       } else {
-        setStorageTestResult({ ok: false, text: `Lỗi kết nối: ${res.error || 'Thất bại'}` });
+        setStorageTestResult({ ok: false, text: `Lỗi kết nối: ${formatUserError(res.error, 'Thất bại')}` });
       }
     } catch (err: any) {
-      setStorageTestResult({ ok: false, text: `Lỗi: ${err.message || 'Không thể kiểm tra'}` });
+      setStorageTestResult({ ok: false, text: `Lỗi: ${formatUserError(err, 'Không thể kiểm tra')}` });
     } finally {
       setTestingStorage(false);
     }
@@ -1188,7 +1189,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         if (onSaved) onSaved();
       }
     } catch (err: any) {
-      setActionResultMsg({ ok: false, text: err.message || 'Lỗi khi đồng bộ thư viện.' });
+      setActionResultMsg({ ok: false, text: formatUserError(err, 'Lỗi khi đồng bộ thư viện.') });
     } finally {
       setSyncingLibrary(false);
     }
@@ -1207,7 +1208,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         });
       }
     } catch (err: any) {
-      setActionResultMsg({ ok: false, text: err.message || 'Lỗi khi tải ảnh lên Google Drive.' });
+      setActionResultMsg({ ok: false, text: formatUserError(err, 'Lỗi khi tải ảnh lên Google Drive.') });
     } finally {
       setSyncingDrive(false);
     }
@@ -1225,7 +1226,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         });
       }
     } catch (err: any) {
-      setActionResultMsg({ ok: false, text: err.message || 'Lỗi khi kéo ảnh từ Google Drive.' });
+      setActionResultMsg({ ok: false, text: formatUserError(err, 'Lỗi khi kéo ảnh từ Google Drive.') });
     } finally {
       setRestoringDrive(false);
     }
@@ -1246,10 +1247,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         });
         await loadGdriveStatus();
       } else {
-        setStatusMsg({ type: 'error', text: res.error || 'Không thể áp dụng ổ Google Drive' });
+        setStatusMsg({ type: 'error', text: formatUserError(res.error, 'Không thể áp dụng ổ Google Drive') });
       }
     } catch (err: any) {
-      setStatusMsg({ type: 'error', text: err.message || 'Lỗi áp dụng ổ Google Drive' });
+      setStatusMsg({ type: 'error', text: formatUserError(err, 'Lỗi áp dụng ổ Google Drive') });
     } finally {
       setApplyingGdrive(false);
     }
@@ -3353,10 +3354,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   if (res.ok) {
                     setLogSendMsg({ ok: true, text: `Đã gửi log (#${res.id || 'ok'})` });
                   } else {
-                    setLogSendMsg({ ok: false, text: res.error || 'Gửi log thất bại' });
+                    setLogSendMsg({ ok: false, text: formatUserError(res.error, 'Gửi log thất bại') });
                   }
                 } catch (err: any) {
-                  setLogSendMsg({ ok: false, text: err?.message || 'Lỗi gửi log' });
+                  setLogSendMsg({ ok: false, text: formatUserError(err, 'Lỗi gửi log') });
                 } finally {
                   setSendingLog(false);
                 }

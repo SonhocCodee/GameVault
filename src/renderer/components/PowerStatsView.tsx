@@ -422,10 +422,12 @@ function DailyPcUsage({
   series,
   selectedDayKey,
   onSelectDay,
+  embedded = false,
 }: {
   series: readonly PowerTimeBucketPoint[];
   selectedDayKey?: string | null;
   onSelectDay?: (dayKey: string) => void;
+  embedded?: boolean;
 }) {
   const [days, setDays] = useState<(typeof PC_USAGE_PERIODS)[number]>(30);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
@@ -459,52 +461,16 @@ function DailyPcUsage({
     column.focus();
   }
 
-  return (
-    <section aria-labelledby="daily-pc-usage" className="rounded-2xl border border-amd-border bg-amd-card p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 id="daily-pc-usage" className="flex items-center gap-2 text-sm font-bold text-amd-text">
-            <Clock aria-hidden="true" className="h-4 w-4 text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700" />
-            Thời gian dùng PC theo ngày
-          </h2>
-          <p className="mt-1 text-xs text-amd-muted">
-            Thời gian GameVault ghi nhận máy đang bật, kể cả khi để máy rảnh.
-          </p>
-        </div>
-        <div role="group" aria-label="Khoảng thời gian" className="inline-flex rounded-lg border border-amd-border bg-amd-dark p-0.5 text-[11px]">
-          {PC_USAGE_PERIODS.map((period) => (
-            <button
-              key={period}
-              type="button"
-              aria-pressed={days === period}
-              onClick={() => {
-                setDays(period);
-                setHoveredIndex(null);
-              }}
-              className={`rounded-md px-3 py-1.5 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-                days === period ? 'bg-emerald-700 text-white' : 'text-amd-muted hover:text-amd-text'
-              }`}
-            >
-              {period} ngày
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-amd-border/60 py-2 text-xs">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+  const usageBody = (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
           {hasUsage && (
             <>
               <time dateTime={active.day} className="tabular-nums text-amd-muted">
-                {activeIndex === latestIndex ? 'Hôm nay' : formatChartPeriodLabel(active.day, 'daily')}
+                {activeIndex === latestIndex ? 'Hôm nay:' : `${formatChartPeriodLabel(active.day, 'daily')}:`}
               </time>
               <span className="font-semibold tabular-nums text-amd-text">{formatPcUsageHours(active.hours)}</span>
-              {active.kwh !== null && (
-                <>
-                  <span className="text-amd-muted/60">·</span>
-                  <span className="font-mono tabular-nums text-amd-text">{formatKwh(active.kwh, 3)}</span>
-                </>
-              )}
               {active.costVnd !== null && (
                 <>
                   <span className="text-amd-muted/60">·</span>
@@ -516,27 +482,44 @@ function DailyPcUsage({
             </>
           )}
         </div>
-        {hasUsage && (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums text-amd-muted">
-            <span>Tổng {days} ngày ({rangeSummary.activeDays} ngày đo):</span>
-            <span className="font-semibold text-amd-text">{formatTrackedHours(rangeSummary.totalHours)}</span>
-            <span className="text-amd-muted/60">·</span>
-            <span className="font-mono text-amd-text">{formatKwh(rangeSummary.totalKwh, 3)}</span>
-            <span className="text-amd-muted/60">·</span>
-            <span className="font-mono font-bold text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
-              {formatVnd(rangeSummary.totalCostVnd)}
-            </span>
-          </div>
-        )}
+        <div role="group" aria-label="Khoảng thời gian" className="inline-flex rounded-lg border border-amd-border bg-amd-dark p-0.5 text-[11px]">
+          {PC_USAGE_PERIODS.map((period) => (
+            <button
+              key={period}
+              type="button"
+              aria-pressed={days === period}
+              onClick={() => {
+                setDays(period);
+                setHoveredIndex(null);
+              }}
+              className={`rounded-md px-2.5 py-1 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                days === period ? 'bg-emerald-700 text-white' : 'text-amd-muted hover:text-amd-text'
+              }`}
+            >
+              {period} ngày
+            </button>
+          ))}
+        </div>
       </div>
 
-      <div className="grid grid-cols-[2.25rem_minmax(0,1fr)] items-start gap-y-2">
-        <div aria-hidden="true" className="flex h-32 flex-col justify-between pr-2 text-right text-[10px] leading-none tabular-nums text-amd-muted">
+      {hasUsage && (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[11px] tabular-nums text-amd-muted">
+          <span>
+            Tổng {days} ngày: <strong className="text-amd-text">{formatTrackedHours(rangeSummary.totalHours)}</strong>
+          </span>
+          <span className="font-mono font-bold text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
+            {formatVnd(rangeSummary.totalCostVnd)}
+          </span>
+        </div>
+      )}
+
+      <div className="mt-3 grid grid-cols-[2.25rem_minmax(0,1fr)] items-start gap-y-2">
+        <div aria-hidden="true" className="flex h-[200px] flex-col justify-between pr-2 text-right text-[10px] leading-none tabular-nums text-amd-muted">
           <span>{axisHours}h</span>
           <span>{axisHours / 2}h</span>
           <span>0h</span>
         </div>
-        <div className="relative h-32 min-w-0">
+        <div className="relative h-[200px] min-w-0">
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex flex-col justify-between">
             <div className="border-t border-amd-border/70" />
             <div className="border-t border-dashed border-amd-border/70" />
@@ -605,6 +588,18 @@ function DailyPcUsage({
           ))}
         </div>
       </div>
+    </>
+  );
+
+  if (embedded) return <div>{usageBody}</div>;
+
+  return (
+    <section aria-labelledby="daily-pc-usage" className="rounded-2xl border border-amd-border bg-amd-card p-4">
+      <h2 id="daily-pc-usage" className="mb-3 flex items-center gap-2 text-sm font-bold text-amd-text">
+        <Clock aria-hidden="true" className="h-4 w-4 text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700" />
+        Thời gian dùng PC theo ngày
+      </h2>
+      {usageBody}
     </section>
   );
 }
@@ -934,6 +929,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
   const [breakdownPeriod, setBreakdownPeriod] = useState<BreakdownPeriodKey>('today');
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
   const [chartGranularity, setChartGranularity] = useState<ChartGranularity>('daily');
+  const [historyChartMode, setHistoryChartMode] = useState<'energy' | 'usage'>('energy');
 
   // Sparkline interaction & measurement
   const sparkContainerRef = useRef<HTMLDivElement | null>(null);
@@ -1033,7 +1029,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
     return () => {
       observers.forEach((ro) => ro.disconnect());
     };
-  }, [hasRenderableData, chartGranularity, hasTrendBars, powerTab]);
+  }, [hasRenderableData, chartGranularity, hasTrendBars, powerTab, historyChartMode]);
 
   const markImageFailed = useCallback((url: string) => {
     setFailedImages((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
@@ -1368,54 +1364,44 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
     <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
       {/* BAND 1: Compact Header & Unified Controls */}
       <header className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-base font-bold tracking-tight text-amd-text sm:text-lg">
-              ĐIỆN NĂNG &amp; CÔNG SUẤT 24/7
-            </h1>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h1 className="text-lg font-bold tracking-tight text-amd-text">
+            Điện năng
+          </h1>
 
-            {canNavigateActiveGame && live?.activeGameTitle ? (
-              <button
-                type="button"
-                onClick={() => onSelectGame?.(live.activeGameId!)}
-                title={`Mở trang game: ${live.activeGameTitle}`}
-                className="inline-flex max-w-[260px] items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300 transition-colors hover:bg-emerald-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700"
-              >
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
-                <span className="truncate">Đang chơi: {live.activeGameTitle}</span>
-              </button>
-            ) : live?.activeGameTitle ? (
-              <span
-                title={live.activeGameTitle}
-                className="inline-flex max-w-[260px] items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700"
-              >
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
-                <span className="truncate">Đang chơi: {live.activeGameTitle}</span>
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-amd-border bg-amd-card px-2.5 py-0.5 text-[11px] font-medium text-amd-muted">
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amd-muted/60" />
-                <span>Desktop / Idle</span>
-              </span>
-            )}
-
-            <span
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${pricingMeta.badgeClass}`}
-              title="Hệ thống giá 2 lớp: Giá tự nhập > Giá Server > Mặc định Offline"
+          {canNavigateActiveGame && live?.activeGameTitle ? (
+            <button
+              type="button"
+              onClick={() => onSelectGame?.(live.activeGameId!)}
+              title={`Đang chơi: ${live.activeGameTitle}`}
+              className="inline-flex max-w-[240px] items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300 transition-colors hover:bg-emerald-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700"
             >
-              <span>{pricingMeta.label}</span>
-              <span>·</span>
-              <span className="font-mono tabular-nums">
-                {effectiveRate.toLocaleString('vi-VN')} đ/kWh
-              </span>
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+              <span className="truncate">{live.activeGameTitle}</span>
+            </button>
+          ) : live?.activeGameTitle ? (
+            <span
+              title={`Đang chơi: ${live.activeGameTitle}`}
+              className="inline-flex max-w-[240px] items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700"
+            >
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+              <span className="truncate">{live.activeGameTitle}</span>
             </span>
-          </div>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amd-border bg-amd-card px-2.5 py-0.5 text-[11px] font-medium text-amd-muted">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amd-muted/60" />
+              <span>Đang rảnh</span>
+            </span>
+          )}
 
-          <p className="text-xs text-amd-muted">
-            Đo liên tục VGA + CPU + Màn hình
-            {systemBaseActive ? ' + Nền hệ thống (Main/RAM/SSD)' : ''}
-            {fanLedActive ? ' + LED quạt tản Desktop' : ''}.
-          </p>
+          <span
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${pricingMeta.badgeClass}`}
+            title={pricingMeta.label}
+          >
+            <span className="font-mono tabular-nums">
+              {effectiveRate.toLocaleString('vi-VN')} đ/kWh
+            </span>
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1460,12 +1446,14 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
 
           <button
             type="button"
+            aria-label="Làm mới"
+            title="Làm mới"
             onClick={() => {
               if (powerTab === 'components') setHardwareRefreshVersion((value) => value + 1);
               void fetchAll();
             }}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-3 py-2 text-xs font-semibold text-amd-text transition-colors hover:bg-amd-card-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-50"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-amd-border bg-amd-card text-amd-text transition-colors hover:bg-amd-card-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-50"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${
@@ -1474,17 +1462,17 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                   : ''
               }`}
             />
-            <span>Làm mới</span>
           </button>
 
           {onOpenOverlaySettings && (
             <button
               type="button"
               onClick={onOpenOverlaySettings}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-300 transition-colors hover:bg-emerald-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700"
+              title="Cài đặt Overlay & Giá điện"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-300 transition-colors hover:bg-emerald-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700"
             >
               <Settings className="h-3.5 w-3.5" />
-              <span>Cài đặt Overlay &amp; Giá điện</span>
+              <span>Cài đặt</span>
             </button>
           )}
         </div>
@@ -1555,34 +1543,25 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
           {/* KPI 1: Live Power */}
           <div className="min-w-0 p-4">
             <div className="text-[11px] font-semibold text-amd-muted">
-              <Zap aria-hidden="true" className="gv-power-icon hidden" />Công suất trực tiếp
+              <Zap aria-hidden="true" className="gv-power-icon hidden" />Công suất hiện tại
             </div>
             <div className="mt-1 font-mono text-2xl font-black tabular-nums text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
               {formatWatts(live?.totalWatts)}
             </div>
-            <div className="mt-1 truncate text-[11px] text-amd-muted" title={live?.activeSessionId != null ? `Phiên: ${formatKwh(live.sessionKwh, 4)} · ${formatVnd(live.sessionCostVnd)}` : `Hôm nay: ${formatVnd(live?.todayCostVnd)}`}>
+            <div className="mt-1 truncate text-[11px] text-amd-muted" title={live?.activeSessionId != null ? `Phiên này: ${formatKwh(live.sessionKwh, 4)} · ${formatVnd(live.sessionCostVnd)}` : undefined}>
               <span className="font-mono tabular-nums text-amd-text">
-                {formatVnd(live?.hourlyCostVnd)}/h
+                {formatVnd(live?.hourlyCostVnd)}/giờ
               </span>
-              <span className="mx-1.5">·</span>
-              {live?.activeSessionId != null ? (
-                <span>
-                  Phiên:{' '}
-                  <span className="font-mono tabular-nums text-amd-text">
-                    {formatKwh(live.sessionKwh, 4)}
-                  </span>{' '}
-                  ·{' '}
-                  <span className="font-mono tabular-nums text-amd-text">
-                    {formatVnd(live.sessionCostVnd)}
+              {live?.activeSessionId != null && (
+                <>
+                  <span className="mx-1.5">·</span>
+                  <span>
+                    Phiên này{' '}
+                    <span className="font-mono tabular-nums text-amd-text">
+                      {formatVnd(live.sessionCostVnd)}
+                    </span>
                   </span>
-                </span>
-              ) : (
-                <span>
-                  Hôm nay:{' '}
-                  <span className="font-mono tabular-nums text-amd-text">
-                    {formatVnd(live?.todayCostVnd)}
-                  </span>
-                </span>
+                </>
               )}
             </div>
           </div>
@@ -1590,7 +1569,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
           {/* KPI 2: Period Total kWh */}
           <div className="min-w-0 border-l border-amd-border/60 p-4">
             <div className="text-[11px] font-semibold text-amd-muted">
-              <Activity aria-hidden="true" className="gv-power-icon hidden" />Tổng tiêu thụ ({periodLabel})
+              <Activity aria-hidden="true" className="gv-power-icon hidden" />Điện tiêu thụ
             </div>
             <div className="mt-1 font-mono text-2xl font-black tabular-nums text-amd-text">
               {formatKwh(selectedSummary.totalKwh, 3)}
@@ -1610,22 +1589,17 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
           {/* KPI 3: Period Cost */}
           <div className="min-w-0 border-t border-amd-border/60 p-4 lg:border-l lg:border-t-0">
             <div className="text-[11px] font-semibold text-amd-muted">
-              <Coins aria-hidden="true" className="gv-power-icon hidden" />Chi phí điện ({periodLabel})
+              <Coins aria-hidden="true" className="gv-power-icon hidden" />Tiền điện
             </div>
             <div className="mt-1 font-mono text-2xl font-black tabular-nums text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
               {formatVnd(selectedSummary.totalCostVnd)}
             </div>
             <div className="mt-1 truncate text-[11px] text-amd-muted">
-              {!selectedDayKey && breakdownPeriod === 'today' ? (
-                <span>
-                  Hôm nay live:{' '}
-                  <span className="font-mono tabular-nums text-amd-text">
-                    {formatKwh(live?.todayKwh, 3)}
-                  </span>
-                </span>
+              {selectedDayKey ? (
+                <span>Ngày {formatDayKeyLabel(selectedDayKey)}</span>
               ) : (
                 <span>
-                  Đơn giá:{' '}
+                  Đơn giá{' '}
                   <span className="font-mono tabular-nums text-amd-text">
                     {effectiveRate.toLocaleString('vi-VN')} đ/kWh
                   </span>
@@ -1637,7 +1611,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
           {/* KPI 4: Gaming vs Idle Split */}
           <div className="min-w-0 border-l border-t border-amd-border/60 p-4 lg:border-t-0">
             <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-amd-muted">
-              <span><Gamepad2 aria-hidden="true" className="gv-power-icon hidden" />Gaming vs Idle ({periodLabel})</span>
+              <span><Gamepad2 aria-hidden="true" className="gv-power-icon hidden" />Chơi game / Rảnh</span>
               {activitySplitTotal > 0 && (
                 <span className="font-mono tabular-nums text-amd-text">
                   {Math.round(gamingSplitPct)}% / {Math.round(idleSplitPct)}%
@@ -1666,21 +1640,21 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
             </div>
             <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-amd-muted">
               {selectedDayKey && activitySplitTotal <= 0 ? (
-                <span>Chưa lưu tách Gaming / Idle cho từng ngày.</span>
+                <span>Không tách theo ngày</span>
               ) : (
                 <>
                   <span className="inline-flex items-center gap-1.5">
                     <span className="h-2 w-2 rounded-full bg-rose-500" />
-                    Chơi game{' '}
+                    Game{' '}
                     <span className="font-mono font-semibold tabular-nums text-rose-400 [[data-gamevault-theme='theme-retro']_&]:text-rose-700">
-                      {formatKwh(gamingKwh, 3)}
+                      {formatKwh(gamingKwh, 2)}
                     </span>
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <span className="h-2 w-2 rounded-full bg-sky-400" />
-                    Idle{' '}
+                    Rảnh{' '}
                     <span className="font-mono font-semibold tabular-nums text-sky-400 [[data-gamevault-theme='theme-retro']_&]:text-sky-700">
-                      {formatKwh(idleKwh, 3)}
+                      {formatKwh(idleKwh, 2)}
                     </span>
                   </span>
                 </>
@@ -1689,17 +1663,6 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
           </div>
         </div>
       </section>
-
-      <DailyPcUsage
-        series={dashboard?.dailySeries ?? []}
-        selectedDayKey={selectedDayKey}
-        onSelectDay={(day) => {
-          handleSelectDay(day);
-          if (chartGranularity === 'daily') {
-            setPinnedBarKey(day === PC_USAGE_DAY_KEY.format(new Date()) ? null : day);
-          }
-        }}
-      />
 
       {/* BAND 3: Primary Interactive Charts */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -1713,8 +1676,8 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                   <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
                 </span>
-                <h2 className="text-xs font-bold uppercase tracking-wider text-amd-text">
-                  Nhịp công suất trực tiếp
+                <h2 className="text-sm font-bold text-amd-text">
+                  Công suất trực tiếp
                 </h2>
               </div>
               <div className="flex items-center gap-2 font-mono text-xs tabular-nums">
@@ -1892,7 +1855,6 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                     Min {formatWatts(sparkGeo.minWatts)} · TB {formatWatts(sparkGeo.avgWatts)} · Max{' '}
                     {formatWatts(sparkGeo.maxWatts)}
                   </span>
-                  <span>Di chuột lên sóng để soi mẫu</span>
                 </div>
               )}
             </div>
@@ -1903,10 +1865,10 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
           {/* Sub-zone 2: Interactive Component Donut + Rows */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-amd-text">
-                Cơ cấu linh kiện ({periodLabel})
+              <h2 className="text-sm font-bold text-amd-text">
+                Phân bổ linh kiện
               </h2>
-              {resolvedPinnedComponentId ? (
+              {resolvedPinnedComponentId && (
                 <button
                   type="button"
                   onClick={() => setPinnedComponentId(null)}
@@ -1915,10 +1877,6 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                   <X className="h-3 w-3" />
                   <span>Bỏ ghim</span>
                 </button>
-              ) : (
-                <span className="text-[10px] text-amd-muted">
-                  Di chuột hoặc chọn linh kiện để xem cảm biến
-                </span>
               )}
             </div>
 
@@ -2092,322 +2050,162 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
             </div>
           </div>
 
-          {/* Sub-zone 3: Deterministic Component Inspector */}
+          {/* Sub-zone 3: Compact 1-line Component Summary + Link to Components Tab */}
           {activeComponentItem && (
-            <div className="flex h-[148px] flex-col overflow-hidden rounded-xl border border-amd-border/70 bg-amd-dark/50 p-3 text-xs">
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-amd-border/50 pb-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  {activeComponentItem.id === 'vga' && (
-                    <Activity className="h-3.5 w-3.5 shrink-0 text-rose-400 [[data-gamevault-theme='theme-retro']_&]:text-rose-700" />
-                  )}
-                  {activeComponentItem.id === 'cpu' && (
-                    <Cpu className="h-3.5 w-3.5 shrink-0 text-cyan-400 [[data-gamevault-theme='theme-retro']_&]:text-cyan-700" />
-                  )}
-                  {activeComponentItem.id === 'monitor' && (
-                    <Monitor className="h-3.5 w-3.5 shrink-0 text-indigo-400 [[data-gamevault-theme='theme-retro']_&]:text-indigo-700" />
-                  )}
-                  {activeComponentItem.id === 'systemBase' && (
-                    <HardDrive className="h-3.5 w-3.5 shrink-0 text-teal-400 [[data-gamevault-theme='theme-retro']_&]:text-teal-700" />
-                  )}
-                  {activeComponentItem.id === 'fanLed' && (
-                    <Fan className="h-3.5 w-3.5 shrink-0 text-purple-400 [[data-gamevault-theme='theme-retro']_&]:text-purple-700" />
-                  )}
-                  {activeComponentItem.id === 'psuLoss' && (
-                    <Gauge className="h-3.5 w-3.5 shrink-0 text-amber-400 [[data-gamevault-theme='theme-retro']_&]:text-amber-700" />
-                  )}
-                  <span className="truncate font-bold text-amd-text">
-                    {activeComponentItem.id === 'monitor'
-                      ? `Màn hình (${live?.monitors?.length ?? 0})`
-                      : activeComponentItem.label}
-                  </span>
-                  {resolvedPinnedComponentId === activeComponentItem.id && (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded bg-amd-card px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
-                      <Pin className="h-2.5 w-2.5" />
-                      Đã ghim
-                    </span>
-                  )}
-                </div>
-
-                <div className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-amd-text">
-                  {formatKwh(activeComponentItem.kwh, 3)} ·{' '}
-                  <span className="text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
-                    {formatVnd(activeComponentItem.costVnd)}
-                  </span>{' '}
-                  <span className={`font-bold ${activeComponentItem.textClass}`}>
-                    ({activeComponentItem.percent.toFixed(1)}%)
-                  </span>
-                </div>
+            <div
+              title={
+                activeComponentItem.id === 'fanLed'
+                  ? `${getDeviceFormFactorLabel(live?.deviceFormFactor)} · ${live?.hasDiscreteFans ? 'Có quạt tản rời' : 'Không có quạt rời'}`
+                  : undefined
+              }
+              className="flex items-center justify-between gap-2 rounded-xl border border-amd-border/60 bg-amd-dark/40 px-3 py-2 text-xs"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <span className={`h-2 w-2 shrink-0 rounded-full ${activeComponentItem.dotClass}`} />
+                <span className="truncate font-semibold text-amd-text">
+                  {getShortComponentName(activeComponentItem.id)}
+                </span>
+                <span className="shrink-0 font-mono text-[11px] tabular-nums text-amd-muted">
+                  {formatKwh(activeComponentItem.kwh, 3)}
+                </span>
+                <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
+                  {formatVnd(activeComponentItem.costVnd)}
+                </span>
               </div>
-
-              {activeComponentItem.id === 'vga' && (
-                <div className="mt-2 flex min-h-0 flex-1 flex-col space-y-1 text-[11px] text-amd-muted">
-                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2">
-                    <span className="shrink-0">
-                      Trực tiếp:{' '}
-                      <strong className="font-mono tabular-nums text-amd-text">
-                        {formatWatts(live?.gpuWatts)}
-                      </strong>
-                    </span>
-                    <span className="shrink-0 font-mono tabular-nums">
-                      {live?.gpuLoadPct != null ? `Load ${Math.round(live.gpuLoadPct)}%` : 'Load --'}
-                      {' · '}
-                      {live?.gpuTempC != null ? `${Math.round(live.gpuTempC)}°C` : '--°C'}
-                    </span>
-                  </div>
-                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2">
-                    <span className="min-w-0 truncate" title={live?.gpuName ?? undefined}>
-                      {live?.gpuName ?? 'GPU chưa nhận diện'}
-                    </span>
-                    <span className="shrink-0 font-mono text-[10px]">
-                      Cảm biến: {getPowerSourceLabel(live?.gpuSource)}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {activeComponentItem.id === 'cpu' && (
-                <div className="mt-2 flex min-h-0 flex-1 flex-col space-y-1 text-[11px] text-amd-muted">
-                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2">
-                    <span className="shrink-0">
-                      Trực tiếp:{' '}
-                      <strong className="font-mono tabular-nums text-amd-text">
-                        {formatWatts(live?.cpuWatts)}
-                      </strong>
-                    </span>
-                    <span className="shrink-0 font-mono tabular-nums">
-                      {live?.cpuLoadPct != null ? `Load ${Math.round(live.cpuLoadPct)}%` : 'Load --'}
-                    </span>
-                  </div>
-                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2">
-                    <span className="min-w-0 truncate" title={live?.cpuName ?? undefined}>
-                      {live?.cpuName ?? 'CPU chưa nhận diện'}
-                    </span>
-                    <span className="shrink-0 font-mono text-[10px]">
-                      Cảm biến: {getPowerSourceLabel(live?.cpuSource)}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {activeComponentItem.id === 'monitor' && (
-                <div className="mt-2 flex min-h-0 flex-1 flex-col space-y-1.5 text-[11px] text-amd-muted">
-                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2">
-                    <span className="shrink-0">
-                      Trực tiếp:{' '}
-                      <strong className="font-mono tabular-nums text-amd-text">
-                        {formatWatts(live?.monitorWatts)}
-                      </strong>
-                    </span>
-                    <span className="shrink-0 font-mono tabular-nums">
-                      {live?.monitorBrightnessPct != null
-                        ? `Độ sáng ${Math.round(live.monitorBrightnessPct)}%`
-                        : 'Độ sáng --'}
-                      {' · '}
-                      {getDisplayStateLabel(live?.monitorDisplayState)}
-                    </span>
-                  </div>
-                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2 text-[10px]">
-                    <span className="shrink-0">Số lượng: {live?.monitors?.length ?? 0} màn hình</span>
-                    <span className="min-w-0 truncate font-mono">
-                      Cảm biến: {getPowerSourceLabel(live?.monitorSource)}
-                    </span>
-                  </div>
-                  {(live?.monitors?.length ?? 0) > 0 && (
-                    <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto border-t border-amd-border/40 pt-1.5 pr-0.5">
-                      {live!.monitors.map((mon) => (
-                        <div
-                          key={mon.instanceId || mon.monitorKey}
-                          className="flex items-center justify-between gap-2 text-[10px]"
-                        >
-                          <span className="min-w-0 truncate text-amd-text" title={mon.friendlyName}>
-                            {mon.friendlyName || mon.monitorKey}
-                          </span>
-                          <span className="shrink-0 font-mono tabular-nums text-amd-muted">
-                            {formatWatts(mon.liveWatts)}
-                            {mon.brightnessPct != null ? ` · ${Math.round(mon.brightnessPct)}%` : ''}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {activeComponentItem.id === 'systemBase' && (
-                <div className="mt-2 flex min-h-0 flex-1 flex-col space-y-1 text-[11px] text-amd-muted">
-                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2">
-                    <span className="shrink-0">
-                      Trực tiếp:{' '}
-                      <strong className="font-mono tabular-nums text-amd-text">
-                        {formatWatts(live?.systemBaseWatts ?? 0)}
-                      </strong>
-                    </span>
-                    <span className="shrink-0 font-mono text-[10px]">
-                      Cảm biến: {getPowerSourceLabel(live?.systemBaseSource)}
-                    </span>
-                  </div>
-                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2 text-[10px]">
-                    <span
-                      className="min-w-0 truncate text-amd-text"
-                      title={live?.systemBaseDetail?.motherboardName ?? undefined}
-                    >
-                      Main:{' '}
-                      {live?.systemBaseDetail?.motherboardName ??
-                        getDeviceFormFactorLabel(live?.deviceFormFactor)}
-                      {live?.systemBaseDetail?.chipset
-                        ? ` (${live.systemBaseDetail.chipset})`
-                        : ''}
-                    </span>
-                    <span className="shrink-0 font-mono tabular-nums">
-                      {live?.systemBaseDetail
-                        ? `${formatWatts(live.systemBaseDetail.motherboardWatts)}`
-                        : '--'}
-                    </span>
-                  </div>
-                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2 text-[10px]">
-                    <span className="min-w-0 truncate">
-                      {live?.systemBaseDetail
-                        ? `RAM ${live.systemBaseDetail.ramCount}×${live.systemBaseDetail.ramTypeLabel ?? 'RAM'} (${live.systemBaseDetail.ramTotalGb}GB · ${formatWatts(live.systemBaseDetail.ramWatts)}) · Ổ: ${live.systemBaseDetail.diskSummary ?? '0'} (${formatWatts(live.systemBaseDetail.diskWatts)})`
-                        : 'Ước tính Mainboard + RAM + Ổ cứng trên đường DC'}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {activeComponentItem.id === 'fanLed' && (
-                <div className="mt-2 flex min-h-0 flex-1 flex-col space-y-1 text-[11px] text-amd-muted">
-                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2">
-                    <span className="shrink-0">
-                      Trực tiếp:{' '}
-                      <strong className="font-mono tabular-nums text-amd-text">
-                        {formatWatts(live?.fanLedWatts ?? 0)}
-                      </strong>
-                    </span>
-                    <span className="min-w-0 truncate font-mono tabular-nums">
-                      {getDeviceFormFactorLabel(live?.deviceFormFactor)} ·{' '}
-                      {live?.hasDiscreteFans ? 'Có quạt tản rời' : 'Không có quạt rời (0 W)'}
-                    </span>
-                  </div>
-                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2 text-[10px]">
-                    <span className="min-w-0 truncate">Ước tính LED 5V ARGB quạt tản gió trên đường DC</span>
-                    <span className="shrink-0 font-mono">
-                      Nguồn: {getPowerSourceLabel(live?.fanLedSource)}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {activeComponentItem.id === 'psuLoss' && (
-                <div className="mt-2 flex min-h-0 flex-1 flex-col space-y-1 text-[11px] text-amd-muted">
-                  <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2">
-                    <span className="shrink-0">
-                      Hao hụt trực tiếp:{' '}
-                      <strong className="font-mono tabular-nums text-amd-text">
-                        {formatWatts(live?.psuLossWatts)}
-                      </strong>
-                    </span>
-                    <span className="shrink-0 font-mono tabular-nums">
-                      Hiệu suất PSU:{' '}
-                      {live ? `${Math.round(live.psuEfficiencyApplied * 100)}%` : '--'}
-                    </span>
-                  </div>
-                  <div className="shrink-0 truncate text-[10px]">
-                    Chỉ tính trên đường DC (CPU + VGA
-                    {(live?.systemBaseWatts ?? 0) > 0.05 ? ' + Hệ thống' : ''}
-                    {(live?.fanLedWatts ?? 0) > 0.05 ? ' + LED quạt' : ''})
-                  </div>
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={() => setPowerTab('components')}
+                className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-emerald-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700"
+              >
+                Xem chi tiết linh kiện →
+              </button>
             </div>
           )}
         </section>
 
-        {/* Right (lg:col-span-7): Interactive 24/7 Consumption & Cost Trend Chart */}
+        {/* Right (lg:col-span-7): Unified History Chart (Energy & Cost vs PC Usage Hours) */}
         <section className="flex flex-col justify-between gap-3 rounded-2xl border border-amd-border bg-amd-card p-4 lg:col-span-7">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <Calendar className="h-4 w-4 text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700" />
-                <h2 className="text-xs font-bold uppercase tracking-wider text-amd-text">
-                  Xu hướng tiêu thụ 24/7
-                </h2>
-              </div>
-              <p className="mt-0.5 text-[11px] text-amd-muted">
-                {chartGranularity === 'daily' ? '30 ngày gần nhất' : '12 tháng gần nhất'} · Bấm vào cột để ghim đối soát
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              {/* Inline Legend */}
-              <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-amd-muted">
-                <span className="inline-flex items-center gap-1">
-                  <span className="h-2 w-2 rounded-sm bg-rose-500" /> VGA
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="h-2 w-2 rounded-sm bg-cyan-400" /> CPU
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="h-2 w-2 rounded-sm bg-indigo-400" /> Màn hình
-                </span>
-                {hasAnySystemBaseInTrend && (
-                  <span className="inline-flex items-center gap-1">
-                    <span className="h-2 w-2 rounded-sm bg-teal-500" /> Hệ thống
-                  </span>
-                )}
-                {hasAnyFanLedInTrend && (
-                  <span className="inline-flex items-center gap-1">
-                    <span className="h-2 w-2 rounded-sm bg-purple-500" /> LED quạt
-                  </span>
-                )}
-                {hasAnyPsuInTrend && (
-                  <span className="inline-flex items-center gap-1">
-                    <span className="h-2 w-2 rounded-sm bg-amber-400" /> PSU
-                  </span>
-                )}
-              </div>
-
-              {/* Granularity Switcher */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <div
-                className="inline-flex items-center rounded-lg border border-amd-border bg-amd-dark p-0.5 text-[11px]"
+                className="inline-flex items-center rounded-lg border border-amd-border bg-amd-dark p-0.5 text-xs"
                 role="group"
-                aria-label="Độ chi tiết biểu đồ"
+                aria-label="Chế độ biểu đồ lịch sử"
               >
                 <button
                   type="button"
-                  aria-pressed={chartGranularity === 'daily'}
-                  onClick={() => {
-                    setChartGranularity('daily');
-                    setPinnedBarKey(null);
-                    setHoveredBarKey(null);
-                  }}
-                  className={`rounded-md px-2.5 py-1 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-                    chartGranularity === 'daily'
+                  aria-pressed={historyChartMode === 'energy'}
+                  onClick={() => setHistoryChartMode('energy')}
+                  className={`rounded-md px-3 py-1.5 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                    historyChartMode === 'energy'
                       ? 'bg-emerald-600 text-white'
                       : 'text-amd-muted hover:text-amd-text'
                   }`}
                 >
-                  Theo ngày
+                  Tiền &amp; kWh
                 </button>
                 <button
                   type="button"
-                  aria-pressed={chartGranularity === 'monthly'}
-                  onClick={() => {
-                    setChartGranularity('monthly');
-                    setPinnedBarKey(null);
-                    setHoveredBarKey(null);
-                  }}
-                  className={`rounded-md px-2.5 py-1 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-                    chartGranularity === 'monthly'
+                  aria-pressed={historyChartMode === 'usage'}
+                  onClick={() => setHistoryChartMode('usage')}
+                  className={`rounded-md px-3 py-1.5 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                    historyChartMode === 'usage'
                       ? 'bg-emerald-600 text-white'
                       : 'text-amd-muted hover:text-amd-text'
                   }`}
                 >
-                  Theo tháng
+                  Giờ bật PC
                 </button>
               </div>
             </div>
+
+            {historyChartMode === 'energy' && (
+              <div className="flex flex-wrap items-center gap-3">
+                {/* Inline Legend */}
+                <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-amd-muted">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-sm bg-rose-500" /> VGA
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-sm bg-cyan-400" /> CPU
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-sm bg-indigo-400" /> Màn hình
+                  </span>
+                  {hasAnySystemBaseInTrend && (
+                    <span className="inline-flex items-center gap-1">
+                      <span className="h-2 w-2 rounded-sm bg-teal-500" /> Hệ thống
+                    </span>
+                  )}
+                  {hasAnyFanLedInTrend && (
+                    <span className="inline-flex items-center gap-1">
+                      <span className="h-2 w-2 rounded-sm bg-purple-500" /> LED quạt
+                    </span>
+                  )}
+                  {hasAnyPsuInTrend && (
+                    <span className="inline-flex items-center gap-1">
+                      <span className="h-2 w-2 rounded-sm bg-amber-400" /> PSU
+                    </span>
+                  )}
+                </div>
+
+                {/* Granularity Switcher */}
+                <div
+                  className="inline-flex items-center rounded-lg border border-amd-border bg-amd-dark p-0.5 text-[11px]"
+                  role="group"
+                  aria-label="Độ chi tiết biểu đồ"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={chartGranularity === 'daily'}
+                    onClick={() => {
+                      setChartGranularity('daily');
+                      setPinnedBarKey(null);
+                      setHoveredBarKey(null);
+                    }}
+                    className={`rounded-md px-2.5 py-1 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                      chartGranularity === 'daily'
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-amd-muted hover:text-amd-text'
+                    }`}
+                  >
+                    Theo ngày
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={chartGranularity === 'monthly'}
+                    onClick={() => {
+                      setChartGranularity('monthly');
+                      setPinnedBarKey(null);
+                      setHoveredBarKey(null);
+                    }}
+                    className={`rounded-md px-2.5 py-1 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                      chartGranularity === 'monthly'
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-amd-muted hover:text-amd-text'
+                    }`}
+                  >
+                    Theo tháng
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
+          {historyChartMode === 'usage' ? (
+            <DailyPcUsage
+              embedded
+              series={dashboard?.dailySeries ?? []}
+              selectedDayKey={selectedDayKey}
+              onSelectDay={(day) => {
+                handleSelectDay(day);
+                if (chartGranularity === 'daily') {
+                  setPinnedBarKey(day === PC_USAGE_DAY_KEY.format(new Date()) ? null : day);
+                }
+              }}
+            />
+          ) : (
+          <>
           {/* Chart Plot Area */}
           {chartData.bars.length === 0 ? (
             <div className="flex h-64 flex-col items-center justify-center rounded-xl border border-dashed border-amd-border bg-amd-dark/40 px-4 text-center">
@@ -2874,11 +2672,24 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                 </div>
               </>
             ) : (
-              <span className="text-amd-muted">
-                Di chuột hoặc bấm vào một cột để xem &amp; ghim chi tiết kWh, tiền điện và cơ cấu linh kiện.
-              </span>
+              <div className="flex w-full flex-wrap items-center justify-between gap-2 tabular-nums text-amd-muted">
+                <span>
+                  {chartGranularity === 'daily' ? 'Tổng 30 ngày gần nhất' : 'Tổng 12 tháng gần nhất'}
+                </span>
+                <span className="font-mono">
+                  <strong className="text-amd-text">
+                    {formatKwh(chartData.bars.reduce((s, b) => s + nonNegFinite(b.point.totalKwh), 0), 3)}
+                  </strong>
+                  <span className="mx-1.5">·</span>
+                  <strong className="text-emerald-400 [[data-gamevault-theme='theme-retro']_&]:text-emerald-700">
+                    {formatVnd(chartData.bars.reduce((s, b) => s + nonNegFinite(b.point.totalCostVnd), 0))}
+                  </strong>
+                </span>
+              </div>
             )}
           </div>
+          </>
+          )}
         </section>
       </div>
 
@@ -2925,42 +2736,10 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                 <span>Theo phiên chơi ({sessionChartItems.length})</span>
               </button>
             </div>
-            {analyticsTab === 'games' && (
-              <span className="rounded-md border border-amd-border bg-amd-dark px-2 py-1 text-[11px] font-semibold text-amd-muted">
-                Kỳ: <span className="text-amd-text">{periodLabel}</span>
-              </span>
-            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="hidden sm:flex items-center gap-2.5 text-[11px] text-amd-muted">
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-sm bg-rose-500" /> VGA
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-sm bg-cyan-400" /> CPU
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-sm bg-indigo-400" /> Màn hình
-              </span>
-              {showSystemBaseRow && (
-                <span className="inline-flex items-center gap-1">
-                  <span className="h-2 w-2 rounded-sm bg-teal-500" /> Hệ thống
-                </span>
-              )}
-              {showFanLedRow && (
-                <span className="inline-flex items-center gap-1">
-                  <span className="h-2 w-2 rounded-sm bg-purple-500" /> LED quạt
-                </span>
-              )}
-              {showPsuRow && (
-                <span className="inline-flex items-center gap-1">
-                  <span className="h-2 w-2 rounded-sm bg-amber-400" /> PSU
-                </span>
-              )}
-            </div>
-
-            {analyticsTab === 'sessions' && (
+          {analyticsTab === 'sessions' && (
+            <div className="flex flex-wrap items-center gap-3">
               <div
                 className="inline-flex items-center rounded-lg border border-amd-border bg-amd-dark p-0.5 text-[11px]"
                 role="group"
@@ -2991,19 +2770,15 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
                   Tốn điện nhất
                 </button>
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
 
         {/* Split Content */}
         {analyticsTab === 'games' ? (
           gameChartItems.length === 0 ? (
             <div className="p-8 text-center text-xs text-amd-muted">
-              {breakdownPeriod === 'today'
-                ? 'Hôm nay chưa có tựa game nào được ghi nhận dữ liệu điện năng. Hãy mở một tựa game bất kỳ để bắt đầu đo tự động.'
-                : breakdownPeriod === 'thisMonth'
-                  ? 'Tháng này chưa có tựa game nào được ghi nhận dữ liệu điện năng. Hãy mở một tựa game bất kỳ để bắt đầu đo tự động.'
-                  : 'Chưa có game nào được ghi nhận dữ liệu điện năng. Hãy mở một tựa game bất kỳ để bắt đầu đo tự động.'}
+              Chưa có dữ liệu game trong kỳ này.
             </div>
           ) : (
             <div className="grid grid-cols-1 divide-y divide-amd-border/60 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
@@ -3332,7 +3107,7 @@ export const PowerStatsView: React.FC<PowerStatsViewProps> = ({
           )
         ) : sessionChartItems.length === 0 ? (
           <div className="p-8 text-center text-xs text-amd-muted">
-            Chưa có phiên chơi nào ghi nhận dữ liệu điện năng.
+            Chưa có phiên chơi nào.
           </div>
         ) : (
           <div className="grid grid-cols-1 divide-y divide-amd-border/60 lg:grid-cols-12 lg:divide-x lg:divide-y-0">

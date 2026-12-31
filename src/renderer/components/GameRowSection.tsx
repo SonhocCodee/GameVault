@@ -5,6 +5,8 @@ import {
   ChevronDown,
   ChevronUp,
   ExternalLink,
+  MoreHorizontal,
+  Trash2,
 } from 'lucide-react';
 import type { ActiveTrackedGame, Game } from '../../shared/types.js';
 import { GameCard } from './GameCard.js';
@@ -28,6 +30,8 @@ export interface GameRowSectionProps {
   selectedGameIds?: Set<number>;
   onToggleSelectGame?: (gameId: number) => void;
   headerActions?: React.ReactNode;
+  hideStatusBadge?: boolean;
+  onStartBulkSelect?: () => void;
 }
 
 const getColumnCountFromWidth = (width: number): number => {
@@ -55,14 +59,18 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
   selectedGameIds,
   onToggleSelectGame,
   headerActions,
+  hideStatusBadge = false,
+  onStartBulkSelect,
 }) => {
   const sectionRef = useRef<HTMLElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
+  const rowMenuRef = useRef<HTMLDivElement>(null);
 
   const [canScrollLeft, setCanScrollLeft] = useState<boolean>(false);
   const [canScrollRight, setCanScrollRight] = useState<boolean>(false);
   const [expansionStage, setExpansionStage] = useState<RowExpansionStage>('carousel');
+  const [rowMenuOpen, setRowMenuOpen] = useState<boolean>(false);
   const [columnsCount, setColumnsCount] = useState<number>(() => {
     if (typeof window !== 'undefined') {
       return getColumnCountFromWidth(window.innerWidth);
@@ -127,6 +135,24 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
       window.removeEventListener('resize', updateScrollState);
     };
   }, [games, expansionStage, updateScrollState]);
+
+  useEffect(() => {
+    if (!rowMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (rowMenuRef.current && !rowMenuRef.current.contains(e.target as Node)) {
+        setRowMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setRowMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [rowMenuOpen]);
 
   const handleScroll = (direction: 'left' | 'right') => {
     if (!scrollContainerRef.current) return;
@@ -284,20 +310,10 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
           </div>
         </div>
 
-        {/* Right: Controls (Custom Actions, Filter Jump, Expand/Collapse, Quick Pills, Carousel Nav) */}
+        {/* Right: Controls (Active actions, Overflow Menu ⋯ / Expand-Collapse, Carousel Nav) */}
         <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-          {headerActions}
-          {/* Filter Shortcut */}
-          {onFilterToThisStatus && (
-            <button
-              onClick={onFilterToThisStatus}
-              className="hidden md:flex items-center gap-1 rounded-lg border border-amd-border bg-amd-card px-2.5 py-1 text-[11px] font-medium text-amd-muted hover:border-amd-red hover:text-white transition-colors"
-              title="Lọc chỉ riêng mục này"
-            >
-              <span>Xem bộ lọc</span>
-              <ExternalLink className="h-3 w-3" />
-            </button>
-          )}
+          {selectionMode && headerActions}
+          {!selectionMode && headerActions && expansionStage !== 'carousel' && headerActions}
 
           {/* Quick Stage Pills when expanded */}
           {expansionStage !== 'carousel' && (
@@ -324,21 +340,82 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
             </div>
           )}
 
-          {/* Main Expand Button */}
+          {/* Overflow Menu (⋯) in carousel mode, or Expand/Collapse buttons when expanded */}
           {expansionStage === 'carousel' ? (
-            <button
-              onClick={handleExpandNext}
-              className="flex items-center gap-1.5 rounded-lg border border-amd-border bg-amd-card px-2.5 py-1 text-[11px] font-medium text-amd-muted hover:border-amd-red hover:bg-amd-red/10 hover:text-white transition-all active:scale-95 shadow-sm"
-              title="Mở rộng danh sách xuống dưới (3 hàng)"
-            >
-              <ChevronDown className="h-3.5 w-3.5 text-amd-red" />
-              <span>Mở rộng</span>
-              <span className="rounded bg-amd-red/15 px-1.5 py-0.2 text-[9px] font-bold text-[#ff4d63]">
-                3 hàng
-              </span>
-            </button>
+            !selectionMode && (
+              <div className="relative" ref={rowMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setRowMenuOpen((v) => !v)}
+                  aria-label="Thêm tùy chọn"
+                  aria-expanded={rowMenuOpen}
+                  aria-haspopup="menu"
+                  title="Thêm tùy chọn (Mở rộng, Xem bộ lọc, Chọn nhiều để xóa)"
+                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-amd-border bg-amd-card text-amd-muted transition-all hover:border-amd-red hover:bg-amd-card-hover hover:text-white active:scale-95"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </button>
+                {rowMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-full z-40 mt-1.5 w-52 rounded-xl border border-amd-border bg-amd-card p-1.5 shadow-2xl"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setRowMenuOpen(false);
+                        handleExpandNext();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-amd-text transition hover:bg-amd-dark hover:text-white"
+                    >
+                      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-amd-red" />
+                      <span>Mở rộng (3 hàng)</span>
+                    </button>
+                    {onFilterToThisStatus && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setRowMenuOpen(false);
+                          onFilterToThisStatus();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-amd-text transition hover:bg-amd-dark hover:text-white"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                        <span>Xem bộ lọc</span>
+                      </button>
+                    )}
+                    {onStartBulkSelect && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setRowMenuOpen(false);
+                          onStartBulkSelect();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-amd-text transition hover:bg-rose-500/10 hover:text-rose-300"
+                      >
+                        <Trash2 className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                        <span>Chọn nhiều để xóa</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )
           ) : (
             <>
+              {onFilterToThisStatus && (
+                <button
+                  onClick={onFilterToThisStatus}
+                  className="hidden md:flex items-center gap-1 rounded-lg border border-amd-border bg-amd-card px-2.5 py-1 text-[11px] font-medium text-amd-muted hover:border-amd-red hover:text-white transition-colors"
+                  title="Lọc chỉ riêng mục này"
+                >
+                  <span>Xem bộ lọc</span>
+                  <ExternalLink className="h-3 w-3" />
+                </button>
+              )}
               {hasMoreToExpand && (
                 <button
                   onClick={handleExpandNext}
@@ -409,6 +486,7 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
                 selectionMode={selectionMode}
                 isSelected={Boolean(selectedGameIds?.has(game.id))}
                 onToggleSelect={onToggleSelectGame}
+                hideStatusBadge={hideStatusBadge}
               />
             ))}
           </div>
@@ -508,6 +586,7 @@ export const GameRowSection: React.FC<GameRowSectionProps> = ({
                   selectionMode={selectionMode}
                   isSelected={Boolean(selectedGameIds?.has(game.id))}
                   onToggleSelect={onToggleSelectGame}
+                  hideStatusBadge={hideStatusBadge}
                 />
               </div>
             ))}

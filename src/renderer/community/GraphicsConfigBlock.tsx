@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { ChevronDown, ChevronUp, Copy, Download, FolderOpen, SlidersHorizontal, Upload } from "lucide-react";
 import type { GraphicsContext, SharedConfigFile } from "../../shared/community.ts";
+import { formatUserError } from "../utils/error-messages.ts";
 
 function downloadConfigFile(file: SharedConfigFile) {
   const blob = new Blob([file.content], { type: "text/plain;charset=utf-8" });
@@ -172,7 +173,7 @@ export function GraphicsConfigBlock({
                             : `Đã áp dụng vào ${res.importedPath}.`,
                         );
                       } catch (err: any) {
-                        setErrorMsg(err?.message || "Không thể áp dụng file setting.");
+                        setErrorMsg(formatUserError(err, "Không thể áp dụng file setting."));
                       }
                     }}
                   >

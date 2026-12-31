@@ -5,7 +5,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createTestDb, createTempDirectory, cleanupTempDirectory } from './test-helpers.js';
 import { PlaytimeTracker, recoverStaleSessions, isLikelyGame, cleanupNonGameEntries, KNOWN_LAUNCHER_OR_CLIENT_REGEX } from '../src/main/tracker.ts';
-import { initDb, closeDb, autoPauseInactiveGames } from '../src/main/db.ts';
+import { initDb, closeDb, autoPauseInactiveGames, createGame } from '../src/main/db.ts';
+import { detectSteamAppIdFromExe, detectSteamAppManifestFromExe } from '../src/main/covers.ts';
 import { extractTitleFromExe } from '../src/main/importer.ts';
 import {
   compactDiscordApplications,
@@ -1290,6 +1291,24 @@ describe('Zero-Impact Playtime Tracker Suite (R2)', () => {
       assert.equal(tracker.getStatus().isTracking, false);
     });
 
+    it('applies and removes admin executable blocks without changing built-in exclusions', () => {
+      db.prepare("INSERT INTO games (title, exe_name, status) VALUES ('Tracker Test', 'FooTest.exe', 'playing')").run();
+      const proc = { exeName: 'FooTest.exe', pid: 1200, exePath: null };
+      const tracker = new PlaytimeTracker(db, {
+        getForegroundProcess: () => proc,
+        getRunningProcesses: () => [proc],
+      });
+      tracker.pollOnce();
+      assert.equal(tracker.activeSessions.size, 1);
+      tracker.setBlockedExecutables(['footest.exe']);
+      tracker.pollOnce();
+      assert.equal(tracker.activeSessions.size, 0);
+      tracker.setBlockedExecutables([]);
+      tracker.pollOnce();
+      assert.equal(tracker.activeSessions.size, 1);
+      assert.equal(tracker.isSystemProcess('chrome.exe'), true);
+    });
+
     it('blocks Intel Local Management Service (LMS.exe) from false-matching Last Man Standing', () => {
       setDiscordDetectableEntries([
         { id: '363411421553360896', name: 'Last Man Standing', steamId: 506540, exes: ['lms.exe'] },
@@ -1504,6 +1523,140 @@ describe('Zero-Impact Playtime Tracker Suite (R2)', () => {
         matchDiscordDetectableGame('awc.exe', 'C:\\Games\\Assemble With Care\\awc.exe')?.title,
         'Assemble With Care'
       );
+    });
+
+    it('detectSteamAppManifestFromExe and detectSteamAppIdFromExe read steamapps/appmanifest_*.acf', () => {
+      const steamAppsDir = path.join(tempDir, 'steamapps');
+      const gameDir = path.join(steamAppsDir, 'common', 'TaskbarHero');
+      fs.mkdirSync(gameDir, { recursive: true });
+      const exePath = path.join(gameDir, 'TaskBarHero.exe');
+      fs.writeFileSync(exePath, '');
+      fs.writeFileSync(
+        path.join(steamAppsDir, 'appmanifest_3678970.acf'),
+        `"AppState"\n{\n\t"appid"\t\t"3678970"\n\t"name"\t\t"TBH: Task Bar Hero"\n\t"installdir"\t\t"TaskbarHero"\n}\n`
+      );
+
+      const manifest = detectSteamAppManifestFromExe(exePath);
+      assert.deepEqual(manifest, { appId: 3678970, name: 'TBH: Task Bar Hero' });
+      assert.equal(detectSteamAppIdFromExe(exePath), 3678970);
+    });
+
+    it('links background Steam game via appmanifest_*.acf to existing row without splitting playtime', () => {
+      const steamAppsDir = path.join(tempDir, 'steamapps');
+      const gameDir = path.join(steamAppsDir, 'common', 'TaskbarHero');
+      fs.mkdirSync(gameDir, { recursive: true });
+      const exePath = path.join(gameDir, 'TaskBarHero.exe');
+      fs.writeFileSync(exePath, '');
+      fs.writeFileSync(
+        path.join(steamAppsDir, 'appmanifest_3678970.acf'),
+        `"AppState"\n{\n\t"appid"\t\t"3678970"\n\t"name"\t\t"TBH: Task Bar Hero"\n\t"installdir"\t\t"TaskbarHero"\n}\n`
+      );
+
+      realDb.prepare(`
+        INSERT INTO games (title, exe_name, steam_id, status, playtime_minutes)
+        VALUES ('TBH: Task Bar Hero', NULL, 3678970, 'dropped', 117996)
+      `).run();
+
+      const tracker = new PlaytimeTracker(realDb, {
+        autoDetectNewGames: true,
+        getForegroundProcess: () => ({ exeName: 'notepad.exe', pid: 100, exePath: null }),
+        getRunningProcesses: () => [{ exeName: 'TaskBarHero.exe', pid: 21720 }],
+        getProcessPathByPid: (pid) => (pid === 21720 ? exePath : null),
+      });
+
+      tracker.pollOnce(new Date('2026-12-25T10:00:00Z'));
+
+      const rows = realDb.prepare('SELECT title, exe_name, steam_id, status, playtime_minutes FROM games').all();
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].title, 'TBH: Task Bar Hero');
+      assert.equal(rows[0].exe_name, 'TaskBarHero.exe');
+      assert.equal(rows[0].steam_id, 3678970);
+      assert.equal(rows[0].status, 'playing');
+      assert.equal(rows[0].playtime_minutes, 117996);
+      assert.equal(tracker.getStatus().isTracking, true);
+      assert.equal(tracker.getStatus().activeGameTitle, 'TBH: Task Bar Hero');
+    });
+
+    it('links re-added game and clears stale deleted_games tombstone', () => {
+      const steamAppsDir = path.join(tempDir, 'steamapps');
+      const gameDir = path.join(steamAppsDir, 'common', 'TaskbarHero');
+      fs.mkdirSync(gameDir, { recursive: true });
+      const exePath = path.join(gameDir, 'TaskBarHero.exe');
+      fs.writeFileSync(exePath, '');
+      fs.writeFileSync(
+        path.join(steamAppsDir, 'appmanifest_3678970.acf'),
+        `"AppState"\n{\n\t"appid"\t\t"3678970"\n\t"name"\t\t"TBH: Task Bar Hero"\n\t"installdir"\t\t"TaskbarHero"\n}\n`
+      );
+
+      realDb.prepare(`
+        INSERT INTO games (title, exe_name, steam_id, status, playtime_minutes)
+        VALUES ('TBH: Task Bar Hero', NULL, 3678970, 'playing', 0)
+      `).run();
+      realDb.prepare(`
+        INSERT INTO deleted_games (title, exe_name, steam_id, game_key)
+        VALUES ('TBH: Task Bar Hero', 'TaskBarHero.exe', 3678970, '3678970')
+      `).run();
+
+      const tracker = new PlaytimeTracker(realDb, {
+        autoDetectNewGames: true,
+        getForegroundProcess: () => ({ exeName: 'notepad.exe', pid: 100, exePath: null }),
+        getRunningProcesses: () => [{ exeName: 'TaskBarHero.exe', pid: 21720 }],
+        getProcessPathByPid: (pid) => (pid === 21720 ? exePath : null),
+      });
+
+      tracker.pollOnce(new Date('2026-12-25T10:00:00Z'));
+
+      const game = realDb.prepare('SELECT exe_name, steam_id FROM games WHERE title = ?').get('TBH: Task Bar Hero');
+      assert.equal(game.exe_name, 'TaskBarHero.exe');
+      assert.equal(game.steam_id, 3678970);
+      assert.equal(realDb.prepare('SELECT COUNT(*) AS c FROM deleted_games').get().c, 0);
+      assert.equal(tracker.getStatus().isTracking, true);
+    });
+
+    it('still blocks auto-registering a Steam game that is only in deleted_games', () => {
+      const steamAppsDir = path.join(tempDir, 'steamapps');
+      const gameDir = path.join(steamAppsDir, 'common', 'TaskbarHero');
+      fs.mkdirSync(gameDir, { recursive: true });
+      const exePath = path.join(gameDir, 'TaskBarHero.exe');
+      fs.writeFileSync(exePath, '');
+      fs.writeFileSync(
+        path.join(steamAppsDir, 'appmanifest_3678970.acf'),
+        `"AppState"\n{\n\t"appid"\t\t"3678970"\n\t"name"\t\t"TBH: Task Bar Hero"\n\t"installdir"\t\t"TaskbarHero"\n}\n`
+      );
+
+      realDb.prepare(`
+        INSERT INTO deleted_games (title, exe_name, steam_id, game_key)
+        VALUES ('TBH: Task Bar Hero', 'TaskBarHero.exe', 3678970, '3678970')
+      `).run();
+
+      const tracker = new PlaytimeTracker(realDb, {
+        autoDetectNewGames: true,
+        getForegroundProcess: () => ({ exeName: 'TaskBarHero.exe', pid: 21720, exePath }),
+        getRunningProcesses: () => [{ exeName: 'TaskBarHero.exe', pid: 21720 }],
+        getProcessPathByPid: (pid) => (pid === 21720 ? exePath : null),
+      });
+
+      tracker.pollOnce(new Date('2026-12-25T10:00:00Z'));
+
+      assert.equal(realDb.prepare('SELECT COUNT(*) AS c FROM games').get().c, 0);
+      assert.equal(realDb.prepare('SELECT COUNT(*) AS c FROM deleted_games').get().c, 1);
+      assert.equal(tracker.getStatus().isTracking, false);
+    });
+
+    it('createGame clears matching deleted_games tombstone', () => {
+      realDb.prepare(`
+        INSERT INTO deleted_games (title, exe_name, steam_id, game_key)
+        VALUES ('TBH: Task Bar Hero', 'TaskBarHero.exe', 3678970, '3678970')
+      `).run();
+
+      const created = createGame({
+        title: 'TBH: Task Bar Hero',
+        steam_id: 3678970,
+        status: 'playing',
+      });
+
+      assert.equal(created.title, 'TBH: Task Bar Hero');
+      assert.equal(realDb.prepare('SELECT COUNT(*) AS c FROM deleted_games').get().c, 0);
     });
   });
 });

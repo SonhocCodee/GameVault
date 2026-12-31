@@ -7,6 +7,7 @@ import {
   isNonSteamSearchResult,
 } from '../../shared/catalog-search.js';
 import { getCatalogThumbSrc, handleNonSteamImgError } from '../utils/catalog-thumb.js';
+import { formatUserError } from '../utils/error-messages.ts';
 import { AddGameDetailsModal, type PendingAddGame } from './AddGameDetailsModal.js';
 
 const WISHLIST_STATUS_LABELS: Record<string, string> = {
@@ -221,7 +222,7 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({ isOpen, onClose, o
         onOpenGame?.(created.id);
       }, 700);
     } catch (err: any) {
-      setPendingError(err?.message || 'Không thể thêm game vào thư viện');
+      setPendingError(formatUserError(err, 'Không thể thêm game vào thư viện'));
     } finally {
       setAddingKey(null);
     }

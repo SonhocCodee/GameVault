@@ -67,6 +67,7 @@ export interface LocalGameScanPreview {
   existingMatchedCount: number;
   skippedDeletedCount: number;
   candidates: ScannedGameCandidate[];
+  deletedCandidates?: ScannedGameCandidate[];
 }
 
 export interface Game {
@@ -1068,6 +1069,7 @@ export interface ElectronAPI {
     dismissed?: ScannedGameCandidate[];
     scannedSources?: LocalGameScanSource[];
     detectedCount?: number;
+    allowPreviouslyDeleted?: boolean;
   }): Promise<LocalGameScanSummary>;
   scanAndBackupAllSaves?(): Promise<{
     scannedGames: number;

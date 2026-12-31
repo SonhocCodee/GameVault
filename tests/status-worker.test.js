@@ -4,6 +4,31 @@ import statusWorker from '../status-worker/index.js';
 
 const origin = 'https://gametracking.id.vn';
 
+test('GameVault service binding handles HTTP, WebSocket upgrades and public summary requests', async () => {
+  const calls = [];
+  const env = {
+    PROXY_AUTH_SECRET: 'test-secret',
+    GAMEVAULT_API: {
+      async fetch(url, init) {
+        calls.push({ path: new URL(url).pathname, headers: new Headers(init.headers) });
+        return Response.json({ items: [] });
+      },
+    },
+  };
+  for (const req of [
+    new Request('https://api.gametracking.id.vn/api/health'),
+    new Request(origin + '/api/live', { headers: { Upgrade: 'websocket' } }),
+    new Request(origin + '/api/public-summary'),
+  ]) {
+    assert.equal((await statusWorker.fetch(req, env)).status, 200);
+  }
+  assert.deepEqual(calls.map(c => c.path), [
+    '/api/health', '/api/live', '/api/community/rankings', '/api/community/players',
+  ]);
+  assert.equal(calls[1].headers.get('Upgrade'), 'websocket');
+  for (const call of calls) assert.equal(call.headers.get('X-GameVault-Proxy-Auth'), 'test-secret');
+});
+
 test('all gametracking.id.vn pages share unified UI, navigation, language switcher, and security headers', async () => {
   const routes = ['/', '/privacy', '/terms', '/dashboard', '/profile'];
   for (const route of routes) {

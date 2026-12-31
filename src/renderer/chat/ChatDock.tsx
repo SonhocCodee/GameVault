@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, Ban, Check, Copy, ImagePlus, ChevronDown, MessageCircle, MessagesSquare, Search, Send, X } from 'lucide-react';
 import { request, useInbox, type HistoryPage, type Message, type Person } from './chat.ts';
+import { formatUserError } from '../utils/error-messages.ts';
 
 type Draft = { body: string; nonce: string };
 const time = (ts: number) => new Date(ts).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
@@ -257,7 +258,7 @@ function Conversation({ uid, peer, revision, refresh, drafts, unread }: {
     setBusy(true);
     setError('');
     try { setPhoto({ image: await compressImage(file), nonce: crypto.randomUUID() }); }
-    catch (err) { setError(err instanceof DOMException ? 'Không đọc được ảnh.' : (err as Error).message); }
+    catch (err) { setError(err instanceof DOMException ? 'Không đọc được ảnh.' : formatUserError(err, 'Không đọc được ảnh.')); }
     finally { setBusy(false); }
   }
   const read = useRef(0);

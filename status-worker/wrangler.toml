@@ -14,3 +14,29 @@ CF_ACCOUNT_ID = "56aee61715618184fb5702ec502aa333"
 CF_D1_ID = "2f252069-15b0-4957-a6d2-c31be05f7344"
 CF_WORKER_NAME = "game-vault-worker"
 # Set CF_API_TOKEN as a secret (npx wrangler secret put CF_API_TOKEN) for server-side Cloudflare metrics
+
+# Use --env gamevault for gametracking.id.vn. The original Worker also serves another domain.
+[env.gamevault]
+name = "gamevault-landing"
+account_id = "56aee61715618184fb5702ec502aa333"
+workers_dev = false
+preview_urls = false
+routes = [
+  { pattern = "gametracking.id.vn/*", zone_name = "gametracking.id.vn" },
+  { pattern = "api.gametracking.id.vn/*", zone_name = "gametracking.id.vn" }
+]
+
+[[env.gamevault.services]]
+binding = "GAMEVAULT_API"
+service = "game-vault-worker"
+
+[[env.gamevault.ratelimits]]
+name = "PUBLIC_SUMMARY_RATE_LIMITER"
+namespace_id = "70105"
+simple = { limit = 20, period = 60 }
+
+[env.gamevault.vars]
+GAMEVAULT_API_URL = "https://game-vault-worker.gamevault-son.workers.dev"
+CF_ACCOUNT_ID = "56aee61715618184fb5702ec502aa333"
+CF_D1_ID = "2f252069-15b0-4957-a6d2-c31be05f7344"
+CF_WORKER_NAME = "game-vault-worker"

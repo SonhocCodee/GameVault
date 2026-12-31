@@ -616,3 +616,36 @@ test("live post bus and state helpers patch likes and comments idempotently with
     ["c1", "c2"],
   );
 });
+
+test("groupNowPlayingByGame merges legacy t_* entry into matching canonical Steam game", () => {
+  const groups = groupNowPlayingByGame([
+    {
+      uid: "u1",
+      nickname: "Vinh Tuong Q...",
+      avatarUrl: null,
+      gameKey: "t_taskbarhero",
+      title: "Task Bar Hero",
+      steamId: null,
+      coverUrl: "/api/images/cover_3678970_poster.jpg",
+      startedAt: "2026-12-25T06:00:00Z",
+      updatedAt: 2000,
+    },
+    {
+      uid: "u2",
+      nickname: "PawPaw",
+      avatarUrl: null,
+      gameKey: "3678970",
+      title: "TBH: Task Bar Hero",
+      steamId: 3678970,
+      coverUrl: "/api/images/cover_3678970_poster.jpg",
+      startedAt: "2026-12-25T05:00:00Z",
+      updatedAt: 1000,
+    },
+  ]);
+
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].gameKey, "3678970");
+  assert.equal(groups[0].steamId, 3678970);
+  assert.equal(groups[0].title, "TBH: Task Bar Hero");
+  assert.equal(groups[0].players.length, 2);
+});

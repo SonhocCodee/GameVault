@@ -2153,6 +2153,7 @@ export interface LocalGameScanPreview {
   existingMatchedCount: number;
   skippedDeletedCount: number;
   candidates: ScannedGameCandidate[];
+  deletedCandidates?: ScannedGameCandidate[];
 }
 
 /**
@@ -2236,28 +2237,32 @@ export async function previewLocalGames(
       existingMatchedCount: 0,
       skippedDeletedCount: 0,
       candidates: [],
+      deletedCandidates: [],
     };
   }
 
   const { allCandidates, scannedSources } = await collectMergedCandidates(options, db);
   const ctx = buildLibraryMatchContext(db);
   const candidates: ScannedGameCandidate[] = [];
+  const deletedCandidates: ScannedGameCandidate[] = [];
   let existingMatchedCount = 0;
   let skippedDeletedCount = 0;
 
   for (const candidate of allCandidates) {
-    if (ctx.isDeleted(candidate)) {
-      skippedDeletedCount++;
-      continue;
-    }
     if (ctx.findExisting(candidate)) {
       existingMatchedCount++;
+      continue;
+    }
+    if (ctx.isDeleted(candidate)) {
+      skippedDeletedCount++;
+      deletedCandidates.push(candidate);
       continue;
     }
     candidates.push(candidate);
   }
 
   enrichCandidatesWithSaveProgress(candidates, options);
+  enrichCandidatesWithSaveProgress(deletedCandidates, options);
 
   return {
     scannedSources,
@@ -2265,6 +2270,7 @@ export async function previewLocalGames(
     existingMatchedCount,
     skippedDeletedCount,
     candidates,
+    deletedCandidates,
   };
 }
 
@@ -2298,6 +2304,7 @@ export async function importScannedCandidates(
     dismissed?: ScannedGameCandidate[];
     scannedSources?: LocalGameScanSource[];
     detectedCount?: number;
+    allowPreviouslyDeleted?: boolean;
   } = {}
 ): Promise<LocalGameScanSummary> {
   const db = options.targetDb || getDb();
@@ -2329,7 +2336,7 @@ export async function importScannedCandidates(
   const importedTitles: string[] = [];
 
   for (const candidate of candidates) {
-    if (ctx.isDeleted(candidate)) {
+    if (!options.allowPreviouslyDeleted && ctx.isDeleted(candidate)) {
       skippedGames++;
       continue;
     }

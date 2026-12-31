@@ -715,6 +715,57 @@ export function createGame(game: Partial<Game>): Game {
   if (!created) {
     throw new Error(`Failed to retrieve newly created game with id ${insertedId}`);
   }
+  // Clear any stale deleted_games tombstone matching the newly added game so
+  // the tracker and scanners do not keep blocking it.
+  try {
+    const validSteamId =
+      typeof created.steam_id === 'number' &&
+      created.steam_id > 0 &&
+      created.steam_id < 2147483647
+        ? created.steam_id
+        : null;
+    const exeName = created.exe_name?.trim() || null;
+    try {
+      if (validSteamId !== null) {
+        const key1 = String(validSteamId);
+        const key2 = `s_${validSteamId}`;
+        if (exeName) {
+          db.prepare(
+            `DELETE FROM deleted_games
+             WHERE title = ? COLLATE NOCASE
+                OR exe_name = ? COLLATE NOCASE
+                OR steam_id = ?
+                OR game_key = ?
+                OR game_key = ?`
+          ).run(created.title, exeName, validSteamId, key1, key2);
+        } else {
+          db.prepare(
+            `DELETE FROM deleted_games
+             WHERE title = ? COLLATE NOCASE
+                OR steam_id = ?
+                OR game_key = ?
+                OR game_key = ?`
+          ).run(created.title, validSteamId, key1, key2);
+        }
+      } else if (exeName) {
+        db.prepare(
+          `DELETE FROM deleted_games
+           WHERE title = ? COLLATE NOCASE
+              OR exe_name = ? COLLATE NOCASE`
+        ).run(created.title, exeName);
+      } else {
+        db.prepare('DELETE FROM deleted_games WHERE title = ? COLLATE NOCASE').run(created.title);
+      }
+    } catch {
+      if (exeName) {
+        db.prepare(
+          'DELETE FROM deleted_games WHERE title = ? COLLATE NOCASE OR exe_name = ? COLLATE NOCASE'
+        ).run(created.title, exeName);
+      } else {
+        db.prepare('DELETE FROM deleted_games WHERE title = ? COLLATE NOCASE').run(created.title);
+      }
+    }
+  } catch {}
   if ((created.manual_playtime_minutes || 0) > 0) {
     db.prepare(`INSERT INTO sessions
       (game_id, start_time, end_time, duration_minutes, is_running, source)

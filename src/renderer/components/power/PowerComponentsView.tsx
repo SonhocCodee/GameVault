@@ -128,9 +128,7 @@ export function PowerComponentsView({
           <div>
             <h2 id="power-component-totals" className="text-sm font-bold text-amd-text">Điện năng theo linh kiện</h2>
             <p className="mt-1 text-xs text-amd-muted">
-              {period} · {hasHistory
-                ? 'Lịch sử theo nhóm gồm số đo và ước tính, kể cả khi đổi linh kiện.'
-                : 'Chưa có dữ liệu tiêu thụ được ghi nhận cho ngày này.'}
+              {period}{!hasHistory ? ' · Chưa có dữ liệu cho ngày này' : ''}
             </p>
           </div>
           {selectedDayKey && onClearDay && (
@@ -179,7 +177,6 @@ export function PowerComponentsView({
       <section aria-labelledby="power-hardware-inventory" className="overflow-hidden rounded-2xl border border-amd-border bg-amd-card">
         <header className="border-b border-amd-border px-4 py-3.5 sm:px-5">
           <h2 id="power-hardware-inventory" className="text-sm font-bold text-amd-text">Linh kiện đang lắp</h2>
-          <p className="mt-1 text-xs text-amd-muted">Thông số theo đúng mã linh kiện, dùng để tham khảo.</p>
         </header>
 
         {status === 'loading' ? (

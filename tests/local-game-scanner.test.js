@@ -1133,4 +1133,61 @@ describe('Local PC Game & Playtime Scanner', () => {
     assert.equal(dbFf7.steam_id, 2909400);
     assert.equal(dbUnrelated.steam_id, -1);
   });
+
+  test('previewLocalGames exposes previously deleted Steam games in deletedCandidates and allows explicit re-import', async () => {
+    const steamRoot = path.join(rootDir, 'SteamReimport');
+    const steamApps = path.join(steamRoot, 'steamapps');
+    const gameDir = path.join(steamApps, 'common', 'TaskbarHero');
+    const cfgDir = path.join(steamRoot, 'userdata', '1597844163', 'config');
+    fs.mkdirSync(gameDir, { recursive: true });
+    fs.mkdirSync(cfgDir, { recursive: true });
+    fs.writeFileSync(path.join(gameDir, 'TaskBarHero.exe'), '');
+    fs.writeFileSync(
+      path.join(steamApps, 'appmanifest_3678970.acf'),
+      `"AppState"\n{\n\t"appid"\t\t"3678970"\n\t"name"\t\t"TBH: Task Bar Hero"\n\t"installdir"\t\t"TaskbarHero"\n}\n`
+    );
+    fs.writeFileSync(
+      path.join(cfgDir, 'localconfig.vdf'),
+      `"UserLocalConfigStore"\n{\n\t"Software"\n\t{\n\t\t"Valve"\n\t\t{\n\t\t\t"Steam"\n\t\t\t{\n\t\t\t\t"apps"\n\t\t\t\t{\n\t\t\t\t\t"3678970"\n\t\t\t\t\t{\n\t\t\t\t\t\t"Playtime"\t\t"118329"\n\t\t\t\t\t\t"LastPlayed"\t\t"1798188544"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n`
+    );
+
+    const dbDir = path.join(rootDir, 'ReimportDb');
+    const db = openAccountLibrary('user-reimport', dbDir);
+    db.prepare(`
+      INSERT INTO deleted_games (title, exe_name, steam_id, game_key)
+      VALUES ('TBH: Task Bar Hero', 'TaskBarHero.exe', 3678970, '3678970')
+    `).run();
+
+    const scanOpts = {
+      targetDb: db,
+      steamRoot,
+      epicManifestDir: null,
+      gogRoots: [],
+      riotInstallsPath: null,
+      xboxRoots: [],
+      amdDbPath: null,
+      skipWindowsRegistry: true,
+      skipSaveFolders: true,
+      enrichCovers: false,
+    };
+
+    const preview = await previewLocalGames(scanOpts);
+    assert.deepEqual(preview.candidates, []);
+    assert.equal(preview.skippedDeletedCount, 1);
+    assert.equal(preview.deletedCandidates?.length, 1);
+    assert.equal(preview.deletedCandidates[0].title, 'TBH: Task Bar Hero');
+    assert.equal(preview.deletedCandidates[0].playtimeMinutes, 118329);
+
+    const reimported = await importScannedCandidates(preview.deletedCandidates, {
+      ...scanOpts,
+      allowPreviouslyDeleted: true,
+    });
+    assert.equal(reimported.importedGames, 1);
+    assert.equal(reimported.totalPlaytimeMinutes, 118329);
+
+    const restored = getGames().find((g) => g.steam_id === 3678970);
+    assert.ok(restored);
+    assert.equal(restored.playtime_minutes, 118329);
+    assert.equal(db.prepare('SELECT COUNT(*) AS c FROM deleted_games WHERE steam_id = 3678970').get().c, 0);
+  });
 });

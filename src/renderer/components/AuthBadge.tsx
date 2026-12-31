@@ -21,6 +21,8 @@ import {
   BookmarkPlus,
   Pause,
   Play,
+  Bug,
+  HardDrive,
 } from 'lucide-react';
 import { type AuthStatus, type HardwareInfo, isAdminEmail } from '../../shared/types.js';
 import { type PublicProfile } from '../../shared/community.js';
@@ -29,6 +31,7 @@ import { readDevShopLook } from '../community/dev-shop.ts';
 import { Avatar } from '../community/CommunityWidgets.js';
 import { getShopTheme, setShopTheme } from '../shop-theme.js';
 import { useThemeMotionPaused } from '../use-theme-motion.ts';
+import { formatUserError } from '../utils/error-messages.ts';
 
 interface AuthBadgeProps {
   shopUid?: string;
@@ -41,9 +44,12 @@ interface AuthBadgeProps {
   onOpenSyncModal?: (tab?: 'library' | 'drive_media' | 'local_f6') => void;
   onScanLocalGames?: () => void | Promise<void>;
   scanningLocalGames?: boolean;
+  onScanAndBackupAllSaves?: () => void | Promise<void>;
+  scanningAllSaves?: boolean;
   onEnrichCovers?: () => void | Promise<void>;
   onOpenWishlistModal?: () => void;
   onOpenBugAndUpdateModal?: (tab?: 'bugs' | 'updates') => void;
+  hasUpdateBadge?: boolean;
 }
 
 /**
@@ -59,9 +65,12 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({
   onOpenSyncModal,
   onScanLocalGames,
   scanningLocalGames = false,
+  onScanAndBackupAllSaves,
+  scanningAllSaves = false,
   onEnrichCovers,
   onOpenWishlistModal,
   onOpenBugAndUpdateModal,
+  hasUpdateBadge = false,
 }) => {
   const [status, setStatus] = useState<AuthStatus | null>(null);
   const [communityProfile, setCommunityProfile] = useState<PublicProfile | null>(null);
@@ -196,7 +205,7 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({
       const synced = await window.electronAPI.syncMyHardwareProfile?.(true);
       if (synced) setHwSaved(true);
     } catch (err: any) {
-      setError(String(err?.message || err).replace(/^Error invoking remote method '[^']*': (Error: )?/, ''));
+      setError(formatUserError(err, 'Không thể nhận diện cấu hình phần cứng.'));
     } finally {
       setDetectingHw(false);
     }
@@ -209,7 +218,7 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({
       await window.electronAPI.login();
       await refresh();
     } catch (err: any) {
-      let msg = String(err?.message || err).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
+      let msg = formatUserError(err, 'Đăng nhập Google thất bại hoặc đã bị hủy. Vui lòng thử lại.');
       if (msg.includes('access_denied') || msg.includes('Google trả về lỗi: access_denied')) {
         msg = 'Tài khoản chưa được cấp quyền (nếu app đang ở chế độ Testing trên Google Cloud, cần thêm email vào Test Users, hoặc chuyển app sang Publish/Production).';
       }
@@ -236,6 +245,7 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({
   const hasTools = Boolean(
     onOpenSyncModal ||
     onScanLocalGames ||
+    onScanAndBackupAllSaves ||
     onEnrichCovers ||
     onOpenWishlistModal ||
     onOpenBugAndUpdateModal,
@@ -251,8 +261,14 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({
             onClick={() => setMenuOpen((v) => !v)}
             aria-label="Menu tài khoản"
             aria-expanded={menuOpen}
-            className="flex items-center gap-2 rounded-lg border border-amd-border bg-amd-card py-1 pl-1 pr-2 transition hover:border-sky-400"
+            className="relative flex items-center gap-2 rounded-lg border border-amd-border bg-amd-card py-1 pl-1 pr-2 transition hover:border-sky-400"
           >
+            {hasUpdateBadge && (
+              <span
+                className="pointer-events-none absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-amd-dark"
+                title="Có bản cập nhật mới"
+              />
+            )}
             {profile ? (
               <Avatar
                 name={displayName}
@@ -382,6 +398,27 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({
                       </span>
                     </button>
                   )}
+                  {onScanAndBackupAllSaves && (
+                    <button
+                      type="button"
+                      disabled={scanningAllSaves}
+                      onClick={async () => {
+                        setMenuOpen(false);
+                        await onScanAndBackupAllSaves();
+                      }}
+                      title="Tự quét thư mục save cho toàn bộ game offline, backup và đẩy lên Google Drive"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-amd-text transition hover:bg-amd-dark hover:text-sky-400 disabled:opacity-50"
+                    >
+                      {scanningAllSaves ? (
+                        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-400" />
+                      ) : (
+                        <HardDrive className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                      )}
+                      <span className="truncate">
+                        {scanningAllSaves ? 'Đang quét save...' : 'Quét & Backup Save'}
+                      </span>
+                    </button>
+                  )}
                   {onEnrichCovers && (
                     <button
                       type="button"
@@ -411,18 +448,32 @@ export const AuthBadge: React.FC<AuthBadgeProps> = ({
                     </button>
                   )}
                   {onOpenBugAndUpdateModal && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onOpenBugAndUpdateModal('updates');
-                      }}
-                      title="Xem nhật ký bản mới & kiểm tra update"
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-amd-text transition hover:bg-amd-dark hover:text-emerald-400"
-                    >
-                      <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                      <span className="truncate">Cập nhật &amp; Đã fix gì</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onOpenBugAndUpdateModal('bugs');
+                        }}
+                        title="Báo lỗi (Bug)"
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-amd-text transition hover:bg-amd-dark hover:text-amd-red"
+                      >
+                        <Bug className="h-3.5 w-3.5 shrink-0 text-amd-red" />
+                        <span className="truncate">Báo lỗi (Bug)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onOpenBugAndUpdateModal('updates');
+                        }}
+                        title="Xem nhật ký bản mới & kiểm tra update"
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-amd-text transition hover:bg-amd-dark hover:text-emerald-400"
+                      >
+                        <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                        <span className="truncate">Cập nhật &amp; Đã fix gì</span>
+                      </button>
+                    </>
                   )}
                 </div>
               )}

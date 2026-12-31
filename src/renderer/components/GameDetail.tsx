@@ -1,4 +1,5 @@
 import { VietnamesePatch, hasVietnamesePatch } from './VietnamesePatch.tsx';
+import { formatUserError } from '../utils/error-messages.ts';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { PerformancePanel } from '../community/PerformancePanel.tsx';
 import { FrameLimitPanel } from './FrameLimitPanel.tsx';
@@ -284,7 +285,7 @@ export const GameDetail: React.FC<GameDetailProps> = ({
         onShowToast?.(`Không tìm thấy ảnh/video mới để tải về cho "${game.title}".`);
       }
     } catch (err: any) {
-      onShowToast?.(`❌ Không thể kéo ảnh từ Drive: ${err?.message || 'Lỗi không xác định'}`);
+      onShowToast?.(`❌ Không thể kéo ảnh từ Drive: ${formatUserError(err, 'Lỗi không xác định.')}`);
     } finally {
       setPullingDriveGame(false);
     }
@@ -304,10 +305,10 @@ export const GameDetail: React.FC<GameDetailProps> = ({
         await loadMedia(game.title);
         onShowToast?.(`⬇️ Đã tải "${item.name}" về máy!`);
       } else {
-        onShowToast?.(`❌ Tải "${item.name}" thất bại: ${res.error || 'Lỗi'}`);
+        onShowToast?.(`❌ Tải "${item.name}" thất bại: ${formatUserError(res.error, 'Lỗi')}`);
       }
     } catch (err: any) {
-      onShowToast?.(`❌ Tải "${item.name}" thất bại: ${err?.message || 'Lỗi'}`);
+      onShowToast?.(`❌ Tải "${item.name}" thất bại: ${formatUserError(err, 'Lỗi')}`);
     } finally {
       setDownloadingFilePath(null);
     }
@@ -458,16 +459,19 @@ export const GameDetail: React.FC<GameDetailProps> = ({
       if (parts.length > 0 && res.failedCount === 0) {
         onShowToast?.(`🗑️ Đã xóa ${parts.join(' và ')}.`);
       } else if (parts.length > 0 && res.failedCount > 0) {
-        const firstErr = res.results.find((r) => r.error)?.error || '';
+        const firstErr = formatUserError(res.results.find((r) => r.error)?.error, '');
         onShowToast?.(`⚠️ Đã xóa ${parts.join(' và ')}; ${res.failedCount} tệp lỗi${firstErr ? `: ${firstErr}` : ''}`);
       } else {
-        const firstErr = res.error || res.results.find((r) => r.error)?.error || 'Không thể xóa tệp';
+        const firstErr = formatUserError(
+          res.error || res.results.find((r) => r.error)?.error,
+          'Không thể xóa tệp'
+        );
         onShowToast?.(`❌ ${firstErr}`);
       }
 
       await loadMedia(game.title);
     } catch (err: any) {
-      onShowToast?.(`❌ Lỗi khi xóa media: ${err?.message || 'Không xác định'}`);
+      onShowToast?.(`❌ Lỗi khi xóa media: ${formatUserError(err, 'Không xác định.')}`);
     } finally {
       setDeletingMedia(false);
     }
@@ -633,7 +637,7 @@ const latestMediaDate = useMemo(() => {
       }
       onShowToast?.(`⏱️ Đã cập nhật ${formatPlaytime(saveProgress.playtimeMinutes)} từ file save!`);
     } catch (err: any) {
-      onShowToast?.(`❌ Không cập nhật được giờ từ save: ${err?.message || 'Lỗi'}`);
+      onShowToast?.(`❌ Không cập nhật được giờ từ save: ${formatUserError(err, 'Lỗi')}`);
     } finally {
       setApplyingSaveProgress(false);
     }
@@ -657,7 +661,7 @@ const latestMediaDate = useMemo(() => {
         onShowToast?.(`🏆 Đã đánh dấu "${game.title}" là Đã phá đảo!`);
       }
     } catch (err: any) {
-      onShowToast?.(`❌ Không cập nhật được trạng thái: ${err?.message || 'Lỗi'}`);
+      onShowToast?.(`❌ Không cập nhật được trạng thái: ${formatUserError(err, 'Lỗi')}`);
     } finally {
       setApplyingSaveProgress(false);
     }
@@ -695,7 +699,7 @@ const latestMediaDate = useMemo(() => {
       setEditPlaytimeOpen(false);
     } catch (err) {
       console.error('Failed to update playtime manual:', err);
-      setEditPlaytimeError(err instanceof Error ? err.message : 'Không lưu được giờ chơi. Hãy thử lại.');
+      setEditPlaytimeError(formatUserError(err, 'Không lưu được giờ chơi. Hãy thử lại.'));
     }
   };
 // Open Media Folder in Explorer
@@ -751,7 +755,7 @@ const latestMediaDate = useMemo(() => {
       }
     } catch (err: any) {
       console.error('Failed to trigger sync:', err);
-      onShowToast?.(`❌ Lỗi đồng bộ ảnh: ${err?.message || 'Không xác định'}`);
+      onShowToast?.(`❌ Lỗi đồng bộ ảnh: ${formatUserError(err, 'Không xác định.')}`);
     } finally {
       setSyncingF6(false);
     }

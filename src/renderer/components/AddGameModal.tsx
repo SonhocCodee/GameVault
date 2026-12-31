@@ -22,6 +22,7 @@ import {
   isNonSteamSearchResult,
 } from '../../shared/catalog-search.js';
 import { getCatalogThumbSrc, handleNonSteamImgError } from '../utils/catalog-thumb.js';
+import { formatUserError } from '../utils/error-messages.ts';
 
 export interface AddGameModalProps {
   isOpen: boolean;
@@ -325,7 +326,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
         setExeDetectedNote(`Đã chọn ${res.exeName}`);
       }
     } catch (err: any) {
-      setError(err?.message || 'Không thể đọc thông tin file .exe');
+      setError(formatUserError(err, 'Không thể đọc thông tin file .exe'));
     } finally {
       setBrowsingExe(false);
     }
@@ -408,7 +409,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
       if (/UNIQUE constraint/i.test(msg)) {
         setError(`"${cleanTitle}" đã có trong thư viện của bạn.`);
       } else {
-        setError(msg || 'Lỗi khi tạo trò chơi');
+        setError(formatUserError(err, 'Lỗi khi tạo trò chơi'));
       }
     } finally {
       setSubmitting(false);
