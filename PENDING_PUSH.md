@@ -5,4 +5,5 @@
 
 <!-- PENDING_ITEMS_START -->
 - **Deploy `status-worker` (navbar & bỏ tab Admin/CF_API_TOKEN khỏi `/dashboard`)**: Chạy `npx wrangler deploy` trong `GameVault/status-worker/` bằng tài khoản Cloudflare `56aee61715618184fb5702ec502aa333`.
+- **Tùy chọn bỏ proxy trung gian (`api.gametracking.id.vn/*`)**: Vào Cloudflare Dashboard → `gametracking.id.vn` → Workers Routes → đổi `api.gametracking.id.vn/*` từ `gamevault-landing` sang trực tiếp `game-vault-worker` (và đồng bộ lại `wrangler.toml` trước lần deploy `status-worker` kế tiếp).
 <!-- PENDING_ITEMS_END -->

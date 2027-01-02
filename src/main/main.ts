@@ -2319,7 +2319,6 @@ app.whenReady().then(() => {
   }
   const ptWatch = getPlaytimeWatchImporter();
   initializeTrackerRules();
-  setInterval(refreshBlockedExecutables, 60_000).unref();
   ptWatch.autoRegisterGames = appSettings.autoDetectGames;
   if (getAuthStatus().loggedIn) ptWatch.start(5000);
 

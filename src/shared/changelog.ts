@@ -14,6 +14,17 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.77',
+    date: '2027-01-02',
+    summary: 'Tối ưu gọi mạng nền cho danh sách chặn tiến trình và cải thiện độ ổn định máy chủ.',
+    fixes: [
+      'Chỉ đồng bộ danh sách chặn tiến trình (.exe) một lần khi mở ứng dụng thay vì hỏi lặp lại mỗi phút.',
+    ],
+    improvements: [
+      'Bổ sung bộ nhớ đệm phía máy chủ và cập nhật thống kê tải chính xác trên trang quản trị.',
+    ],
+  },
+  {
     version: '1.0.76',
     date: '2026-12-31',
     summary: 'Gửi tên file chạy trong trạng thái Đang chơi, cải thiện nhận diện game Steam và gọn hóa giao diện.',

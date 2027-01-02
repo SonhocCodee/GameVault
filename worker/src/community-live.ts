@@ -833,11 +833,32 @@ export async function broadcastCommunityNotify(
   );
 }
 
+// Only the shared block list is cached, never admin diagnostics or credentials.
+const TRACKER_RULES_CACHE_KEY = "https://tracker-rules.cache.internal/v1";
+function getDefaultCache(): Cache | null {
+  return typeof caches !== "undefined" && caches && "default" in caches
+    ? (caches as CacheStorage & { default: Cache }).default
+    : null;
+}
+
 export const handleTrackerRules: RouteHandler = async (request, env) => {
   if (!await authenticate(request, env)) return errorResponse("Unauthorized", 401);
+  const cache = getDefaultCache();
+  const headers = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "private, max-age=86400" };
+  const cached = await cache?.match(TRACKER_RULES_CACHE_KEY).catch(() => undefined);
+  if (cached) return new Response(cached.body, { headers });
+
   const hub = liveHub(env);
   if (!hub) return errorResponse("Live feed unavailable", 503);
-  return hub.fetch(new Request("https://community-live.internal/tracker-rules"));
+  const res = await hub.fetch(new Request("https://community-live.internal/tracker-rules"));
+  if (!res.ok) return res;
+  const bodyText = await res.text();
+  if (cache) {
+    await cache.put(TRACKER_RULES_CACHE_KEY, new Response(bodyText, {
+      headers: { ...headers, "Cache-Control": "public, max-age=86400" },
+    })).catch(() => {});
+  }
+  return new Response(bodyText, { headers });
 };
 
 export const handleTrackerAdmin: RouteHandler = async (request, env) => {
@@ -854,7 +875,12 @@ export const handleTrackerAdmin: RouteHandler = async (request, env) => {
       return errorResponse("Invalid tracker rule", 400);
     }
   }
-  return hub.fetch(new Request("https://community-live.internal/tracker-admin", { method: request.method, body }));
+  const res = await hub.fetch(new Request("https://community-live.internal/tracker-admin", { method: request.method, body }));
+  if (request.method === "PUT" && res.ok) {
+    // Cache API deletion is local; other data centers expire within 24 hours.
+    await getDefaultCache()?.delete(TRACKER_RULES_CACHE_KEY).catch(() => {});
+  }
+  return res;
 };
 
 export async function updateCommunityNowPlaying(

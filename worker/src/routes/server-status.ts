@@ -215,14 +215,14 @@ export async function fetchCloudflareMetrics(
           }
           worker24h: workersInvocationsAdaptive(
             limit: 100,
-            filter: { datetime_geq: $since24h, datetime_leq: $until, scriptName: $scriptName }
+            filter: { datetime_geq: $since24h, datetime_leq: $until }
           ) {
             sum { requests errors subrequests }
             quantiles { cpuTimeP50 cpuTimeP99 }
           }
           worker7d: workersInvocationsAdaptive(
             limit: 100,
-            filter: { datetime_geq: $since7d, datetime_leq: $until, scriptName: $scriptName }
+            filter: { datetime_geq: $since7d, datetime_leq: $until }
           ) {
             dimensions { date }
             sum { requests errors subrequests }

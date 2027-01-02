@@ -293,11 +293,15 @@ describe('Worker Admin Server Status Test Suite', () => {
     });
     assert.equal(analyticsRequest.variables.sinceToday, '2026-11-30T00:00:00Z');
     assert.equal(analyticsRequest.variables.since24h, '2026-11-29T12:00:00.000Z');
-    for (const alias of ['d1Today', 'workerToday']) {
+    for (const [alias, since] of [
+      ['d1Today', 'sinceToday'], ['workerToday', 'sinceToday'],
+      ['worker24h', 'since24h'], ['worker7d', 'since7d'],
+    ]) {
       const queryPart = analyticsRequest.query.split(`${alias}:`)[1].split('sum {')[0];
-      assert.match(queryPart, /datetime_geq: \$sinceToday/);
+      assert.ok(queryPart.includes(`datetime_geq: $${since}`), alias);
       assert.doesNotMatch(queryPart, /databaseId|scriptName/);
     }
+    assert.match(analyticsRequest.query.split('recent: workersInvocationsAdaptive')[1].split('sum {')[0], /scriptName: \$scriptName/);
     assert.equal(metrics.worker?.requests24h, 1200);
     assert.equal(metrics.worker?.errors24h, 3);
     assert.equal(metrics.worker?.cpuTimeP50Ms, 1.5);
